@@ -102,7 +102,10 @@ def _outstanding_scope(
     makes the per-arm reading the obvious one: this function is not visible
     outside its own arm.
 
-    Seven clauses, each load-bearing, the three about WHEN and WHAT KIND
+    Six clauses, each load-bearing (a seventh, the old CC flag's
+    ``is_credit IS FALSE``, spelled the account clause again for lines that
+    carried the flag with no account of their own, until step#1034 put each
+    on the card: ruling#5552, finding#2975), the three about WHEN and WHAT KIND
     (``settled_on``, ``covers_settlement``, ``purchased_on``) met on a card by being
     in *on_top* instead, as a row Credit put there is, and not yet ticked: a list
     drawn for one balance and saved after another was typed and ticked moves no tick:
@@ -131,11 +134,6 @@ def _outstanding_scope(
       Stated through ``status_seam.covering_clause()``, the query-side twin
       of :attr:`~app.models.transaction.Transaction.purchases`, so this
       scope and the fold's reservation exclude the mark by one spelling.
-    * ``is_credit IS FALSE`` -- a credit-card purchase never touches checking;
-      it leaves through its own CC Payback sibling, so it is not on this
-      account's statement and reconciling it would mean nothing.  The CHEAT's
-      spelling of the account clause above, for the legacy lines that carry
-      the flag with no account of their own; ``CC-7`` deletes it.
     * ``purchased_on <= observed_on`` -- a purchase made AFTER the day the
       balance was read cannot be inside it.  Offering one would let the user
       record a posting day earlier than the purchase, which
@@ -168,7 +166,7 @@ def _outstanding_scope(
       base alike.  Worth planting because the clone carries no outstanding
       purchase of its own, so the whole before/after would have diffed clean
       over an arm it never ran.
-    * the parent is CONTRIBUTING -- a Credit or Cancelled parent's purchases
+    * the parent is CONTRIBUTING -- a Cancelled parent's purchases
       are not money this account owes, and a soft-deleted one's are not money
       at all (``movement_cash_leg`` and ``_events.settled_cash_facts`` both
       zero the whole family for such a row).  Routed through the shared
@@ -225,7 +223,6 @@ def _outstanding_scope(
     return [
         waiting,
         TransactionEntry.account_id == statement.account_id,
-        TransactionEntry.is_credit.is_(False),
         TransactionEntry.transaction_id.in_(
             db.session.query(Transaction.id).filter(
                 Transaction.pay_period_id.in_(statement.owned_period_ids),
@@ -509,7 +506,7 @@ def record_settled_days(
     **Every id is re-scoped through :func:`_outstanding_scope` rather than
     trusted.**  The ids arrive from a form, so an id belonging to another
     user, another account, a credit purchase, a NON-CONTRIBUTING parent
-    (Credit, Cancelled, soft-deleted) or an already-reconciled entry simply
+    (Cancelled, soft-deleted) or an already-reconciled entry simply
     does not match and is silently skipped.  A SETTLED parent's purchase is no
     longer in that list and that is the developer's 2026-08-17 ruling: it
     matches, and recording its day is the point.  Skipping is --

@@ -16,7 +16,8 @@ asked and what it did, sits beside it: a purchase, a deposit, and since
 task#5268 a transfer (:class:`TransferCreation`, :class:`MadeTransfer`).
 
 **The split is a line cap made useful rather than worked around.**  Adding the
-fact a scored near miss needs (:attr:`~._subjects.CandidateRow.states_own_figure`)
+fact a scored near miss then needed (``CandidateRow.states_own_figure``, which
+went at step#1034's task#5717 with the rows whose figure was not their own)
 took :mod:`._offers` past this project's 1,000-line module bound, and the two
 honest answers to that are to cut the record or to cut the module.  Nothing
 here changed on the way across.

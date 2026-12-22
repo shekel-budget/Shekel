@@ -125,5 +125,6 @@ class TestRunAllChecks:
         # to 33 at balance:X-bi-6-4d-2, which deleted DC-12 with the twin
         # rows it counted (rulings R-BAL166, R-BAL258), and to 32 at
         # task#3077, which deleted DC-10 with the deploy's ledger hooks
-        # (step#2914).
-        assert len(results) == 32
+        # (step#2914), and to 31 at step#1034's task#5586, which deleted
+        # DC-04 with the CC Payback rows it chained (ruling#5552).
+        assert len(results) == 31

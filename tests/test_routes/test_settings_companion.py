@@ -520,8 +520,8 @@ class TestDeactivateCompanion:
         """Deactivating a companion leaves their TransactionEntries intact.
 
         This is the safety guarantee that justifies soft-delete over
-        hard-delete: credit card paybacks stay in sync because the
-        underlying entries persist.
+        hard-delete: every purchase the companion recorded still counts,
+        on checking or on a card, because the entries persist.
         """
         # Seed a definition, its engine-generated row and an entry by the
         # companion.

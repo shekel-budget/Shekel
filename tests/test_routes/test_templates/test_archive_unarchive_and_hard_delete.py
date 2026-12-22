@@ -14,6 +14,7 @@ from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.utils.archive_helpers import HeldMovements
+from app.utils.db_errors import sqlstate_of
 from app.services import status_seam, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -613,10 +614,11 @@ class TestTemplateHardDelete:
         cutover** (plan step ``balance:X-bi-7d-2``, ruling **R-BAL20**).
         ``Transaction.template_id`` was ``ON DELETE SET NULL``, so the
         surviving RECEIVED row lost its link and stood as a zero-link row
-        with its money intact; ``ck_transactions_one_pricing_link`` reads
-        ``= 1`` and the key is ``RESTRICT`` now, so the definition cannot go
-        while a row names it: the ORM nulls the survivor's link ahead of the
-        parent delete, the CHECK refuses that statement, and the WHOLE act
+        with its money intact; ``template_id`` is NOT NULL (step#1034's
+        ``b7bf7238c785``, in place of ``ck_transactions_one_pricing_link``)
+        and the key is ``RESTRICT`` now, so the definition cannot go while a
+        row names it: the ORM nulls the survivor's link ahead of the parent
+        delete, the NOT NULL refuses that statement, and the WHOLE act
         rolls back -- the settled row keeps its definition, the Projected
         row the bulk statement had deleted comes back, and the definition
         stands.  A raw ``IntegrityError`` rather than a designed refusal,
@@ -664,7 +666,9 @@ class TestTemplateHardDelete:
                     f"/templates/{template_id}/hard-delete",
                     follow_redirects=True,
                 )
-            assert constraint_name_from(exc.value) == "ck_transactions_one_pricing_link"
+            # A NOT NULL names no constraint in its error: SQLSTATE and column.
+            assert sqlstate_of(exc.value) == "23502", sqlstate_of(exc.value)
+            assert 'null value in column "template_id"' in str(exc.value)
             db.session.rollback()
             db.session.expire_all()
 

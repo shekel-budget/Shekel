@@ -201,9 +201,9 @@ def _settle_before_the_step(xfer, settle_day):
             "INSERT INTO budget.transaction_entries (transaction_id, "
             "account_id, owner_id, user_id, amount, description, "
             "purchased_on, settled_on, settled_day_basis_id, "
-            "covers_settlement, is_credit, figure_source_id, version_id) "
+            "covers_settlement, figure_source_id, version_id) "
             "VALUES (:id, :account, :owner, :owner, :amount, :name, :d, :d, "
-            ":b, TRUE, FALSE, :source, 1)"
+            ":b, TRUE, :source, 1)"
         ), {
             "id": twin.id, "account": twin.account_id, "owner": twin.user_id,
             "amount": _AMOUNT, "name": twin.name, "d": settle_day.day,

@@ -21,7 +21,6 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.statement_match import matched_subjects
-from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._matched_payment import matched_and_reverted
 from tests._test_helpers import add_txn
@@ -208,21 +207,6 @@ class TestThePopoverSaysItsDayAndCard:
         button = _credit_button(html)
         assert f'disabled aria-describedby="credit-press-{row.id}"' in button
         assert "hx-include" not in button
-
-    def test_an_undated_row_shows_its_paycheck_s_first_day(
-        self, auth_client, seed_user, seed_periods,
-    ):
-        """No date, in Jan 16's paycheck: the box shows Jan 16, or today if that has not come."""
-        _card(seed_user)
-        row = add_txn(
-            db.session, seed_user, seed_periods[1], "Groceries", _EIGHT_HUNDRED,
-        )
-        db.session.commit()
-
-        html = _popover(auth_client, row.id)
-
-        shown = min(date(2026, 1, 16), display_today())
-        assert f'value="{shown.isoformat()}"' in _block(html, row.id)
 
     def test_a_zero_row_says_there_is_nothing_to_put_on(
         self, auth_client, seed_user, seed_periods,

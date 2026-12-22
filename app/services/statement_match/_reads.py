@@ -145,14 +145,13 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             ruling **R-FP**'s other side,
             and the more valuable half for a budget: a row the bank never
             showed *and would have shown separately* is a payment the records
-            claim happened and the bank did not make.  **That qualifier is
-            load-bearing and was missing until plan step ``bank_import:X-gc``**;
-            :attr:`~._subjects.CandidateRow.not_shown_alone` is where the screen
-            withdraws the claim for a row whose money the bank accounts for
-            through some other row, and the membership of that list is
-            deliberately unchanged by it -- it is also the hand-build form's
-            row-picker, and ruling **R-GJ** leaves the group match as a parked
-            card payment's only arm.  They are
+            claim happened and the bank did not make.  **That qualifier was
+            missing until plan step ``bank_import:X-gc``**, which withdrew the
+            claim per row, never the row, for a CC payback, whose money left
+            inside one payment to the card; the withdrawal went with its last
+            subject at step#1034's task#5717 (finding#5716), as an envelope
+            holding purchases is never a candidate (ruling **R-BAL81**).  They
+            are
             :class:`~._subjects.CandidateRow` values rather than a type of their
             own; a second record carrying the same five fields was reported by
             pylint's cross-file ``duplicate-code`` and was exactly rule 13's
@@ -619,16 +618,14 @@ def _held_rows(
 
     **This answers "did any line explain it", never "should the bank have shown
     it separately"**, and conflating the two is what plan step
-    ``bank_import:X-gc`` corrected on the screen rather than here.  A CC
-    payback's money leaves inside one payment to the card, so it is never a
-    line of its own -- and it stays in this list, because the list is the
-    hand-build form's row-picker and those paybacks are what a parked Capital
-    One line is grouped against.  (An envelope's money leaves inside its
-    purchases, and one holding any is not a candidate at all, ruling
-    **R-BAL81**.)  The screen
-    withdraws the inference per row through
-    :attr:`~._subjects.CandidateRow.not_shown_alone`; withdrawing MEMBERSHIP
-    would have closed ruling **R-GJ**'s only remaining arm.
+    ``bank_import:X-gc`` corrected on the screen rather than here: a CC
+    payback's money left inside one payment to the card, so the screen
+    withdrew the inference for it per row and kept it in this list, the
+    hand-build form's row-picker, where withdrawing MEMBERSHIP would have
+    closed ruling **R-GJ**'s only remaining arm.  The paybacks are gone
+    (ruling#5552) and the withdrawal with them (step#1034's task#5717,
+    finding#5716): an envelope's money leaves inside its purchases, and
+    one holding any is not a candidate at all (ruling **R-BAL81**).
 
     **The span is every RECORDED line's, not the unmatched ones'.**  Taking it
     from the leftovers made the window SHRINK as matches were accepted --

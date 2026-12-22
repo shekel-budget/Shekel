@@ -261,7 +261,6 @@ from ._own_amounts import (
 )
 from ._cash_leg import (
     cash_leg_of,
-    credit_entry_sum,
     elsewhere_purchase_sum,
     movement_cash_leg,
     movement_figure_for,
@@ -367,7 +366,6 @@ __all__ = [
     "contributed_amount",
     "contributions_by_key",
     "contributions_by_key_or_none",
-    "credit_entry_sum",
     "dated_deltas",
     "earliest_assertion_day",
     "earliest_matched_line_day",

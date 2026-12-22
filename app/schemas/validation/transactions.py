@@ -34,8 +34,7 @@ class TransactionUpdateSchema(BaseSchema):
 
     ``name`` and ``category_id`` stay here.  A one-off's are its
     DEFINITION's and the door lands them there
-    (``routes/transactions/_field_updates``); a transfer shadow's and a CC
-    payback's are their own; a generated row's are its
+    (``routes/transactions/_field_updates``); a generated row's are its
     definition's too, and a crafted PATCH still writes the row's copy, which
     the next regeneration rewrites -- the same shape the due-date gate
     closed for that field and no step has yet closed for these two.
@@ -169,10 +168,10 @@ class TransactionItemUpdateSchema(TransactionUpdateSchema):
     land there (plan step ``balance:X-bi-7b``, rulings **R-BAL23**,
     **R-BAL36**).  Until the family's cutover (``balance:X-bi-7d-2``, ruling
     **R-BAL73**) it was loaded for every non-recurring row: a legacy
-    link-less one-off stated its flags in cells of its own, and a transfer
-    shadow or a CC payback rode along.  Those cells are gone, a shadow and a
-    payback have no definition, and both now load the row schema, which
-    declares no flag.
+    link-less one-off stated its flags in cells of its own.  Those cells are
+    gone, and every row names a definition (``Transaction.recurs`` says
+    why), so every other row is a recurring definition's and loads the row
+    schema, which declares no flag.
 
     The flags carry deliberately NO load_default: the quick-edit and inline
     PATCH forms render no flag control, and without a default a PATCH that

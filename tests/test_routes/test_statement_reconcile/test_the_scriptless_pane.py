@@ -48,9 +48,10 @@ class _TestTheMatchPaneIsReachableWithNoScriptMembers:
 
         A parked card payment, one unexplained row in the line's own pay
         period and one in an EARLIER period -- which is the shape
-        :mod:`~app.services.statement_match._panel` measures on the
-        developer's own Checking: all 9 of his 9 card payments have payback
-        rows their own period does not hold.  The two paybacks come to the
+        :mod:`~app.services.statement_match._panel` measured on the
+        developer's own Checking: all 9 of his 9 card payments had CC Payback
+        rows their own period did not hold.  step#1034 deleted those rows; the
+        two staged here are plain ones named for them, and they come to the
         payment exactly, which is the group a scriptless owner has to be able
         to build.
 

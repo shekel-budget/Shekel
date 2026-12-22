@@ -90,7 +90,7 @@ def destinations_for(
       in is not a purchase;
     * it CONTRIBUTES to a balance and is not soft-deleted
       (:func:`~app.utils.balance_predicates.balance_contributing_clause`) -- a
-      Credit or Cancelled row records no cash, so a purchase filed under one
+      Cancelled row records no cash, so a purchase filed under one
       would post nothing (ruling **R-FM**);
     * if it has SETTLED, it holds NO covering movement: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money

@@ -162,7 +162,6 @@ class TestTheOneOrmWriter:
                 amount=Decimal("10.00"),
                 description="probe",
                 purchased_on=_books_open_on(account) - _ONE_DAY,
-                is_credit=False,
             )
             with pytest.raises(ValidationError, match=r"books open on"):
                 record_settle_day(entry, _entered(_books_open_on(account)))
@@ -264,7 +263,6 @@ class TestTheBulkWriterAsksForItself:
                 amount=Decimal("10.00"),
                 description="ticked purchase",
                 purchased_on=opened_on - _ONE_DAY,
-                is_credit=False,
             )
             db.session.add(entry)
             db.session.flush()

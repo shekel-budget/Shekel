@@ -44,11 +44,10 @@ class PlannedRemoval:
             budget line's or the transfer's name.
         cash_amount: The signed cash the account would stop recording if this
             row went, positive INTO the account.  ``0.00`` for a row that
-            books nothing: a card purchase (its money leaves through the CC
-            Payback), one whose parent no longer contributes to the balance,
-            or an emptied container.  Carried because the Undo button destroys
-            money records and a control that names no figure is the bare
-            consent box ruling **R-GD(a)** refused one tier up.
+            books nothing: a purchase whose parent no longer contributes to
+            the balance, or an emptied container.  Carried because the Undo
+            button destroys money records and a control that names no figure
+            is the bare consent box ruling **R-GD(a)** refused one tier up.
         is_container: Whether this row is the CONTAINER a created purchase
             went into rather than a subject the act names.  The two are
             removed on different terms; see :mod:`._release`.

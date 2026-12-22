@@ -1,5 +1,8 @@
-"""The helpers and constants every part of this package shares: the module-level helpers of
-``tests/test_routes/test_c19_credit_payback_unique.py``, moved verbatim by ``tools/split``.
+"""The helpers the package's tests share: a Projected expense, a threaded owner of their own,
+two requests run at once, and the client they share.
+
+The module-level helpers of ``tests/test_routes/test_c19_credit_payback_unique.py``, moved
+verbatim by ``tools/split``; the payback's went with the payback (step#1034).
 """
 
 from __future__ import annotations
@@ -10,9 +13,8 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.category import Category
-from app.models.ref import AccountType, Status, TransactionType
+from app.models.ref import AccountType, TransactionType
 from app.models.scenario import Scenario
-from app.models.transaction import Transaction
 from app.models.user import User, UserSettings
 from app.services.auth_service import hash_password
 from app.services import account_service
@@ -26,15 +28,6 @@ from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
 )
-from app.models.amount_ownership import AmountOwnership
-
-
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
-
-
-UNIQUE_INDEX_NAME = "uq_transactions_credit_payback_unique"
 
 
 # ---------------------------------------------------------------------------
@@ -59,39 +52,6 @@ def _make_projected_expense(seed_user, seed_periods, amount="100.00", period_ind
     )
     db.session.flush()
     return txn
-
-
-def _insert_payback_directly(
-    source_txn, period, account_id, scenario_id, category_id,
-    amount="100.00", is_deleted=False,
-):
-    """Insert a payback row that bypasses the credit_workflow service.
-
-    Used for tests that exercise the database-level partial unique
-    index in isolation -- the service layer is intentionally skipped,
-    and a direct insert outside any request takes no owner lock, so the
-    index becomes the only safeguard being asserted.
-    """
-    projected = db.session.query(Status).filter_by(name="Projected").one()
-    expense_type = (
-        db.session.query(TransactionType).filter_by(name="Expense").one()
-    )
-    payback = Transaction(
-        user_id=period.user_id,
-        pay_period_id=period.id,
-        scenario_id=scenario_id,
-        account_id=account_id,
-        status_id=projected.id,
-        name=f"CC Payback: {source_txn.name}",
-        category_id=category_id,
-        transaction_type_id=expense_type.id,
-        amount_ownership=AmountOwnership.own(Decimal(amount)),
-        credit_payback_for_id=source_txn.id,
-        is_deleted=is_deleted,
-    )
-    db.session.add(payback)
-    db.session.flush()
-    return payback
 
 
 def _create_concurrent_user(db_session):

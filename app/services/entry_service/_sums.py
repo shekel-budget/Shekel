@@ -101,66 +101,19 @@ def purchase_amount(magnitude: Decimal, *, records_a_refund: bool) -> Decimal:
     return -magnitude if records_a_refund else magnitude
 
 
-def credit_total_moves(
-    entry: TransactionEntry, valid_updates: dict, *, flag_after: bool,
-) -> bool:
-    """Return whether applying *valid_updates* moves the envelope's flagged total.
-
-    The total the CC Payback repays: the envelope's purchases carrying the old
-    flag (``app.utils.entry_partition``), and NOT the cell's "on CC" figure,
-    which counts a purchase on a card too (:func:`compute_entry_sums`,
-    task#3143) and which no payback repays.
-
-    Finding **N-323**: the payback sync refuses a settled payback's re-derive
-    only for a write that moves the total.  Asked as the entry's own
-    CONTRIBUTION to that sum before and after, rather than as a case analysis
-    over which fields were submitted: the sum counts ``amount`` where
-    ``is_credit``, so an entry contributes its amount or nothing, and
-    comparing the two is exact for every combination at once.  A field-name
-    test is what the first draft used -- "amount or is_credit was submitted"
-    -- and it still refused a DEBIT row's amount edit, which cannot reach the
-    credit sum at all.  Split out of ``_doors.update_entry`` at plan step
-    ``credit_card:CC-5-4a-5``, whose ``shown`` argument (``press`` since leaf
-    5c-2b) took that function past pylint's local-variable ceiling; a
-    reduction over one purchase, so it lives with the others.
-
-    **The flag's after-state is an argument since task#3142**: no
-    submission names the flag any more.  The CC tick posts ``on_card``, which
-    on an old flagged line un-ticked takes the flag off and otherwise moves
-    the purchase (``_details.tick_edit``), so the door states what the flag
-    will be.
-
-    Args:
-        entry: The purchase as stored, BEFORE the update is applied.
-        valid_updates: The submission, already narrowed to updatable fields.
-        flag_after: Whether the purchase carries the old CC flag after it.
-
-    Returns:
-        ``True`` when the entry's contribution to the credit sum changes.
-    """
-    credit_before = entry.amount if entry.is_credit else Decimal("0")
-    amount_after = (
-        valid_updates["figure"].amount if "figure" in valid_updates
-        else entry.amount
-    )
-    credit_after = amount_after if flag_after else Decimal("0")
-    return credit_before != credit_after
-
-
 def compute_entry_sums(
     entries: list[TransactionEntry],
 ) -> tuple[Decimal, Decimal]:
     """Compute (sum_debit, sum_credit) from a list of entries: off a card, and on one.
 
     **The credit half is every purchase ON A CARD** (task#3143,
-    :func:`~app.services.movement_account.on_a_card`): the old CC flag, or a
-    purchase on a card other than its row's account, which is how the CC tick
-    files one since task#2930.  It split on the flag alone
-    (``app.utils.entry_partition``) until then, so the cell's "includes $X on
-    CC" missed every ticked purchase: a $120.00 tick in an $800.00 envelope
-    said nothing on CC, and beside an old $100.00 flagged line a $50.00 tick
-    said "includes $100.00 on CC".  That partition is the CC payback's, which
-    repays the flagged lines alone, and it stays there.
+    :func:`~app.services.movement_account.on_a_card`): a purchase on a card
+    other than its row's account, which is how the CC tick files one since
+    task#2930 (the old CC flag was a second arm until step#1034's task#5586).
+    It split on the flag alone until then, so the
+    cell's "includes $X on CC" missed every ticked purchase: a $120.00 tick in
+    an $800.00 envelope said nothing on CC, and beside an old $100.00 flagged
+    line a $50.00 tick said "includes $100.00 on CC".
 
     The two halves partition *entries* (one boolean per purchase), so
     ``sum_debit + sum_credit`` is every purchase's sum whatever the split,
@@ -301,7 +254,7 @@ def build_entry_lists_dict(
     transfer sides alike.  The controls read below asked its question of every
     item and the filter ran after it: a transfer side, which tracks no
     purchase and has no ``id`` of its own, could not be handed in, and a bill
-    that tracks none spent a place in the payback query on a list nobody
+    that tracks none spent a place in the match query on a list nobody
     draws.  Each purchase's controls are answered alone
     (:func:`~app.services.match_withdrawal.pending_for_each`), so narrowing
     the read to the envelopes changes no envelope's answer.
@@ -314,8 +267,8 @@ def build_entry_lists_dict(
     it would leave unexplained (ruling **R-CC80**): that is a question about
     the statement matches, asked here ONCE for every envelope the screen draws
     (:func:`~app.services.entry_service._removals.purchase_controls` -- a
-    payback query, a match-member query, and the act and line loads only
-    where a match names a purchase), never once per envelope.
+    match-member query, and the act and line loads only where a match names
+    a purchase), never once per envelope.
 
     **The PAYCHECK SPANS arrive as an argument** (pay-calendar plan step
     C4-a-3, ruling **R-PC34**), for the reason *budgets* does in
@@ -521,8 +474,8 @@ def entry_list_view(
             card (:func:`~app.services.movement_account.on_a_card`, the
             predicate the cell's "on CC" sum reads, task#3143):
             the list's CC badge and the edit form's tick drawn ticked.  Not
-            the posted indicator, which is every purchase's but an old
-            flagged line's (the predicate's docstring says why).  A map rather than a set, so a
+            the posted indicator, which is every purchase's (the predicate's
+            docstring says why).  A map rather than a set, so a
             caller that forgets the key raises at ``on_a_card[entry.id]``
             rather than answering ``False``: the trap the posted indicator
             fell in on every initial render (this docstring's opening).
@@ -550,11 +503,12 @@ def entry_list_view(
             reservation buckets on
             (``cash_ledger.unspent_budget``), decided HERE in
             Python; the template renders the answer and never re-derives it.
-          - ``removals`` (dict[int, PurchaseRemoval]): each purchase's
-            :class:`~app.services.entry_service._removals.PurchaseRemoval`
-            -- what its X and its CC un-tick would leave unexplained on the
-            statement screen, which the list names before the press and
-            posts back with it (plan step ``credit_card:CC-5-4a-5``).
+          - ``removals`` (dict[int, MatchWithdrawal]): what taking each
+            purchase out of its matches would leave unexplained on the
+            statement screen -- its X's delete and its CC tick's move alike
+            (:func:`~app.services.entry_service._removals.purchase_removals`)
+            -- which the list names before the press and posts back with it
+            (plan step ``credit_card:CC-5-4a-5``).
           - ``owner_viewing`` (bool): whether those controls may name the
             owner's bank lines (rulings **R-CC130** / **R-CC132**).
           - ``purchases_closed`` (str | None): the purchase doors' own

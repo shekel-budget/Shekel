@@ -13,6 +13,7 @@ from app.extensions import db as _db
 from app.services import status_seam, transfer_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
+from tests._cards import add_card
 from tests._ledger_reads import account_net, budgeted_nets_by_period
 from tests._records_oracle import posted_purchase_effect
 from tests._test_helpers import (
@@ -81,14 +82,15 @@ class TestPostedPurchaseEffect:
                 _db.session, account_id, scenario_id,
             ) == Decimal("2950.00")
 
-    def test_effect_excludes_credit_portion(self, app, db, seed_user):
-        """The oracle sums the DATED DEBIT movements and leaves a card purchase out.
+    def test_effect_leaves_a_card_purchase_out(self, app, db, seed_user):
+        """The oracle sums checking's DATED movements and leaves a card purchase out.
 
-        Arithmetic: a settled envelope with $60 + $50 debit purchases, both
-        dated, and a $40 card purchase.  The two debit movements are -110.00
-        of expense; the card purchase leaves through its CC Payback and is
-        excluded by its own ``is_credit`` flag, exactly as the read's loader
-        leaves it out (``cash_ledger._movement_scope._dated_arms``).
+        Arithmetic: a settled envelope with $60 + $50 checking purchases and
+        a $40 purchase on a card, all three dated.  The two checking
+        movements are -110.00 of expense; the card purchase is a movement on
+        the card, excluded by its own ``account_id``, exactly as the read's
+        loader leaves it out of checking's fold
+        (``cash_ledger._movement_scope._dated_arms``).
         """
         with app.app_context():
             period = seed_user["bootstrap_period"]
@@ -96,11 +98,14 @@ class TestPostedPurchaseEffect:
                 seed_user, _db.session, period, "Groceries Env",
                 Decimal("200.00"),
             )
-            sixty = _add_txn_entry(seed_user, txn, "60.00", is_credit=False)
-            fifty = _add_txn_entry(seed_user, txn, "50.00", is_credit=False)
-            _add_txn_entry(seed_user, txn, "40.00", is_credit=True)
+            sixty = _add_txn_entry(seed_user, txn, "60.00")
+            fifty = _add_txn_entry(seed_user, txn, "50.00")
+            on_card = _add_txn_entry(
+                seed_user, txn, "40.00", account_id=add_card(seed_user).id,
+            )
             record_settle_day(sixty, an_entered_day(display_today()))
             record_settle_day(fifty, an_entered_day(display_today()))
+            record_settle_day(on_card, an_entered_day(display_today()))
             status_seam.apply_status_change(
                 txn, ref_cache.status_id(StatusEnum.DONE),
                 settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
@@ -124,7 +129,7 @@ class TestPostedPurchaseEffect:
             envelope = create_envelope_txn(
                 seed_user, _db.session, period, "Open Env", Decimal("200.00"),
             )
-            thirty = _add_txn_entry(seed_user, envelope, "30.00", is_credit=False)
+            thirty = _add_txn_entry(seed_user, envelope, "30.00")
             record_settle_day(thirty, an_entered_day(display_today()))
             add_txn(
                 _db.session, seed_user, period, "Rent", "50.00",

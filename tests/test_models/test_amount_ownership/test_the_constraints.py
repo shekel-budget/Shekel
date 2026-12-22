@@ -241,38 +241,10 @@ class TestOnePricingLink:
     CC paybacks, 28 with no link -- and 0 holding two of the three.  Its third
     term, a shadow's ``transfer_id``, went with that column at plan step
     ``balance:X-bi-6-5`` (migration ``c956c1d83108``), and with it the case
-    that planted a template row naming a transfer too (ruling#1850).
+    that planted a template row naming a transfer too (ruling#1850); the case
+    that planted a payback naming a template too went with the payback at
+    step#1034 (ruling#5552).
     """
-
-    def test_a_payback_may_not_also_name_a_template(
-        self, app, db, seed_full_user_data
-    ):
-        """credit_payback_for_id + template_id on one row is refused.
-
-        The third link is the one ruling R-FI's own evidence turns on: a CC
-        payback carries NEITHER template nor transfer while its amount IS
-        derived, which is why the discriminator is declared rather than read off
-        the links.  Its exclusivity is the same convention.
-        """
-        with app.app_context():
-            data = seed_full_user_data
-            source_row = _make_transaction(data, data["periods"])
-            db.session.add(source_row)
-            db.session.flush()
-
-            _make_transaction(
-                data, data["periods"],
-                pay_period_id=data["periods"][1].id,
-                name="Payback control",
-                credit_payback_for_id=source_row.id,
-                template_id=data["template"].id,
-            )
-            with pytest.raises(
-                sqlalchemy.exc.IntegrityError,
-                match="ck_transactions_one_pricing_link",
-            ):
-                db.session.flush()
-            db.session.rollback()
 
     def test_exactly_one_link_is_accepted(
         self, app, db, seed_full_user_data

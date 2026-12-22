@@ -325,15 +325,16 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
         cash_amount: What the STATEMENT shows, when that is LESS than
             :attr:`amount` -- and ``None`` whenever the two agree, which is
             every row but one shape.  Finding **N-226**: an envelope settles at
-            ``sum(entries)`` over EVERY entry including the card ones, while
-            what leaves checking is the debit half alone (the card half leaves
-            later through its own CC Payback).  So a `$40` debit plus a `$60`
-            card purchase is offered at `$100.00` on a screen captioned "tick
-            everything your statement shows", against a statement showing
-            `$40`.  The LEDGER was right either way -- the row's leg
-            subtracted the credit sum -- and only the panel's figure was, so the
-            fix is to print both rather than to change what a tick books:
-            the RECORDED figure legitimately IS total spend.
+            ``sum(entries)`` over EVERY entry including the ones on a card,
+            while what leaves checking is the part on checking alone (a
+            purchase on the card is a movement ON the card).  So a `$40`
+            debit plus a `$60` card purchase is offered at `$100.00` on a
+            screen captioned "tick everything your statement shows", against a
+            statement showing `$40`.  The LEDGER was right either way and only
+            the panel's figure was wrong, so the fix is to print both rather
+            than to change what a tick books: the RECORDED figure
+            legitimately IS total spend
+            (``cash_ledger.off_statement_sum`` is the difference).
         is_income: Whether this row is money ARRIVING.  The panel counts
             deposits separately from payments (ruling **R-FD**) because a
             deposit and a bill do not sum to anything a reader wants.

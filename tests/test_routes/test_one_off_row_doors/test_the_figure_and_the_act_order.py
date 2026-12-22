@@ -6,8 +6,6 @@ the PATCH handler's act order: a figure after the propagation (R-BAL43) and unlo
 from datetime import timedelta
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
@@ -16,7 +14,6 @@ from app.services.amount_ownership import state_own_amount
 from app.services.one_off import place_row_of
 from app.services.template_amount_service import amount_versions
 from app.services.row_valuation import settled_figure
-from tests._legacy_credit import plant_old_credit
 from tests._test_helpers import derived_span, resolved_amount
 from tests._definition_price import newest_price
 
@@ -297,24 +294,18 @@ class TestUnlockEditLock:
             )
             assert row.is_override is False
 
-    @pytest.mark.parametrize("locked_by", ["cancel", "old-credit"])
-    def test_un_cancelling_or_un_crediting_and_a_re_category_reach_the_row(
-        self, app, auth_client, seed_user, seed_periods_today, locked_by,
+    def test_un_cancelling_and_a_re_category_reach_the_row(
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The lock is ``is_immutable``, not the settled band: both lifts unlock.
+        """The lock is ``is_immutable``, not the settled band: un-cancelling unlocks.
 
-        The Credit status is an old Credit row's, planted
-        (``tests._legacy_credit``): the press puts a row on the card as Paid
-        since task#2929, so it no longer reaches that status.
+        Un-crediting an old Credit row was the second lift graded here, until
+        step#1034 left no row stored in Credit (ruling#5552).
         """
         with app.app_context():
             row = _placed(seed_user, seed_periods_today[0])
-            if locked_by == "old-credit":
-                plant_old_credit(row)
-                db.session.commit()
-            else:
-                resp = auth_client.post(f"/transactions/{row.id}/{locked_by}")
-                assert resp.status_code == 200, resp.data
+            resp = auth_client.post(f"/transactions/{row.id}/cancel")
+            assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.status.is_immutable is True
             assert row.status.is_settled is False

@@ -22,9 +22,10 @@
     dated after the bank posted this line has its own date moved back, and the
     row says from which day to which before anything is pressed.
 
-    Every branch here is on a fact the row STATES -- `not_shown_alone`,
-    the facts list, `moves` -- and never on the kind of a date or the kind
-    of a row, which are the service's to decide. -#}
+    Every branch here is on a fact the row STATES -- the facts list, `moves`
+    -- and never on the kind of a date or the kind of a row, which are the
+    service's to decide.  A badge saying the bank never shows a row alone
+    went with its last subject, the CC payback (step#1034, task#5717). -#}
 {% set days = opened.days_of(row) %}
 <div class="rec-row-pick">
   <input class="form-check-input" type="checkbox"
@@ -34,11 +35,6 @@
   <label class="rec-row-label"
          for="{{ prefix }}-{{ opened.line.line_id }}-{{ row.kind.value }}-{{ row.row_id }}">
     <span class="rec-row-name">{{ row.label }}</span>
-    {% set caveat = row.not_shown_alone %}
-    {% if caveat %}
-    <span class="badge text-bg-secondary fw-normal"
-          title="{{ caveat.sentence }}">{{ caveat.label }}</span>
-    {% endif %}
     <span class="rec-row-days">
       {% for fact in days.facts %}
       <span class="rec-row-day">{{ fact.label }}

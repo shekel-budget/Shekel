@@ -129,12 +129,9 @@ class DerivedRowFields(NamedTuple):
             funded by the paycheck containing it, the funding paycheck's
             payday for a paycheck cadence or one funded from a later paycheck
             (plan step R5-a, rulings **R-R94** / **R-R95**; weeks since R8-b).
-            It was annotated ``date | None`` until plan step **X-bv-2**, which
-            binds ``ck_transactions_template_row_needs_due_date`` (a row of a
-            definition is dated) and tightened the type to the fact the
-            producer had always stated (ruling **R-BAL17**).  **On a card it is no
-            earlier than *on_card_from*** (**ruling#4836**,
-            :class:`~app.services.card_row_dates.RowDating`).
+            Never ``None`` (ruling **R-BAL17**; ``Transaction.due_date`` is
+            NOT NULL).  **On a card it is no earlier than *on_card_from***
+            (**ruling#4836**, :class:`~app.services.card_row_dates.RowDating`).
         on_card_from: The day the row came onto its card, or ``None`` off one.  It
             is derived although it is also what a kept row already holds: the pass
             hands a row back the day it has, writes the edit's on one arriving, and
@@ -203,8 +200,7 @@ def unruled_row_fields(template, due_date: date) -> DerivedRowFields:
         template: The rule-less
             :class:`~app.models.transaction_template.TransactionTemplate`.
         due_date: The day the row is due on, which is the day amount rule 3
-            prices it (``ck_transactions_template_row_needs_due_date`` says a
-            row of a definition always has one).
+            prices it.
 
     Returns:
         The :class:`DerivedRowFields` this definition says about such a row.

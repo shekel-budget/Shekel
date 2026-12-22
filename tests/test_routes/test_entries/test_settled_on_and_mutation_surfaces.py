@@ -82,7 +82,7 @@ class TestTheSettledOnEditPath:
             assert resp.status_code == 200
             db.session.expire_all()
             moved = db.session.get(TransactionEntry, entry_id)
-            assert (moved.account_id, moved.is_credit) == (visa.id, False)
+            assert moved.account_id == visa.id
             assert moved.reconciled_by_id is None, (
                 "a checking statement never showed money on the card, so the "
                 "statement it named is released rather than left to violate "
@@ -252,7 +252,6 @@ class TestTheSettledOnEditPath:
                 amount=Decimal("50.00"),
                 description="Other",
                 purchased_on=date(2026, 1, 5),
-                is_credit=False,
             )
             db.session.add(other_entry)
             db.session.commit()

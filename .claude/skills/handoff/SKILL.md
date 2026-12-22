@@ -23,9 +23,9 @@ stop; this says how.
 ## 1. Stop at a clean boundary
 
 A clean boundary is a piece finished (its task's file committed), or a design loop closed (every
-fork ruled or refused, each ruling filed as a card and the spec edited to it). Let a task already
-running finish (a suite, a review); start nothing new. A stop forced mid-piece commits what is
-clean, and its note says what of the piece is not.
+fork decided, its Decision comment posted, or ruled, its ruling filed as a card and the spec edited
+to it). Let a task already running finish (a suite, a review); start nothing new. A stop forced
+mid-piece commits what is clean, and its note says what of the piece is not.
 
 The note goes on the card the lane claimed, `card/N`. A lane on any other branch claims its card
 first: `quill claim step#N --here` makes `card/N` at the work checked out.
@@ -76,9 +76,10 @@ cannot say, each in a line or two:
 It never says what git or the card says: where the work stands (the branch, its sha, what is
 pushed), what is done or next (the card's tasks, each done once git holds its file), a list of
 pieces (a piece added or split is a task: `/charter` item 4), or the next session's first act
-(`/charter` item 0). A decision made at the build goes in the piece's commit message, for the
-review to grade; a ruling is a card. Nothing in it asks Josh for anything: a question he must
-answer is asked before the stop, by AskUserQuestion (CLAUDE.md, Multi-session operation).
+(`/charter` item 0). A decision made at the build is a comment headed "Decision" on the card
+(CLAUDE.md rule 8), for the review to grade; a ruling is a card. Nothing in it asks Josh for
+anything: a question of rule 8's four kinds is asked before the stop, as `/design-forks` says,
+and one he has not answered blocks its step (`/design-forks` item 7).
 `quill note` refuses a note over 2,000 characters (ruling#1922).
 
 ## 4. The check

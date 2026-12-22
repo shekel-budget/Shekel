@@ -745,41 +745,70 @@ class TestCashDetailWrongTypeMatrix:
             assert resp.status_code == 404
 
 
-class TestCashDetailNewCoverage:
-    """Previously page-less cash types are now served (audit Surface 6)."""
+class TestACreditCardHasItsOwnPage:
+    """A credit card is sent from the cash page to its own (step#1035, ruling#5671).
 
-    def test_credit_card_served_as_plain(
-        self, app, auth_client, seed_user, db,
+    Before step#1035 the cash page served a card with the plain context shape
+    (audit Surface 6, which first gave a card any page).  The card's page is
+    now ``card.dashboard``: the cash page's address redirects there, so a
+    bookmark still lands, and the cash page's band and hero fragments refuse a
+    card, whose page draws its own.  Each refusal is paired with checking
+    reaching the same URL, so a 404 from the URL map cannot pass for the gate's.
+    """
+
+    @staticmethod
+    def _card(seed_user):
+        """A committed Credit Card owing $250.00 (held ``-250.00``)."""
+        cc_type = db.session.query(AccountType).filter_by(
+            name="Credit Card", user_id=None,
+        ).one()
+        acct = account_service.create_account(
+            account_service.AccountSpec(
+                user_id=seed_user["user"].id,
+                account_type_id=cc_type.id,
+                name="My Card",
+                anchor_balance=Decimal("-250.00"),
+            ),
+        )
+        db.session.add(acct)
+        db.session.commit()
+        return acct
+
+    def test_its_old_address_redirects_to_its_page(
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A Credit Card account renders on the cash page with the plain shape.
-
-        Credit Card (Liability category, no amortization / appreciation /
-        interest) had no detail page before the merge; it is now served
-        with the plain context shape -- no interest params, no compounding
-        list.
-        """
+        """``/details`` answers 302 to ``/card``, which renders the card's page."""
         with app.app_context():
-            cc_type = db.session.query(AccountType).filter_by(
-                name="Credit Card",
-            ).one()
-            acct = account_service.create_account(
-                account_service.AccountSpec(
-                    user_id=seed_user["user"].id,
-                    account_type_id=cc_type.id,
-                    name="My Card",
-                    anchor_balance=Decimal("-250.00"),
-                ),
-            )
-            db.session.add(acct)
-            db.session.commit()
-
-            context = _capture_cash_detail_context(app, auth_client, acct.id)
-            assert context["is_interest"] is False
-            assert context["params"] is None
-            assert context["compounding_frequencies"] == []
+            acct = self._card(seed_user)
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")
-            assert resp.status_code == 200
-            assert b"My Card" in resp.data
-            # Plain cash: no interest parameters card (no APY input).
-            assert b'name="apy"' not in resp.data
+
+            assert resp.status_code == 302
+            assert resp.headers["Location"].endswith(f"/accounts/{acct.id}/card")
+            page = auth_client.get(resp.headers["Location"])
+            assert page.status_code == 200
+            assert b"<title>My Card -- Credit Card -- Shekel</title>" in page.data
+            assert b'id="card-band-region"' in page.data
+            # Not the cash page: no cash band, no cash hero.
+            assert b'id="cash-band-region"' not in page.data
+            assert b'id="cash-balance-hero"' not in page.data
+
+    @pytest.mark.parametrize("fragment", ["band", "balance-hero"])
+    def test_the_cash_pages_fragments_refuse_it(
+        self, app, auth_client, seed_user, seed_periods_today, fragment,
+    ):
+        """The cash band and hero 404 a card; checking reaches them (200)."""
+        with app.app_context():
+            acct = self._card(seed_user)
+
+            refused = auth_client.get(
+                f"/accounts/{acct.id}/details/{fragment}",
+                headers={"HX-Request": "true"},
+            )
+            served = auth_client.get(
+                f"/accounts/{seed_user['account'].id}/details/{fragment}",
+                headers={"HX-Request": "true"},
+            )
+
+            assert refused.status_code == 404
+            assert served.status_code == 200

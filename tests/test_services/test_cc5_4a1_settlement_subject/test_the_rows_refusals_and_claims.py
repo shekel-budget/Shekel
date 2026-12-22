@@ -29,6 +29,7 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     accepted_acts,
     an_import,
+    shown_by_the_other_statement,
 )
 
 from ._helpers import (
@@ -79,7 +80,12 @@ class TestTheRowsRefusalsApplyToItsPayment:
     def test_a_settled_transfer_sides_payment_refuses_a_correction(
         self, app, seed_user,
     ):
-        """A transfer's figure is one: the correction is to the TRANSFER, not here.
+        """A transfer's figure is one, and Savings' statement has already stated it.
+
+        ruling#5258 and ruling#5460: a settled side's payment takes the bank's
+        figure until the other account's statement has shown the other side;
+        here it has, at $100.00, so the two statements disagree about the
+        transfer and the door refuses.
 
         The Checking side's payment is ticked as the transfer's side RECORD
         (``a_submission``'s ``transfers``), which hangs off the transfer since
@@ -107,6 +113,10 @@ class TestTheRowsRefusalsApplyToItsPayment:
                 ),
             )
             db.session.commit()
+            shown_by_the_other_statement(
+                seed_user, transfer, savings, amount="100.00",
+                posted_on=bank_day,
+            )
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-95.00", posted_on=bank_day,
             )
@@ -116,10 +126,13 @@ class TestTheRowsRefusalsApplyToItsPayment:
             (reviewed,) = submission.rows
             assert reviewed.kind is RowKind.SETTLEMENT
 
-            with pytest.raises(ValidationError, match="one half of a transfer"):
+            with pytest.raises(
+                ValidationError, match="other account's statement already shows",
+            ):
                 accept_match(submission, scope)
             db.session.rollback()
-            assert db.session.query(StatementMatch).count() == 0
+            # Savings' match alone: Checking's was refused.
+            assert db.session.query(StatementMatch).count() == 1
 
 
 class TestTheClaimsSeeARowThroughItsPayment:

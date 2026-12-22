@@ -128,6 +128,7 @@ class TestWhatTheScreenShowsInstead:
 
         outcome = statement_match.apply_reviewed(
             ReviewedBatch(
+                transfers=(),
                 skips=(),
                 consent=Consent.TICKED,
                 incomes=(),

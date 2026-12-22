@@ -92,6 +92,7 @@ def _filed(scope, *creations):
     """
     return statement_match.apply_reviewed(
         ReviewedBatch(
+            transfers=(),
             consent=Consent.TICKED, matches=(), incomes=(), skips=(),
             creations=answered(scope, *creations),
         ),

@@ -235,31 +235,45 @@ def round_money_to_dollar(value: Decimal) -> Decimal:
     )
 
 
-def percent_complete(total: Decimal, target: Decimal) -> Decimal:
+def percent_complete(
+    total: Decimal, target: Decimal, quantum: Decimal = CENTS,
+) -> Decimal:
     """Compute ``total`` as a percentage of ``target``, clamped to [0, 100].
 
     The single numeric contract behind every "percent funded" / progress-
     bar surface (the budget dashboard's savings-goal cards, the companion
-    entry view).  Guards against division by zero and clamps the result so
-    a render never receives a negative width or one exceeding 100%.
+    entry view, a card's credit used).  Guards against division by zero and
+    clamps the result so a render never receives a negative width or one
+    exceeding 100%.
+
+    **A whole percent is asked for here, never rounded again from the
+    two-place one** (step#1035, task#5764): the ratio is rounded once, half
+    up, to *quantum*.  Rounding the two-place figure to a whole one rounds
+    twice: $124.95 of $1,000.00 is 12.495%, which reads ``12.50`` and then
+    ``13``, where the ratio itself rounds to ``12``.
 
     Args:
         total: The amount accumulated so far (sum of entries / balance).
         target: The budgeted or goal amount.  When ``<= 0`` the function
             returns ``Decimal("0")`` rather than dividing by zero or
             producing a misleading negative percentage.
+        quantum: The step the percent is rounded to: two places unless a
+            caller prints a whole percent (``Decimal("1")``).
 
     Returns:
-        A Decimal in ``[0, 100]`` quantized to two decimal places with
+        A Decimal in ``[0, 100]`` quantized to *quantum* with
         ``ROUND_HALF_UP`` for the in-range case; the un-quantized
         ``Decimal("0")`` when ``target <= 0`` or the ratio is negative,
-        and ``Decimal("100.00")`` when the ratio exceeds 100%.
+        and ``100`` written at *quantum* (``Decimal("100.00")`` at the
+        default) when the ratio exceeds 100%.
     """
     if target <= ZERO:
         return ZERO
-    pct = (total / target * HUNDRED).quantize(CENTS, rounding=ROUND_HALF_UP)
+    pct = (total / target * HUNDRED).quantize(quantum, rounding=ROUND_HALF_UP)
     if pct > HUNDRED:
-        return Decimal("100.00")
+        # Only writes 100 at the quantum, so it rounds nothing; its mode is
+        # named anyway, as every quantize here is.
+        return HUNDRED.quantize(quantum, rounding=ROUND_HALF_UP)
     if pct < ZERO:
         return ZERO
     return pct

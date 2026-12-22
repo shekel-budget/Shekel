@@ -21,6 +21,8 @@ from decimal import Decimal
 
 from app.services import balance_at, savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from app.services.card_figures import CreditUsed
+from app.services.card_terms import set_terms
 from app.services.savings_dashboard_service._types import (
     ArchivedAccount,
     ArchivedDebt,
@@ -30,6 +32,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_cash_transaction,
 )
+from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 
 def _car_loan(seed_user, session):
@@ -274,7 +277,7 @@ class TestAnArchivedDebtShowsWhatItOwesToday:
 
 
 class TestATileTracesWhatADebtOwes:
-    """The tile's sparkline and projected caption speak the tile's own words."""
+    """The tile's sparkline and its caption speak the tile's own words."""
 
     def test_a_loans_sparkline_falls_as_what_it_owes_falls(
         self, app, db, seed_user, seed_periods,
@@ -297,19 +300,27 @@ class TestATileTracesWhatADebtOwes:
             assert all(point > Decimal("0.00") for point in series)
             assert series[0] > series[-1]
 
-    def test_a_cards_projected_caption_is_what_it_is_projected_to_owe(
+    def test_a_cards_caption_states_what_it_owes_against_its_limit(
         self, app, db, seed_user, seed_periods_52,
     ):
-        """A Visa holding ``-1,000.00`` projects ``1,000.00`` owed at each horizon.
+        """A Visa holding ``-1,000.00`` uses ``1,000.00`` of a ``$5,000.00`` limit.
 
-        On a year of pay periods (``seed_periods_52``), so the tile's horizons
-        fall inside the calendar and the caption has a figure to show.
+        Its caption is its credit used and its next payment since ruling#5672
+        (step#1035), in place of the horizon it projected: 1,000 / 5,000 =
+        20.00%, and 5,000 - 1,000 = $4,000.00 left.  Read with the held figure,
+        the card would use none of its limit and have $6,000.00 left.  On a
+        year of pay periods (``seed_periods_52``), so a paycheck holds today
+        and the tile's horizons would fall inside the calendar: none is
+        projected.
         """
         with app.app_context():
             visa = create_account_of_type(
                 seed_user, db.session, "Credit Card", "Visa",
                 anchor_balance=Decimal("-1000.00"),
             )
+            set_terms(visa.id, visa.user_id, _TERMS_FROM, {
+                **_terms(5, 27), "credit_limit": Decimal("5000.00"),
+            })
             db.session.commit()
 
             visa_ad = next(
@@ -319,8 +330,8 @@ class TestATileTracesWhatADebtOwes:
                 if ad.account.id == visa.id
             )
 
-            assert visa_ad.projected, "the card projects no horizon to caption"
-            assert visa_ad.shown_projected == {
-                label: -held for label, held in visa_ad.projected.items()
-            }
-            assert set(visa_ad.shown_projected.values()) == {Decimal("1000.00")}
+            assert visa_ad.projected == {}
+            assert visa_ad.card.credit_used == CreditUsed(
+                limit=Decimal("5000.00"), owed=Decimal("1000.00"),
+                left=Decimal("4000.00"), percent=Decimal("20.00"),
+            )

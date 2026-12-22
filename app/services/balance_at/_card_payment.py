@@ -205,11 +205,12 @@ from itertools import takewhile
 
 from app.enums import CardPaymentModeEnum
 from app.models.transfer import Transfer
+from app.services.card_statement import due_date_for
 from app.services.card_terms import due_dates_of
 from app.services.cash_ledger import CashLedgerWalk
 from app.services.liability_sign import owed
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.transfer_legs import TransferLeg, transfer_side_leg
+from app.services.transfer_legs import transfer_side_leg
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
 
@@ -217,7 +218,6 @@ from ._assertions import CashAnchorCorrection
 from ._card_credits import (
     _counted_after,
     _Credit,
-    _first_day_of,
     _first_paid_after,
     _is_own,
     _money_coming,
@@ -225,6 +225,7 @@ from ._card_credits import (
     _planned_credits,
     _recorded_credits,
 )
+from ._card_payment_rows import rows_from
 from ._card_payment_rule import (
     _MODE_RULES,
     _asked_of,
@@ -244,7 +245,6 @@ from ._fold import sample_cumulative
 from ._least_payment import _least_payment_paying_it
 from ._statements_due import (
     _CHOICE_ORDER,
-    NextCardPayment,
     PaidWith,
     StatementChoices,
     StatementToFallDue,
@@ -604,6 +604,54 @@ class CardPayments:
             )
         ]
 
+    def statement_closed_on(
+        self,
+        closes: date,
+        on: date,
+        estimated_after: "Callable[[date], list[_Credit]]",
+    ) -> StatementToFallDue:
+        """Return the statement that closed on *closes*, asked of its own due date.
+
+        The card's page states its latest statement, closed on or before the
+        pass's day, until the next one closes (ruling#5543, step#1035), and
+        :meth:`statements_to_fall_due` lists it only until its due date.  So
+        this prices that one statement by the same body
+        (:meth:`_statement_closing`), asked of its own due date
+        (:func:`app.services.card_statement.due_date_for`), whether that date
+        has passed or not: past, a payment asked of it lands tomorrow (ruling
+        R-G), so what is still to pay of it is what the money in since its
+        close has not paid, late payments included; and what was left at its
+        due date's end says whether its minimum was met and grace kept
+        (ruling#5785).
+
+        **A statement is named by its close here, never by a due date**,
+        because the two part under a change of terms that cuts a cycle: close
+        20 due 15, then close 5 from Mar 1, and the Feb 20 and Mar 5
+        statements both fall due Mar 15, where the listing names Mar 5 alone
+        (:meth:`~app.services.card_statement.DueDateSchedule.on_or_after`).
+        Its balance, minimum, payments and true-ups are then its own, and what
+        is still to pay by Mar 15 is the rule's for a payment dated that day,
+        which pays the Mar 5 statement holding it
+        (:func:`app.services.card_statement.close_of_statement_paid_on`).
+
+        Args:
+            closes: A close date of the card's, on or before *on*.
+            on: The pass's day.
+            estimated_after: As for :meth:`statements_to_fall_due`.
+
+        Returns:
+            The :class:`StatementToFallDue`, its :attr:`~StatementToFallDue.due_on`
+            the statement's own due date.
+
+        Raises:
+            AmountUnresolvable: The card has no terms, so no statement.
+        """
+        due_on = due_date_for(self._terms.versions, closes)
+        return self._statement_closing(
+            closes - _ONE_DAY, due_on, on,
+            list(self._priced.values()), estimated_after(due_on),
+        )
+
     def _statement_due_on(
         self,
         due_on: date,
@@ -625,11 +673,45 @@ class CardPayments:
         Returns:
             The :class:`StatementToFallDue`.
         """
-        valued_on = _end_of_the_statement(False, due_on, self._terms)
+        return self._statement_closing(
+            _end_of_the_statement(False, due_on, self._terms),
+            due_on, on, priced, estimated,
+        )
+
+    def _statement_closing(
+        self,
+        valued_on: date,
+        due_on: date,
+        on: date,
+        priced: "list[_Credit]",
+        estimated: "list[_Credit]",
+    ) -> StatementToFallDue:
+        """Return the statement whose balance is taken at the end of *valued_on*, by *due_on*.
+
+        The one body both readers price a statement by: a due date's listing
+        (:meth:`_statement_due_on`), whose statement is the one a payment dated
+        it pays, and a statement named by its close
+        (:meth:`statement_closed_on`).
+
+        Args:
+            valued_on: The day before the statement's close, whose end-of-day
+                balance is its balance.
+            due_on: The due date it is asked of.
+            on: The pass's day, which the asked payment lands after (ruling
+                R-G).
+            priced: Every worked-out row, priced.
+            estimated: The card's payments past the last saved paycheck dated
+                after *due_on*, as far as its warning reads them, which its
+                next payment reads after the plan's.
+
+        Returns:
+            The :class:`StatementToFallDue`.
+        """
         lands_on = landing_day(due_on, on)
         others = self._others_than(None, priced)
         balance = self._owed_by_date(None, valued_on, others, priced, ())
         payments, rest = _payments_apart(others)
+        still_to_pay = self._left_of(due_on, on, priced)
         return StatementToFallDue(
             closes=valued_on + _ONE_DAY,
             due_on=due_on,
@@ -642,12 +724,39 @@ class CardPayments:
                 credits=_counted_after(rest, valued_on, due_on),
                 next_payment=_first_paid_after([*payments, *estimated], due_on),
             ),
-            still_to_pay={
-                mode: self._price(payment, priced)
-                for mode, payment in _asked_of(due_on, on).items()
-            },
+            still_to_pay=still_to_pay,
+            left_by_due_date=(
+                still_to_pay if on <= due_on
+                else self._left_of(due_on, due_on, priced)
+            ),
             lowered_by_true_ups=self._lowered_between(valued_on, lands_on),
         )
+
+    def _left_of(
+        self, due_on: date, read_on: date, priced: "list[_Credit]",
+    ) -> "dict[CardPaymentModeEnum, Decimal]":
+        """Return what is left to pay by *due_on*, by amount, read on *read_on*.
+
+        Each mode's figure for a payment dated *due_on* (:func:`_asked_of`),
+        landing where ruling R-G lands it for a read on *read_on*: the
+        statement's :attr:`~StatementToFallDue.still_to_pay` read on the
+        pass's day, and its :attr:`~StatementToFallDue.left_by_due_date` read
+        on its due date once that has passed (ruling#5785), where the
+        payment lands the day after, so a true-up dated by then is read and
+        money dated later is not.
+
+        Args:
+            due_on: The due date.
+            read_on: The day it is read on.
+            priced: Every worked-out row, priced.
+
+        Returns:
+            One figure per member, never negative.
+        """
+        return {
+            mode: self._price(payment, priced)
+            for mode, payment in _asked_of(due_on, read_on).items()
+        }
 
     def choices_toward(
         self, statement: StatementToFallDue, on: date,
@@ -824,57 +933,19 @@ class CardPayments:
             list(self._priced.values()),
         )
 
-    def next_payment(self, template_id: int, on: date) -> NextCardPayment | None:
-        """Return a definition's next payment: its first day on or after *on*.
+    def payment_rows(self, template_id: int, on: date) -> "list[_Credit]":
+        """Return a definition's rows planned from *on* on, as the card takes each in.
 
-        **The one answer the Recurring page reads for both its Next and Amount
-        columns** (task#3700 and task#3894), so the two cannot name
-        different rows: the first day one of the definition's rows still planned
-        is dated on or after *on*, and what its rows dated that day ask together,
-        each read as every reader reads it -- a worked-out row at the card's
-        figure, a row typed over at its own.  Two rows on one day are one payment
-        that day (two scheduled payments moved into one paycheck are each dated
-        its first day, or today once it has started: ruling#4823).
-
-        **A row dated before *on* and still unmarked is not next**, whatever it
-        reads: its money is the grid's to show.  The earliest worked-out row in
-        the plan answered here until task#3700, so an unmarked $0.00 row (none
-        can be marked Paid) held the figure at $0.00 while the next one asked
-        $800, and a row typed over was passed by.  A cancelled or settled row is
-        not in the plan, so the next is the row after it.  The page's Next date
-        came from the repeat's schedule until task#3894 and named the cancelled
-        row's day beside the row after's figure.
+        The fold's one listing of them (:func:`~._card_payment_rows.rows_from`):
+        the Recurring page's next payment and the payments a figure on the
+        card's page is already net of both read it
+        (:mod:`._card_payment_doors`).
 
         Args:
             template_id: The definition.
-            on: The first day a row can be dated and be next: the pass's day.
+            on: The first day a row can be dated and be listed: the pass's day.
 
         Returns:
-            The :class:`NextCardPayment`, or ``None`` with no row dated then.
+            One :class:`~._card_credits._Credit` per row; empty with none.
         """
-        dated: "list[tuple[date, Decimal]]" = []
-        for item in self.plan.rows:
-            if not (
-                isinstance(item, TransferLeg)
-                and item.transfer.transfer_template_id == template_id
-            ):
-                continue
-            dated_on = dated_on_a_card(item, self.calendar)
-            if dated_on >= on:
-                dated.append((dated_on, self._figure(item)))
-        return _first_day_of(dated)
-
-    def _figure(self, leg: TransferLeg) -> Decimal:
-        """Return what one of the card's planned payment rows asks, as every reader reads it.
-
-        Args:
-            leg: The card's side of a planned transfer into it.
-
-        Returns:
-            The card's figure for a worked-out row; for a row typed over, its own,
-            valued as :func:`~._card_credits._planned_credits` values one.
-        """
-        transfer_id = leg.transfer.id
-        if transfer_id in self._priced:
-            return self._priced[transfer_id].amount
-        return self.plan.deltas[leg]
+        return rows_from(self.plan, self.calendar, self._priced, template_id, on)

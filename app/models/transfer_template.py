@@ -151,7 +151,7 @@ class TransferTemplate(
         delegated to by :attr:`Transfer.recurs` for every row it holds).  A
         definition with no rule is a ONE-TIME transfer's: it moves money
         exactly once, its single Transfer is PLACED by
-        ``routes/transfers/_instances._materialize_one_time_transfer`` rather
+        ``one_time_transfer.place_one_time_transfer`` rather
         than generated, no pass ever regenerates it, and
         ``transfer_recurrence.propagate_to_unruled_template`` is how its edits
         reach it (a cleared cadence's survivors are the same shape).  Every

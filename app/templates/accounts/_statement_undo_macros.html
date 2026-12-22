@@ -64,15 +64,39 @@
   Undo is refused: {{ group.removes.refusal }}
 </div>
 {% elif group.removes.rows %}
+{# WHO MADE EACH ROW IS SAID, not assumed (task#5650).  What an act created
+   is "this match created"; a transfer whose record the act was HANDED, when
+   the act whose Transfer press made it was undone (ruling#5259), is "made by
+   a Transfer press", and the undo removes it because this is the last line
+   still matched to it.  Each share brings its own rows and figure
+   (`PlannedRemovals.made`, `.inherited`), so the template sums nothing.
+   No act holds both today: an act is handed a record only by naming the
+   transfer's other side while the pressing act stood, and a match naming a
+   side whose other side is matched may record no difference
+   (`_variance._reject_uncorrectable_row`), so it minted nothing.  Each share
+   is still said on its own, so a later act holding both is not misstated. #}
+{% set made = group.removes.made %}
+{% set inherited = group.removes.inherited %}
 <div class="small text-warning-emphasis mb-1">
-  Undo removes {{ group.removes.rows | length }} row(s) this
-  match created{% if group.removes.moves_money %},
-  {{ money(group.removes.cash_amount) }} of recorded
+  {% if made.rows %}
+  Undo removes {{ made.rows | length }} row(s) this
+  match created{% if made.moves_money %},
+  {{ money(made.cash_amount) }} of recorded
   money{% endif %}:
-  {% for removal in group.removes.rows %}
+  {% for removal in made.rows %}
   <div>{{ removal.label }}{% if removal.is_container %}
     (the budget line it was filed under){% endif %}</div>
   {% endfor %}
+  {% endif %}
+  {% if inherited.rows %}
+  Undo removes {{ inherited.rows | length }} transfer(s) made by a Transfer
+  press, since this is the last statement line still matched to
+  each{% if inherited.moves_money %},
+  {{ money(inherited.cash_amount) }} of recorded money{% endif %}:
+  {% for removal in inherited.rows %}
+  <div>{{ removal.label }}</div>
+  {% endfor %}
+  {% endif %}
 </div>
 {% endif %}
 {% endmacro %}
@@ -80,7 +104,7 @@
 {% macro undo_form(action, group) %}
 <form method="post" action="{{ action }}"
       {% if group.removes.rows %}
-      data-confirm="Undo this match? It puts {{ group.descriptions | length }} statement line(s) back among the unexplained, and it REMOVES the {{ group.removes.rows | length }} row(s) this match created{% if group.removes.moves_money %}, worth {{ money(group.removes.cash_amount) }} of money the app currently records{% endif %}. Settle dates on rows the match only re-dated are NOT changed."
+      data-confirm="Undo this match? It puts {{ group.descriptions | length }} statement line(s) back among the unexplained, and it REMOVES {% if group.removes.made.rows %}the {{ group.removes.made.rows | length }} row(s) this match created{% if group.removes.made.moves_money %}, worth {{ money(group.removes.made.cash_amount) }} of money the app currently records{% endif %}{% endif %}{% if group.removes.made.rows and group.removes.inherited.rows %}, and {% endif %}{% if group.removes.inherited.rows %}the {{ group.removes.inherited.rows | length }} transfer(s) made by a Transfer press, since this is the last statement line still matched to each{% if group.removes.inherited.moves_money %}, worth {{ money(group.removes.inherited.cash_amount) }} of money the app currently records{% endif %}{% endif %}. Settle dates on rows the match only re-dated are NOT changed."
       {% elif not group.removes.refusal %}
       data-confirm="Undo this match? It destroys the record that {{ group.descriptions | length }} statement line(s) are {{ group.rows | length }} of your own row(s), and puts those lines back among the unexplained. No money moves and no settle date changes -- but the match itself is gone, and matching them again is by hand."
       {% endif %}>

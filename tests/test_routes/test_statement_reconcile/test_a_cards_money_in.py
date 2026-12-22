@@ -75,16 +75,27 @@ def _said(page):
 class TestWhatEachKindOfLineIsOffered:
     """One pane each, and none of them is income."""
 
-    def test_a_PAYMENT_says_to_add_the_transfer_and_offers_no_ADD(
+    def test_a_PAYMENT_opens_its_TRANSFER_pane_and_offers_no_ADD(
         self, auth_client, db, seed_user, card,
     ):
-        """No control in the page could record it."""
+        """No ADD control could record it; its Transfer pane picks Checking.
+
+        *It asserted the card said to add the transfer by hand first, while
+        TRANSFER had no door* (task#5274 of step#5047, the developer's word
+        2026-12-21).
+        """
         line = _money_in(db, seed_user, card, _PAYMENT, "800.00")
 
         page = _rendered(auth_client, _url(card.id))
 
-        assert "add it first, then match this line to it" in _said(page)
-        assert "That line is a payment to this card" in _said(page)
+        assert "pick the account it came from" in _said(page)
+        assert "add it first" not in _said(page)
+        assert "Which account did it come from?" in _said(page)
+        assert f'name="other_account-{line.id}"' in page
+        assert (
+            f'<option value="{seed_user["account"].id}">Checking</option>'
+            in page
+        )
         assert _INCOME_WORDS not in page
         assert f'name="destination-{line.id}"' not in page
 

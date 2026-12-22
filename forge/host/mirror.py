@@ -3,7 +3,8 @@
 Each source (``sources.py``) has a bare mirror, ``MIRRORS/NAME.git``, in a folder only root
 reads: homelab-apply fetches into it and reads only from it, never from a checkout, since a
 checkout and its branches are whatever the account that owns it made them.  The commit last
-installed from each of a source's branches is its mirror's ref ``installed(BRANCH)``.
+installed from each of a source's branches is its mirror's ref ``installed(BRANCH)``, and root
+pushes from it to move a ``descends from installed`` branch to that commit (``install.py``).
 
 git reads no settings but the mirror's own: none of the caller's environment, home or system
 configuration.  An ``ssh`` source is reached with a key of root's own, ``KEYS/NAME``, and its host

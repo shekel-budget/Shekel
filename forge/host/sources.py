@@ -28,8 +28,11 @@ repository, and each table under its ``branches`` one branch it installs from (r
   - ``reachable from branch``: a commit the branch holds, as fetched now.  Shekel's, so only what
     landed in ``dev``, past CI, is installed.
   - ``descends from installed``: a commit whose history holds the one last installed from the
-    branch, so an approved change is never undone silently (ruling#5335).  The homelab's.  Before
-    anything is installed from the branch, any of the source's commits.
+    branch, so an approved change is never undone silently (ruling#5335), and the branch's
+    newest commit.  Once the commit is installed, root moves the branch to it at the source, with
+    root's key, so the repository holds what the machine runs (ruling#5336); the move is never
+    forced, so it would drop no commit.  The homelab's.  Before anything is installed from the
+    branch, any commit that descends from it.
 - A branch's ``packages`` are the names of the packages it may install.  An apply installs, of
   the packages the commit holds, those named by a branch that takes the commit, and leaves out the
   rest (``packages.select``).  So root's file, never a commit, says what each branch installs: a

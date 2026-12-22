@@ -10,10 +10,10 @@ from pathlib import Path
 import pytest
 
 from approval import confirm, open_terminal
-from homelab_apply import Host, apply
+from homelab_apply import apply
 from machine import Machine
 from refusal import Refusal
-from throwaway import Repository, directly, pkgbuild, terminal
+from throwaway import Repository, host, pkgbuild, terminal
 
 COMMIT = "abcdef0123456789abcdef0123456789abcdef01"
 
@@ -74,8 +74,7 @@ def test_a_wrong_prefix_installs_nothing(
     with terminal(f"{'0' * 7}\n") as path:
         with pytest.raises(Refusal, match=f"^'0000000' is not the first 7 or more characters of "
                                           f"{commit}: nothing is installed$"):
-            apply(commit, Host(sources, tmp_path / "mirrors", tmp_path / "builds", directly,
-                               machine, path))
+            apply(commit, host(tmp_path, sources, machine, path))
     assert capsys.readouterr().out.endswith(
         "alpha:\n  /etc: a new folder, mode 0755\n  /etc/alpha.conf: a new file, mode 0644\n"
         "    @@ -0,0 +1 @@\n    +alpha = 1\npacman adds no other package\n")

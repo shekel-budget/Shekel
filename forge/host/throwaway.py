@@ -2,8 +2,10 @@
 would push to a source, packages to commit, a build run as the test's own account, a throwaway
 machine to install onto, and a terminal at which Josh types."""
 
+import dataclasses
 import os
 import select
+import shlex
 import subprocess
 import termios
 import threading
@@ -11,8 +13,9 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from build import Built
-from machine import PACMAN, Machine
+from build import Built, Sandbox
+from homelab_apply import Host
+from machine import PACMAN, SYSTEMCTL, Machine
 
 # Builds a commit of the files it is given (``conftest.py``'s ``built``); its packages.
 Build = Callable[..., list[Built]]
@@ -68,6 +71,15 @@ def directly(command: list[str], environment: dict[str, str]) -> list[str]:
             *command]
 
 
+def host(folder: Path, sources: Path, machine: Machine, typed_at: Path,
+         sandbox: Sandbox = directly) -> Host:
+    """Where a test's apply runs: its mirrors, builds and lock in ``folder``, the sources file
+    ``sources``, ``machine``, the terminal ``typed_at`` Josh types at, and ``sandbox`` its
+    build."""
+    return Host(sources, folder / "mirrors", folder / "builds", folder / "lock", sandbox, machine,
+                typed_at)
+
+
 def pkgbuild(name: str, body: str, more: str = "") -> str:
     """A PKGBUILD of the convention for the package ``name``, whose ``package()`` runs ``body``."""
     return (f'pkgname={name}\npkgver="${{HOMELAB_APPLY_PKGVER:?homelab-apply builds this '
@@ -86,9 +98,20 @@ BOTH = {"packages/alpha/PKGBUILD": ALPHA, "packages/alpha/run": "echo alpha\n",
         "packages/beta/beta.conf": "beta = 1\n"}
 
 
+# The throwaway machine's systemctl: it notes each command it is told, a line each, and answers
+# ``is-active`` as this host's systemctl does, which only reads.  Any other command it does not
+# run, but exits as it is made to, saying so when it fails.
+_SYSTEMCTL = """#!/bin/sh
+printf '%s\\n' "$*" >> {told}
+if [ "$1" = is-active ]; then exec {systemctl} "$@"; fi
+[ {status} = 0 ] || echo "Job for $* failed." >&2
+exit {status}
+"""
+
+
 def new_machine(folder: Path) -> Machine:
     """A throwaway machine in ``folder``: a root folder, and a pacman database, configuration and
-    hooks folder of its own.
+    hooks folder of its own, and a systemctl that changes nothing.
 
     pacman runs under fakeroot, as the test's account, which owns each file it installs.  It
     takes an unsigned package as this host's configuration does, and runs no hook of this host's.
@@ -100,15 +123,36 @@ def new_machine(folder: Path) -> Machine:
     configuration.write_text(f"[options]\nLocalFileSigLevel = Optional\nHookDir = {hooks}/\n",
                              encoding="utf-8")
     return Machine(root, ("/usr/bin/fakeroot", PACMAN, "--config", str(configuration), "--root",
-                          str(root), "--dbpath", str(database)), (os.getuid(), os.getgid()))
+                          str(root), "--dbpath", str(database)),
+                   _systemctl(folder, "systemctl", 0), (os.getuid(), os.getgid()))
+
+
+def failing(machine: Machine) -> Machine:
+    """The throwaway ``machine``, but each command its systemctl is told, but ``is-active``,
+    fails."""
+    return dataclasses.replace(machine, systemctl=_systemctl(machine.root.parent,
+                                                             "failing-systemctl", 1))
+
+
+def told(machine: Machine) -> list[str]:
+    """Each command the throwaway ``machine``'s systemctl has been told, in order."""
+    path = machine.root.parent / "told"
+    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+
+def _systemctl(folder: Path, name: str, status: int) -> tuple[str, ...]:
+    """The command line of a throwaway machine's systemctl, written as ``name`` in its ``folder``,
+    whose every command but ``is-active`` exits ``status``."""
+    script = folder / name
+    script.write_text(_SYSTEMCTL.format(told=shlex.quote(str(folder / "told")),
+                                        systemctl=SYSTEMCTL, status=status), encoding="utf-8")
+    script.chmod(0o755)
+    return (str(script),)
 
 
 def install(on: Machine, built: list[Built]) -> None:
-    """Install ``built`` on the throwaway machine ``on``, with its pacman."""
-    subprocess.run([*on.pacman, "-U", "--noconfirm", "--", *(str(package.path)
-                                                             for package in built)],
-                   check=True, capture_output=True, env={"PATH": "/usr/bin", "LC_ALL": "C"},
-                   stdin=subprocess.DEVNULL)
+    """Install ``built`` on the throwaway machine ``on``, as an apply does."""
+    on.install([package.path for package in built])
 
 
 @contextmanager

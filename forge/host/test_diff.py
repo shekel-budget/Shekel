@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from diff import diff
-from machine import PACMAN, Machine
+from machine import PACMAN, SYSTEMCTL, Machine
 from refusal import Refusal
 from throwaway import BOTH, Build, install, pkgbuild
 
@@ -214,7 +214,7 @@ def test_a_dependency_pacman_adds_from_its_repositories_is_listed(
             break
     assert planned, "every package in this host's repositories is installed, or conflicts"
     dependency, plan_text = planned
-    host = Machine(tmp_path / "root", (PACMAN,), (os.getuid(), os.getgid()))
+    host = Machine(tmp_path / "root", (PACMAN,), (SYSTEMCTL,), (os.getuid(), os.getgid()))
     host.root.mkdir()
     shown = diff(built({"packages/alpha/PKGBUILD": pkgbuild(
         "alpha", 'install -Dm644 /dev/null "$pkgdir/etc/alpha"', f"depends=({dependency})")}),

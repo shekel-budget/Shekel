@@ -7,12 +7,12 @@ from pathlib import Path
 import pytest
 
 from fetch import fetch
-from homelab_apply import Host, apply
+from homelab_apply import apply
 from machine import Machine
 from packages import Selection, names, select, version
 from refusal import Refusal
 from sources import Source
-from throwaway import BOTH, Repository, directly, terminal
+from throwaway import BOTH, Repository, directly, host, terminal
 
 PKGBUILD = 'pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"\npkgrel=1\n'
 
@@ -123,8 +123,7 @@ def test_an_apply_builds_and_shows_only_what_a_branch_taking_the_commit_names(
         return directly(command, environment)
     with terminal(f"{'0' * 7}\n") as path:
         with pytest.raises(Refusal, match="is not the first 7 or more characters"):
-            apply(commit, Host(sources, tmp_path / "mirrors", tmp_path / "builds", recording,
-                               machine, path))
+            apply(commit, host(tmp_path, sources, machine, path, recording))
     assert asked == [["alpha"]]
     shown = capsys.readouterr().out.splitlines()
     assert shown[1:3] == ["beta: left out: only main installs it, and main does not hold it",

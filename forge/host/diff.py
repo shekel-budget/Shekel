@@ -88,6 +88,11 @@ class Diff:
             lines.append("pacman adds no other package")
         return "\n".join(visible(line) for line in lines)
 
+    def restarted(self) -> list[str]:
+        """The units the install restarts if they are running, as Josh is shown them: those of
+        each package it changes."""
+        return [unit for change in self.changes for unit in change.units]
+
 
 def diff(built: list[Built], machine: Machine) -> Diff:
     """What installing ``built`` changes on ``machine``.

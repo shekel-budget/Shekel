@@ -112,11 +112,16 @@ def _declines(mirror: Mirror, branch: Branch, commit: str) -> str | None:
         return f"{branch.name} does not hold it"
     last = mirror.output("for-each-ref", "--format=%(objectname)",
                          installed(branch.name)).strip()
-    # Nothing is installed from the branch yet, so there is no approved change to undo.
-    if not last or _descends(mirror, last, commit):
-        return None
-    return (f"it does not descend from {last}, the one installed from {branch.name}: installing "
-            f"it would undo what that one installed")
+    # With nothing installed from the branch yet, there is no approved change to undo.
+    if last and not _descends(mirror, last, commit):
+        return (f"it does not descend from {last}, the one installed from {branch.name}: "
+                f"installing it would undo what that one installed")
+    # Once the commit is installed, root moves the branch to it, never by force (``install.py``).
+    head = mirror.output("rev-parse", "--verify", f"refs/heads/{branch.name}^{{commit}}").strip()
+    if not _descends(mirror, head, commit):
+        return (f"it does not descend from {head}, {branch.name}'s newest commit: once it is "
+                f"installed, root moves {branch.name} to it, which would drop that commit")
+    return None
 
 
 def _descends(mirror: Mirror, older: str, newer: str) -> bool:

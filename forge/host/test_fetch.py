@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from fetch import fetch
-from mirror import Mirror, installed
+from install import record
+from mirror import Mirror
 from refusal import Refusal
 from sources import DESCENDS, REACHABLE, Branch, Source
 from throwaway import Repository
@@ -19,9 +20,7 @@ HERE = Path(__file__).resolve().parent
 def _install(sources: list[Source], mirrors: Path, commit: str) -> None:
     """Record ``commit`` as the one installed from each branch that takes it, as an install
     does."""
-    fetched = fetch(sources, commit, mirrors)
-    for branch in fetched.taking:
-        fetched.mirror.output("update-ref", installed(branch.name), commit)
+    record(fetch(sources, commit, mirrors))
 
 
 def test_a_commit_its_branch_holds_is_found_in_a_reachable_source(
@@ -67,9 +66,10 @@ def test_a_commit_both_branches_hold_is_taken_by_both(
         newer, on_main]
 
 
-def test_any_commit_is_found_in_a_descending_source_with_nothing_installed(
+def test_a_commit_from_main_is_found_in_a_descending_source_with_nothing_installed(
         sources: list[Source], homelab: Repository, tmp_path: Path) -> None:
-    """Before anything is installed from the homelab, a commit on a branch of its own is found."""
+    """Before anything is installed from the homelab, a commit on a branch of its own, made from
+    main, is found."""
     homelab.switch("change", create=True)
     change = homelab.commit("change")
     assert fetch(sources, change, tmp_path / "mirrors").mirror.source == sources[1]
@@ -104,6 +104,25 @@ def test_a_commit_not_descending_from_the_installed_one_is_refused(
                                       f"the one installed from main: installing it would undo "
                                       f"what that one installed$"):
         fetch(sources, commit, tmp_path / "mirrors")
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_a_commit_main_has_moved_past_is_refused_in_a_descending_source(
+        sources: list[Source], homelab: Repository, tmp_path: Path, installed: bool) -> None:
+    """Another push moved the homelab's main on: a commit that does not descend from it is
+    refused, installed from or not, since root's move of main to it would drop that push."""
+    last = homelab.commit("last")
+    if installed:
+        _install(sources, tmp_path / "mirrors", last)
+    homelab.switch("change", create=True)
+    change = homelab.commit("change")
+    homelab.switch("main")
+    pushed = homelab.commit("pushed")
+    with pytest.raises(Refusal, match=f"^the commit {change} is homelab's, but none of its "
+                                      f"branches takes it:\nit does not descend from {pushed}, "
+                                      f"main's newest commit: once it is installed, root moves "
+                                      f"main to it, which would drop that commit$"):
+        fetch(sources, change, tmp_path / "mirrors")
 
 
 def test_an_unknown_commit_is_refused(sources: list[Source], tmp_path: Path) -> None:

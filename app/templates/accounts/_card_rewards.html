@@ -1,0 +1,52 @@
+{% from "_money_macros.html" import money %}
+{# The card's cash back (step#1038, task#5576; rulings 5566, 5567, 5569 and
+   5571): what it has earned and not yet redeemed on the page's day, and the
+   next redemption the card makes by itself.  Beside the Card terms and
+   Payment cards on the cash detail page (developer ruling R-CC25: the page
+   that hosts every card form until CC-11's cockpit), in the row and columns
+   cash_detail.html draws, so this box carries no width or margin of its own.
+
+   Every figure is the seam's (app.services.balance_at.card_rewards): each
+   purchase earns its own rounded figure at its purchase day's rate, on the
+   day it posts; a redemption is a row of the card's Cash back item; and the
+   automatic redemptions are worked out to the saved plan's end, never
+   stored.  A dormant card derives none, which its terms card says, so this
+   box is drawn only for a card with terms.
+
+   Context: account, card_rewards (app.services.balance_at.CardRewards). #}
+<div class="card" id="card-rewards">
+  <div class="card-header">
+    <h6 class="mb-0"><i class="bi bi-piggy-bank"></i> Cash back</h6>
+  </div>
+  <div class="card-body">
+    <dl class="row small mb-0">
+      <dt class="col-7 fw-normal text-muted">Earned, not yet redeemed</dt>
+      <dd class="col-5 text-end fw-semibold mb-2" id="card-rewards-balance">{{ money(card_rewards.balance) }}</dd>
+      <dt class="col-7 fw-normal text-muted">Next automatic redemption</dt>
+      <dd class="col-5 text-end mb-0" id="card-rewards-next">
+        {% set upcoming = card_rewards.next_automatic %}
+        {% if upcoming is not none %}
+        {{ money(upcoming.amount) }} on {{ upcoming.on.strftime('%b %-d, %Y') }}
+        {% elif card_rewards.threshold is none %}
+        None: you redeem by hand
+        {% else %}
+        None by {{ card_rewards.through.strftime('%b %-d, %Y') }}
+        {% endif %}
+      </dd>
+    </dl>
+    <p class="text-muted small mt-3 mb-0" id="card-rewards-how">
+      {% if card_rewards.threshold is not none %}
+      The card redeems {{ money(card_rewards.threshold) }} by itself the day after its cash back reaches it.
+      {% else %}
+      The card's terms set no automatic redemption, so its cash back waits until you redeem it.
+      {% endif %}
+    </p>
+    {% if card_rewards.opening is none %}
+    <p class="text-muted small mt-2 mb-0" id="card-rewards-opening">
+      The cash back this card held when its books opened on {{ card_rewards.opened_on.strftime('%b %-d, %Y') }}
+      is not stated, so this counts from {{ money(0) }}.
+      <a href="{{ url_for('accounts.edit_account', account_id=account.id) }}#books-opening">State it</a>.
+    </p>
+    {% endif %}
+  </div>
+</div>

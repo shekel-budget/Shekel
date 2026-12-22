@@ -460,6 +460,11 @@ class TestThePageShowsTheCard:
         or the history.  What this does NOT grade is the page BEFORE CC-2
         against the page after it; that is the full suite's, through every
         other cash-detail test this leaf left untouched.
+
+        **But for the Cash back card, which the terms bring** (step#1038,
+        task#5576; the developer's word, 2026-12-22): a card with no terms
+        derives no cash back, so the card is absent before the save and drawn
+        after it, and the comparison cuts its column out of the second render.
         """
         account = _card(seed_user)
 
@@ -480,10 +485,36 @@ class TestThePageShowsTheCard:
         assert dormant.count(marker) == 1
         assert saved.count(marker) == 1
         assert dormant.split(marker)[0] == saved.split(marker)[0]
-        # ...and the tail after the card's form (the scripts block) too.
-        assert dormant.rsplit("</form>", 1)[1] == saved.rsplit("</form>", 1)[1]
+        # ...and the tail after the card's form (the scripts block) too, the
+        # Cash back card the terms bring cut out of it.
+        assert _CASH_BACK not in dormant
+        assert saved.count(_CASH_BACK) == 1
+        assert dormant.rsplit("</form>", 1)[1] == _without_the_cash_back(
+            saved,
+        ).rsplit("</form>", 1)[1]
         # The two DO differ inside the card, or the comparison graded nothing.
         assert dormant != saved
+
+
+#: The Cash back card's opening tag (step#1038), drawn once a card has terms.
+_CASH_BACK = '<div class="card" id="card-rewards">'
+
+
+def _without_the_cash_back(page):
+    """*page* with the column holding the Cash back card cut out, and the blank line it opened.
+
+    Cut by counting the ``div`` tags opened and closed from the column's own,
+    so the cut ends where the column does whatever the card holds.
+    """
+    card_at = page.index(_CASH_BACK)
+    start = page.rindex('<div class="col-12 col-lg-6">', 0, card_at)
+    depth = 0
+    for tag in re.finditer(r"<div\b|</div>", page[start:]):
+        depth += -1 if tag.group() == "</div>" else 1
+        if depth == 0:
+            end = start + tag.end()
+            break
+    return page[:start].rstrip(" \n") + page[end:]
 
 
 def _remove(client, account_id, row_id, **kwargs):

@@ -204,6 +204,7 @@ from functools import cached_property, partial
 from itertools import takewhile
 
 from app.enums import CardPaymentModeEnum
+from app.models.credit_card_params import CreditCardParams
 from app.models.transfer import Transfer
 from app.services.card_terms import due_dates_of
 from app.services.cash_ledger import CashLedgerWalk
@@ -289,6 +290,16 @@ class CardPayments:
     def _terms(self) -> _CardTerms:
         """The card's terms, read only if a mode asks."""
         return _CardTerms(self.card_id)
+
+    @property
+    def terms(self) -> "list[CreditCardParams]":
+        """The card's terms versions as stated, earliest first; none for a dormant card.
+
+        The fold's one read of them, shared by its payment's rule and its cash
+        back (:mod:`._card_rewards`), so a pass reads the card's series once
+        whichever asks first.
+        """
+        return self._terms.loaded
 
     @cached_property
     def _ordered_rows(self) -> "list[_WorkedOutRow]":

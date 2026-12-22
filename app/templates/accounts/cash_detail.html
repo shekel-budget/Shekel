@@ -200,10 +200,12 @@
 
    Beside it, the card's payment (task#2679): payoff rows or a payment
    scheduled with the card company, and the one door that switches them.  The
-   partial says why a dormant card offers payoff rows alone.
+   partial says why a dormant card offers payoff rows alone.  Below them, the
+   card's cash back (step#1038, task#5576), drawn only for a card with terms,
+   which is when the seam derives any.
 
-   The two sit side by side on a wide screen and stack full width on a phone
-   (ruling#4641), so the grid's columns are their measure: neither box
+   They sit two to a row on a wide screen and stack full width on a phone
+   (ruling#4641), so the grid's columns are their measure: no box
    takes ``acctd-params``, whose one job is the single Parameters card's
    26.25rem.  Each keeps its own height (``align-items-start``): the terms
    box grows with its versions and APRs, and the payment box need not stretch
@@ -218,6 +220,11 @@
   <div class="col-12 col-lg-6">
     {% include "accounts/_card_payment.html" %}
   </div>
+  {% if card_rewards is not none %}
+  <div class="col-12 col-lg-6">
+    {% include "accounts/_card_rewards.html" %}
+  </div>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock content %}

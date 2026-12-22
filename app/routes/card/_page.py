@@ -1,13 +1,14 @@
 """
 Shekel Budget App -- Card route package: what the card's page shows of it.
 
-The context of the two cards a revolving account shows below its balance band
-on the cash detail page (developer ruling **R-CC25**: the page that hosts
-every card form until CC-11's cockpit): the Card terms card with the APR
-(plan steps credit_card:CC-2 and CC-3) and the Payment card (task#2679).
-The cash detail route composes it (:func:`card_page_context`), and the
-partials render it: ``accounts/_card_terms.html`` and
-``accounts/_card_payment.html``.
+The context of the cards a revolving account shows below its balance band on
+the cash detail page (developer ruling **R-CC25**: the page that hosts every
+card form until CC-11's cockpit): the Card terms card with the APR (plan steps
+credit_card:CC-2 and CC-3), the Payment card (task#2679) and the Cash back
+card (step#1038, task#5576).  The cash detail route composes it
+(:func:`card_page_context`), and the partials render it:
+``accounts/_card_terms.html``, ``accounts/_card_payment.html`` and
+``accounts/_card_rewards.html``.
 
 **And the warnings above the band** (task#4119): each statement the plan
 pays below its minimum by its due date, and the nearest it pays in part, with
@@ -33,6 +34,7 @@ from app.services.balance_at import (
     StatementChoices,
     StatementShortfall,
     StatementToFallDue,
+    card_rewards,
     statement_choices,
     statements_to_fall_due,
 )
@@ -275,7 +277,7 @@ def _payment_on_page(account: Account) -> PaymentOnPage | None:
 def card_page_context(
     account: Account, ctx: BalanceContext, is_card: bool,
 ) -> dict:
-    """The card's two cards' context: the terms and the APR, and the payment.
+    """The card's cards' context: the terms and the APR, the payment, and the cash back.
 
     Three states under one key shape.  A non-card carries the keys empty
     (the partials are not included; the template's context has one shape).  A
@@ -285,9 +287,11 @@ def card_page_context(
     is dormant, and the doors are gated the same way (plan step
     credit_card:CC-3, developer ruling **R-CC28**); and the payment partial
     offers payoff rows alone, a scheduled payment's dates being the terms'.
-    A configured card carries the terms and APR in force on the pass's own
-    day (``ctx.as_of``), both dated series newest first (step#2331,
-    **ruling#2333**), and its payment.
+    It derives no cash back either, which the terms partial says, so the
+    Cash back card is not drawn.  A configured card carries the terms and APR
+    in force on the pass's own day (``ctx.as_of``), both dated series newest
+    first (step#2331, **ruling#2333**), its payment, and its cash back
+    through the seam (:func:`~app.services.balance_at.card_rewards`).
 
     A card with no terms is the opposite disposition to the interest-bearing
     account's params, and deliberately so (plan step credit_card:CC-2, design
@@ -304,20 +308,22 @@ def card_page_context(
 
     Returns:
         ``card_terms``, ``card_term_versions``, ``card_aprs``,
-        ``card_apr_today`` and ``card_payment``, and
-        :func:`statements_due_context`'s two keys: no warning for a non-card
-        or a dormant card, which has no statements.
+        ``card_apr_today``, ``card_payment`` and ``card_rewards`` (the seam's
+        :class:`~app.services.balance_at.CardRewards`, ``None`` for a non-card
+        or a dormant card), and :func:`statements_due_context`'s two keys: no
+        warning for a non-card or a dormant card, which has no statements.
     """
     if not is_card:
         return {"card_terms": None, "card_term_versions": [],
                 "card_aprs": [], "card_apr_today": None, "card_payment": None,
+                "card_rewards": None,
                 "card_statements_due": [], "card_plan_from": None}
     payment = _payment_on_page(account)
     versions = load_card_term_versions(account.id)
     if not versions:
         return {"card_terms": None, "card_term_versions": [],
                 "card_aprs": [], "card_apr_today": None,
-                "card_payment": payment,
+                "card_payment": payment, "card_rewards": None,
                 "card_statements_due": [], "card_plan_from": None}
     aprs = card_apr.load_card_aprs(account.id)
     return {
@@ -326,5 +332,6 @@ def card_page_context(
         "card_aprs": aprs,
         "card_apr_today": card_apr.apr_in_effect(aprs, ctx.as_of),
         "card_payment": payment,
+        "card_rewards": card_rewards(account, ctx),
         **statements_due_context(account, ctx),
     }

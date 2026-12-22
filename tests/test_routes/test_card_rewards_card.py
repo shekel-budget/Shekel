@@ -1,0 +1,155 @@
+"""
+Shekel Budget App -- the card page's Cash back card (step#1038, task#5576)
+
+The cash detail page of a card with terms draws its cash back through the
+seam (:func:`app.services.balance_at.card_rewards`): what it has earned and not
+yet redeemed today, and the next redemption the card makes by itself, or that
+it is redeemed by hand.  A card with no terms derives none, which its terms
+card says, and checking has no cash back, so neither draws the card.  Every
+figure is computed by hand where it is asserted, and the days are the page's
+own (``display_today``), so the case holds on any day it runs.
+"""
+
+import html
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.extensions import db
+from app.services.card_terms import set_terms
+from app.services.cash_ledger import account_opening_fact
+from app.services.opening_service import BooksOpening, apply_opening_restatement
+from app.utils.dates import display_today
+from tests._test_helpers import add_entry, add_txn, create_account_of_type
+
+_ZERO = Decimal("0.00")
+
+#: The card's opening tag, which the page draws once for a card with terms.
+_MARKER = 'id="card-rewards"'
+
+
+def _card(seed_user, *, threshold, opening):
+    """A Visa with terms from 60 days back at 1.50%, committed.
+
+    *threshold* is its automatic redemption (``None``: by hand), and *opening*
+    the cash back its books opened holding (``None``: not stated).
+    """
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Visa", anchor_balance=_ZERO,
+    )
+    db.session.flush()
+    set_terms(card.id, card.user_id, display_today() - timedelta(days=60), {
+        "statement_close_day": 5, "payment_due_day": 27,
+        "min_payment_percent": Decimal("0.0200"),
+        "min_payment_floor": Decimal("25.00"),
+        "cashback_rate": Decimal("0.0150"), "auto_redeem_threshold": threshold,
+        "credit_limit": None,
+    })
+    db.session.commit()
+    if opening is not None:
+        standing = account_opening_fact(card.id)
+        apply_opening_restatement(account=card, opening=BooksOpening(
+            standing.opened_on, standing.opening_equity, rewards=Decimal(opening),
+        ))
+    return card
+
+
+def _period(periods, day):
+    """The saved paycheck holding *day*: the last to start by it."""
+    return [period for period in periods if period.start_date <= day][-1]
+
+
+def _posted(seed_user, periods, card, amount, day):
+    """A purchase of *amount* on *card*, made and posted on *day*, committed."""
+    row = add_txn(
+        db.session, seed_user, _period(periods, day), "Groceries",
+        Decimal(amount), due_date=day, account=card,
+    )
+    add_entry(db.session, seed_user, row, Decimal(amount), day, settled_on=day)
+    db.session.commit()
+
+
+def _page(client, account):
+    """The cash detail page of *account*, entities decoded."""
+    response = client.get(f"/accounts/{account.id}/details")
+    assert response.status_code == 200
+    return html.unescape(response.data.decode())
+
+
+def _the_card(page):
+    """The Cash back card's markup, from its opening tag to the end of the page."""
+    assert page.count(_MARKER) == 1
+    return page.split(_MARKER, 1)[1]
+
+
+class TestTheCardDrawsTheSeamsFigures:
+    """Today's cash back, and the next redemption or how it is redeemed."""
+
+    def test_the_balance_and_the_next_automatic_redemption(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$3.00 at opening, $1,000 posted 3 days ago, $500 planned 5 days on.
+
+        Today: 3.00 + 1,000 x 1.5% = 3.00 + 15.00 = $18.00.  In 5 days $500
+        earns 7.50: $25.50, at or above $25.00, so the card redeems $25.00 the
+        day after, 6 days on.
+        """
+        today = display_today()
+        card = _card(seed_user, threshold=Decimal("25.00"), opening="3.00")
+        _posted(seed_user, seed_periods_today, card, "1000.00", today - timedelta(days=3))
+        add_txn(
+            db.session, seed_user, _period(seed_periods_today, today + timedelta(days=5)),
+            "Insurance", Decimal("500.00"),
+            due_date=today + timedelta(days=5), account=card,
+        )
+        db.session.commit()
+
+        drawn = _the_card(_page(auth_client, card))
+
+        assert 'id="card-rewards-balance">$18.00</dd>' in drawn
+        redeems_on = (today + timedelta(days=6)).strftime("%b %-d, %Y")
+        assert f"$25.00 on {redeems_on}" in drawn.split('id="card-rewards-next">', 1)[1]
+        assert "The card redeems $25.00 by itself" in drawn
+        assert 'id="card-rewards-opening"' not in drawn
+
+    def test_a_card_redeemed_by_hand_with_its_opening_unstated(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """No threshold and no opening figure: $15.00, by hand, and where to state it.
+
+        1,000 x 1.5% = $15.00, counted from $0.00 because the opening says
+        nothing; the note links to the books opening form on the account's edit
+        page.
+        """
+        today = display_today()
+        card = _card(seed_user, threshold=None, opening=None)
+        _posted(seed_user, seed_periods_today, card, "1000.00", today - timedelta(days=3))
+
+        drawn = _the_card(_page(auth_client, card))
+
+        assert 'id="card-rewards-balance">$15.00</dd>' in drawn
+        assert "None: you redeem by hand" in drawn
+        assert "The card's terms set no automatic redemption" in drawn
+        assert "is not stated, so this counts from $0.00." in drawn
+        assert f'href="/accounts/{card.id}/edit#books-opening"' in drawn
+
+
+class TestNoCardWithoutCashBack:
+    """A card with no terms and an account that is no card draw no Cash back card."""
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_dormant_card_draws_none(self, auth_client, seed_user):
+        """No terms: the terms card says nothing is derived, and no Cash back card is drawn."""
+        card = create_account_of_type(seed_user, db.session, "Credit Card", "Visa")
+        db.session.commit()
+
+        page = _page(auth_client, card)
+
+        assert "No terms recorded yet" in page
+        assert _MARKER not in page
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_checking_draws_none(self, auth_client, seed_user):
+        """Checking is no card."""
+        assert _MARKER not in _page(auth_client, seed_user["account"])

@@ -351,6 +351,7 @@ from ._cash_flow import (
 )
 from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
 from ._card_books import CardBooks, card_books, movements_on_top
+from ._card_rewards import AutomaticRedemption, CardRewards, card_rewards
 from ._item_cash import cash_moved_by_item, expenses_paid_from
 from ._plan_item_day import plan_item_day
 from ._context import BalanceContext
@@ -481,6 +482,7 @@ from ._secured_debt import (
 # returns, not the difference of two independently-computed balance maps
 # (finding N-52).
 __all__ = [
+    "AutomaticRedemption",
     "NextCardPayment",
     "StatementChoices",
     "StatementShortfall",
@@ -491,6 +493,7 @@ __all__ = [
     "BooksLine",
     "BooksSpan",
     "CardBooks",
+    "CardRewards",
     "CardRowMemo",
     "CashAnchorCorrection",
     "CashAnchorHistory",
@@ -525,6 +528,7 @@ __all__ = [
     "build_maps",
     "card_books",
     "card_books_open_on",
+    "card_rewards",
     "cash_anchor_history",
     "cash_balance_at",
     "cash_balance_map",

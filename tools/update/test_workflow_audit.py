@@ -5,13 +5,16 @@ ruling#5504): how it runs zizmor, what it reads of zizmor's answer, what it tell
 zizmor's online checks ask GitHub, which no test reaches: the command's runs here go to a stand-in
 zizmor in the checkout's venv (:class:`_Zizmor`), which keeps the arguments and environment it was
 run with and answers as its test says, with findings shaped as zizmor 1.32.0's JSON (its v1
-format).  That shape is graded against zizmor itself, the lock's, run offline on a check that
-points at a ``uses:`` as the online checks do (:func:`test_what_zizmor_writes_is_read`).  The plan
+format).  Two things are graded against zizmor itself, the lock's: that shape, by a run offline on
+a check that points at a ``uses:`` as the online checks do
+(:func:`test_what_zizmor_writes_is_read`), and that the token the command hands it turns the online
+checks on (:func:`test_the_locks_zizmor_runs_its_online_checks_with_the_token_handed`).  The plan
 is stood in for by what :func:`tools.update.host_teller.told` returns or raises
 (:mod:`tools.update.stand_in_plan`).  Every advisory here is invented."""
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -361,6 +364,52 @@ def test_what_zizmor_writes_is_read(tmp_path):
     assert [(item.check, item.mark, item.line.split(": ")[0]) for item in found] == [
         ("unpinned-uses", "actions/checkout@v7", f"{_WORKFLOW_PATH}:9"),
         ("unpinned-uses", "docker/build-push-action@v6", f"{_WORKFLOW_PATH}:13")]
+
+
+#: zizmor's checks that ask GitHub, as :mod:`tools.update.workflow_audit` names them.
+_ONLINE = {"impostor-commit", "known-vulnerable-actions", "ref-confusion", "ref-version-mismatch",
+           "stale-action-refs"}
+#: A workflow with no ``uses:``, on which no check has anything to ask GitHub.
+_ASKS_NOTHING = """name: build
+on: push
+permissions: {}
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-26.04
+    steps:
+      - run: make
+"""
+
+
+def _scheduled(root, before, capsys):
+    """Each check the lock's zizmor schedules when :func:`workflow_audit.audit` runs it at
+    ``root``, as its debug lines name them.  The script in the venv there hands zizmor what the
+    audit handed it, with ``-v`` added, once the shell has run ``before``."""
+    script = root / workflow_audit.ZIZMOR
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(f'#!/bin/sh\n{before}\nexec "{REPO / workflow_audit.ZIZMOR}" -v "$@"\n',
+                      encoding="utf-8")
+    script.chmod(0o755)
+    workflow_audit.audit(root, _TOKEN, str(root / "cache"))
+    return set(re.findall(r" scheduling (\S+) on ", capsys.readouterr().err))
+
+
+def test_the_locks_zizmor_runs_its_online_checks_with_the_token_handed(tmp_path, capsys):
+    """zizmor itself, the lock's, run by the audit's own call: it schedules the five online checks,
+    and the same call without the token's variable schedules every check but those five.  So a
+    zizmor that stops reading the variable, which would skip the five and exit 0, fails here on
+    the lock change that brings it, and so does one whose online checks are other than the five
+    (finding#5560).  Nothing here asks GitHub: the token is invented, and the workflow names no
+    ``uses:``."""
+    path = tmp_path / _WORKFLOW_PATH
+    path.parent.mkdir(parents=True)
+    path.write_text(_ASKS_NOTHING, encoding="utf-8")
+    handed = _scheduled(tmp_path, "", capsys)
+    without = _scheduled(tmp_path, "unset ZIZMOR_GITHUB_TOKEN", capsys)
+    assert without
+    assert handed == without | _ONLINE
+    assert not without & _ONLINE
 
 
 def test_the_module_answers_its_usage():

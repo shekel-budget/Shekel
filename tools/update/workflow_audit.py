@@ -12,12 +12,14 @@ that ask GitHub run here instead.  In zizmor 1.32.0 they are five, each about th
 runs it, online, over ``.github/`` at the commit the checkout holds, which the service's runner
 moves to ``dev``'s tip first (``forge/scheduled-checks/``).  It reads GitHub with a token systemd
 hands the unit, a fine-grained token of Josh's that reads public repositories alone
-(ruling#5504).  Handed no token, zizmor skips the five, saying so only on a debug line (measured
-2026-12-21), so a run that finds none fails rather than pass having asked nothing.  zizmor is
-handed an environment holding the token alone, and the folder systemd keeps the unit's cache in,
-so no variable of the run's turns it offline.  A wrong token ends it with an error
-(``401 Unauthorized``, measured), as any failure of its own does: ``--no-exit-codes`` leaves
-exit 0 to a run that audited, whatever it found.
+(ruling#5504).  Handed no token, zizmor warns that it runs offline, names the five it skips on
+debug lines alone, and exits 0 (measured 2026-12-21), so a run that finds none fails rather than
+pass having asked nothing.  A zizmor that stopped reading the token's variable would do the same,
+so this command's tests hold the lock's zizmor to scheduling the five with the token handed it, on
+every change to the lock (finding#5560).  zizmor is handed an environment holding the token alone,
+and the folder systemd keeps the unit's cache in, so no variable of the run's turns it offline.  A
+wrong token ends it with an error (``401 Unauthorized``, measured), as any failure of its own
+does: ``--no-exit-codes`` leaves exit 0 to a run that audited, whatever it found.
 
 **What it tells** (:func:`found`): every finding zizmor did not ignore.  The required check
 passes the same files offline with the same pin, so what is left is what the online checks

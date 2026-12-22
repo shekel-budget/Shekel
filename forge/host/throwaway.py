@@ -7,6 +7,7 @@ import json
 import os
 import select
 import shlex
+import shutil
 import subprocess
 import termios
 import threading
@@ -16,10 +17,13 @@ from pathlib import Path
 
 from build import Built, Sandbox
 from homelab_apply import Host
-from machine import PACMAN, PACMAN_CONF, SYSTEMCTL, Machine
+from machine import PACMAN, PACMAN_CONF, SYSTEMCTL, Commands, Machine
 
 # Builds a commit of the files it is given (``conftest.py``'s ``built``); its packages.
 Build = Callable[..., list[Built]]
+
+# The name of a throwaway machine's repository.
+_REPOSITORY = "throwaway"
 
 # How long Josh waits to be asked before he gives up, so a test that never asks ends.
 _PATIENCE = 30
@@ -131,27 +135,43 @@ else:
 
 
 def new_machine(folder: Path) -> Machine:
-    """A throwaway machine in ``folder``: a root folder, and a pacman database, configuration and
-    hooks folder of its own, a systemctl that changes nothing, a busctl that answers with the
-    units ``units`` gives it, and no account but its owner.
+    """A throwaway machine in ``folder``: a root folder, and a pacman database, configuration,
+    repository and hooks folder of its own, a systemctl that changes nothing, a busctl and an
+    fc-list that answer with the units and fonts ``units`` and ``fonts`` give them, and no account
+    but its owner.
 
     pacman runs under fakeroot, as the test's account, which owns each file it installs.  It
     takes an unsigned package as this host's configuration does, and runs no hook of this host's.
     """
     root, database, hooks = (folder / part for part in ("root", "pacman", "hooks"))
-    for made in (root, database, hooks):
+    for made in (root, database / "sync", hooks):
         made.mkdir(parents=True)
     configuration = folder / "pacman.conf"
-    configuration.write_text(f"[options]\nLocalFileSigLevel = Optional\nHookDir = {hooks}/\n",
+    configuration.write_text(f"[options]\nLocalFileSigLevel = Optional\nHookDir = {hooks}/\n"
+                             f"[{_REPOSITORY}]\nSigLevel = Never\nServer = file:///nonexistent\n",
                              encoding="utf-8")
+    # Its repository, which holds no package until a test puts one in it (``in_repository``).
+    subprocess.run(["/usr/bin/bsdtar", "-czf", str(database / "sync" / f"{_REPOSITORY}.db"),
+                    "--files-from", "/dev/null"], check=True)
     busctl = folder / "busctl"
     busctl.write_text(_BUSCTL.format(units=repr(str(folder / "units.json"))), encoding="utf-8")
     busctl.chmod(0o755)
-    return Machine(root, ("/usr/bin/fakeroot", PACMAN, "--config", str(configuration), "--root",
-                          str(root), "--dbpath", str(database)),
-                   (PACMAN_CONF, "--config", str(configuration)),
-                   _systemctl(folder, "systemctl", 0), (str(busctl),),
-                   (os.getuid(), os.getgid()), list)
+    return Machine(root, Commands(
+        ("/usr/bin/fakeroot", PACMAN, "--config", str(configuration), "--root", str(root),
+         "--dbpath", str(database)), (PACMAN_CONF, "--config", str(configuration)),
+        _systemctl(folder, "systemctl", 0), (str(busctl),), _fonts(folder)),
+        (os.getuid(), os.getgid()), list)
+
+
+def in_repository(machine: Machine, built: list[Built]) -> None:
+    """Put ``built`` in the throwaway ``machine``'s repository, as Arch's repositories hold its
+    packages."""
+    database = machine.root.parent / "repository" / f"{_REPOSITORY}.db.tar.gz"
+    database.parent.mkdir(exist_ok=True)
+    subprocess.run(["/usr/bin/repo-add", "--quiet", str(database),
+                    *(str(package.path) for package in built)], check=True, capture_output=True,
+                   env={"PATH": "/usr/bin", "LC_ALL": "C"})
+    shutil.copyfile(database, machine.root.parent / "pacman" / "sync" / f"{_REPOSITORY}.db")
 
 
 def units(machine: Machine, given: dict[str, dict[str, tuple[str, object]]]) -> None:
@@ -165,8 +185,24 @@ def units(machine: Machine, given: dict[str, dict[str, tuple[str, object]]]) -> 
 def failing(machine: Machine) -> Machine:
     """The throwaway ``machine``, but each command its systemctl is told, but ``is-active``,
     fails."""
-    return dataclasses.replace(machine, systemctl=_systemctl(machine.root.parent,
-                                                             "failing-systemctl", 1))
+    return dataclasses.replace(machine, commands=dataclasses.replace(
+        machine.commands, systemctl=_systemctl(machine.root.parent, "failing-systemctl", 1)))
+
+
+def fonts(machine: Machine, paths: list[str]) -> None:
+    """Have the throwaway ``machine``'s fc-list list the font files at ``paths``, the machine's."""
+    (machine.root.parent / "fonts").write_text("".join(f"{path}\n" for path in paths),
+                                               encoding="utf-8")
+
+
+def _fonts(folder: Path) -> tuple[str, ...]:
+    """The command line of the throwaway machine in ``folder``'s fc-list, which lists the files
+    ``fonts`` gives it, and none before."""
+    script = folder / "fc-list"
+    listed = shlex.quote(str(folder / "fonts"))
+    script.write_text(f"#!/bin/sh\n[ ! -e {listed} ] || cat {listed}\n", encoding="utf-8")
+    script.chmod(0o755)
+    return (str(script),)
 
 
 def told(machine: Machine) -> list[str]:

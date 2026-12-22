@@ -199,12 +199,14 @@ def _unpackaged(machine: Machine, walks: list[Walk]) -> dict[str, list[str]]:
     Raises Refusal when pacman cannot say.
     """
     paths = sorted({path for walked in walks for path in _packaged(walked)})
-    names = {str(on(machine.root, path)): path for path in paths}
-    held = {names[where]: package for where, package in machine.holding(list(names)).items()}
-    wrong = {path: [f"no package holds {path}"] for path in paths if path not in held}
-    for where, how in machine.altered(sorted(set(held.values()))).items():
-        if (path := names.get(where)) is not None:
-            wrong[path] = [f"{path} is changed from its package {held[path]}: {', '.join(how)}"]
+    packaged = machine.packaged(paths)
+    wrong = {}
+    for path in paths:
+        if path not in packaged:
+            wrong[path] = [f"no package holds {path}"]
+        elif changed := packaged[path][1]:
+            wrong[path] = [f"{path} is changed from its package {packaged[path][0]}: "
+                           f"{', '.join(changed)}"]
     return wrong
 
 

@@ -12,9 +12,17 @@
 - **sudo's path:** each entry of ``/usr/local/bin`` and ``/usr/local/sbin``, which come first on
   it.
 - **pacman's hooks:** each hook file, and every absolute path its ``Exec`` names.
-- **The login screen:** sddm's settings, and each entry of the theme they choose.
+- **The login screen:** sddm's settings, each entry of the theme they choose, and the files of the
+  fonts fontconfig lists, which it draws with (ruling#5527).
 - **Scripts:** every absolute path a script among the programs names, and the same of each
   script among those, in turn.
+
+What Arch installs is trusted (ruling#5526): a file a package of one of pacman's repositories
+holds, which ``pacman -Qkk`` finds unchanged, is itself listed, but what it names is not
+followed.  So a unit whose file and drop-ins are all Arch's, a hook file of Arch's and a script of
+Arch's are listed, and their commands, settings and the paths they name are not.  Everything the
+homelab adds is followed: a file no package holds, a package of its own, which no repository
+holds, and an Arch unit it changes with a drop-in.
 
 A path a command line or a script names that is an executable file or a script is a program:
 root runs it.  A socket's, mount's or swap's command is read without its ``+`` or ``!``, which
@@ -64,37 +72,78 @@ class Input:
 def inputs(machine: Machine) -> list[Input]:
     """Everything root acts on, on ``machine``.
 
-    Raises Refusal when systemd or pacman cannot say what it is.
+    Raises Refusal when systemd, pacman or fontconfig cannot say what it is.
     """
-    found = [*_units(machine), *_local(machine), *_hooks(machine), *_login_screen(machine)]
-    return found + _scripts(machine, found)
+    arch = _Arch(machine)
+    found = [*_units(machine, arch), *_local(machine), *_hooks(machine, arch),
+             *_login_screen(machine)]
+    return found + _scripts(machine, arch, found)
 
 
-def _units(machine: Machine) -> list[Input]:
-    """What systemd's units have root act on."""
+class _Arch:
+    """Which files on a machine are Arch's: a package of one of pacman's repositories holds each,
+    unchanged."""
+
+    def __init__(self, machine: Machine) -> None:
+        """Read which of ``machine``'s installed packages its repositories hold."""
+        self.machine = machine
+        self.native = machine.native()
+
+    def of(self, paths: list[str]) -> set[str]:
+        """Those of ``paths`` that name, their links followed, a file that is Arch's.
+
+        Raises Refusal when pacman cannot say.
+        """
+        ends = {path: walk(self.machine.root, path).end for path in paths}
+        files = {path: end.path for path, end in ends.items()
+                 if end is not None and stat.S_ISREG(end.found.st_mode)}
+        packaged = self.machine.packaged(sorted(set(files.values())))
+        return {path for path, file in files.items() if file in packaged
+                and packaged[file][0] in self.native and not packaged[file][1]}
+
+
+def _units(machine: Machine, arch: _Arch) -> list[Input]:
+    """What systemd's units have root act on: what a unit that is all Arch's runs is not
+    followed."""
     found = []
+    followed: list[tuple[list[str], list[Input]]] = []
     for row in machine.call("/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
                             "ListUnits")[0]:
-        name, path = row[0], row[6]
-        # Every property of each of the unit's interfaces: its type and its value.
-        properties = machine.call(path, "org.freedesktop.DBus.Properties", "GetAll", "s", "")[0]
-        values = {key: value["data"] for key, value in properties.items()}
-        types = {key: value["type"] for key, value in properties.items()}
-        found += [Input(f"{name}'s unit file", file, False)
-                  for file in [values.get("FragmentPath", ""), *values.get("DropInPaths", []),
-                               values.get("SourcePath", "")] if file]
-        as_root = values.get("User", "") in ("", "root", "0") and not values.get("DynamicUser")
-        for key, kind in types.items():
-            if kind == _MARKED or (kind == _UNMARKED and f"{key}Ex" not in types):
-                for command in values[key]:
-                    marks = set(command[2]) if kind == _MARKED else set()
-                    if as_root or marks & _AS_ROOT:
-                        source = f"{name} {key.removesuffix('Ex')}"
-                        found += _named(machine, source, " ".join([command[0], *command[1]]))
-        # Only a unit that runs a process has these settings: a service, socket, mount or swap.
-        if as_root and "EnvironmentFiles" in values:
-            found += [Input(f"{name} {key}", path, False) for key, path in _settings(values)]
+        defining, files, runs = _unit(machine, row[0], row[6])
+        found += files
+        if runs:
+            followed.append((defining, runs))
+    trusted = arch.of(sorted({file for defining, _ in followed for file in defining}))
+    for defining, runs in followed:
+        # A unit with no file of its own, made at run time, is no package's.
+        if not defining or not set(defining) <= trusted:
+            found += runs
     return found
+
+
+def _unit(machine: Machine, name: str, path: str) -> tuple[list[str], list[Input], list[Input]]:
+    """The unit ``name``, at ``path`` on systemd's bus: the files that define it (its own file and
+    drop-ins), what root reads of its files, and what it has root run, read or write."""
+    # Every property of each of the unit's interfaces: its type and its value.
+    properties = machine.call(path, "org.freedesktop.DBus.Properties", "GetAll", "s", "")[0]
+    values = {key: value["data"] for key, value in properties.items()}
+    types = {key: value["type"] for key, value in properties.items()}
+    defining = [file for file in [values.get("FragmentPath", ""), *values.get("DropInPaths", [])]
+                if file]
+    files = [Input(f"{name}'s unit file", file, False)
+             for file in [*defining, values.get("SourcePath", "")] if file]
+    as_root = values.get("User", "") in ("", "root", "0") and not values.get("DynamicUser")
+    runs = []
+    for key, kind in types.items():
+        if kind == _MARKED or (kind == _UNMARKED and f"{key}Ex" not in types):
+            for command in values[key]:
+                if as_root or (kind == _MARKED and set(command[2]) & _AS_ROOT):
+                    runs += _named(machine, f"{name} {key.removesuffix('Ex')}",
+                                   " ".join([command[0], *command[1]]))
+    # Only a unit that runs a process has these settings: a service, socket, mount or swap.
+    if as_root and "EnvironmentFiles" in values:
+        runs += [Input(f"{name} {key}", setting, False) for key, setting in _settings(values)]
+    return defining, files, runs
 
 
 def _settings(values: dict[str, object]) -> list[tuple[str, str]]:
@@ -121,22 +170,21 @@ def _local(machine: Machine) -> list[Input]:
     return found
 
 
-def _hooks(machine: Machine) -> list[Input]:
-    """Each of pacman's hook files, and what its ``Exec`` names."""
-    found = []
+def _hooks(machine: Machine, arch: _Arch) -> list[Input]:
+    """Each of pacman's hook files, and what the ``Exec`` of each that is not Arch's names."""
+    files = []
     for folder in machine.hook_folders():
         where = on(machine.root, folder)
-        if not where.is_dir():
-            continue
-        for name in sorted(os.listdir(where)):
-            if not name.endswith(".hook"):
-                continue
-            path = f"{folder}/{name}"
-            found.append(Input("pacman's hooks", path, False))
-            end = walk(machine.root, path).end
-            if end is not None and stat.S_ISREG(end.found.st_mode):
-                found += _named(machine, f"pacman hook {path}",
-                                _exec(on(machine.root, end.path).read_text("utf-8", "replace")))
+        if where.is_dir():
+            files += [f"{folder}/{name}" for name in sorted(os.listdir(where))
+                      if name.endswith(".hook")]
+    found = [Input("pacman's hooks", path, False) for path in files]
+    trusted = arch.of(files)
+    for path in files:
+        end = walk(machine.root, path).end
+        if path not in trusted and end is not None and stat.S_ISREG(end.found.st_mode):
+            found += _named(machine, f"pacman hook {path}",
+                            _exec(on(machine.root, end.path).read_text("utf-8", "replace")))
     return found
 
 
@@ -154,7 +202,7 @@ def _exec(hook: str) -> str:
 
 
 def _login_screen(machine: Machine) -> list[Input]:
-    """sddm's settings files, and each entry of the theme they choose."""
+    """sddm's settings files, the fonts' files, and each entry of the theme the settings choose."""
     files = []
     for folder in _SDDM:
         where = on(machine.root, folder)
@@ -172,6 +220,7 @@ def _login_screen(machine: Machine) -> list[Input]:
         except configparser.Error as error:
             raise Refusal(f"sddm's settings {path} cannot be read: {error}") from error
     found = [Input("the login screen's settings", path, False) for path in files]
+    found += [Input("the login screen's fonts", path, False) for path in machine.font_files()]
     current = settings.get("Theme", "Current", fallback="")
     if not current:
         return found
@@ -192,21 +241,24 @@ def _unreadable(error: OSError) -> None:
     raise Refusal(f"{error.filename} cannot be listed: {error.strerror}") from error
 
 
-def _scripts(machine: Machine, found: list[Input]) -> list[Input]:
-    """What each script among the programs ``found`` names, and each script among those names,
-    in turn."""
+def _scripts(machine: Machine, arch: _Arch, found: list[Input]) -> list[Input]:
+    """What each script among the programs ``found`` that is not Arch's names, and each such
+    script among those names, in turn."""
     named: list[Input] = []
     pending = [entry.path for entry in found if entry.program]
     read = set()
     while pending:
-        end = walk(machine.root, pending.pop(0)).end
-        if end is None or end.path in read or not _is_script(machine, end.path):
-            continue
-        read.add(end.path)
-        text = on(machine.root, end.path).read_text("utf-8", "replace")
-        more = _named(machine, f"script {end.path}", text)
-        named += more
-        pending += [entry.path for entry in more if entry.program]
+        ends = [end.path for end in (walk(machine.root, path).end for path in pending)
+                if end is not None and end.path not in read and _is_script(machine, end.path)]
+        read.update(ends)
+        trusted = arch.of(ends)
+        pending = []
+        for script in dict.fromkeys(ends):
+            if script not in trusted:
+                more = _named(machine, f"script {script}",
+                              on(machine.root, script).read_text("utf-8", "replace"))
+                named += more
+                pending += [entry.path for entry in more if entry.program]
     return named
 
 

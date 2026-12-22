@@ -1,6 +1,7 @@
 """The machine an apply installs onto: what homelab-apply and root-inputs-check read of it (its
-files, the packages pacman holds, their files and whether one changed, what a transaction would
-add, pacman's hook folders, systemd's units and their state, and its accounts), and what
+files, the packages pacman holds, which its repositories hold, their files and whether one
+changed, what a transaction would add, pacman's hook folders, systemd's units and their state,
+its fonts and its accounts), and what
 homelab-apply does to it (the install, and the restart of its units).
 
 ``THIS`` is this host.  A test's machine is a throwaway folder with a pacman database of its own,
@@ -23,6 +24,7 @@ PACMAN = "/usr/bin/pacman"
 PACMAN_CONF = "/usr/bin/pacman-conf"
 SYSTEMCTL = "/usr/bin/systemctl"
 BUSCTL = "/usr/bin/busctl"
+FC_LIST = "/usr/bin/fc-list"
 
 # pacman's own hook folder, which it reads before those its configuration names (pacman.conf(5)).
 SYSTEM_HOOKS = "/usr/share/libalpm/hooks"
@@ -32,20 +34,28 @@ _ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C"}
 
 
 @dataclass(frozen=True)
-class Machine:
-    """The machine an apply installs onto.
+class Commands:
+    """The command lines that run, on a machine, pacman, pacman-conf, systemctl, busctl, and
+    fc-list, which lists its fonts' files."""
 
-    ``root`` is the folder its files are under; ``pacman``, ``pacman_conf``, ``systemctl`` and
-    ``busctl`` the commands that run each on it; ``owner`` the uid and gid of each file pacman
-    installs on it, root's on this host; and ``others`` its accounts but the owner, as which
-    root-inputs-check tries a write.
-    """
-
-    root: Path
     pacman: tuple[str, ...]
     pacman_conf: tuple[str, ...]
     systemctl: tuple[str, ...]
     busctl: tuple[str, ...]
+    fonts: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Machine:
+    """The machine an apply installs onto.
+
+    ``root`` is the folder its files are under; ``commands`` those that read and change it;
+    ``owner`` the uid and gid of each file pacman installs on it, root's on this host; and
+    ``others`` its accounts but the owner, as which root-inputs-check tries a write.
+    """
+
+    root: Path
+    commands: Commands
     owner: tuple[int, int]
     others: Callable[[], list[pwd.struct_passwd]]
 
@@ -59,6 +69,19 @@ class Machine:
         if ran.returncode == 1 and not ran.stdout and not ran.stderr:
             return set()
         return set(self._output(ran, "say the installed packages").splitlines())
+
+    def native(self) -> set[str]:
+        """The names of the installed packages one of pacman's repositories holds: Arch's, on
+        this host, not the homelab's own.
+
+        Raises Refusal when pacman cannot say, as when it has no repository.
+        """
+        ran = self._run("-Qnq")
+        # Measured on pacman 7.1: with no installed package in a repository, -Qnq exits 1 and
+        # prints nothing.
+        if ran.returncode == 1 and not ran.stdout and not ran.stderr:
+            return set()
+        return set(self._output(ran, "say which packages its repositories hold").splitlines())
 
     def files(self, name: str) -> set[str]:
         """The files and links the installed package ``name`` holds, each a path below ``root``.
@@ -95,7 +118,20 @@ class Machine:
                 added.append((fields[0], fields[1], fields[2]))
         return added
 
-    def holding(self, paths: list[str]) -> dict[str, str]:
+    def packaged(self, paths: list[str]) -> dict[str, tuple[str, list[str]]]:
+        """Each of ``paths`` that an installed package holds, to its name and each way
+        ``pacman -Qkk`` finds the file changed from it: none when it is unchanged.
+
+        Each path is the machine's, with no link in its folders.  Raises Refusal when pacman
+        cannot say.
+        """
+        names = {str(self.root / path.lstrip("/")): path for path in paths}
+        held = {names[where]: package for where, package in self._holding(list(names)).items()}
+        changed = self._altered(sorted(set(held.values())))
+        return {path: (package, changed.get(str(self.root / path.lstrip("/")), []))
+                for path, package in held.items()}
+
+    def _holding(self, paths: list[str]) -> dict[str, str]:
         """Each of ``paths``, below ``root``, that a package pacman holds has, to its name.
 
         Each is given as pacman names it: absolute, its folders' links resolved.  Raises Refusal
@@ -120,7 +156,7 @@ class Machine:
                           f"{ran.stderr.strip()}")
         return held
 
-    def altered(self, names: list[str]) -> dict[str, list[str]]:
+    def _altered(self, names: list[str]) -> dict[str, list[str]]:
         """Each file, below ``root``, of the installed packages ``names`` that ``pacman -Qkk``
         finds changed, to how: ``SHA256 checksum mismatch``.
 
@@ -149,11 +185,25 @@ class Machine:
 
         Raises Refusal when pacman-conf cannot say.
         """
-        ran = subprocess.run([*self.pacman_conf, "HookDir"], check=False, capture_output=True,
-                             text=True, encoding="utf-8", errors="surrogateescape",
-                             env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+        ran = subprocess.run([*self.commands.pacman_conf, "HookDir"], check=False,
+                             capture_output=True, text=True, encoding="utf-8",
+                             errors="surrogateescape", env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
         configured = self._output(ran, "say its hook folders").splitlines()
         return [SYSTEM_HOOKS, *(folder.rstrip("/") for folder in configured)]
+
+    def font_files(self) -> list[str]:
+        """The files of the fonts the machine's programs, the login screen among them, may draw
+        with, as fontconfig lists them, each once.
+
+        Raises Refusal when it cannot list them.
+        """
+        ran = subprocess.run([*self.commands.fonts, "--format", "%{file}\n"], check=False,
+                             capture_output=True, text=True, encoding="utf-8",
+                             errors="surrogateescape", env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+        if ran.returncode != 0:
+            raise Refusal(f"fc-list cannot list the fonts, exit {ran.returncode}: "
+                          f"{ran.stderr.strip()}")
+        return list(dict.fromkeys(ran.stdout.splitlines()))
 
     def call(self, path: str, interface: str, method: str, *arguments: str) -> Any:
         """What systemd answers to ``method`` of ``interface``, on its object ``path``, called
@@ -161,8 +211,9 @@ class Machine:
 
         Raises Refusal, quoting busctl, when the call fails.
         """
-        ran = subprocess.run([*self.busctl, "--json=short", "call", "org.freedesktop.systemd1",
-                              path, interface, method, *arguments], check=False,
+        ran = subprocess.run([*self.commands.busctl, "--json=short", "call",
+                              "org.freedesktop.systemd1", path, interface, method, *arguments],
+                             check=False,
                              capture_output=True, text=True, encoding="utf-8",
                              errors="surrogateescape", env=_ENVIRONMENT,
                              stdin=subprocess.DEVNULL)
@@ -217,18 +268,18 @@ class Machine:
 
     def _systemctl(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         """systemctl ``arguments`` on the machine, whatever its exit."""
-        return subprocess.run([*self.systemctl, *arguments], check=False, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", env=_ENVIRONMENT,
-                              stdin=subprocess.DEVNULL)
+        return subprocess.run([*self.commands.systemctl, *arguments], check=False,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
 
     def _run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         """pacman ``arguments`` on the machine, whatever its exit.
 
         A path is text as Python names files, so it compares with a package's entries.
         """
-        return subprocess.run([*self.pacman, *arguments], check=False, capture_output=True,
-                              text=True, encoding="utf-8", errors="surrogateescape",
-                              env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+        return subprocess.run([*self.commands.pacman, *arguments], check=False,
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="surrogateescape", env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
 
     @staticmethod
     def _output(ran: subprocess.CompletedProcess[str], doing: str) -> str:
@@ -261,4 +312,5 @@ def _but_root() -> list[pwd.struct_passwd]:
     return [account for account in pwd.getpwall() if account.pw_uid != 0]
 
 
-THIS = Machine(Path("/"), (PACMAN,), (PACMAN_CONF,), (SYSTEMCTL,), (BUSCTL,), (0, 0), _but_root)
+THIS = Machine(Path("/"), Commands((PACMAN,), (PACMAN_CONF,), (SYSTEMCTL,), (BUSCTL,), (FC_LIST,)),
+               (0, 0), _but_root)

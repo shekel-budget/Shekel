@@ -6,10 +6,11 @@ read, and :func:`~app.services.paycheck_calculator._breakdown.pay_totals_from_ta
 the Taxes tab's year.  These cases give it lines of every kind by hand and
 check each figure against arithmetic written out beside it.  Since task#5450
 each wage and the deposit read their own column of the kind table, which
-:class:`TestEachFigureReadsItsColumn` changes one entry at a time.
+:class:`TestEachFigureReadsItsColumn` changes one entry at a time, and since
+task#5500 the taxed gross and the pre-tax deductions are the income-tax
+column's two sides (:class:`TestTheIncomeTaxWageHasOneSpelling`).
 """
 
-from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -18,11 +19,13 @@ from app import ref_cache
 from app.enums import PaycheckLineKindEnum
 from app.services import paycheck_line_kinds
 from app.services.paycheck_calculator import (
+    DeductionBreakdown,
     Earnings,
     PricedLine,
     pay_totals,
     pay_totals_from_taxed_gross,
 )
+from tests._kind_table import change_kind_entry
 
 
 def _line(kind: PaycheckLineKindEnum, amount: str) -> PricedLine:
@@ -217,9 +220,10 @@ class TestEachFigureReadsItsColumn:
     kind out of that column left every paycheck charged both taxes on it
     (task#5280's kit, trial ``t1``).  Each case changes one entry of the
     table (``EFFECTS``) and sees that column's figure move by the change
-    times the kind's line, and the other two not move.  The kind sets the
-    gross and the taxed gross read were read off the table when it loaded,
-    so a changed entry moves only the figures that read the column.
+    times the kind's line, and the other two not move.  The set of kinds the
+    gross reads was read off the table when it loaded, so a changed entry
+    does not move the gross; the taxed gross and the pre-tax deductions read
+    the income-tax column (:class:`TestTheIncomeTaxWageHasOneSpelling`).
     """
 
     def test_the_trials_change_takes_the_amount_out_of_the_fica_wages_alone(  # pylint: disable=unused-argument
@@ -239,10 +243,7 @@ class TestEachFigureReadsItsColumn:
                            = 2,202.50, unchanged
         """
         kind = PaycheckLineKindEnum.IMPUTED_INCOME
-        monkeypatch.setitem(
-            paycheck_line_kinds.EFFECTS, kind,
-            replace(paycheck_line_kinds.EFFECTS[kind], fica_wages=0),
-        )
+        change_kind_entry(monkeypatch, kind, fica_wages=0)
         totals = pay_totals(Decimal("3000.00"), _every_kind())
         assert _figures(totals) == {
             "fica_wages": Decimal("2895.00"),
@@ -276,14 +277,67 @@ class TestEachFigureReadsItsColumn:
         before = _figures(pay_totals(Decimal("3000.00"), lines))
         old = getattr(paycheck_line_kinds.EFFECTS[kind], column)
         new = 0 if old != 0 else (-1 if kind in paycheck_line_kinds.DEDUCTION_KINDS else 1)
-        monkeypatch.setitem(
-            paycheck_line_kinds.EFFECTS, kind,
-            replace(paycheck_line_kinds.EFFECTS[kind], **{column: new}),
-        )
+        change_kind_entry(monkeypatch, kind, **{column: new})
         after = _figures(pay_totals(Decimal("3000.00"), lines))
         assert after == {
             **before, column: before[column] + (new - old) * amount,
         }
+
+
+#: The lines of :func:`_every_kind` on base pay 3,000.00, with one kind's
+#: income-tax entry changed as :meth:`TestEachFigureReadsItsColumn
+#: .test_one_entry_moves_its_own_figure_by_the_kinds_line` changes it, and the
+#: taxed gross, pre-tax deductions and income-tax wage that make; as the table
+#: ships they are 3,050.00, 330.00 and 2,720.00.
+_INCOME_TAX_WAGE_WITH_ONE_ENTRY_CHANGED = {
+    # 1 -> 0: the 45.00 leaves the taxed gross.  3,050.00 - 45.00 = 3,005.00
+    PaycheckLineKindEnum.TAXABLE_EARNING: ("3005.00", "330.00", "2675.00"),
+    # 1 -> 0: the 5.00 leaves it.  3,050.00 - 5.00 = 3,045.00
+    PaycheckLineKindEnum.IMPUTED_INCOME: ("3045.00", "330.00", "2715.00"),
+    # -1 -> 0: the 150.00 leaves the pre-tax deductions.  330.00 - 150.00 = 180.00
+    PaycheckLineKindEnum.PRE_FICA_DEDUCTION: ("3050.00", "180.00", "2870.00"),
+    # -1 -> 0: the 180.00 leaves them.  330.00 - 180.00 = 150.00
+    PaycheckLineKindEnum.PRE_TAX_DEDUCTION: ("3050.00", "150.00", "2900.00"),
+    # 0 -> -1: the 25.00 joins them.  330.00 + 25.00 = 355.00
+    PaycheckLineKindEnum.POST_TAX_DEDUCTION: ("3050.00", "355.00", "2695.00"),
+    # 0 -> 1: the 12.50 joins the taxed gross.  3,050.00 + 12.50 = 3,062.50
+    PaycheckLineKindEnum.AFTER_TAX_EARNING: ("3062.50", "330.00", "2732.50"),
+}
+
+
+class TestTheIncomeTaxWageHasOneSpelling:
+    """The taxed gross and the pre-tax deductions are the income-tax column's sides (task#5500).
+
+    Federal withholding and the liability read the two, state withholding
+    and W-2 box 1 the wage, so the wage must be the one less the other under
+    any table.  Until task#5500 the two summed sets of kinds taken off the
+    table when it loaded, while the wage read the column itself: a changed
+    entry moved the wage and neither of them.
+    """
+
+    @pytest.mark.parametrize("kind", tuple(PaycheckLineKindEnum))
+    def test_one_entry_moves_the_taxed_gross_the_pre_tax_deductions_and_the_wage(  # pylint: disable=unused-argument
+        self, app, monkeypatch, kind,
+    ):
+        """Every kind's income-tax entry changed: :data:`_INCOME_TAX_WAGE_WITH_ONE_ENTRY_CHANGED`.
+
+        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
+        cache the kind ids are read from.
+
+        The wage is the taxed gross less the pre-tax deductions in every row
+        (none reaches its floor), and the deductions' own pre-tax total, the
+        cockpit's figure, is the same pre-tax deductions.
+        """
+        old = paycheck_line_kinds.EFFECTS[kind].income_tax_wage
+        new = 0 if old != 0 else (-1 if kind in paycheck_line_kinds.DEDUCTION_KINDS else 1)
+        change_kind_entry(monkeypatch, kind, income_tax_wage=new)
+        lines = _every_kind()
+        totals = pay_totals(Decimal("3000.00"), lines)
+        taxed_gross, pre_tax, wage = _INCOME_TAX_WAGE_WITH_ONE_ENTRY_CHANGED[kind]
+        assert (totals.taxed_gross, totals.pre_tax, totals.taxable_wages) == (
+            Decimal(taxed_gross), Decimal(pre_tax), Decimal(wage),
+        )
+        assert DeductionBreakdown(lines).total_pre_tax == Decimal(pre_tax)
 
 
 class TestTheTaxesTabsYear:
@@ -324,10 +378,7 @@ class TestTheTaxesTabsYear:
         The income-tax column puts back both: 2,720.00.
         """
         kind = PaycheckLineKindEnum.IMPUTED_INCOME
-        monkeypatch.setitem(
-            paycheck_line_kinds.EFFECTS, kind,
-            replace(paycheck_line_kinds.EFFECTS[kind], fica_wages=0),
-        )
+        change_kind_entry(monkeypatch, kind, fica_wages=0)
         totals = pay_totals_from_taxed_gross(Decimal("3050.00"), _every_kind())
         assert totals.fica_wages == Decimal("2895.00")
         assert totals.taxable_wages == Decimal("2720.00")

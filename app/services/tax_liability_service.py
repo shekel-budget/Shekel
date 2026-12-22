@@ -179,7 +179,12 @@ def compute_annual_liability(
             .WithholdingComponents.wages`, step#2638).  Passed in -- T-P1
             does not project.
         annual_pretax: The year's total pre-tax deductions (retirement,
-            Section 125, health premiums).  Passed in.
+            Section 125, health premiums): the year's
+            :attr:`~app.services.paycheck_calculator.PayTotals.pre_tax`,
+            what the kind table's income-tax column takes, so
+            *annual_wage_income* less it is the year's income-tax wage, W-2
+            box 1, and the liability reads the wage each paycheck's
+            withholding does (task#5500).  Passed in.
 
     Returns:
         :class:`AnnualLiability` -- both computed liabilities, the

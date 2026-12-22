@@ -116,16 +116,14 @@ class TestWhatEachKindDoes:
     def test_the_sets_are_the_kinds_the_table_gives_them(self):
         """Every named set, each in waterfall order, as the six kinds make them.
 
-        The gross is the money paid, so the taxed-not-paid kind is in the
-        taxed gross and not the gross (ruling#5262); it moves both taxed
+        The gross is the money paid, so the taxed-not-paid kind is not among
+        its kinds (ruling#5262); the taxed gross is no set since task#5500,
+        but what the income-tax column adds.  The kind moves both taxed
         wages, so it is in the Social Security and Medicare kinds and the
         taxed kinds the stub picker compares; it is no deduction.
         """
         kinds = PaycheckLineKindEnum
         assert paycheck_line_kinds.GROSS_KINDS == (kinds.TAXABLE_EARNING,)
-        assert paycheck_line_kinds.TAXED_GROSS_KINDS == (
-            kinds.TAXABLE_EARNING, kinds.IMPUTED_INCOME,
-        )
         assert paycheck_line_kinds.PRE_FICA_KINDS == (kinds.PRE_FICA_DEDUCTION,)
         assert paycheck_line_kinds.POST_TAX_KINDS == (kinds.POST_TAX_DEDUCTION,)
         assert paycheck_line_kinds.AFTER_TAX_KINDS == (kinds.AFTER_TAX_EARNING,)

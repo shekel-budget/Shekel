@@ -24,14 +24,13 @@ paychecks summed by their gross, every case would read ``120.00`` (or the
 modeled part of it) less.
 """
 
-from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 from app.enums import PaycheckLineKindEnum
 from app.models.ytd_tax_checkpoint import YtdTaxCheckpoint
-from app.services import paycheck_line_kinds
 from app.services.tax_report_service import compute_tax_report
+from tests._kind_table import change_kind_entry
 from tests._test_helpers import make_flat_paycheck_line, make_line_cadence_rule
 
 from ._helpers import ZERO, _committed_profile, _make_full_year_periods
@@ -75,11 +74,7 @@ def _checkpoint(db, profile):
 
 def _out_of_the_fica_wages(monkeypatch):
     """Set the kind table's Social Security and Medicare entry for the kind to 0, for one case."""
-    kind = PaycheckLineKindEnum.IMPUTED_INCOME
-    monkeypatch.setitem(
-        paycheck_line_kinds.EFFECTS, kind,
-        replace(paycheck_line_kinds.EFFECTS[kind], fica_wages=0),
-    )
+    change_kind_entry(monkeypatch, PaycheckLineKindEnum.IMPUTED_INCOME, fica_wages=0)
 
 
 class TestAFullyModeledYear:
@@ -249,3 +244,94 @@ class TestTheWageBoxesReadTheKindTable:
         assert (wages.box3_ss_wages, wages.box5_medicare_wages) == (
             Decimal("130000.00"), Decimal("130000.00"),
         )
+
+
+def _income_tax_figures(report) -> dict[str, Decimal]:
+    """The Taxes tab's figures the income-tax wage makes, and boxes 3 and 5, which it does not."""
+    wages = report.w2_preview.wages
+    withheld = report.w2_preview.withheld
+    return {
+        "wages": report.withholding.total.wages,
+        "box 1": wages.box1_wages,
+        "box 16": wages.box16_state_wages,
+        "box 2": withheld.box2_federal,
+        "box 17": withheld.box17_state_withheld,
+        "federal taxable": report.liability.federal.taxable,
+        "federal liability": report.liability.federal.liability,
+        "state liability": report.liability.state.liability,
+        "box 3": wages.box3_ss_wages,
+        "box 5": wages.box5_medicare_wages,
+    }
+
+
+class TestTheIncomeTaxWageHasOneSpelling:
+    """Federal, state, box 1 and the liability read one income-tax wage (task#5500).
+
+    The income-tax column of the kind table makes the taxed gross and the
+    pre-tax deductions, and the income-tax wage is their difference, so a
+    change to that column moves every figure that reads them together.
+    Until task#5500 the taxed gross summed the kinds of that column taken
+    off the table when it loaded, so the year's wages, federal withholding
+    and the liability kept an amount box 1 and state withholding left out.
+    """
+
+    def test_the_kinds_income_tax_entry_moves_every_figure_that_reads_it(
+        self, db, seed_user, monkeypatch,
+    ):
+        """The kind's income-tax entry 1 -> 0: each income-tax figure loses the 120.00.
+
+        Fully modeled, 5,000.00 a paycheck, 24 of the 26 carrying 5.00.  As
+        the table ships, the figures are :class:`TestAFullyModeledYear`'s,
+        with the two withholding boxes worked out a paycheck at a time
+        (2026, single, a blank W-4 and no NC-4)::
+
+            federal a paycheck   5,005.00 x 26 = 130,130.00 - 16,100.00 = 114,030.00
+                                 1,240.00 + 4,560.00 + 12,166.00
+                                 + 8,330.00 x 24% = 19,965.20 / 26 = 767.8923 -> 767.89
+                                 5,000.00: 113,900.00, + 8,200.00 x 24%
+                                 = 19,934.00 / 26 = 766.6923 -> 766.69
+            box 2                24 x 767.89 + 2 x 766.69 = 18,429.36 + 1,533.38 = 19,962.74
+            state a paycheck     (130,130.00 - 12,750.00) x 4.09% = 4,800.842
+                                 / 26 = 184.6478 -> 185.00
+                                 5,000.00: (130,000.00 - 12,750.00) x 4.09%
+                                 = 4,795.525 / 26 = 184.4433 -> 184.00
+            box 17               24 x 185.00 + 2 x 184.00 = 4,808.00
+
+        With the entry 0, no paycheck's income-tax wage holds the 5.00:
+        26 paychecks of 766.69 and 184.00, so box 2 = 19,933.94 and box 17 =
+        4,784.00.  The wages, boxes 1 and 16 and the liability's wage are
+        130,000.00; federal taxable 130,000.00 - 16,100.00 = 113,900.00,
+        liability 17,966.00 + 8,200.00 x 24% = 19,934.00; state
+        (130,000.00 - 12,750.00) x 3.99% = 4,678.275 -> 4,678.28.  Boxes 3
+        and 5 read the Social Security and Medicare column, which still counts
+        the 120.00: 130,120.00.
+        """
+        _owner(db, seed_user, "5000.00")
+        before = _income_tax_figures(_report(seed_user))
+        change_kind_entry(monkeypatch, PaycheckLineKindEnum.IMPUTED_INCOME, income_tax_wage=0)
+        after = _income_tax_figures(_report(seed_user))
+
+        assert before == {
+            "wages": Decimal("130120.00"),
+            "box 1": Decimal("130120.00"),
+            "box 16": Decimal("130120.00"),
+            "box 2": Decimal("19962.74"),
+            "box 17": Decimal("4808.00"),
+            "federal taxable": Decimal("114020.00"),
+            "federal liability": Decimal("19962.80"),
+            "state liability": Decimal("4683.06"),
+            "box 3": Decimal("130120.00"),
+            "box 5": Decimal("130120.00"),
+        }
+        assert after == {
+            "wages": Decimal("130000.00"),
+            "box 1": Decimal("130000.00"),
+            "box 16": Decimal("130000.00"),
+            "box 2": Decimal("19933.94"),
+            "box 17": Decimal("4784.00"),
+            "federal taxable": Decimal("113900.00"),
+            "federal liability": Decimal("19934.00"),
+            "state liability": Decimal("4678.28"),
+            "box 3": Decimal("130120.00"),
+            "box 5": Decimal("130120.00"),
+        }

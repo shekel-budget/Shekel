@@ -590,6 +590,9 @@ def _year_pay(
     and box 5 its Social Security and Medicare wage, each read off its column
     of the kind table, where they were the wages less the year's pre-tax
     deductions and less its all-payroll-taxes lines (plan step salary:S11-e).
+    The liability reads the year's taxed gross and its
+    :attr:`~app.services.paycheck_calculator.PayTotals.pre_tax`, the two
+    sides of the income-tax column box 1 is the difference of (task#5500).
     A pay stub prices only the tax lines, never the lines themselves
     (plan step salary:S11-c-2c), so the stubs move nothing here.
     **The pass's pricer since that step**, where it called ``project_salary``

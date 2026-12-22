@@ -44,7 +44,6 @@ dollar hides it at this pay, so :class:`TestNorthCarolinaWithholdsOnIt`
 prices an amount that crosses a dollar.
 """
 
-from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -53,9 +52,10 @@ import pytest
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.models.pay_stub import PayStubOneOff
-from app.services import paycheck_calculator, paycheck_line_kinds
+from app.services import paycheck_calculator
 from app.services.balance_at import BalanceContext
 from app.services.salary_paydays import paycheck_on
+from tests._kind_table import change_kind_entry
 from tests._test_helpers import (
     add_test_pay_stub,
     make_flat_paycheck_line,
@@ -173,10 +173,7 @@ class TestTheFormulasChargeEveryTaxOnIt:
         income-tax column fills, so the change left Social Security and
         Medicare at 186.31 and 43.57.
         """
-        monkeypatch.setitem(
-            paycheck_line_kinds.EFFECTS, _KIND,
-            replace(paycheck_line_kinds.EFFECTS[_KIND], fica_wages=0),
-        )
+        change_kind_entry(monkeypatch, _KIND, fica_wages=0)
         owner = _profile(db, seed_user)
         breakdown = _priced(owner, date(2026, 1, 16))
         assert _four(breakdown) == (
@@ -188,7 +185,11 @@ class TestTheFormulasChargeEveryTaxOnIt:
 
 @pytest.mark.usefixtures("seed_periods")
 class TestNorthCarolinaWithholdsOnIt:
-    """NC-30 withholds on the income-tax wage, the amount in it, to the whole dollar."""
+    """NC-30 withholds on the income-tax wage, the amount in it, to the whole dollar.
+
+    Federal withholds on the same wage (task#5500): both read the kind
+    table's income-tax column, so a change to it moves the two together.
+    """
 
     def test_an_amount_that_crosses_a_dollar_moves_the_state_line(
         self, db, seed_user, monkeypatch,
@@ -204,18 +205,30 @@ class TestNorthCarolinaWithholdsOnIt:
             without it    (78,000.00 - 12,750.00) x 4.09% = 2,668.725
                           / 26 = 102.6433 -> 103.00
 
+        Federal moves with it (task#5500), from the same wage::
+
+            with it       78,650.00 - 16,100.00 = 62,550.00
+                          1,240.00 + 4,560.00 + 12,150.00 x 22% = 8,473.00
+                          / 26 = 325.8846 -> 325.88
+            without it    the module docstring's 320.38
+
         The 01-16 paycheck, no stub, priced first with the kind table as it
-        ships, then with the kind's income-tax entry 1 -> 0, which the state
-        wage reads (task#5450).
+        ships, then with the kind's income-tax entry 1 -> 0, which the income-tax
+        wage reads (task#5450).  Until task#5500 federal read the kinds of
+        that column taken off the table when it loaded, so it stayed at 325.88
+        while the state wage left the 25.00 out.
         """
         owner = _profile(db, seed_user, line="25.00")
-        assert _priced(owner, date(2026, 1, 16)).taxes.state == Decimal("104.00")
-
-        monkeypatch.setitem(
-            paycheck_line_kinds.EFFECTS, _KIND,
-            replace(paycheck_line_kinds.EFFECTS[_KIND], income_tax_wage=0),
+        before = _priced(owner, date(2026, 1, 16))
+        assert (before.taxes.federal, before.taxes.state, before.earnings.taxable_income) == (
+            Decimal("325.88"), Decimal("104.00"), Decimal("3025.00"),
         )
-        assert _priced(owner, date(2026, 1, 16)).taxes.state == Decimal("103.00")
+
+        change_kind_entry(monkeypatch, _KIND, income_tax_wage=0)
+        after = _priced(owner, date(2026, 1, 16))
+        assert (after.taxes.federal, after.taxes.state, after.earnings.taxable_income) == (
+            Decimal("320.38"), Decimal("103.00"), Decimal("3000.00"),
+        )
 
 
 @pytest.mark.usefixtures("seed_periods")

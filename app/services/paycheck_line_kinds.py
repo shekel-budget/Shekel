@@ -11,11 +11,14 @@ have one home rather than a spelling per template.
 * :data:`EFFECTS` -- what a line of each kind does to the Social Security and
   Medicare wages, the income-tax wage and the deposit (**ruling#5263**, plan
   step salary **step#2638**).  A paycheck's two wages and its deposit each
-  read their own COLUMN of it
+  read their own COLUMN of it as they are worked out, and so do the taxed
+  gross and the pre-tax deductions, the two sides of the income-tax column
+  whose difference is the income-tax wage
   (:class:`~app.services.paycheck_calculator._breakdown.PayTotals`,
-  task#5450), and every named set of kinds below is READ OFF it, so a set
-  cannot disagree with another about a kind, and a kind the table leaves out
-  stops this module loading.
+  task#5450, task#5500): no tax reads a set below.  Every named set of
+  kinds below is READ OFF the table as this module loads, so a set cannot
+  disagree with another about a kind, and a kind the table leaves out stops
+  this module loading.
 * :data:`LABELS` -- the label each kind renders as ("Taxable earning",
   "Pre-tax, all payroll taxes", ...), the one spelling the salary page's
   chip, its kind select (through :func:`kind_options`) and the pay stub
@@ -30,16 +33,18 @@ have one home rather than a spelling per template.
   not survive ("Pre-tax, all payroll taxess").
 * :data:`PRE_TAX_KINDS` -- the two pre-tax kinds in waterfall order, the
   all-payroll-taxes kind first (**ruling#2639**, plan step
-  salary:S11-e).  The one spelling of "both pre-tax kinds": a paycheck's and
-  a pay stub's pre-tax totals sum them, and the salary page's chip marks them
-  (through :func:`pre_tax_kind_ids`).
+  salary:S11-e).  The one spelling of "both pre-tax kinds" where lines are
+  GROUPED: a paycheck's list of its pre-tax lines, and the salary page's
+  chip (through :func:`pre_tax_kind_ids`).  Their total is not a sum of it
+  since task#5500: it is what the income-tax column takes.
 * :data:`TAXED_KINDS` -- the kinds a tax formula reads, which the stub picker
   compares; :data:`FICA_KINDS` -- the ones the Social Security and Medicare
   wages read, which the year-to-date total prices for each earlier payday.
-* :data:`GROSS_KINDS` -- the earnings the gross, the money paid, holds;
-  :data:`TAXED_GROSS_KINDS` -- those and the "Taxed, not paid to you" kind
-  (**ruling#5261**, **ruling#5264**): the earnings the taxed gross, the Gross
-  Pay a stub prints, holds.
+* :data:`GROSS_KINDS` -- the earnings the gross, the money paid, holds
+  (**ruling#5262**).  The taxed gross, the Gross Pay a stub prints, is not a
+  set of kinds: it is what the income-tax column adds (task#5500), the
+  "Taxed, not paid to you" kind among them (**ruling#5261**,
+  **ruling#5264**).
 * :func:`is_deduction` -- which side a kind is on.  A DEDUCTION may name the
   account it funds (``target_account_id``, the contribution feed's hook);
   an earning takes nothing out of the paycheck and funds nothing, so the
@@ -75,8 +80,9 @@ class KindEffect:
 #: What a line of each kind does (**ruling#5263**: "One table says what each
 #: kind does to taxed wages and to the deposit").  The one statement of it: a
 #: paycheck's totals (:func:`app.services.paycheck_calculator._breakdown.pay_totals`)
-#: read each wage and the deposit off its column, and every set of kinds
-#: below reads this table.
+#: read each wage and the deposit off its column, and the taxed gross and the
+#: pre-tax deductions off the two sides of the income-tax column (task#5500),
+#: and every set of kinds below reads this table.
 EFFECTS: dict[PaycheckLineKindEnum, KindEffect] = {
     PaycheckLineKindEnum.TAXABLE_EARNING: KindEffect(1, 1, 1),
     PaycheckLineKindEnum.IMPUTED_INCOME: KindEffect(1, 1, 0),
@@ -120,24 +126,25 @@ GROUP_LABELS: dict[PaycheckLineKindEnum, str] = {
 
 #: The earnings the gross holds beside base pay: taxed, and paid out.  The
 #: gross is the money paid (**ruling#5262**), so an amount taxed and never
-#: paid is not among them.
+#: paid is not among them.  The gross is no tax's wage: the taxed gross
+#: federal withholding annualises is what the income-tax column adds, read
+#: off the table as it is worked out (task#5500), and this set's earnings
+#: are the paid part of it.  It also lists the taxable earning lines on the
+#: cockpit.
 GROSS_KINDS = _kinds(lambda does: does.income_tax_wage > 0 and does.deposit > 0)
-
-#: The earnings the TAXED gross holds beside base pay: every kind the
-#: income-tax column adds, paid out or not (step#2638, **ruling#5261**).
-#: :data:`GROSS_KINDS` is the part of it that is paid.  The taxed gross is
-#: the Gross Pay a stub prints and the wages a W-2 starts from; it is not the
-#: start of either wage, each of which reads its own column (task#5450), so
-#: a kind the table puts in one wage and not the other is counted in that one.
-TAXED_GROSS_KINDS = _kinds(lambda does: does.income_tax_wage > 0)
 
 #: The two pre-tax kinds, in waterfall order: the "Pre-tax, all payroll
 #: taxes" kind leaves the Social Security and Medicare wages and the taxable
 #: wage, then the "Pre-tax, income tax only" kind leaves the taxable wage
-#: alone.  Every reader of "both pre-tax kinds" in the code and the templates
-#: reads this tuple.  The stylesheet is the one exception
-#: (``salary.css``): it gives the cockpit's bars a class suffix per kind key,
-#: so it names both pre-tax kinds in two selectors, as a display rule.
+#: alone.  It GROUPS lines, for display and for the contribution feed's walk
+#: of the deductions, and marks the salary page's chip; every reader of
+#: "both pre-tax kinds" in the code and the templates reads this tuple.  The
+#: stylesheet is the one exception (``salary.css``): it gives the cockpit's
+#: bars a class suffix per kind key, so it names both pre-tax kinds in two
+#: selectors, as a display rule.  The pre-tax deductions federal
+#: withholding, the cockpit and the liability read are NOT a sum of it:
+#: they are what the income-tax column takes, read off the table as they
+#: are worked out (task#5500), so the income-tax wage has one spelling.
 PRE_TAX_KINDS = _kinds(lambda does: does.income_tax_wage < 0)
 
 #: The part of :data:`PRE_TAX_KINDS` that leaves the Social Security and
@@ -218,6 +225,6 @@ def kind_options() -> list[tuple[int, str]]:
 __all__ = [
     "AFTER_TAX_KINDS", "DEDUCTION_KINDS", "EARNING_TARGET_REFUSAL", "EFFECTS", "FICA_KINDS",
     "GROSS_KINDS", "GROUP_LABELS", "LABELS", "POST_TAX_KINDS", "PRE_FICA_KINDS",
-    "PRE_TAX_KINDS", "TAXED_GROSS_KINDS", "TAXED_KINDS", "KindEffect", "is_deduction",
+    "PRE_TAX_KINDS", "TAXED_KINDS", "KindEffect", "is_deduction",
     "kind_options", "pre_tax_kind_ids",
 ]

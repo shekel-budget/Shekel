@@ -33,6 +33,7 @@ from app.services.paycheck_calculator import (
     TaxLines,
     pay_totals,
 )
+from tests._kind_table import change_kind_entry
 from tests._tax_configs import own_year_rules
 
 #: The paycheck every case prices: a Monday payday in June 2026.
@@ -161,6 +162,35 @@ class TestTheCompositionCard:
         assert [without[key] for key in slices] == [with_it[key] for key in slices]
         assert without["not_paid_total"] == Decimal("0.00")
         assert without["taxable"] == Decimal("1800.00")  # 2,000.00 - 200.00
+
+    def test_its_figures_follow_the_kind_tables_income_tax_column(self, monkeypatch):
+        """The kind's income-tax entry 1 -> 0: nothing is taxed and not paid; the footer adds up.
+
+        task#5500: the taxed gross and the pre-tax deductions are the
+        income-tax column's additions and subtractions, and the taxable wage
+        is their difference, so the amount stated beside the gross is the
+        part of the income-tax wage that is never paid.  With the 4.14 out of
+        that column::
+
+            taxable        2,000.00 - 200.00            = 1,800.00
+            not paid       2,000.00 - 2,000.00          =     0.00
+            footer         2,000.00 + 0.00 - 200.00     = 1,800.00
+
+        The Gross chip states nothing beside the gross either.  Until
+        task#5500 the taxed gross summed the column's kinds taken off the
+        table when it loaded: the card still stated 4.14 beside a taxable
+        wage that left it out, 2,000.00 + 4.14 - 200.00 = 1,804.14 against
+        1,800.00.
+        """
+        change_kind_entry(monkeypatch, PaycheckLineKindEnum.IMPUTED_INCOME, income_tax_wage=0)
+        paycheck = _a_paycheck_with_deductions(imputed=True)
+        comp = svc.build_composition(paycheck)
+        assert (comp["gross"], comp["not_paid_total"], comp["pre_tax_total"], comp["taxable"]) == (
+            Decimal("2000.00"), Decimal("0.00"), Decimal("200.00"), Decimal("1800.00"),
+        )
+        assert comp["taxable"] == comp["gross"] + comp["not_paid_total"] - comp["pre_tax_total"]
+        chips = svc.build_chips([(_PERIOD, paycheck)], paycheck, _TODAY)
+        assert chips["not_paid"] == Decimal("0.00")
 
 
 class TestTheLinesCard:

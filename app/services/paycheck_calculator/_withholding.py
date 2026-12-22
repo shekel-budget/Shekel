@@ -9,10 +9,12 @@ charged on the Social Security and Medicare wages with the wage-base cap
 enforced from the year-to-date cumulative the wage figures carry (CRIT-03 /
 F-037).  Each tax reads its wage off the kind table (task#5450): Social
 Security and Medicare the Social Security and Medicare wages and state the
-income-tax wage, each its own column; federal the taxed gross and the pre-tax
-deductions, the income-tax column's earnings and its deductions, as the
-withholding worksheet takes them.  All three count the "Taxed, not paid to
-you" lines as well as the money paid (step#2638, **ruling#5261**).
+income-tax wage, each its own column; federal the same income-tax column's
+two sides, the taxed gross and the pre-tax deductions, as the withholding
+worksheet takes them, of which the income-tax wage is the difference
+(task#5500), so the two income taxes read one wage.  All three count the
+"Taxed, not paid to you" lines as well as the money paid (step#2638,
+**ruling#5261**).
 
 **Since plan step salary:S11-c-2c the formulas are one path, and a pay stub is
 the other** (rulings **R-SAL42**, **R-SAL54**, **R-SAL55**): :mod:`._stubs`
@@ -54,8 +56,10 @@ class _WageBasis:
             :attr:`~._breakdown.PayTotals.fica_wages` (**ruling#2639**, ledger
             row **SAL-566**; on the gross until S11-e), state income tax on its
             :attr:`~._breakdown.PayTotals.taxable_wages`, and federal on its
-            :attr:`~._breakdown.PayTotals.taxed_gross` less its pre-tax
-            deductions, each annualised.  Each counts what is taxed and never
+            :attr:`~._breakdown.PayTotals.taxed_gross` less its
+            :attr:`~._breakdown.PayTotals.pre_tax`, each annualised: the two
+            sides of the income-tax column, whose difference is the wage
+            state reads (task#5500).  Each counts what is taxed and never
             paid as well as the money paid since step#2638
             (**ruling#5261**).
         cumulative_wages: The Social Security and Medicare wages already paid
@@ -142,14 +146,18 @@ def _bracket_federal(profile, gross_biweekly, pay_periods_per_year, bracket_set,
     Args:
         profile: The SalaryProfile (read for the W-4 inputs).
         gross_biweekly: The period's taxed gross to withhold against
-            (:attr:`~._breakdown.PayTotals.taxed_gross`).
+            (:attr:`~._breakdown.PayTotals.taxed_gross`): what the kind
+            table's income-tax column adds to base pay (task#5500).
         pay_periods_per_year: The full-year denominator IRS Pub 15-T
             annualises against, off :attr:`_WageBasis.periods_per_year`.
         bracket_set: The year's
             :class:`~app.services.tax_config_service.FederalTaxRules` for the
             filer's status; the formula withholds on their
             ``withholding_rules`` (ruling#3213).
-        annual_pre_tax: Annualised pre-tax deduction total.
+        annual_pre_tax: Annualised pre-tax deduction total
+            (:attr:`~._breakdown.PayTotals.pre_tax`): what the income-tax
+            column takes, so *gross_biweekly* less it, a period at a time,
+            is the income-tax wage state withholding reads (task#5500).
 
     Returns:
         Decimal biweekly federal withholding.

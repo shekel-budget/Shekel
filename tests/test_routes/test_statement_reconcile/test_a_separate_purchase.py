@@ -462,13 +462,23 @@ class TestARowOnAnotherAccountIsAskedAboutToo:
         )
         assert recorded() == [Decimal("50.00"), Decimal("54.12")]
 
-    def test_picking_the_envelope_it_is_in_lists_it(
-        self, auth_client, db, seed_user, card_account,
+    @pytest.mark.parametrize("on_checking", ["Target", MERCHANT])
+    def test_picking_an_envelope_finds_this_accounts_purchases_and_loses_no_other(
+        self, auth_client, db, seed_user, card_account, on_checking,
     ):
-        """No rule and another store's name: the pick is what finds it."""
+        """$50.00 on the card and $60.00 on Checking, both in Household.
+
+        The pick finds the card's own, whatever it is called.  The one on
+        Checking is listed for its name alone (ruling#6153), and then
+        whichever envelope is picked.
+        """
         household = an_envelope(seed_user, name="Household")
-        logged = a_purchase(
+        here = a_purchase(
             seed_user, household, amount="50.00", description="Target",
+            account=card_account,
+        )
+        there = a_purchase(
+            seed_user, household, amount="60.00", description=on_checking,
         )
         line = _a_charge(seed_user, an_import(seed_user, card_account))
         db.session.commit()
@@ -481,10 +491,20 @@ class TestARowOnAnotherAccountIsAskedAboutToo:
             assert answered.status_code == 200
             return answered.get_data(as_text=True)
 
-        assert after_picking("new").strip() == ""
-        pane = after_picking(str(household.id))
-        assert "Household: Target ($50.00) is on Checking." in pane
-        assert _box(pane, line.id) == _token(logged)
+        elsewhere, picked = after_picking("new"), after_picking(str(household.id))
+
+        assert "Household: Target" in picked
+        assert "Household: Target" not in elsewhere
+        if on_checking == MERCHANT:
+            named = "Household: Food Lion ($60.00) is on Checking."
+            assert named in elsewhere and named in picked
+            assert _box(elsewhere, line.id) == _token(there)
+            assert _token(here) in _box(picked, line.id)
+            assert _token(there) in _box(picked, line.id)
+        else:
+            assert elsewhere.strip() == ""
+            assert "Checking" not in picked
+            assert _box(picked, line.id) == _token(here)
 
 
 class TestThePressCarriesWhatTheCardShowed:

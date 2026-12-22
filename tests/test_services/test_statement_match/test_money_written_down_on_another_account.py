@@ -6,12 +6,12 @@ rule filing by itself at import.
 
 **The shape that counts money twice.**  A $50.00 shop in Groceries is logged as
 paid from Checking, which the form opens on, and the card's file brings its
-$54.12.  Both are in one envelope, so added unasked Groceries shows $104.12
-for one shop.
+$54.12.  Added unasked, Groceries shows $104.12 for one shop.
 
-**What must NOT ask is half of the subject.**  Money arriving in another
-account is mostly that account's own, so a deposit is asked about a row there
-only by name or at exactly the bank's amount.
+**What must NOT ask is half of the subject.**  Money on another account is
+mostly that account's own, so a line is asked about a row there only by name or
+at exactly the bank's amount: never because a purchase shares the envelope a
+charge would go in (ruling#6153), nor because money is arriving there too.
 
 The seeded bootstrap paycheck runs 2024-01-05 to 2024-01-18.  The figures and
 the names are made up.
@@ -248,49 +248,100 @@ class TestOneShopOnTwoAccounts:
         assert press(seed_user, card, *again).recorded_count == 1
 
 
-class TestWhatCountsForACharge:
-    """The merchant's name, the envelope, or the bank's exact amount."""
+class TestASharedEnvelopeIsNoEvidence:
+    """Ruling#6153: another shop's purchase in the envelope is that shop's.
 
-    def test_a_purchase_in_the_RULES_envelope_counts_whatever_it_is_called(
-        self, app, db, seed_user, card, groceries,
+    Each case is asserted beside the same purchase on the statement's OWN
+    account, where it does count (ruling#5151): without it, a purchase the
+    pass never read would look the same as one that is no evidence.
+    """
+
+    @pytest.mark.parametrize(("amount", "charged"), [
+        ("50.00", "-15.00"), ("-18.06", "20.00"),
+    ])
+    @pytest.mark.parametrize("written_on", ["checking", "card"])
+    def test_in_the_envelope_the_RULE_names(
+        self, app, db, seed_user, card, groceries, written_on, amount, charged,
     ):
-        """``weekly shop`` at $150.00 in Groceries counts; the one in Pets does not."""
-        pets = an_envelope(seed_user, name="Pets")
+        """A Walmart shop, or its refund, in Groceries, for Food Lion's line on the card."""
+        on_the_card = written_on == "card"
         shop = a_purchase(
-            seed_user, groceries, amount="150.00", description="weekly shop",
-            purchased_on=DAY,
-        )
-        a_purchase(
-            seed_user, pets, amount="150.00", description="weekly shop",
-            purchased_on=DAY,
+            seed_user, groceries, amount=amount, description="Walmart",
+            purchased_on=DAY, account=card if on_the_card else None,
         )
         a_rule(
             seed_user, MERCHANT, template_id=groceries.template_id, account=card,
         )
-        line = a_line(seed_user, card)
+        line = a_line(seed_user, card, amount=charged)
 
-        assert _found(held_as(seed_user, card, line)) == [
-            (shop.id, Decimal("-150.00"), seed_user["account"].name),
-        ]
+        held = held_as(seed_user, card, line)
 
-    def test_the_envelope_PICKED_is_looked_in(
-        self, app, db, seed_user, card, groceries,
+        if on_the_card:
+            assert [row.row_id for row in held.inside_destination] == [shop.id]
+            assert held.on_other_accounts == ()
+        else:
+            assert held is None
+
+    @pytest.mark.parametrize("written_on", ["checking", "card"])
+    def test_in_the_envelope_the_owner_PICKS(
+        self, app, db, seed_user, card, groceries, written_on,
     ):
-        """No rule and no name: nothing is asked until Groceries is picked."""
+        """No rule and no name: picking Groceries asks about the card's own shop alone."""
+        on_the_card = written_on == "card"
         shop = a_purchase(
-            seed_user, groceries, amount="150.00", description="weekly shop",
-            purchased_on=DAY,
+            seed_user, groceries, amount="50.00", description="Walmart",
+            purchased_on=DAY, account=card if on_the_card else None,
         )
-        pets = an_envelope(seed_user, name="Pets")
         line = a_line(seed_user, card)
-
-        review = review_set(a_scope(seed_user, card))
 
         assert held_as(seed_user, card, line) is None
-        assert review.held_if_added(into(pets, line)) is None
-        assert _found(review.held_if_added(into(groceries, line))) == [
-            (shop.id, Decimal("-150.00"), seed_user["account"].name),
-        ]
+        held = review_set(a_scope(seed_user, card)).held_if_added(
+            into(groceries, line),
+        )
+
+        if on_the_card:
+            assert [row.row_id for row in held.rows] == [shop.id]
+        else:
+            assert held is None
+
+    @pytest.mark.parametrize("written_on", ["card", "checking"])
+    def test_a_RULE_files_beside_another_accounts_shop(
+        self, app, db, seed_user, card, groceries, written_on,
+    ):
+        """$15.00 at Food Lion on Checking files itself beside the card's $50.00 Walmart.
+
+        Groceries then holds $65.00, which is what the two shops came to.  The
+        same $50.00 on Checking still holds the $15.00 back.
+        """
+        checking = seed_user["account"]
+        other = card if written_on == "card" else checking
+        a_purchase(
+            seed_user, groceries, amount="50.00", description="Walmart",
+            purchased_on=DAY, account=other,
+        )
+        a_rule(
+            seed_user, MERCHANT, template_id=groceries.template_id,
+            account=checking,
+        )
+        statement = an_import(seed_user, checking)
+        a_line(seed_user, checking, statement=statement, amount="-15.00")
+        db.session.commit()
+
+        filing = file_new_swipes(a_scope(seed_user, checking), statement.id)
+
+        assert filing.outcome.refused == ()
+        if written_on == "card":
+            assert (filing.filed_count, filing.withheld) == (1, ())
+            assert _spent_in(groceries) == [
+                (Decimal("15.00"), checking.id), (Decimal("50.00"), card.id),
+            ]
+        else:
+            assert (filing.filed_count, len(filing.withheld)) == (0, 1)
+            assert _spent_in(groceries) == [(Decimal("50.00"), checking.id)]
+
+
+class TestWhatCountsForACharge:
+    """The merchant's name, or the bank's exact amount."""
 
     @pytest.mark.parametrize(("written", "asked"), [
         ("54.12", True), ("54.11", False), ("54.13", False),
@@ -332,13 +383,10 @@ class TestWhatCountsForACharge:
     def test_a_REFUND_is_asked_about_as_a_charge_is(
         self, app, db, seed_user, card, groceries,
     ):
-        """$18.06 returned, logged on Checking; $20.00 back on the card: one refund."""
+        """$18.06 back from Food Lion, logged on Checking; $20.00 on the card: one refund."""
         refund = a_purchase(
-            seed_user, groceries, amount="-18.06", description="returned",
-            purchased_on=DAY,
-        )
-        a_rule(
-            seed_user, MERCHANT, template_id=groceries.template_id, account=card,
+            seed_user, groceries, amount="-18.06",
+            description="Food Lion return", purchased_on=DAY,
         )
         line = a_line(seed_user, card, amount="20.00")
 

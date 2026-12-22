@@ -9,8 +9,8 @@ are not one list:
 * *do the books already hold this money?*  Every account's.  The account
   written on a row can be the thing that is wrong, as its amount can.  A
   $50.00 shop in Groceries is logged as paid from Checking, which the form
-  opens on, and the card's file brings its $54.12: both are in one envelope,
-  and Groceries shows $104.12 for one shop.
+  opens on, and the card's file brings its $54.12: added too, Groceries shows
+  $104.12 for one shop.
 
 This module is the second question's other half.  **A type of its own, never a
 marker on the candidates**, so MATCH, the suggestions and what the books say

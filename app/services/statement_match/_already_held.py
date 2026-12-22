@@ -38,18 +38,19 @@ ruling#5461: the Transfer button asks this question, not one of its own).
 the account written on a row can be the thing that is wrong.  A $50.00 shop in
 Groceries is logged as paid from Checking, which the form opens on, and the
 card's file brings its $54.12: added beside it, Groceries shows $104.12 for one
-shop.  Such a row counts where it names the merchant, or on what its home says
-of a row elsewhere (``counts_elsewhere`` on each):
+shop.  Such a row counts where it names the merchant or, for all but a
+TRANSFER (ruling#5461), where it is at exactly the bank's amount.  On one
+account an exact amount needs no asking here, because it is the line's own
+suggestion; no line is suggested a row of another account.
 
-* a charge or a refund: a purchase already in the envelope, or any row at
-  exactly the bank's amount.  On one account an exact amount needs no asking
-  here, because it is the line's own suggestion; no line is suggested a row
-  of another account;
-* a deposit: a row at exactly the bank's amount, and never ANY arriving row,
-  which is what a deposit no rule answers is asked about on its own account.
-  Interest on another account is that account's own: a $15.00 dividend here
-  is not the $0.23 one there;
-* a TRANSFER: nothing but the name (ruling#5461).
+**Being where the line would go is no evidence there**, as it is on the line's
+own account, because money on another account is mostly that account's own:
+
+* a purchase in the same envelope (ruling#6153).  One envelope is shopped for
+  from every account, so a $50.00 Walmart purchase on the card would hold back
+  the rule filing Checking's $15.00 at Food Lion;
+* any arriving row, for a deposit no rule answers.  A $15.00 dividend here is
+  not the $0.23 one there.
 
 **A different amount does not clear a row that counts.**  A purchase
 logged at ``$50.00`` for a ``$54.12`` swipe is wrong in exactly the amount.
@@ -294,6 +295,10 @@ class EnvelopeHome:
     #: written down on another account, after "If this line is that money".
     not_twice: ClassVar[str] = _DO_NOT_ADD
 
+    #: Whether a row on ANOTHER account counts at exactly the bank's amount,
+    #: with no name in common.  :meth:`holds` is never asked of one.
+    exact_amount_counts_elsewhere: ClassVar[bool] = True
+
     @property
     def where(self) -> str:
         """Return where a row this home holds was found, for a sentence.
@@ -319,24 +324,6 @@ class EnvelopeHome:
         """
         return row.envelope_definition_id in self.envelopes
 
-    def counts_elsewhere(self, row: "CandidateRow", line: "BankLine") -> bool:
-        """Return whether a row on ANOTHER account counts without the merchant's name.
-
-        An envelope is one envelope whichever account a purchase in it was
-        paid from, so :meth:`holds` asks the same thing of both.  The bank's
-        exact amount counts beside it, for any kind of row: on the statement's
-        own account such a row would be the line's suggestion.
-
-        Args:
-            row: A candidate for *line*, on another of the owner's accounts.
-            line: The charge or the refund.
-
-        Returns:
-            Whether the row is a purchase in one of these envelopes, or is at
-            exactly the line's amount.
-        """
-        return self.holds(row, line) or row.cash_amount == line.amount
-
 
 @dataclass(frozen=True)
 class IncomeHome:
@@ -357,6 +344,9 @@ class IncomeHome:
 
     #: See :attr:`EnvelopeHome.not_twice`.
     not_twice: ClassVar[str] = _DO_NOT_ADD
+
+    #: See :attr:`EnvelopeHome.exact_amount_counts_elsewhere`.
+    exact_amount_counts_elsewhere: ClassVar[bool] = True
 
     def holds(self, row: "CandidateRow", line: "BankLine") -> bool:
         """Return whether *row* could be this deposit already written down.
@@ -387,25 +377,6 @@ class IncomeHome:
             or row.cash_amount <= line.amount
         )
 
-    def counts_elsewhere(self, row: "CandidateRow", line: "BankLine") -> bool:
-        """Return whether a row on ANOTHER account counts without the payer's name.
-
-        **At exactly the bank's amount, and not by** :meth:`holds`, under
-        which any arriving row counts when no rule answers.  Money arriving in
-        another account is mostly that account's own: counted by SQL written
-        to this rule over a copy of production of 2026-12-22, 7 of 11 deposits
-        the owner had added on Checking would have been asked about a Money
-        Market dividend, all needlessly, and at the exact amount none.
-
-        Args:
-            row: A candidate for *line*, on another of the owner's accounts.
-            line: The deposit, or a card's cash back.
-
-        Returns:
-            Whether the row is at exactly the line's amount.
-        """
-        return row.cash_amount == line.amount
-
 
 @dataclass(frozen=True)
 class TransferHome:
@@ -426,6 +397,10 @@ class TransferHome:
 
     #: See :attr:`EnvelopeHome.not_twice`.
     not_twice: ClassVar[str] = "do not make a transfer of it too"
+
+    #: See :attr:`EnvelopeHome.exact_amount_counts_elsewhere`.  Beside the
+    #: transfers :meth:`holds` finds, TRANSFER asks by name alone (ruling#5461).
+    exact_amount_counts_elsewhere: ClassVar[bool] = False
 
     @property
     def glyph_where(self) -> str:
@@ -467,20 +442,6 @@ class TransferHome:
             row.transfer_id is not None
             and row.other_account_id == self.other_account_id
         )
-
-    def counts_elsewhere(self, _row: "CandidateRow", _line: "BankLine") -> bool:
-        """Return that no row on ANOTHER account counts without the merchant's name.
-
-        Nothing there is among the transfers a TRANSFER would make one more
-        of: a transfer between the two accounts has a side on the line's own,
-        which is where :meth:`holds` finds it.  Nor does the amount count:
-        what TRANSFER asks about beside those is the rows named for the
-        merchant (ruling#5461).
-
-        Returns:
-            ``False``.
-        """
-        return False
 
 
 def _place(row: "CandidateRow", account_name: str) -> str:
@@ -903,7 +864,10 @@ def already_held(
         one for one in held.on_other_accounts
         if _could_be(one.row, line) and (
             names_the_merchant(line, one.row)
-            or home.counts_elsewhere(one.row, line)
+            or (
+                home.exact_amount_counts_elsewhere
+                and one.row.cash_amount == line.amount
+            )
         )
     )
     if not (named or inside or suggested_elsewhere or on_other_accounts):

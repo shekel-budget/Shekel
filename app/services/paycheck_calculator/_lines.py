@@ -60,6 +60,7 @@ from app.services.pay_calendar import paydays_in_year_before
 from app.services.payroll_basis import PayrollBasis
 from app.utils.deduction_cap import cap_period_amount
 from app.utils.money import ZERO, round_money
+from app.utils.yearly_growth import grown
 
 from ._breakdown import PricedLine
 
@@ -259,9 +260,9 @@ def _raw_line_amount(line, base_biweekly, payday, profile, pct_id):
     if line.inflation_enabled and line.inflation_rate:
         inflation_rate = Decimal(str(line.inflation_rate))
         eff_month = line.inflation_effective_month or 1
-        years = _inflation_years(payday, profile, eff_month)
-        if years > 0:
-            amount = amount * (1 + inflation_rate) ** years
+        amount = grown(
+            amount, inflation_rate, _inflation_years(payday, profile, eff_month),
+        )
     return round_money(amount)
 
 

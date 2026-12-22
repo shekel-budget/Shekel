@@ -17,6 +17,7 @@ from app.utils.money import (
     round_money,
     round_money_floor,
 )
+from app.utils.yearly_growth import grown
 
 
 @dataclass(frozen=True)
@@ -470,7 +471,7 @@ def project_monthly_escrow(components: list, years: int) -> Decimal:
         annual = Decimal(str(comp.annual_amount))
         rate = getattr(comp, "inflation_rate", None)
         if rate is not None:
-            annual = annual * (1 + Decimal(str(rate))) ** years
+            annual = grown(annual, Decimal(str(rate)), years)
         total += annual / MONTHS_PER_YEAR
     return round_money(total)
 

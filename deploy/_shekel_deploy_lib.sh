@@ -53,7 +53,7 @@ read_env_pin() {
 }
 
 write_env_pin() {
-    # In-place rewrite preserving file perms (.env is mode 600 josh:josh).
+    # In-place rewrite preserving file perms (.env is root's, mode 600).
     # Handed a reference that has passed REFERENCE_SHAPE, so it holds no `|`,
     # `&` or backslash: sed's replacement puts it in place verbatim.
     local new="$1"
@@ -727,7 +727,13 @@ take_dump() {
     DUMP_PATH="${BACKUP_DIR}/shekel_prod_${label}_${ts}.dump"
     DUMP_PART="${DUMP_PATH}.part"
 
-    mkdir -p "$BACKUP_DIR" || die "cannot create backup directory $BACKUP_DIR."
+    # The folder is production's package's, readable by one group alone
+    # (ruling#5487).  One this run made would be readable by every account,
+    # so a missing folder is refused, never made.
+    [ -d "$BACKUP_DIR" ] || die "${BACKUP_DIR}, the folder of dumps, does not exist.
+   Production's package makes it, readable by the group shekel-dumps alone
+   (ruling#5487): install the package (sudo shekel-install <a commit of main>)
+   and run this again.  No dump, no deploy; the pin has NOT been touched."
     # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
     if ! container_running "$DB_CONTAINER"; then
         die "database container '$DB_CONTAINER' is not running; no dump, no deploy."

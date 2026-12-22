@@ -159,7 +159,7 @@
 # (`preflight_layout`).
 #
 # ── The pin ────────────────────────────────────────────────────────
-# Shekel's prod image is pinned in /opt/docker/shekel/.env by its full
+# Shekel's prod image is pinned in /etc/shekel/.env by its full
 # reference, SHEKEL_IMAGE=<address>@sha256:<digest> (ruling D11, step#4352),
 # which the compose override's app image line consumes
 # (`deploy/docker-compose.prod.yml`).  The pin carries its own address, so every
@@ -393,7 +393,7 @@ REPOSITORY="shekel-budget/Shekel"
 # Production's file sets nothing, so each of production's values has one home,
 # its line here.  The file is the only way in: the caller's environment was
 # emptied above.
-SHEKEL_DIR="${SHEKEL_DIR:-/opt/docker/shekel}"
+SHEKEL_DIR="${SHEKEL_DIR:-/etc/shekel}"
 ENV_FILE="${SHEKEL_ENV_FILE:-${SHEKEL_DIR}/.env}"
 COMPOSE_SERVICE="${SHEKEL_COMPOSE_SERVICE:-app}"
 CONTAINER_NAME="${SHEKEL_CONTAINER_NAME:-shekel-prod-app}"
@@ -430,17 +430,17 @@ PRODUCTION_PACKAGE="shekel-prod"
 REVISION_LABEL="org.opencontainers.image.revision"
 COMMIT_SHAPE='^[0-9a-f]{40}$'
 
-# Pre-deploy dump target.  The directory and naming match the predeploy dumps
-# the operator has been taking by hand before each migration-bearing release
-# (~/shekel-backups/shekel_prod_predeploy_<label>_<ts>.dump); this automates
-# that habit rather than inventing a second convention beside it.  A
-# --dump-only dump keeps the directory and changes the label, as
-# shekel_prod_dump_<current pin>_<ts>.dump, so it is never mistaken for the
-# restore point a deploy took.
+# Pre-deploy dump target: shekel_prod_predeploy_<target>_<ts>.dump in root's
+# folder of dumps, which production's package makes, readable by the group
+# shekel-dumps alone (ruling#5487), and never a home folder, where a link an
+# account planted would take root's write elsewhere.  A deploy never makes the
+# folder (`take_dump`).  A --dump-only dump keeps the folder and changes the
+# label, as shekel_prod_dump_<current pin>_<ts>.dump, so it is never mistaken
+# for the restore point a deploy took.
 DB_CONTAINER="${SHEKEL_DB_CONTAINER:-shekel-prod-db}"
 DB_USER="${SHEKEL_DB_USER:-shekel_user}"
 DB_NAME="${SHEKEL_DB_NAME:-shekel}"
-BACKUP_DIR="${SHEKEL_BACKUP_DIR:-${HOME}/shekel-backups}"
+BACKUP_DIR="${SHEKEL_BACKUP_DIR:-/var/lib/shekel/dumps}"
 
 # Path to the migrations directory INSIDE the image, used by the pre-flight.
 IMAGE_MIGRATIONS_DIR="${SHEKEL_IMAGE_MIGRATIONS_DIR:-migrations/versions}"

@@ -56,6 +56,8 @@ FROM_THE_TREE = {
     f"{STACK}/deploy/shekel-deploy-unchecked.sh": "deploy/shekel-deploy-unchecked.sh",
     f"{STACK}/deploy/postgres/provision_roles.sh": "deploy/postgres/provision_roles.sh",
     f"{STACK}/scripts/_container_lib.sh": "scripts/_container_lib.sh",
+    f"usr/lib/sysusers.d/{NAME}.conf": f"packages/{NAME}/{NAME}.sysusers",
+    f"usr/lib/tmpfiles.d/{NAME}.conf": f"packages/{NAME}/{NAME}.tmpfiles",
 }
 
 #: valkey's folder, which compose mounts whole, so the package installs every file it holds, at

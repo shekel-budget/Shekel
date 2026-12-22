@@ -40,9 +40,17 @@
 #   /usr/local/bin/shekel-deploy-unchecked   starts the deploy, or, started by
 #                                            the second name, the emergency
 #                                            command
+#   /usr/lib/sysusers.d/shekel-prod.conf     the group shekel-dumps, and
+#   /usr/lib/tmpfiles.d/shekel-prod.conf     /var/lib/shekel and its dumps
+#                                            folder, which pacman's hooks make
+#                                            at the install (ruling#5487),
+#                                            from the two files beside this one
 #
 # Made on the host and in no package: .env and secrets/ in /etc/shekel, and
-# postgres's certificate and key beside provision_roles.sh.
+# postgres's certificate and key beside provision_roles.sh.  /var/lib/shekel
+# and its dumps folder are made by the tmpfiles entry above, not installed:
+# the dumps folder's group is one pacman cannot give a package's entry, and
+# what a deploy writes there is no package's.
 
 # shellcheck shell=bash disable=SC2034,SC2154 # makepkg sources this file with bash, reads the package's variables below and sets startdir and pkgdir for package().
 pkgname=shekel-prod
@@ -76,4 +84,12 @@ package() {
     ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh "${pkgdir}/usr/local/bin/shekel-deploy"
     ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh \
         "${pkgdir}/usr/local/bin/shekel-deploy-unchecked"
+
+    # install sets each mode itself, whatever the umask: the folders 0755 and
+    # the files 0644.
+    install -d "${pkgdir}/usr/lib/sysusers.d" "${pkgdir}/usr/lib/tmpfiles.d"
+    install -m 0644 "${startdir}/${pkgname}.sysusers" \
+        "${pkgdir}/usr/lib/sysusers.d/${pkgname}.conf"
+    install -m 0644 "${startdir}/${pkgname}.tmpfiles" \
+        "${pkgdir}/usr/lib/tmpfiles.d/${pkgname}.conf"
 }

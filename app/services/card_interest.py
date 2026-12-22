@@ -68,7 +68,9 @@ def cycle_interest(
     nothing.
 
     Args:
-        cycle: The cycle, closed-open: its close date accrues in the next.
+        cycle: The cycle.  Which days are in it is its own answer
+            (:meth:`~app.services.card_statement.CycleWindow.contains`), so the
+            days charged for are the days its statement covers.
         accruing: What accrues on each day of *cycle*, OWED (positive when
             owed), before any of this cycle's own interest: one figure for every
             day, ``0.00`` for none.  A card in credit is negative, and its
@@ -86,7 +88,7 @@ def cycle_interest(
     """
     charged = ZERO
     day = cycle.opens
-    while day < cycle.closes:
+    while cycle.contains(day):
         balance = accruing[day] + charged
         if balance > ZERO:
             in_effect = apr_in_effect(aprs, day)

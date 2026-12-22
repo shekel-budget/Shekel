@@ -60,7 +60,7 @@ def _from(cycle, *steps):
     accruing = {}
     held = _ZERO
     day = cycle.opens
-    while day < cycle.closes:
+    while cycle.contains(day):
         held = dict(steps).get(day, held)
         accruing[day] = Decimal(held)
         day += timedelta(days=1)
@@ -135,13 +135,13 @@ class TestACyclesInterest:
             _CYCLE, _from(_CYCLE, *steps), [_apr("0.29")],
         ) == Decimal(charge)
 
-    def test_the_close_date_accrues_in_the_next_cycle(self):
-        """$300.00 for the cycle and $10,000.00 stated for Feb 5: still $7.48.
+    def test_a_day_the_cycle_does_not_hold_accrues_nothing_in_it(self):
+        """$300.00 for the cycle and $10,000.00 the day after its last: still $7.48.
 
-        Feb 5's own day on 10,000 would add 7.95.
+        That day's own interest on 10,000 would add 7.95.
         """
         accruing = _from(_CYCLE, (_JAN_5, "300.00"))
-        accruing[_FEB_5] = Decimal("10000.00")
+        accruing[_CYCLE.valuation_date + timedelta(days=1)] = Decimal("10000.00")
         assert cycle_interest(_CYCLE, accruing, [_apr("0.29")]) == Decimal("7.48")
 
     def test_a_leap_year_divides_by_365_too(self):

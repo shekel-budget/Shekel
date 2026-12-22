@@ -3,10 +3,10 @@ name: handoff
 description: >
   A lane's stop at a boundary: commit and push what is clean, write the stop's note (only
   what git and the card cannot say), have the handoff-checker agent grade it against git and
-  the card,
-  post it with `quill note` on the task the next session starts, refresh the memory hook,
-  then alert Josh with the line to paste, `Resume task#T`. Invoke at every leaf boundary
-  and at every forced stop.
+  the card, post it with `quill note` on the task the next session starts, then alert Josh
+  with the line to paste, `Resume task#T`. A stop writes no status into memory; once the
+  card lands, the lane retires its memory file. Invoke at every leaf boundary and at every
+  forced stop.
 ---
 
 # /handoff: stop clean at a boundary
@@ -114,25 +114,37 @@ in full.
 Once the card's pull request has landed, the card has shipped and `dev` holds its branch's tip, so
 `quill note` refuses and no session resumes the card. Then nothing is posted: remove what the
 session and the note it resumed from left standing, say in the session's last output what could
-not be removed and the check's items, and the memory hook (step 6) and the alert (step 7) say the
-card landed.
+not be removed and the check's items, retire the lane's memory file (step 6), and the alert
+(step 7) says the card landed.
 
 A lane that kept a handoff file before step#1861 moves it into the archive once its first note is
 posted, so no session follows its stale section 0:
 `mv ~/projects/shekel-handoffs/HANDOFF-<lane>.md ~/projects/shekel-handoffs/archive/`.
 
-## 6. Refresh the memory hook
+## 6. Memory
 
-The lane's memory file (`~/.claude/projects/-home-josh-projects-Shekel/memory/project_*.md`) names
-its card and the prompt step 5 printed, `Resume task#T`, copied from that line, in its `hook:`
-line (or that the card landed, when step 5 posted nothing), never a handoff file. Then regenerate
-the index:
+A stop writes no status into memory (ruling#5458). The card, the task the next session resumes
+and where the work stands are the tracker's and git's, and the alert carries `Resume task#T`. The
+memory index is loaded into every session within a fixed byte budget, and a status kept there goes
+stale when the card lands. A memory file in
+`~/.claude/projects/-home-josh-projects-Shekel/memory/` holds only a fact that outlives the card,
+such as a trap, a lesson or a way Josh asked to work, and its `hook:` names that fact. A stop that
+leaves no such fact touches no memory file.
+
+Once the card's pull request has landed (step 5), the lane moves each lasting fact its memory file
+holds into an entry of its own, checking first that no entry already holds it, and retires the file:
+`indexed: false` and a `retired_note` naming the merge (ruling#5473). The lane's last session is the
+only one that knows which of its facts died with the card.
+
+A memory file written or retired regenerates the index:
 
 ```bash
 python3 ~/.claude/projects/-home-josh-projects-Shekel/build_memory_index.py; echo "exit=$?"
 ```
 
-Exit 0. It refuses an index over its byte budget: shorten the hook first.
+Exit 0. It names each file it refuses and why. A hook naming a task to resume (`Resume task#N`,
+`Resume step#N` or `Resume plan#N`, ruling#5472) is retired, never reworded. Over its byte budget,
+shorten a hook or retire an entry that no longer holds.
 
 ## 7. The alert
 

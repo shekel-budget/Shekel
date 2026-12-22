@@ -587,6 +587,10 @@ Docker alone. Gitea is down from step 2 to step 4, a minute or two.
    `/opt/docker/gitea/data.replaced-STAMP` (below) is removed once the checks pass:
    `sudo rm -rf /opt/docker/gitea/data.replaced-STAMP`.
 
+5. CI's slots: a slot that started machines while Gitea was down may have given up, alerting once.
+   `forge/ci-runner/README.md`, "Upgrading", says which proofs to run and how to start such a slot
+   again.
+
 **A failed upgrade** is one whose Gitea or database never reports healthy (`--wait` fails;
 `docker logs gitea` says why) or whose checks fail. Its rollback is the copy and the old pin
 together. Gitea refuses to start on a database a newer Gitea has migrated, so the old pin alone is

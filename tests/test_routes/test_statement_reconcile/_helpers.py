@@ -88,7 +88,9 @@ def _choosing(fields, name, value):
     return replaced + [(name, value)]
 
 
-def _post(auth_client, seed_user, fields, page, pane=None, opened=None):
+def _post(
+    auth_client, seed_user, fields, page, pane=None, opened=None, *, account=None,
+):
     """Post *fields* to Apply, refusing anything the owner could not have sent.
 
     **The refusal is the point, and it is structural rather than a rule to
@@ -142,6 +144,11 @@ def _post(auth_client, seed_user, fields, page, pane=None, opened=None):
             dropped ``open=`` would otherwise be pressed at a URL it never
             rendered, and the door reads the rows and consent from the body
             either way, so nothing else would notice.
+        account: The account whose page *page* is, or ``None`` for the
+            seeded checking one, as :func:`~tests.test_services
+            .test_statement_match._builders.a_scope` takes it.  It names the
+            URL an unopened page posts to; an opened one posts to the action
+            it rendered, which names its own account.
 
     Returns:
         The response.
@@ -162,7 +169,7 @@ def _post(auth_client, seed_user, fields, page, pane=None, opened=None):
             f"browser could never submit it -- post it through auth_client "
             f"directly if the case is about a crafted or stale body"
         )
-    target = _url(seed_user["account"].id)
+    target = _url((seed_user["account"] if account is None else account).id)
     if opened is not None:
         target = _apply_action(page)
         assert target.endswith(f"?open={opened}"), (

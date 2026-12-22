@@ -24,8 +24,8 @@ import pytest
 import yaml
 
 from tests.test_deploy._compose import (BASE_COMPOSE, DEV_COMPOSE, PROD_COMPOSE_OVERRIDE,
-                                        REPO_ROOT, config, production_compose_environment,
-                                        rendered)
+                                        REPO_ROOT, config, load_compose,
+                                        production_compose_environment, rendered)
 from tests.test_deploy._repository import image_address
 
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
@@ -105,19 +105,15 @@ _PROVISION = REPO_ROOT / "deploy" / "postgres" / "provision_roles.sh"
 _OWNER_ENTRYPOINT = REPO_ROOT / "scripts" / "owner_entrypoint.sh"
 _DEPLOY = REPO_ROOT / "scripts" / "deploy.sh"
 #: The state volume, and where scripts/deploy.sh writes the seed sentinel under it.
-_STATE_VOLUME = "shekel-prod-app-state"
+_STATE_VOLUME = "app-state-65520"
 
-
-def _parsed(path: Path) -> dict[str, object]:
-    """Return ``path`` as parsed, its anchors resolved and nothing interpolated."""
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
 #: Each way the files run: name -> (how to read it, the stack it is).  A render runs
 #: ``docker compose``, so its cases carry the ``docker`` mark.
 _STACKS = {
-    "base file": (lambda: _parsed(BASE_COMPOSE), "bundled"),
-    "dev file": (lambda: _parsed(DEV_COMPOSE), "dev"),
+    "base file": (lambda: load_compose(BASE_COMPOSE), "bundled"),
+    "dev file": (lambda: load_compose(DEV_COMPOSE), "dev"),
     "base render": (lambda: rendered(BASE_COMPOSE), "bundled"),
     "production render": (lambda: rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE), "production"),
     "dev render": (lambda: rendered(DEV_COMPOSE), "dev"),
@@ -202,7 +198,7 @@ class TestEachServiceHoldsItsOwnCredentials:
         (tmp_path / "run.py").write_text(_DOTENV_PROBE, encoding="utf-8")
         environments = {
             name: spec["environment"]
-            for name, spec in _parsed(DEV_COMPOSE)["services"].items()
+            for name, spec in load_compose(DEV_COMPOSE)["services"].items()
             if _CHECKOUT_MOUNT in (spec.get("volumes") or [])
         }
         assert set(environments) == {"app", "migrate"}, environments
@@ -301,7 +297,7 @@ class TestTheDeployRunsInTheMigrateService:
 
     def test_the_dev_migrate_service_builds_the_app_s_image(self) -> None:
         """The dev stack builds both from this checkout, and both run its code."""
-        services = _parsed(DEV_COMPOSE)["services"]
+        services = load_compose(DEV_COMPOSE)["services"]
         assert services["migrate"]["build"] == services["app"]["build"] == "."
         mounts = {(entry.split(":")[0], entry.split(":")[1])
                   for entry in services["migrate"]["volumes"]}
@@ -320,6 +316,34 @@ class TestTheDeployRunsInTheMigrateService:
         assert [name for name, spec in services.items()
                 if _STATE_VOLUME in sources(spec)] == ["migrate"]
         assert list(services["migrate"]["networks"]) == ["backend"]
+
+
+class TestTheImageNamesItsUser:
+    """The app and the deploy run as the user their image names (step#5296): no compose file
+    names one, and production's app mounts no volume its image would write."""
+
+    def test_no_stack_sets_the_user_of_the_app_or_the_deploy(
+        self, stack: tuple[str, dict[str, object]],
+    ) -> None:
+        """Neither the app nor migrate has a ``user:``, in any way the files run: an image from
+        before ruling#5382 cannot start under any uid but its own, 1000, and production's
+        automatic rollback starts one under these files."""
+        _kind, document = stack
+        services = document["services"]
+        assert {name: services[name].get("user") for name in ("app", "migrate")} == {
+            "app": None, "migrate": None}
+
+    @pytest.mark.docker
+    def test_production_s_app_mounts_the_socket_alone(self) -> None:
+        """Production's app mounts no static-files volume, so with none mounted the
+        entrypoint copies nothing, and neither its image nor an older one a rollback starts
+        writes into a volume the other's number owns (ruling#5383).  It still mounts Valkey's
+        socket exactly as the base file does, which the override restates under its
+        ``!override``."""
+        production = _STACKS["production render"][0]()["services"]["app"]["volumes"]
+        base = _STACKS["base render"][0]()["services"]["app"]["volumes"]
+        assert [mount["target"] for mount in base] == ["/var/www/static", "/run/valkey"]
+        assert production == [mount for mount in base if mount["target"] == "/run/valkey"]
 
 
 class TestTheDatabaseMakesTheLogins:

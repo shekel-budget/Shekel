@@ -10,10 +10,12 @@ posts back for the batch's one check.
 """
 
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 from typing import List, Optional
 
 from app.models.transaction import Transaction
+from app.services import transfer_service
 from app.services.cash_ledger import (
     AmountBasis,
     DefinitionDay,
@@ -32,11 +34,14 @@ from app.services.transfer_legs import PlanItem, TransferLeg, cell_key, leg_of
 
 from ._context import (
     _build_carry_forward_context,
+    _CarriedDate,
     _CarryForwardContext,
     _classify_leftover_target,
+    _discrete_dates,
     _empty_rows,
     _TargetKind,
     _TargetResolution,
+    _transfer_dates,
 )
 
 
@@ -52,6 +57,9 @@ PLAN_KIND_ENVELOPE = "envelope"
 PLAN_KIND_EMPTY_ENVELOPE = "empty_envelope"
 PLAN_KIND_DISCRETE = "discrete"
 PLAN_KIND_TRANSFER = "transfer"
+# A card's payoff row, which the batch cancels where it is and never moves
+# (**ruling#4909**, ``transfer_service.payoff_moves``).
+PLAN_KIND_PAYOFF = "payoff"
 
 # String constants for ``CarryForwardPlan.block_reason_code``.  The AMBIGUOUS
 # guard is a destination period with more than one mutable row for the same
@@ -63,6 +71,13 @@ BLOCK_AMBIGUOUS_TARGETS = "ambiguous_targets"
 # and none may be placed (ruling **R-BAL44**; ``_context._TargetKind.CLOSED``
 # carries the argument).
 BLOCK_CLOSED_TARGET = "closed_target"
+# A placed row or transfer that moves whole has nowhere to land: the target holds
+# a row of its definition, or another row answers the day the move would date it
+# (``_context._CarriedDate``).
+BLOCK_NOWHERE_TO_LAND = "nowhere_to_land"
+# A card's payoff row carried to an earlier paycheck than its own, which no
+# payoff row may move to (**ruling#4910**).
+BLOCK_EARLIER_PAYCHECK = "earlier_paycheck"
 
 
 # ── Plan dataclasses ─────────────────────────────────────────────────
@@ -103,8 +118,8 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
     Attributes:
         item: What the plan moves, held by reference so the modal renders its
             ``name`` without a re-query: the source ROW for an envelope or
-            discrete plan, and for a transfer plan the transfer's FROM-side
-            :class:`~app.services.transfer_legs.TransferLeg` -- its label
+            discrete plan, and for a transfer or payoff plan the transfer's
+            FROM-side :class:`~app.services.transfer_legs.TransferLeg` -- its label
             ("Transfer to <account>", composed from the endpoints' current
             names) is the plan's, and its ``transfer`` is what moves.  It was
             ``transaction``, holding whichever of the transfer's two SHADOW
@@ -118,15 +133,19 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             preview would then render blank while the execution rolled a real
             figure.  Resolved once per request against ``ctx.basis``.
         kind: One of ``PLAN_KIND_ENVELOPE`` / ``PLAN_KIND_EMPTY_ENVELOPE`` /
-            ``PLAN_KIND_DISCRETE`` / ``PLAN_KIND_TRANSFER``.  Drives the
-            action-label rendering and is the partition the mutating service
-            uses too.  An empty envelope is of its own kind only where it
-            MOVES; one that closes into the target's row, or that the target
-            refuses, is an envelope like any other.
-        blocked: True iff ``carry_forward_unpaid`` would refuse this
-            row (raising ``ValidationError`` and aborting the batch).
-            Only envelope plans can be blocked; the other kinds are always
-            actionable.
+            ``PLAN_KIND_DISCRETE`` / ``PLAN_KIND_TRANSFER`` /
+            ``PLAN_KIND_PAYOFF``.  Drives the action-label rendering.  The
+            envelope, discrete and transfer kinds are the partition the
+            mutating service uses: an empty envelope is one of its envelopes,
+            of its own kind only where it MOVES (one that closes into the
+            target's row, or that the target refuses, is an envelope like any
+            other), and a payoff row is one of its transfers, which the
+            transfer door cancels where it would move any other.
+        blocked: True if ``carry_forward_unpaid`` would refuse this
+            row (raising ``ValidationError`` and aborting the batch).  Two
+            things a transfer's move can meet are said only at the Confirm:
+            ruling R-C's refusal on a loan payment, and the undated index on a
+            transfer answering no occurrence, which finding#2992 owns.
         block_reason_code: Stable identifier for the block category
             when ``blocked`` is True; ``None`` otherwise.  See the
             ``BLOCK_*`` module constants.
@@ -166,8 +185,17 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             others' in the batch withdraw together, named here because this
             is the first of their envelopes the modal lists (ruling
             **R-CC135**, :class:`SharedClose`); empty everywhere else.
+        due_after: The date a PLACED row or transfer, or a repeating one on a card, is
+            left with (rulings **R-BAL33**, **R-BAL93**, **ruling#2976**,
+            **ruling#2991**), so the modal says which
+            rows keep their dates and which take new ones.  ``None`` for every
+            other row, whose date the move does not write.
+        payoff_says: Payoff-only.  Which payoff rows the batch cancels and which
+            row then asks for what the card owes, the transfer door's own words
+            (``transfer_service.PayoffMove.says``).  ``None`` for every other
+            kind, and for a blocked one, whose ``block_reason`` says why.
 
-    Pylint: ``too-many-instance-attributes`` (13/7) -- this is a cohesive
+    Pylint: ``too-many-instance-attributes`` (15/7) -- this is a cohesive
     value record -- one source row's planned carry-forward action -- read
     flat by its sole consumer, the carry-forward preview modal, which
     iterates ``preview.plans`` and renders one list item per plan.  The
@@ -192,6 +220,13 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
     target_will_be_generated: bool = False
     withdraws: Optional[MatchWithdrawal] = None
     shared: "tuple[SharedClose, ...]" = ()
+    due_after: Optional[date] = None
+    payoff_says: Optional[str] = None
+
+    @property
+    def keeps_its_date(self) -> bool:
+        """True if the move leaves the row on the date it has."""
+        return self.due_after == self.item.due_date
 
 
 @dataclass(frozen=True)
@@ -201,8 +236,7 @@ class CarryForwardPreview:
     Read-only output of ``preview_carry_forward``.  ``plans`` ordering
     is stable and matches the partition order the mutating service
     uses internally (envelope -> discrete -> transfer) so the UI
-    presents the most consequential rows first (envelope rollovers
-    are the only ones that can block the batch).
+    presents the most consequential rows first.
     """
 
     source_period: object  # DerivedPeriod -- forward-declared, no import cycle.
@@ -214,7 +248,7 @@ class CarryForwardPreview:
         """True if any plan would refuse the batch.
 
         The mutating service is atomic on a per-batch basis: a single
-        blocked envelope plan rolls back every other plan's
+        blocked plan rolls back every other plan's
         mutations.  The modal disables Confirm whenever this is True
         so the user fixes the offending row first.
         """
@@ -252,8 +286,16 @@ class CarryForwardPreview:
         )
 
     @property
+    def payoff_count(self) -> int:
+        """Number of actionable (non-blocked) payoff plans: card payments put off."""
+        return sum(
+            1 for p in self.plans
+            if p.kind == PLAN_KIND_PAYOFF and not p.blocked
+        )
+
+    @property
     def blocked_count(self) -> int:
-        """Total number of blocked plans (always envelope rows)."""
+        """Total number of blocked plans."""
         return sum(1 for p in self.plans if p.blocked)
 
     @property
@@ -292,8 +334,7 @@ def preview_carry_forward(
 
     Returns one ``CarryForwardPlan`` per source row or transfer, partitioned
     and ordered the same way ``carry_forward_unpaid`` would process them
-    (envelope rollovers first because they are the only ones that
-    can block the batch; then discrete defers; then transfer moves, one per
+    (envelope rollovers first; then discrete defers; then transfer moves, one per
     transfer in id order).  Each plan carries enough
     structured data (entries_sum, leftover, target_estimated_after,
     block_reason_code) for the modal template to render the action
@@ -349,16 +390,30 @@ def preview_carry_forward(
         [*ctx.envelope_txns, *ctx.discrete_txns, *transfer_items], ctx.basis,
     )
 
-    # Envelope rollovers first: they are the only kind that can block
-    # the batch, so showing them at the top of the modal puts the
-    # actionable failure cases in front of the user.
+    # Envelope rollovers first: they settle money, so showing them at the
+    # top of the modal puts what matters most in front of the user.
     plans = _envelope_plans(ctx, budgets)
 
+    discrete_dates = _discrete_dates(ctx)
     for txn in ctx.discrete_txns:
-        plans.append(_build_discrete_plan(txn, budgets[txn.id]))
+        plans.append(
+            _build_discrete_plan(
+                txn, budgets[txn.id], discrete_dates.get(txn.id),
+            ),
+        )
 
+    transfer_dates = _transfer_dates(ctx)
     for item in transfer_items:
-        plans.append(_build_transfer_plan(item, budgets[cell_key(item)]))
+        put_off = transfer_service.payoff_moves(
+            item.transfer, (ctx.target_period,),
+        ).get(ctx.target_period.period_id)
+        plans.append(
+            _build_transfer_plan(
+                item, budgets[cell_key(item)],
+                transfer_dates.get(item.transfer.id),
+            ) if put_off is None
+            else _build_payoff_plan(item, budgets[cell_key(item)], put_off)
+        )
 
     return CarryForwardPreview(
         source_period=ctx.source_period,
@@ -760,48 +815,74 @@ def _target_bases(
     return bases
 
 
+def _date_fields(carried: _CarriedDate | None) -> "dict[str, object]":
+    """Return the plan fields a carried date states.
+
+    Args:
+        carried: The row's carried date, or ``None`` for a row whose date the move
+            does not write.
+
+    Returns:
+        ``CarryForwardPlan`` fields: its date, and its refusal if it has one.
+    """
+    if carried is None:
+        return {}
+    if carried.refusal is None:
+        return {"due_after": carried.due}
+    return {
+        "due_after": carried.due,
+        "blocked": True,
+        "block_reason_code": BLOCK_NOWHERE_TO_LAND,
+        "block_reason": f"Carrying it is refused: {carried.refusal}",
+    }
+
+
 def _build_discrete_plan(
-    source_txn: Transaction, budget: Decimal,
+    source_txn: Transaction, budget: Decimal, carried: _CarriedDate | None,
 ) -> CarryForwardPlan:
     """Plan for a discrete (non-envelope) row: defer whole.
 
-    Discrete carry-forward never blocks: the relaxed partial unique
-    index allows the moved row to coexist with any rule-generated
-    sibling in the target period, and ad-hoc rows have no template
-    constraint at all.
+    A row of a recurring definition never blocks: the relaxed partial unique
+    index allows the moved row to coexist with any rule-generated sibling in
+    the target period, and a payback has no template constraint at all.  A
+    placed row is re-placed, and can have nowhere to land
+    (:func:`._context._discrete_dates`).
 
     Args:
         source_txn: The row that would move whole.
         budget: What its amount resolves to, the figure the modal names,
             priced with the batch's other figures
             (:func:`preview_carry_forward`).
+        carried: Its carried date, or ``None`` for a row whose date the move leaves.
     """
     return CarryForwardPlan(
         item=source_txn,
         kind=PLAN_KIND_DISCRETE,
         budget=budget,
-        blocked=False,
+        **_date_fields(carried),
     )
 
 
-def _build_transfer_plan(item: TransferLeg, budget: Decimal) -> CarryForwardPlan:
+def _build_transfer_plan(
+    item: TransferLeg, budget: Decimal, carried: _CarriedDate | None,
+) -> CarryForwardPlan:
     """Plan for a transfer: move whole.
 
     The mutating path delegates to ``transfer_service.update_transfer``
-    which moves the parent and both legs together.  No block
-    conditions exist in the carry-forward usage of that service
-    (target period ownership and is_override are both already
-    validated upstream).
+    which moves the parent and both legs together.  A placed transfer is
+    re-placed there and can have nowhere to land
+    (:func:`._context._transfer_dates`); the target period's ownership and
+    ``is_override`` are both already validated upstream.
 
     **The subject is the TRANSFER since plan step balance:X-bi-6-4c-2**, and
     two things follow.  Its figure is the parent's amount (the set door
     values a leg as its transfer, **ruling#1983**), which is what
     ``resolve_transaction_amount`` answered for either shadow on every
     door-written state: a derived shadow delegated to exactly that
-    (``cash_ledger``'s amount rule 5), and an owner-priced one held an OWN
-    copy of the parent's figure that ``transfer_service._amount`` kept equal
-    (Transfer Invariant 3) -- so the figure did not move (the 2026-09-25
-    clone grade replayed 95 transfer plans: every figure equal).
+    (``cash_ledger``'s TRANSFER rule, deleted since), and an owner-priced one
+    held an OWN copy of the parent's figure that ``transfer_service._amount``
+    kept equal (Transfer Invariant 3) -- so the figure did not move (the
+    2026-09-25 clone grade replayed 95 transfer plans: every figure equal).
     Its label is its FROM side's
     (:attr:`~app.services.transfer_legs.TransferLeg.name`, "Transfer to
     <account>"), stated here where it was whichever shadow the context's
@@ -816,10 +897,42 @@ def _build_transfer_plan(item: TransferLeg, budget: Decimal) -> CarryForwardPlan
             what would move.
         budget: What the transfer's amount resolves to, the figure the modal
             names, priced with the batch's other figures.
+        carried: Its carried date, or ``None`` for a transfer whose date the move leaves.
     """
     return CarryForwardPlan(
         item=item,
         kind=PLAN_KIND_TRANSFER,
         budget=budget,
-        blocked=False,
+        **_date_fields(carried),
+    )
+
+
+def _build_payoff_plan(
+    item: TransferLeg, budget: Decimal, put_off: transfer_service.PayoffMove,
+) -> CarryForwardPlan:
+    """Plan for a card's payoff row: cancelled where it is, the target's own row asks.
+
+    **ruling#4909** (developer 2026-12-19), "Always one row": a paycheck
+    holds one payoff row, so the one carried is cancelled, and so is each unpaid
+    one before the target.  The transfer door makes that decision and acts on it
+    (``transfer_service._payoff_move``), and this says it in the door's words.
+
+    Args:
+        item: The payoff row's FROM-side leg (:func:`preview_carry_forward`
+            builds it with ``transfer_legs.leg_of``); its ``transfer`` is the
+            payoff row.
+        budget: What the payoff row's amount resolves to, the figure the modal
+            names, priced with the batch's other figures.
+        put_off: What the door will do with it.
+    """
+    blocked = {
+        "blocked": True,
+        "block_reason_code": BLOCK_EARLIER_PAYCHECK,
+        "block_reason": put_off.says,
+    } if put_off.refused else {"payoff_says": put_off.says}
+    return CarryForwardPlan(
+        item=item,
+        kind=PLAN_KIND_PAYOFF,
+        budget=budget,
+        **blocked,
     )

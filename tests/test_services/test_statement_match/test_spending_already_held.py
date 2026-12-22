@@ -22,7 +22,7 @@ accepted exact matches.
 * an unexplained purchase INSIDE the definition the owner's rule files this
   merchant into is found whatever it is called;
 * the bound is the day window the pass already pairs across, and NOT the
-  amount -- the inflow value's proof is deliberately not copied;
+  amount;
 * a row that RECORDS money moving is found on a day the statements do not
   reach, and a plan out there is not (**ruling#4889**);
 * a bill whose label does not name the merchant and no rule reaches is the
@@ -30,8 +30,12 @@ accepted exact matches.
 * an envelope still planned is not money the books hold, and neither is a
   card payback, whatever each is named; one marked paid with no purchase in
   it is;
-* an ARRIVING row is not spending, a row a proposal claims is not asked
-  about, and the screen and the door read ONE value.
+* an ARRIVING row is not spending, and the screen and the door read ONE
+  value;
+* a REFUND is asked the same question with the sign turned (ruling#5151).
+
+A row the app has suggested for another line is
+``test_a_row_suggested_for_another_line``'s subject.
 
 Every case runs the real pass (``review_set`` over ``a_scope``) rather than
 the value alone, because what N-381 measured missing was the pass's answer.
@@ -44,17 +48,15 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
 from app.services.statement_match import MatchCandidates, RowKind, review_set
-from app.services.statement_match._already_held import (  # pylint: disable=protected-access
-    ArrivalsAlreadyHeld,
-    SpendingAlreadyHeld,
-)
 from app.services.statement_match._pairing import (  # pylint: disable=protected-access
     DAY_WINDOW,
 )
 
-from tests._test_helpers import create_account_of_type, payback_row_of
+from tests._cards import add_savings
+from tests._test_helpers import payback_row_of
 
 from ._builders import (
     a_bank_line,
@@ -89,14 +91,12 @@ def _a_swipe(seed_user, statement, *, amount="-54.12", merchant=MERCHANT, **kw):
     )
 
 
-def _the_fact_for(seed_user, line, account=None):
+def _the_fact_for(seed_user, line):
     """Return what the pass says the books may already hold *line* as.
 
     Args:
         seed_user: The seeded user bundle.
         line: The recorded outflow.
-        account: The account whose statement shows it; the seeded checking
-            one by default.
 
     Returns:
         The creatable line's ``already_held``, or ``None``.
@@ -107,7 +107,7 @@ def _the_fact_for(seed_user, line, account=None):
             case about that state says so itself rather than reading
             ``None`` as *nothing held*.
     """
-    review = review_set(a_scope(seed_user, account))
+    review = review_set(a_scope(seed_user))
     for item in review.creatable:
         if item.line.line_id == line.id:
             return item.already_held
@@ -117,7 +117,7 @@ def _the_fact_for(seed_user, line, account=None):
     )
 
 
-def _offered(seed_user, kind, account=None):
+def _offered(seed_user, kind):
     """Return the rows of *kind* this pass searched, and what each is worth.
 
     A case that a row is NOT counted asserts this first: the fact is ``None``
@@ -126,14 +126,13 @@ def _offered(seed_user, kind, account=None):
     Args:
         seed_user: The seeded user bundle.
         kind: The :class:`RowKind` to list.
-        account: The account reviewed; the seeded checking one by default.
 
     Returns:
-        ``{row id: signed cash}`` over ``unmatched_rows``.
+        ``{row id: signed cash}`` over the rows nothing explains.
     """
     return {
         row.row_id: row.cash_amount
-        for row in review_set(a_scope(seed_user, account)).unmatched_rows
+        for row in review_set(a_scope(seed_user)).held_rows.unexplained
         if row.kind is kind
     }
 
@@ -154,7 +153,6 @@ class TestAHandLoggedRowNamedForTheMerchantIsFound:
 
         held = _the_fact_for(seed_user, line)
 
-        assert isinstance(held, SpendingAlreadyHeld)
         assert [row.row_id for row in held.named_for_merchant] == [logged.id]
         assert held.inside_destination == ()
         assert held.total == Decimal("-50.00")
@@ -224,7 +222,6 @@ class TestARowInsideTheRulesEnvelopeIsFound:
         assert held is not None
         assert held.named_for_merchant == ()
         assert [row.row_id for row in held.inside_destination] == [logged.id]
-        assert held.destination == "Groceries"
         assert "inside Groceries" in held.why_it_could_double_count
 
     def test_a_purchase_in_ANOTHER_envelope_is_not(self, app, db, seed_user):
@@ -270,6 +267,69 @@ class TestARowInsideTheRulesEnvelopeIsFound:
         )
 
 
+class TestAPurchaseAndABillMayShareAnId:
+    """They are rows of two tables, so an id alone names neither.
+
+    Each test numbers its purchase after its bill.
+    """
+
+    @staticmethod
+    def _numbered_after(db, purchase, bill):
+        """Give *purchase* the id *bill* has in its own table."""
+        db.session.query(TransactionEntry).filter_by(id=purchase.id).update(
+            {"id": bill.id}, synchronize_session=False,
+        )
+        db.session.expire_all()
+
+    def test_BOTH_are_named_and_counted(self, app, db, seed_user):
+        """A bill named for Food Lion, and a purchase only the envelope finds."""
+        groceries = an_envelope(seed_user)
+        shop = a_purchase(
+            seed_user, groceries, amount="50.00", description="weekly shop",
+        )
+        bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
+        self._numbered_after(db, shop, bill)
+        a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
+        line = _a_swipe(seed_user, an_import(seed_user))
+
+        held = _the_fact_for(seed_user, line)
+
+        assert [(row.kind, row.row_id) for row in held.rows] == [
+            (RowKind.TRANSACTION, bill.id), (RowKind.PURCHASE, bill.id),
+        ]
+        # -30.00 and -50.00.
+        assert held.total == Decimal("-80.00")
+
+    def test_a_suggestion_takes_the_PURCHASE_and_not_the_bill(
+        self, app, db, seed_user,
+    ):
+        """Shell's `$50.00` charge is suggested the `$50.00` purchase alone."""
+        bought = a_purchase(
+            seed_user, an_envelope(seed_user), amount="50.00",
+            description=MERCHANT,
+        )
+        bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
+        self._numbered_after(db, bought, bill)
+        statement = an_import(seed_user)
+        shell = _a_swipe(
+            seed_user, statement, amount="-50.00", merchant="Shell",
+        )
+        line = _a_swipe(seed_user, statement, sequence_in_group=1)
+
+        held = _the_fact_for(seed_user, line)
+
+        [unexplained] = held.named_for_merchant
+        [taken] = held.suggested_elsewhere
+        assert (unexplained.kind, unexplained.row_id) == (
+            RowKind.TRANSACTION, bill.id,
+        )
+        assert (taken.row.kind, taken.row.row_id) == (
+            RowKind.PURCHASE, bill.id,
+        )
+        assert held.suggested_for(unexplained) is None
+        assert held.suggested_for(taken.row).line_id == shell.id
+
+
 class TestTheBoundIsTheDayWindow:
     """The one bound, and it is the pass's own (``DAY_WINDOW``)."""
 
@@ -277,7 +337,7 @@ class TestTheBoundIsTheDayWindow:
         """A row the pass would never pair is not one it warns about.
 
         **The row is asserted to be ON OFFER first**, so that this measures
-        the window and not the row's absence from ``unmatched_rows`` (the
+        the window and not the row's absence from the rows searched (the
         trap ``test_income``'s twin case records).  A purchase is in that set
         on any day since **ruling#4889**; the second line, in the
         bootstrap period, kept the recorded span wide before it.
@@ -300,7 +360,7 @@ class TestTheBoundIsTheDayWindow:
 
         review = review_set(a_scope(seed_user))
 
-        assert logged.id in {row.row_id for row in review.unmatched_rows}
+        assert logged.id in {row.row_id for row in review.held_rows.unexplained}
         assert _the_fact_for(seed_user, line) is None
 
     def test_a_row_AT_the_window_s_edge_IS_found(self, app, db, seed_user):
@@ -363,7 +423,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
         ]
         assert logged.id in {
             row.row_id
-            for row in MatchCandidates.of(scope, review).for_line(offered)
+            for row in MatchCandidates.of(scope, review, offered).in_period
         }
 
     def test_a_BILL_marked_paid_after_the_newest_line_is_held(
@@ -488,23 +548,25 @@ class TestWhatIsNotSpendingTheBooksHold:
         assert [row.transaction_id for row in held.rows] == [paid.id]
         assert held.total == Decimal("-60.00")
 
-    def test_an_empty_envelope_paid_from_the_CARD_and_REOPENED_is_a_plan(
+    def test_an_empty_envelope_paid_from_ANOTHER_account_and_REOPENED_is_a_plan(
         self, app, db, seed_user,
     ):
-        """The card's screen offers the payment a reopened envelope keeps.
+        """A $500.00 Savings envelope paid from Checking, then reopened: not held.
 
-        Marked paid from the card and set back to Projected, the envelope is
-        offered on the card's statement as that kept, undated payment rather
-        than as the row.  It is still only planned, whichever of the two
-        shapes it is offered in.
+        Checking's statement offers the payment a reopened envelope keeps, with
+        no day, rather than the row, which is on Savings (ruling R-CC137).  It
+        is still only planned, whichever of the two shapes it is offered in, so
+        a $54.12 swipe at the store is not told the books may hold it.  The case
+        paid it from the card until ruling#5019 (no door pays an envelope
+        from a card).
         """
-        card = create_account_of_type(
-            seed_user, db.session, "Credit Card", "Rewards Card",
-            anchor_balance=Decimal("-500.00"),
-        )
         envelope = an_envelope(seed_user, name=MERCHANT)
+        savings = add_savings(seed_user)
+        envelope.account_id = savings.id
+        envelope.template.account_id = savings.id
+        db.session.flush()
         transaction_service.settle_transaction(
-            envelope, tender_account_id=card.id,
+            envelope, tender_account_id=seed_user["account"].id,
         )
         db.session.flush()
         transaction_service.apply_requested_status(
@@ -512,12 +574,15 @@ class TestWhatIsNotSpendingTheBooksHold:
         )
         db.session.flush()
         (payment,) = envelope.covering_movements
-        line = _a_swipe(seed_user, an_import(seed_user, card))
+        assert (payment.account_id, payment.settled_on) == (
+            seed_user["account"].id, None,
+        )
+        line = _a_swipe(seed_user, an_import(seed_user))
 
-        assert _offered(seed_user, RowKind.SETTLEMENT, card) == {
+        assert _offered(seed_user, RowKind.SETTLEMENT) == {
             payment.id: Decimal("-500.00"),
         }
-        assert _the_fact_for(seed_user, line, card) is None
+        assert _the_fact_for(seed_user, line) is None
 
     def test_a_card_PAYBACK_named_for_the_merchant_is_not(
         self, app, db, seed_user,
@@ -627,26 +692,109 @@ class TestTheScreenAndTheDoorReadOneValue:
         assert item.verdict.withheld == item.already_held.why_it_could_double_count
         assert item.already_held.why_it_could_double_count in item.warning
 
-    def test_a_REFUND_a_container_answer_claims_gets_the_ARRIVING_question(
-        self, app, db, seed_user,
-    ):
-        """The direction guard: a creatable INFLOW is asked the period question.
 
-        Ruling **R-II** routes a merchant credit into the purchase pipeline;
-        its double-count fact stays the arriving one (a salary row nothing
-        explains), never a spending one.
-        """
+class TestARefundIsAskedTheChargesOwnQuestion:
+    """Ruling#5151: the same test with the sign turned.
+
+    A refund a rule claims files as a negative purchase in that envelope
+    (ruling **R-II**), so it is looked for where a charge is: by the store's
+    name, and in the envelope the rule names.  Until then it was asked for any
+    money arriving in its own paycheck, which missed a refund logged in the
+    paycheck before and stopped for a paycheck that was no refund.
+    """
+
+    @pytest.mark.parametrize("called, found", [
+        (MERCHANT, "named for Food Lion"),
+        ("returned the grill", "inside Groceries"),
+    ])
+    def test_a_refund_logged_in_the_paycheck_BEFORE_is_found(
+        self, app, db, seed_user, called, found,
+    ):
+        """`$18.06` written down on a paycheck's last day; `$20.00` arrives in
+        the next one, whose own Groceries envelope the rule files into."""
+        later = a_later_period(seed_user)
+        groceries = an_envelope(seed_user)
+        logged = a_purchase(
+            seed_user, groceries, amount="-18.06", description=called,
+            purchased_on=later.start_date - timedelta(days=1),
+        )
+        a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
+        refund = _a_swipe(
+            seed_user, an_import(seed_user), amount="20.00",
+            posted_on=later.start_date + timedelta(days=1),
+        )
+
+        held = _the_fact_for(seed_user, refund)
+
+        assert held is not None
+        assert [row.row_id for row in held.rows] == [logged.id]
+        assert held.total == Decimal("18.06")
+        assert held.which == "arriving that no bank line explains"
+        assert found in held.why_it_could_double_count
+
+    def test_a_paycheck_is_not_a_refund(self, app, db, seed_user):
+        """Money arriving that is neither named for the store nor in the
+        envelope, at a figure the refund covers."""
         groceries = an_envelope(seed_user)
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
-        # Smaller than the refund: the arriving fact's own proof drops a
-        # deposit smaller than the smallest row, and this case is about
-        # WHICH question is asked, not that proof.
-        a_transaction(
+        interest = a_transaction(
             seed_user, name="Interest", amount="15.00", income=True,
         )
         refund = _a_swipe(seed_user, an_import(seed_user), amount="20.00")
 
-        held = _the_fact_for(seed_user, refund)
+        review = review_set(a_scope(seed_user))
+        assert interest.id in {
+            row.transaction_id for row in review.held_rows.unexplained
+        }
+        assert _the_fact_for(seed_user, refund) is None
 
-        assert isinstance(held, ArrivalsAlreadyHeld)
-        assert held.total == Decimal("15.00")
+    def test_a_CHARGE_in_the_envelope_is_not_the_refund(
+        self, app, db, seed_user,
+    ):
+        """The direction: a `$20.00` purchase from the store left the account."""
+        groceries = an_envelope(seed_user)
+        a_purchase(
+            seed_user, groceries, amount="21.40", description=MERCHANT,
+        )
+        a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
+        refund = _a_swipe(seed_user, an_import(seed_user), amount="20.00")
+
+        assert _the_fact_for(seed_user, refund) is None
+
+
+class TestARuleThatCannotFileHereStillNamesItsEnvelope:
+    """The rule's envelope is searched where this paycheck has none to take it.
+
+    The merchant files in Groceries and the line's own paycheck holds no
+    Groceries row, so the rule files nothing and the owner would pick some
+    other envelope by hand.  The purchase they logged is in LAST paycheck's
+    Groceries.
+    """
+
+    def test_the_purchase_logged_in_it_is_found(self, app, db, seed_user):
+        """``weekly shop``, which no name reaches."""
+        later = a_later_period(seed_user)
+        groceries = an_envelope(seed_user)
+        logged = a_purchase(
+            seed_user, groceries, amount="50.00", description="weekly shop",
+            purchased_on=later.start_date - timedelta(days=1),
+        )
+        a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
+        line = _a_swipe(
+            seed_user, an_import(seed_user),
+            posted_on=later.start_date + timedelta(days=1),
+        )
+
+        [item] = [
+            item for item in review_set(a_scope(seed_user)).creatable
+            if item.line.line_id == line.id
+        ]
+
+        assert item.placement.unresolved_reason is not None, (
+            "the case is about a rule that files nothing here"
+        )
+        assert item.already_held is not None
+        assert [row.row_id for row in item.already_held.rows] == [logged.id]
+        assert "inside Groceries" in (
+            item.already_held.why_it_could_double_count
+        )

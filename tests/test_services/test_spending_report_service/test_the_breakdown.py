@@ -10,6 +10,7 @@ from app.enums import StatusEnum
 from app.models.category import Category
 from app.services import match_withdrawal, movement_removal, status_seam
 from app.services.row_valuation import settled_contribution
+from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from app.services.spending_report_service._breakdown import _build_breakdown, _totals_by_category
 from app.services.spending_report_service._types import _CategoryTotal
@@ -38,7 +39,7 @@ class TestBreakdown:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             assert report.hero.spent_total == Decimal("2000.00")
@@ -76,7 +77,7 @@ class TestBreakdown:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             auto = _group(report, "Auto")
@@ -116,7 +117,7 @@ class TestBreakdown:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             home = _group(report, "Home")
@@ -164,7 +165,7 @@ class TestBreakdown:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             assert report.hero.spent_total == Decimal("500.00")
@@ -186,7 +187,7 @@ class TestBreakdown:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id,
+                BalanceContext.build(seed_user["user"].id),
                 SpendingWindow(window_type="month", month=1, year=2026),
                 user_settings=None,
             )
@@ -210,7 +211,7 @@ class TestBreakdown:
             db.session.commit()
 
             february = compute_spending_report(
-                seed_user["user"].id,
+                BalanceContext.build(seed_user["user"].id),
                 SpendingWindow(window_type="month", month=2, year=2026),
                 user_settings=None,
             )
@@ -218,7 +219,7 @@ class TestBreakdown:
             assert february.breakdown[0].items[0].item_name == "Rent"
 
             january = compute_spending_report(
-                seed_user["user"].id,
+                BalanceContext.build(seed_user["user"].id),
                 SpendingWindow(window_type="month", month=1, year=2026),
                 user_settings=None,
             )

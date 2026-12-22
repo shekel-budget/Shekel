@@ -21,12 +21,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
-
 from tests.test_deploy._compose import (
     BASE_COMPOSE,
     NGINX_TEST_IMAGE,
     committed_services,
+    load_compose,
     rendered_text,
     service,
 )
@@ -305,8 +304,7 @@ class TestWudWatchesTheProductionContainers:
     def test_the_production_override_leaves_their_labels(self) -> None:
         """The production override sets no labels on them, so none of the base's is replaced
         when compose merges the two on the host."""
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            override = yaml.safe_load(fh)["services"]
+        override = load_compose(PROD_COMPOSE_OVERRIDE)["services"]
         for name in self.WATCHED:
             assert "labels" not in override.get(name, {}), name
 

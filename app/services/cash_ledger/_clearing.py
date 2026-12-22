@@ -25,12 +25,22 @@ to another account's statement unrepresentable (migration ``d5b8e2c74a19``).
 * **NOT CLEARED** -- a statement covering its date WAS walked line by line and
   did not show it, so it is genuinely outstanding.
 
-**The third state does not exist yet, and its absence is what makes plan step
+**The third state exists for one kind of line, a purchase on a card**, recorded in
+an envelope or put there by Credit (ruling#5060 and ruling#5061): one nobody has
+seen post is NOT CLEARED by any balance typed for the card until it is ticked, and
+ticked it is cleared by the statement it names,
+that one exactly (:meth:`StatementCoverage.named_anchor_id`).  A posting day, the
+bank line's or for a purchase the owner's, ends the state, and the date rule answers
+(task#5094).  Which lines those
+are is the fold's to say (``balance_at._assertions``), because this package asks
+no account's kind (ruling **R-J**).
+
+**Everywhere else it does not exist yet, and its absence is what made plan step
 X-f3a-1 balance-neutral.**  Recording that a statement was walked is X-f3a-2's
-fact.  Until it exists every unlinked line is UNKNOWN, the date rule answers it,
-and this module reproduces ``covers``' answer for every row in the database --
-which is why nothing was backfilled: writing the guess into the link column
-would launder it into an observation nobody made.
+fact.  Until it exists every other unlinked line is UNKNOWN, the date rule answers
+it, and :meth:`StatementCoverage.clearing_anchor_id` reproduces ``covers``' answer
+for every row in the database -- which is why nothing was backfilled: writing the
+guess into the link column would launder it into an observation nobody made.
 
 **What a CLEARED line's record may DECIDE is bounded, and the bound is a
 theorem** (:meth:`StatementCoverage._recorded_anchor_id`).  While an assertion
@@ -40,7 +50,9 @@ a day, which is exactly what the reconcile panel writes, and elsewhere it is
 kept on the row while the date rule answers.  Measured: honouring one
 disagreeing link made a production clone render ``$2,246.58`` on a day its owner
 had asserted ``$2,746.58``.  **Plan step X-f3c is what frees it**, because an
-assertion stops resetting anything there.
+assertion stops resetting anything there.  A purchase on a card is outside
+the bound by ruling: a day its owner typed a balance for reads that balance PLUS
+the purchases not yet in it, so there is no equality to break.
 
 **The date rule is therefore not a fallback bolted on** -- it is the answer for
 UNKNOWN and the answer wherever the reset denies the record its say, and it
@@ -215,6 +227,59 @@ class StatementCoverage:
             return None
         return self.anchor_ids[index]
 
+    def first_after(self, anchor_id: int, settled_on: date) -> "int | None":
+        """Return the first assertion after *anchor_id* closing on or after *settled_on*.
+
+        The clearing rule of money known NOT to be in one assertion: a payment into
+        a card marked paid after the card's balance was typed (task#5093;
+        :attr:`~app.models.transfer.Transfer.after_balance_id`).  An assertion closes
+        its own day, so the date rule alone puts a payment made on that day inside
+        it: $800.00 typed Jan 17 and the $800.00 payment marked paid that day, and
+        the card went on owing $800.00.  From the named assertion on it is the date
+        rule, unchanged, so a second balance typed for Jan 17 holds the payment.
+
+        Args:
+            anchor_id: The assertion the money came after.
+            settled_on: The day the money moved.
+
+        Returns:
+            The assertion's id, or ``None`` when none made since closes over it.
+
+        Raises:
+            ValueError: When *anchor_id* is no assertion of this account, which
+                ``fk_transfers_after_balance`` makes unwritable.
+        """
+        index = max(
+            self.anchor_ids.index(anchor_id) + 1,
+            bisect_left(self.observed_days, settled_on),
+        )
+        return self.anchor_ids[index] if index < len(self.anchor_ids) else None
+
+    def anchor_holding(
+        self, line: ClearableLine, after_balance_id: "int | None",
+    ) -> "int | None":
+        """Return the assertion that holds *line*, or ``None`` where none does.
+
+        The rule of every line whose day can answer, recorded or planned: the clearing
+        rule (:meth:`clearing_anchor_id`), but a payment into a card that came after a
+        balance is held by none up to it (:meth:`first_after`, task#5093).  Asked
+        by the fold's replay (``balance_at._assertions``) and by the card's list of
+        payments already marked paid (``reconcile_service._marked``), so what the list
+        shows ticked is what the balance holds.
+
+        Args:
+            line: The line.
+            after_balance_id: The last assertion its money is not in, or ``None``.  Its
+                own argument because a payment's day is on its side's record and this
+                is on the transfer.
+
+        Returns:
+            The assertion's id, or ``None``.
+        """
+        if after_balance_id is not None:
+            return self.first_after(after_balance_id, line.settled_on)
+        return self.clearing_anchor_id(line)
+
     def _recorded_anchor_id(self, line: ClearableLine) -> "int | None":
         """Return *line*'s recorded clearing assertion where the RESET admits it.
 
@@ -243,9 +308,13 @@ class StatementCoverage:
         partition exists to make unspellable.
 
         So the record is honoured where it only chooses between assertions
-        SHARING a day -- which is what the reconcile panel writes, because it
-        names the GOVERNING assertion while the date rule takes the first of
-        that day, and production carries three such days on Checking.  That
+        SHARING a day -- which is what the reconcile panel writes off a card,
+        because it names the GOVERNING assertion while the date rule takes the
+        first of that day, and production carries three such days on Checking.
+        On a card the panel dates a tick by the item's own day (task#2958), so for
+        a bill a true-up between that day and the linked one answers by the date
+        rule, as it did for the bill unticked (ruling#2926); a purchase there
+        is :meth:`named_anchor_id`'s.  That
         choice is real: it decides which correction the posted ledger books the
         line under.  It is invisible to every BALANCE, because the fold reads a
         day's boundary after every step on it.
@@ -283,9 +352,33 @@ class StatementCoverage:
                 which is a programming error and not a data era.
         """
         covering = self._first_covering(line.settled_on)
-        try:
-            position = self.anchor_ids.index(line.reconciled_by_id)
-        except ValueError:
+        named = self.named_anchor_id(line)
+        if covering is None:
+            return None
+        if self.day_of(named) != self.day_of(covering):
+            return covering
+        return named
+
+    def named_anchor_id(self, line: ClearableLine) -> int:
+        """Return the assertion *line* names, whatever day it closes.
+
+        The clearing rule of a line only a tick puts inside a balance: a purchase
+        on a card (ruling#5060 and ruling#5061).  Bought Jan 20, $250.00 typed for that day
+        and $305.00 typed Jan 22 and ticked there: the Jan 22 balance holds it, and
+        Jan 20 and 21 read $250.00 plus the $55.00.  The date rule would put it in
+        Jan 20's, and a tick would lower two days the owner had not ticked it on.
+
+        Args:
+            line: A :class:`ClearableLine` whose ``reconciled_by_id`` is set.
+
+        Returns:
+            Its ``reconciled_by_id``.
+
+        Raises:
+            RuntimeError: When the named assertion is not one this account made
+                (:meth:`_recorded_anchor_id`).
+        """
+        if line.reconciled_by_id not in self.anchor_ids:
             raise RuntimeError(
                 f"clearing link {line.reconciled_by_id} names an assertion "
                 f"this account has not made.  The composite foreign keys "
@@ -293,14 +386,19 @@ class StatementCoverage:
                 f"fk_transaction_entries_reconciled_by make a cross-account "
                 f"link unwritable, so this is a coverage built for a DIFFERENT "
                 f"account than the line it was asked about."
-            ) from None
-        if covering is None:
-            return None
-        if self.observed_days[position] != self.observed_days[
-            self.anchor_ids.index(covering)
-        ]:
-            return covering
+            )
         return line.reconciled_by_id
+
+    def day_of(self, anchor_id: int) -> date:
+        """Return the civil day of one of this account's assertions.
+
+        Args:
+            anchor_id: An id in :attr:`anchor_ids`.
+
+        Returns:
+            Its day, from :attr:`observed_days`.
+        """
+        return self.observed_days[self.anchor_ids.index(anchor_id)]
 
     @property
     def latest_statement_day(self) -> "date | None":

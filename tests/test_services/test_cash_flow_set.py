@@ -12,14 +12,14 @@ Three subjects, each its own class: the resolver
 clause (:func:`~app.services.cash_flow_set.own_rows_clause`: every member's
 own rows and no shadow, since leaf ``balance:X-bi-6-1b`` the only row clause
 -- R-CC23's far leg is the LEG spelling's, ``leg_accounts_shown``, graded in
-``test_transfer_legs/test_the_grids_legs.py``; the far-leg query the balance
-seam reads is graded beside it here), and the orthogonal ``revolving`` filter
-the set is built on.
-The seam's composed subtotal and its "On other accounts" term are graded in
-``test_balance_at/test_cash_flow.py`` (``TestTheSubtotalsAreThePaychecksAcrossTheSet``),
-and the identity oracle they extend in ``test_balance_at/test_grid.py``
-(``TestTheRemainderOracleSeesEveryTerm``); the grid's render in
-``test_routes/test_grid/test_accounts_and_cards.py``.
+``test_transfer_legs/test_the_grids_legs.py``), and the orthogonal
+``revolving`` filter the set is built on.
+The set decides which rows the grid draws, not what its totals count
+(ruling#2926, task#2932): the grid's totals, the balance account's own,
+are graded in ``test_balance_at/test_cash_flow.py``
+(``TestTheSubtotalsAreTheBalanceAccountsOwn``, ``TestACardPurchaseCountsOnce``);
+the grid's render in ``test_routes/test_grid/test_accounts_and_cards.py``.
+The far-leg query the seam's composed subtotal read went with that subtotal.
 """
 
 from decimal import Decimal
@@ -39,17 +39,13 @@ from app.services.account_resolver import (
 )
 from app.services.cash_flow_set import (
     CashFlowSet,
-    FarLegs,
-    far_legs_of,
     own_rows_clause,
+    set_transfer_legs,
 )
-from app.services.cash_ledger import settled_cash_facts
 from tests._test_helpers import (
-    capture_sql_statements,
     create_account_of_type,
     create_loan_account,
     create_savings_account,
-    create_settled_transfer,
     create_transfer,
     one_off_row_of,
 )
@@ -110,7 +106,6 @@ class TestResolveCashFlowSet:
             checking = seed_user["account"]
             assert cash_flow.balance.id == checking.id
             assert cash_flow.member_ids == (checking.id,)
-            assert cash_flow.others == ()
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_active_cards_join_the_set_after_the_primary_in_picker_order(
@@ -135,7 +130,6 @@ class TestResolveCashFlowSet:
 
             assert cash_flow.balance.id == checking.id
             assert cash_flow.member_ids == (checking.id, first.id, second.id)
-            assert [a.id for a in cash_flow.others] == [first.id, second.id]
 
     @pytest.mark.usefixtures("seed_periods_today", "bare_periods")
     def test_another_owners_card_is_not_a_member(
@@ -199,7 +193,6 @@ class TestResolveCashFlowSet:
 
             assert cash_flow.balance.id == card.id
             assert cash_flow.member_ids == (checking.id, card.id)
-            assert [a.id for a in cash_flow.others] == [checking.id]
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_override_outside_the_set_is_that_accounts_single_account_view(
@@ -369,25 +362,44 @@ class TestOwnRowsClause:
             assert loaded == expected
 
 
-class TestFarLegsOf:
-    """The seam's reading of the same rule.
+class TestOtherMember:
+    """``CashFlowSet.other_member``: which drawn items a screen's totals leave out.
 
-    By transfer id, with no shadow read, and none for a set of one.
+    ruling#3524 (task#3528): a screen draws every member's
+    items behind one account's balance line and counts that account's own, so
+    a bill on the card is counted once, by the card's payment out of checking.
     """
 
-    def test_answers_every_intra_set_transfer_and_the_paid_leg_names_it(
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_row_is_counted_on_its_own_accounts_line_only(
         self, app, db, seed_user, seed_periods_today,
     ):
-        """Both halves of a far leg are excluded by the TRANSFER's id.
+        """Rent on checking and the phone on the card, seen from each line."""
+        with app.app_context():
+            checking = seed_user["account"]
+            card = _card(seed_user)
+            period = seed_periods_today[3]
+            rent = _expense_row(seed_user, period, checking, "Rent", "300.00")
+            phone = _expense_row(seed_user, period, card, "Phone", "45.00")
+            db.session.commit()
+            from_checking = resolve_cash_flow_set(seed_user["user"].id)
+            from_card = from_checking.seen_from(card)
 
-        Leaf ``balance:X-bi-6-4a`` (ruling **R-BAL106**): the planned half is
-        a leg derived from its transfer and the settled half a fact that names
-        its transfer (``CashSourceFact.transfer_id``), so the answer is every
-        intra-set transfer and nothing else -- the paid payment's money on the
-        card carries ``paid.id``, which is how the far test finds it.  It
-        answered the settled far-leg SHADOW ids beside the transfer ids until
-        that leaf; re-expressed with the developer's confirmation (rule 5,
-        2026-09-22), because the field it asserted is deleted.
+            assert from_checking.other_member(rent) is None
+            assert from_checking.other_member(phone).id == card.id
+            assert from_card.other_member(phone) is None
+            assert from_card.other_member(rent).id == checking.id
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_payment_into_the_card_is_the_drawn_sides(
+        self, app, db, seed_user, seed_periods_today,
+    ):
+        """A checking -> card payment is drawn from the line's side, and that side counts.
+
+        From checking's line the set draws checking's leg (ruling R-CC23), on
+        the balance account; from the card's line, the card's leg.  Either
+        way the payment is the line's own: it leaves checking, or it reaches
+        the card.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -396,74 +408,30 @@ class TestFarLegsOf:
                 seed_user, checking, card, seed_periods_today[3],
                 amount=Decimal("165.00"),
             )
-            paid = create_settled_transfer(
-                seed_user, db.session, checking, card, seed_periods_today[1],
-                amount=Decimal("80.00"),
-            )
-            # A transfer that is NOT intra-set never appears, whichever side.
-            savings = create_savings_account(
-                seed_user, db.session, "Savings", Decimal("5000.00"),
-            )
-            create_transfer(
-                seed_user, savings, card, seed_periods_today[3],
-                amount=Decimal("300.00"),
-            )
             db.session.commit()
+            from_checking = resolve_cash_flow_set(seed_user["user"].id)
+            from_card = from_checking.seen_from(card)
 
-            far = far_legs_of(resolve_cash_flow_set(seed_user["user"].id))
-
-            assert far == FarLegs(transfer_ids=frozenset({payment.id, paid.id}))
-            leg_facts = [
-                fact for fact in settled_cash_facts(
-                    card.id, seed_user["scenario"].id,
-                )
-                if fact.transfer_id is not None
-            ]
-            assert [(f.transfer_id, f.delta) for f in leg_facts] == [
-                (paid.id, Decimal("80.00")),
-            ]
-
-    def test_reads_transfers_alone_in_one_statement(
-        self, app, db, seed_user, seed_periods_today,
-    ):
-        """Invariant 5 by statement census, structurally: ONE read, of transfers.
-
-        Since leaf ``balance:X-bi-6-4a`` the settled half needs no shadow
-        read, so the producer issues exactly one statement and it touches
-        ``budget.transfers`` alone.  It asserted every ``budget.transactions``
-        read carried the settled-status filter (and that one happened) until
-        that leaf; re-expressed with the developer's confirmation (rule 5,
-        2026-09-22) as the stronger form of the same guarantee.
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            card = _card(seed_user)
-            create_transfer(
-                seed_user, checking, card, seed_periods_today[3],
-                amount=Decimal("165.00"),
-            )
-            db.session.commit()
-            cash_flow = resolve_cash_flow_set(seed_user["user"].id)
-
-            _far, statements = capture_sql_statements(
-                lambda: far_legs_of(cash_flow),
-            )
-
-            [(text, _params)] = statements
-            assert "budget.transfers" in text, text
-            assert "budget.transactions" not in text, text
+            for cash_flow, side in ((from_checking, checking), (from_card, card)):
+                (leg,) = set_transfer_legs(cash_flow, [payment])
+                assert leg.account_id == side.id
+                assert cash_flow.other_member(leg) is None
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_set_of_one_issues_no_query(self, app, seed_user):
-        """A set of one has no far leg: ``FarLegs.none()``, and no statement issued."""
+    def test_an_item_on_no_member_is_refused(
+        self, app, db, seed_user, seed_periods_today,
+    ):
+        """A savings row is no member's, so the set has no answer and says so."""
         with app.app_context():
-            cash_flow = resolve_cash_flow_set(seed_user["user"].id)
-            assert cash_flow.others == ()
-            far, statements = capture_sql_statements(
-                lambda: far_legs_of(cash_flow),
+            savings = create_savings_account(
+                seed_user, db.session, "Savings", Decimal("500.00"),
             )
-            assert far == FarLegs.none()
-            assert not statements
+            fee = _expense_row(seed_user, seed_periods_today[3], savings, "Fee", "5.00")
+            db.session.commit()
+            cash_flow = resolve_cash_flow_set(seed_user["user"].id)
+
+            with pytest.raises(ValueError, match="not a member of the set"):
+                cash_flow.other_member(fee)
 
 
 class TestRevolvingFilter:

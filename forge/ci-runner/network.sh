@@ -1,13 +1,15 @@
 #!/bin/bash
 # CI's sealed network (forge/ci-runner/README.md, "The sealed network";
-# rulings plan#4457, plan#4479, plan#4480, plan#4481, plan#4516).
+# ruling#4457, ruling#4479, ruling#4480, ruling#4481, ruling#4516,
+# ruling#5357).
 #
 # A job machine reaches one address on this host, CI_ADDR, and on it only the
 # ports in CI_PORTS.  Each listed port is a relay: a systemd socket on CI_ADDR
 # that accepts only CI's range, whose service hands each connection to the same
-# port on 127.0.0.1, where the service itself is published.  So a machine's
-# packets are only ever delivered to this host, never forwarded, and each
-# machine's tap is locked four ways:
+# port on 127.0.0.1, where the service itself is published, or for PLAN_PORT to
+# the plan tracker's front's socket, FRONT_SOCKET.  So a machine's packets are
+# only ever delivered to this host, never forwarded, and each machine's tap is
+# locked four ways:
 #
 #   - our table, `inet shekel_ci`, drops every IP packet from a tap, IPv6
 #     included, but those to the listed ports on CI_ADDR.  It admits a listed
@@ -67,14 +69,49 @@ readonly GITEA_PORT=3000
 # machine makes goes through it, as its proxy.  machine-config names it to the
 # machine (init.sh).
 readonly INPUTS_PORT=3128
-# The port of the plan tracker's CI door: the tracker's own nginx, in front of
-# it, which passes the door's paths alone (shekel-tracker.git,
-# hooks/post_receive.py, FRONT_ADDRESS; ruling plan#4981).  machine-config names
-# the door to the machine, which tells its jobs (init.sh; ruling plan#4982).
+# The port of the plan tracker's CI door: the tracker's own nginx in front of
+# it, the front, which passes the door's paths alone (ruling#4981).
+# machine-config names the door to the machine, which tells its jobs (init.sh;
+# ruling#4982).  Its relay hands each connection to the front's socket,
+# FRONT_SOCKET, never to 127.0.0.1: the front's network has no way out, and
+# Docker publishes no port on such a network (ruling#5357).  The socket's path
+# is the contract with the tracker, whose front listens there
+# (shekel-tracker.git, hooks/post_receive.py, FRONT_SOCKET).
 readonly PLAN_PORT=3129
-# The ports a machine may reach on CI_ADDR, and nothing else (ruling plan#4481).
-# Each is the port its service publishes on 127.0.0.1.  A card that adds a
-# service adds its port here, then runs apply and network-test.sh again.
+# The front's socket, and the folder it is in: a mount of its own, in memory, so
+# a front broken into fills no disk.  The tracker's definition asks Docker never
+# to make the folder, so a front with none does not start; this script mounts
+# it, before Docker starts.
+readonly FRONT_FOLDER=/run/shekel-ci-front
+readonly FRONT_SOCKET=${FRONT_FOLDER}/front.sock
+# The folder's owner, uid and gid both: the front's nginx in its image, which no
+# account on this host uses.  It makes its socket there writable by all, the
+# relay's DynamicUser among them.  apply mounts the folder again in place: that
+# keeps the front's socket and takes a new size, but ignores a new mode
+# (measured 2026-12-21, kernel 7.3.10, in a user namespace), and a new owner
+# was not measured.  So a change of owner or mode is made by mounting it anew,
+# at boot or by restarting its unit with the front stopped.
+readonly FRONT_ID=101
+# What the folder holds at most: three files, and one page of data, the least
+# that is a bound (size=0 is none, tmpfs(5)).  A socket holds no data.  The
+# files are the folder itself, the socket, and a socket removed while its
+# listener holds it, which keeps its file until it closes: a front that starts
+# while network-test.sh's stand-in listens removes the stand-in's socket, then
+# makes its own (measured 2026-12-21, kernel 7.3.10, in a user namespace;
+# task#5317, the card's adversarial review).
+readonly FRONT_FOLDER_FILES=3 FRONT_FOLDER_SIZE=4k
+# What the folder's mount refuses, none of which its socket needs: a program run
+# from it, a device opened in it, and a symlink followed through it.  The front
+# owns the folder, and the plan's relay connects to its socket on this host, so
+# a front broken into that put a symlink in its place would lead CI's machines
+# to any socket the relay's DynamicUser may write to, sshd's and D-Bus's among
+# them; nosymfollow refuses that connect (measured 2026-12-21, kernel 7.3.10, in
+# a user namespace; task#5317).
+readonly FRONT_FOLDER_FLAGS=(nosuid nodev noexec nosymfollow)
+# The ports a machine may reach on CI_ADDR, and nothing else (ruling#4481).
+# Each is the port its service publishes on 127.0.0.1, but PLAN_PORT, which
+# leads to FRONT_SOCKET.  A card that adds a service adds its port here, then
+# runs apply and network-test.sh again.
 readonly CI_PORTS=("${GITEA_PORT}" "${INPUTS_PORT}" "${PLAN_PORT}")
 # The slots' /30s fill 10.250.0.0/24: 64 of them.
 readonly SLOT_PREFIX=10.250.0
@@ -106,6 +143,11 @@ readonly RELAY=shekel-ci-relay
 readonly NETWORK_UNIT=shekel-ci-network.service
 readonly INSTALLED=/usr/local/sbin/shekel-ci-network
 readonly UNIT_DIR=/etc/systemd/system
+# The plan's relay's own part, in place of the template's 127.0.0.1.
+readonly FRONT_RELAY=${UNIT_DIR}/${RELAY}@${PLAN_PORT}.service.d/front.conf
+# A mount unit is named for its path.
+FOLDER_UNIT="$(systemd-escape --path --suffix=mount "${FRONT_FOLDER}")"
+readonly FOLDER_UNIT
 readonly ZONE_FILE=/etc/firewalld/zones/${ZONE}.xml
 readonly NM_FILE=/etc/NetworkManager/conf.d/shekel-ci.conf
 
@@ -274,7 +316,16 @@ WantedBy=sockets.target
 EOF
 }
 
+# relay_command TARGET: a relay's command, which hands each connection to
+# TARGET, passing on a share for every slot there can be.
+relay_command() {
+    printf '/usr/lib/systemd/systemd-socket-proxyd --connections-max=%s %s\n' \
+        "$((SLOT_COUNT * MACHINE_CONNECTIONS))" "$1"
+}
+
 render_relay_service() {
+    local command
+    command="$(relay_command '127.0.0.1:%i')"
     cat <<EOF
 # Generated by ${INSTALLED} (forge/ci-runner/network.sh): edit the script, not this.
 [Unit]
@@ -284,7 +335,7 @@ Requires=${RELAY}@%i.socket
 After=${RELAY}@%i.socket
 
 [Service]
-ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=$((SLOT_COUNT * MACHINE_CONNECTIONS)) 127.0.0.1:%i
+ExecStart=${command}
 DynamicUser=yes
 CapabilityBoundingSet=
 PrivateDevices=yes
@@ -296,6 +347,45 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallFilter=@system-service
 MemoryDenyWriteExecute=yes
 LockPersonality=yes
+EOF
+}
+
+# The plan's relay hands its connections to the front's socket (PLAN_PORT).
+render_front_relay() {
+    local command
+    command="$(relay_command "${FRONT_SOCKET}")"
+    cat <<EOF
+# Generated by ${INSTALLED} (forge/ci-runner/network.sh): edit the script, not this.
+[Unit]
+Description=Shekel CI: relay port %i from the CI address to the plan tracker's front's socket
+
+[Service]
+ExecStart=
+ExecStart=${command}
+EOF
+}
+
+# The front's socket's folder (FRONT_FOLDER).  Docker wants it, so it is mounted
+# whenever Docker starts, and before: a mount that fails stops the front alone,
+# never Docker.  It holds a socket and nothing else (FRONT_FOLDER_FLAGS).
+render_folder_unit() {
+    local flags
+    printf -v flags ',%s' "${FRONT_FOLDER_FLAGS[@]}"
+    cat <<EOF
+# Generated by ${INSTALLED} (forge/ci-runner/network.sh): edit the script, not this.
+[Unit]
+Description=Shekel CI: the folder of the plan tracker's front's socket, in memory
+Documentation=file://${INSTALLED}
+Before=docker.service
+
+[Mount]
+What=tmpfs
+Where=${FRONT_FOLDER}
+Type=tmpfs
+Options=mode=0755,uid=${FRONT_ID},gid=${FRONT_ID},size=${FRONT_FOLDER_SIZE},nr_inodes=${FRONT_FOLDER_FILES}${flags}
+
+[Install]
+WantedBy=docker.service
 EOF
 }
 
@@ -362,6 +452,9 @@ cmd_apply() {
     put "${UNIT_DIR}/${NETWORK_UNIT}" 0644 render_network_unit
     put "${UNIT_DIR}/${RELAY}@.socket" 0644 render_relay_socket
     put "${UNIT_DIR}/${RELAY}@.service" 0644 render_relay_service
+    install -d -m 0755 "${FRONT_RELAY%/*}"
+    put "${FRONT_RELAY}" 0644 render_front_relay
+    put "${UNIT_DIR}/${FOLDER_UNIT}" 0644 render_folder_unit
     systemctl daemon-reload
 
     # The table is replaced whole, in one step, and its counters and records
@@ -369,12 +462,26 @@ cmd_apply() {
     systemctl enable "${NETWORK_UNIT}"
     systemctl reload-or-restart "${NETWORK_UNIT}"
 
+    # A reload, which mounts the folder again in place (FRONT_ID), not a
+    # restart: a new mount would leave a running front's socket in the old one,
+    # where no relay reaches it.
+    systemctl enable "${FOLDER_UNIT}"
+    systemctl reload-or-restart "${FOLDER_UNIT}"
+
+    # The plan's relay also starts again when the folder's unit is newer than
+    # it: its mount namespace, a DynamicUser's, holds a copy of the folder's
+    # mount made as it started, so the mount's new flags reach the relay only
+    # then (inferred from how mount flags are kept, each mount its own, never
+    # measured).
     for port in "${CI_PORTS[@]}"; do
         socket="${RELAY}@${port}.socket"
         service="${RELAY}@${port}.service"
         # shellcheck disable=SC2310 # a predicate: its status is the answer
         if outdated "${socket}" "${UNIT_DIR}/${RELAY}@.socket" \
-            || outdated "${service}" "${UNIT_DIR}/${RELAY}@.service"; then
+            || outdated "${service}" "${UNIT_DIR}/${RELAY}@.service" \
+            || { [[ ${port} == "${PLAN_PORT}" ]] \
+                && { outdated "${service}" "${FRONT_RELAY}" \
+                    || outdated "${service}" "${UNIT_DIR}/${FOLDER_UNIT}"; }; }; then
             systemctl stop "${socket}" "${service}"
         fi
         systemctl enable --now "${socket}"
@@ -393,8 +500,8 @@ cmd_apply() {
         fi
     done <<<"${sockets}"
 
-    echo "applied: the table, the CI address, firewalld's ${ZONE} zone and the relays" \
-        "for port(s) ${CI_PORTS[*]}. Next: slot.sh apply, then the proofs (README.md)"
+    echo "applied: the table, the CI address, firewalld's ${ZONE} zone, the front's folder" \
+        "and the relays for port(s) ${CI_PORTS[*]}. Next: slot.sh apply, then the proofs (README.md)"
 }
 
 cmd_remove() {
@@ -412,8 +519,20 @@ cmd_remove() {
     if [[ -f ${UNIT_DIR}/${NETWORK_UNIT} ]]; then
         systemctl disable --now "${NETWORK_UNIT}"
     fi
+    # The tracker's front starts no more, and a running one is reached by nothing.
+    if [[ -f ${UNIT_DIR}/${FOLDER_UNIT} ]]; then
+        systemctl disable --now "${FOLDER_UNIT}"
+    fi
+    if [[ -d ${FRONT_FOLDER} ]]; then
+        rmdir "${FRONT_FOLDER}"
+    fi
     cmd_down
-    rm -f "${UNIT_DIR}/${NETWORK_UNIT}" "${UNIT_DIR}/${RELAY}@.socket" "${UNIT_DIR}/${RELAY}@.service"
+    rm -f "${UNIT_DIR}/${NETWORK_UNIT}" "${UNIT_DIR}/${RELAY}@.socket" "${UNIT_DIR}/${RELAY}@.service" \
+        "${FRONT_RELAY}" "${UNIT_DIR}/${FOLDER_UNIT}"
+    # Another drop-in there is not this script's.
+    if [[ -d ${FRONT_RELAY%/*} ]]; then
+        rmdir --ignore-fail-on-non-empty "${FRONT_RELAY%/*}"
+    fi
     systemctl daemon-reload
 
     if [[ -f ${ZONE_FILE} ]]; then
@@ -425,7 +544,7 @@ cmd_remove() {
         nmcli general reload conf
     fi
     rm -f "${INSTALLED}"
-    echo "removed: no table, CI address, zone, relays or units are left"
+    echo "removed: no table, CI address, zone, relays, front's folder or units are left"
 }
 
 # The table first, so the CI address never exists without it.

@@ -23,6 +23,7 @@ Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 """
 
 import logging
+from collections.abc import Iterable
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -32,6 +33,9 @@ from app.services.transfer_service import _settle
 from app.services.transfer_service._amount import (
     apply_amount_ownership,
     grade_amount_ownership,
+)
+from app.services.transfer_service._balance_question import (
+    balance_after_this_save,
 )
 from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
@@ -45,6 +49,7 @@ from app.services.transfer_service._ownership import (
     _get_owned_category,
     _get_owned_period,
 )
+from app.services.transfer_service._payoff_move import put_a_payoff_off
 from app.services.match_press import Press
 from app.services.row_valuation import settled_figure
 from app.services.status_seam import (
@@ -312,7 +317,10 @@ def _apply_remaining_fields(
         None if submitted is None
         else correction_record(settled_figure(transfer), submitted)
     )
-    if "status_id" in updates or correction is not None or stated != NO_DAYS:
+    if (
+        "status_id" in updates or correction is not None or stated != NO_DAYS
+        or updates.get("balance_answer") is not None
+    ):
         apply_status_to_all_three(
             transfer, new_status_id, stated=stated, settlement=correction,
             press=press,
@@ -370,6 +378,18 @@ def _apply_remaining_fields(
         transfer.due_date = new_due
         if date_moves:
             transfer.occurs_on = new_due
+
+    # ── on_card_from ───────────────────────────────────────────────
+    # The day a repeating transfer came onto its card, worked out with its date
+    # (ruling#4836).  ``None`` is a value here: it left the card.
+    if "on_card_from" in updates:
+        transfer.on_card_from = updates["on_card_from"]
+
+    # ── first_due_on ───────────────────────────────────────────────
+    # Sent only for a one-time transfer a new repeat's pass keeps, which held none
+    # (``card_row_dates.RowDating.of_a_kept_row``, ruling#5109).
+    if "first_due_on" in updates:
+        transfer.first_due_on = updates["first_due_on"]
 
 
 def _reject_unowned_references(
@@ -483,6 +503,13 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
         else None
     )
 
+    # A card's PAYOFF ROW does not move (**ruling#4909**, **ruling#4910**):
+    # a later paycheck's save cancels it where it is, and *updates* says so from
+    # here on, its paycheck dropped.  So the two gates below, each keyed on a
+    # move or a moved date, find neither.  The rows between are cancelled with
+    # it, after every refusal.  See :mod:`._payoff_move`.
+    put_off = put_a_payoff_off(transfer, updates, period_after)
+
     # A PLACED transfer's move RE-PLACES its date (ruling **R-BAL93**) and the
     # day it is left with may not be one a sibling of its definition already
     # answers -- both before any write and before the installment guard, so a
@@ -491,7 +518,8 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # predicate the due-date arm below keys the occurrence on.  See
     # :mod:`._placed`.
     date_moves = re_place_and_grade_the_day(
-        transfer, updates, period_after, placed=placed,
+        transfer, updates, period_after,
+        placed=placed, to_account=endpoints.to_account,
     )
 
     # R-C: refuse an edit that would move a loan payment before its loan, before
@@ -519,6 +547,10 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
         updates.get("status_id", transfer.status_id), stated,
     )
 
+    # Which of its card's typed balances the payment is not in, as this save says it:
+    # an unanswered question is refused here, before the first write.
+    updates["after_balance_id"] = balance_after_this_save(transfer, updates, stated)
+
     # A PLACED transfer's typed figure RESTATES its definition (ruling
     # **R-BAL92**; **R-BAL96** as amended): the first write of this update,
     # placed after every refusal and BEFORE the ownership arm and the settle
@@ -543,6 +575,10 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # derivation comes after all of them.
     if "is_override" in updates:
         transfer.is_override = bool(updates["is_override"])
+
+    # A caller-stated fact too: the settle below dates the card's side by it.  Before
+    # the endpoint move, which lets go of a balance of the card it leaves.
+    transfer.after_balance_id = updates.pop("after_balance_id")
 
     # ── from_account_id / to_account_id ────────────────────────────
     # A caller-stated fact like the flag above, and applied with it for the
@@ -594,6 +630,8 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     _apply_remaining_fields(
         transfer, remaining, stated=stated, date_moves=date_moves, press=press,
     )
+    for row in put_off:
+        apply_status_to_all_three(row, updates["status_id"], press=press)
 
     # The aggregate's lock -- the transfer's counter moving when a side's
     # record or day moved and the transfer did not -- is the status seam's
@@ -606,17 +644,31 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # statement or commit happens to flush it.
     db.session.flush()
 
+    _log_updated(user_id, transfer_id, updates)
+    for row in put_off:
+        _log_updated(user_id, row.id, ("status_id",))
+    return transfer, bool(settled)
+
+
+def _log_updated(
+    user_id: int, transfer_id: int, fields_changed: "Iterable[str]",
+) -> None:
+    """Log one transfer's update: whose it is and which fields the save wrote.
+
+    Args:
+        user_id: The owner.
+        transfer_id: The transfer written.
+        fields_changed: The kwargs applied, sorted here so the structured log is
+            deterministic: dashboards can group by ``fields_changed`` without
+            spurious cardinality from kwarg ordering.
+    """
     log_event(
         logger, logging.INFO, EVT_TRANSFER_UPDATED, BUSINESS,
         "Transfer updated",
         user_id=user_id,
         transfer_id=transfer_id,
-        # Sorting the field list keeps the structured log deterministic
-        # so dashboards can group by ``fields_changed`` without spurious
-        # cardinality from kwarg ordering.
-        fields_changed=sorted(updates.keys()),
+        fields_changed=sorted(fields_changed),
     )
-    return transfer, bool(settled)
 
 
 def settle_transfer(
@@ -664,7 +716,8 @@ def settle_transfer(
             each side the caller knows -- the reconcile tick's statement day
             on ``asserted``, the matcher's bank day on ``observed``, for the
             leg on the statement's account; the other side borrows it.  Empty
-            on a Paid press: both sides borrow the owner's today.
+            on a Paid press: both sides borrow the writer's fallback day
+            (``_status._fallback_day``: the owner's today, or a due date).
         press: The save's press, or ``None`` when its door named nothing: a
             ``$0.00`` settle takes each leg's kept payment off
             (:func:`update_transfer`).
@@ -733,14 +786,23 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
     silently ignored like any other unlisted key):
         status_id      -- New status for the transfer; each side's record
                           follows it (dated, un-dated or taken off).
-        pay_period_id  -- New period for the transfer.  On a
+        pay_period_id  -- New period for the transfer.  **A card's payoff
+                          row does not move**: a later paycheck cancels it and
+                          each unpaid payoff row before that paycheck, and an
+                          earlier one is refused (**ruling#4909**,
+                          **ruling#4910**; :mod:`._payoff_move`).  A standing
+                          transfer into a card is re-dated by
+                          **ruling#2991**, its occurrence staying.  On a
                           PLACED transfer (a rule-less definition's one-time
                           transfer) the move RE-PLACES its due date as well
                           (ruling **R-BAL93**, plan step X-ci-1): the target
                           paycheck's start unless the date was not the source
                           paycheck's start -- an owner-stated day, read by
                           position -- or a ``due_date`` arrives beside the
-                          move, which is the owner's.  See :mod:`._placed`.
+                          move, which is the owner's.  Into a card it follows
+                          its paycheck by **ruling#2976** unless a date
+                          other than its own arrives beside the move.  See
+                          :mod:`._placed`.
         from_account_id -- New SOURCE account for the transfer: its expense
                           side's account, and half of both legs' labels.
                           May not be an amortizing loan (a disbursement is not
@@ -775,6 +837,12 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           day another transfer of the same definition already
                           answers is refused (the occurrence index's rule,
                           as a designed ``ValidationError``).
+        on_card_from   -- The day a repeating transfer came onto the card it
+                          pays, or None off one (**ruling#4836**).  The
+                          maintain pass's alone: no form states it.
+        first_due_on   -- The day a repeating transfer's repeat first gave it
+                          (**ruling#5109**).  The maintain pass's alone,
+                          and only onto a transfer holding none.
         side_days      -- The day the money moved on an ACCOUNT, per side (a
                           tuple of :class:`~._side_days.SideDay`, at most one
                           per endpoint; ruling **R-BAL142**).  On a settled
@@ -782,6 +850,14 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           follows; beside a status that settles nothing it is
                           refused.  It replaced the pair's ``settle_day`` (plan
                           step ``balance:X-bi-6-4c-3``), now ignored.
+        balance_answer -- What a person said of whether the last balance typed
+                          for the card already includes this payment
+                          (:class:`~._balance_question.BalanceAnswer`,
+                          **ruling#5127**), or ``None`` for a figure typed over a
+                          payoff with no answer, which is refused where the
+                          question stands.  OMITTED by a door that asks nobody.
+                          The card's own list sends it of any payment already paid
+                          (**ruling#5128**).
         is_override    -- Override flag on the transfer.  It no
                           longer says anything about who owns the amount; since
                           plan step X-au-h it means exactly *this row is the

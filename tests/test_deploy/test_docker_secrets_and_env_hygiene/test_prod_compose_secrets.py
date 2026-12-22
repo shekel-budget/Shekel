@@ -9,7 +9,8 @@ import re
 import pytest
 import yaml
 
-from tests.test_deploy._compose import production_compose_environment, render_production_compose
+from tests.test_deploy._compose import (load_compose, production_compose_environment,
+                                        render_production_compose)
 
 from ._helpers import (
     DOCKER_COMPOSE_PROD,
@@ -52,7 +53,7 @@ class TestProdComposeSecretsBlock:
         plain scalars to the YAML parser; the secrets structure under
         assertion does not depend on them being resolved.
         """
-        return yaml.safe_load(DOCKER_COMPOSE_PROD.read_text(encoding="utf-8"))
+        return load_compose(DOCKER_COMPOSE_PROD)
 
     @pytest.mark.parametrize(
         "secret_name",

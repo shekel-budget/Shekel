@@ -2,6 +2,7 @@
 ``tests/test_routes/test_grid.py``, moved verbatim by ``tools/split``.
 """
 
+import re
 from datetime import date
 from pathlib import Path
 from decimal import Decimal
@@ -14,6 +15,19 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.generation_schedule import GenerationSchedule
 
 from tests._test_helpers import one_off_row_of
+
+
+def _row_figures(html, label):
+    """Return every money figure in the ``<tr>`` labelled *label*, in order.
+
+    Read per ROW rather than by substring over a section, so ``$710``
+    cannot be satisfied by ``-$710`` in another row and a fixture anchor
+    (``-$500.00``) cannot satisfy a ``$500`` the test means for a
+    different line.
+    """
+    start = html.index(label)
+    row = html[start:html.index("</tr>", start)]
+    return re.findall(r"-?\$[\d,]+(?:\.\d\d)?", row)
 
 
 #: Where the grid route's source lives, for the three STATIC guards below.
@@ -109,7 +123,7 @@ def _summary_periods():
 
 
 def _summary_columns(
-    periods, *, elsewhere="0.00", period_timing="0.00", book_vs_bank="0.00",
+    periods, *, period_timing="0.00", book_vs_bank="0.00",
     contribution="0.00", accrual="0.00",
 ):
     """Return one hand-built GridColumn per period, all carrying the same figures.
@@ -129,7 +143,6 @@ def _summary_columns(
             income=Decimal("2400.00"),
             expense=Decimal("1450.00"),
             net=Decimal("950.00"),
-            elsewhere=Decimal(elsewhere),
             period_timing=Decimal(period_timing),
             book_vs_bank=Decimal(book_vs_bank),
             contribution=Decimal(contribution),
@@ -140,7 +153,7 @@ def _summary_columns(
 
 
 def _row_flags(
-    *, elsewhere=False, period_timing=False, book_vs_bank=False,
+    *, period_timing=False, book_vs_bank=False,
     contribution=False, accrual=False,
 ):
     """Return GridRowFlags with every arm explicit (no defaulted visibility).
@@ -152,7 +165,6 @@ def _row_flags(
     with the other off.
     """
     return balance_at.GridRowFlags(
-        elsewhere=elsewhere,
         period_timing=period_timing,
         book_vs_bank=book_vs_bank,
         contribution=contribution,

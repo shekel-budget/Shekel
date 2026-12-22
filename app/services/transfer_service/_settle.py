@@ -67,7 +67,7 @@ Architecture (``CLAUDE.md``):
 """
 
 from app.models.transfer import Transfer
-from app.services.cash_ledger import derived_amount_basis
+from app.services.balance_at import BalanceContext
 from app.services.match_press import Press
 from app.services.stated_figure import StatedFigure
 from app.services import status_seam, transaction_service
@@ -218,8 +218,9 @@ def settle(
             the reconcile tick's statement day on the ``asserted`` basis, the
             matcher's bank day on ``observed``, each for the side on the
             statement's account.  A settle entering the band admits every
-            stated day.  Empty derives both: each side borrows the owner's
-            today, as a Paid press does.
+            stated day.  Empty derives both: each side borrows the writer's
+            fallback day (``_status._fallback_day``: the owner's today, or a
+            due date), as a Paid press does.
         press: The save's press, or ``None`` when its door named nothing:
             a ``$0.00`` figure takes each leg's kept payment off
             the books, and the act asks (ruling **R-CC127**;
@@ -238,6 +239,8 @@ def settle(
         ValidationError: On a transfer no door may settle
             (``transaction_service.reject_unsettleable``: a deleted one), or
             from the status seam's own transition and settle-day refusals.
+        BaselineMissingError: The owner has no baseline scenario, so this
+            settle's read pass has nothing to price under (ruling **R-BW**).
     """
     transaction_service.reject_unsettleable(transfer)
 
@@ -246,7 +249,15 @@ def settle(
     # X-f2-c3 -- by the arm's correction predicate, by the dispatch's own
     # predicate, and by its fallback -- and each asking is a ``Transfer`` query
     # plus, for a derive-mode payment, a loan-basis resolve and an escrow load.
-    basis = derived_amount_basis(transfer.user_id, transfer.scenario_id)
+    #
+    # **A read pass of its own, opened per settle** (task#2859; a writer may,
+    # the developer's ruling of 2026-08-16): a card's worked-out payment is
+    # priced off the card's fold, and this door runs in loops
+    # (``reconcile_service._transfers``, ``statement_match._moving``).  A pass
+    # is a memo for one read, so one handed down would answer the second tick
+    # from the fold as it stood before the first.  Nothing is resolved until a
+    # rule asks, so a plain transfer pays the pass's baseline lookup alone.
+    basis = BalanceContext.build(transfer.user_id).amounts()
     # Off the TRANSFER, the parent both legs are priced as
     # (ruling#1983) -- never its side's record, never a twin row (plan step
     # ``balance:X-bi-6-4d-2``): a twin's status is no longer kept, and a twin

@@ -73,13 +73,18 @@ So the package is one module per arm, plus the value types they all publish
 (:mod:`._offers`) and the assembly that turns their offers into the panel's
 blocks (:mod:`._assemble`).
 
+**And a card's list says one thing more, of money already settled**
+(**ruling#5128**, :mod:`._marked`): which payments into the card, already marked paid,
+its balance holds.  Not an arm: it offers nothing to settle, and unticking one says
+only that this balance did not hold it.
+
 **One value names WHICH statement is being reconciled, and both halves take
 it** (:class:`~._rows.Statement`, published at pay-calendar plan step C4-a-2).
 It is the owner's pay CALENDAR -- which answers both whose rows these are and
 which span each is budgeted in -- the account whose balance was asserted, and
 the governing assertion.  It lives in :mod:`._rows` because the shared scope is
 what reads it, and it is exported because the ROUTE builds it: this package
-holds no read pass, so the calendar is resolved at the HTTP boundary and
+builds no read pass, so the calendar is resolved at the HTTP boundary and
 threaded, which is the layer rule ``pay_calendar:C11`` states.  Before that
 step the three facts travelled as loose arguments, each arm rebuilt the value,
 and the write half held a fourth copy inside
@@ -111,7 +116,13 @@ from app.services.reconcile_service._assemble import (
     outstanding_set,
     record_reconciliation,
 )
+from app.services.reconcile_service._marked import (
+    MarkedPayment,
+    MarkedPayments,
+    marked_payments,
+)
 from app.services.reconcile_service._offers import (
+    BALANCE_ANSWER_PREFIX,
     OfferKind,
     OutstandingGroup,
     OutstandingPurchase,
@@ -131,6 +142,9 @@ from app.services.reconcile_service._purchases import record_settled_days
 from app.services.reconcile_service._rows import Statement
 
 __all__ = [
+    "BALANCE_ANSWER_PREFIX",
+    "MarkedPayment",
+    "MarkedPayments",
     "NamedLines",
     "OfferKind",
     "OutstandingGroup",
@@ -144,6 +158,7 @@ __all__ = [
     "SharedShown",
     "Statement",
     "TickForm",
+    "marked_payments",
     "outstanding_set",
     "record_reconciliation",
     "record_settled_days",

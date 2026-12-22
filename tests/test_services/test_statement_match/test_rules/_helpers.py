@@ -19,7 +19,7 @@ _MERCHANT = 4001
 
 
 def _view(*rules, templates=None, categories=frozenset(), stale=None,
-          stale_categories=None, placeable=frozenset(), placed=None):
+          stale_categories=None, placeable=None, placed=None):
     """Return the rule view these resolvers read, built by hand.
 
     Built here rather than through :meth:`RuleView.build` because these cases
@@ -38,7 +38,7 @@ def _view(*rules, templates=None, categories=frozenset(), stale=None,
         active_categories=categories,
         stale_templates=stale or {},
         stale_categories=stale_categories or {},
-        placeable_templates=placeable,
+        placeable_templates=placeable or {},
         placed_periods=placed or {},
     )
 

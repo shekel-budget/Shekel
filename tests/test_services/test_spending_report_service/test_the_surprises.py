@@ -11,6 +11,7 @@ from app.services import spending_analysis, status_seam, template_amount_service
 from app.utils.dates import display_today
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.transfer_legs import leg_of
+from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import compute_spending_report
 from app.services.spending_report_service._surprises import _MAX_SURPRISES, _build_surprises
 from tests._test_helpers import (
@@ -54,7 +55,7 @@ class TestSurprises:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             rows = report.surprises.rows
@@ -80,7 +81,7 @@ class TestSurprises:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             assert len(report.surprises.rows) == _MAX_SURPRISES
@@ -348,7 +349,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
 

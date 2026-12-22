@@ -22,11 +22,10 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
-from app.services import balance_at, statement_match
+from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.entry_service import compute_remaining
 from app.services.statement_match import (
-    MintedEnvelopes,
     NewEnvelope,
     PurchaseCreation,
     RuleAnswer,
@@ -37,6 +36,7 @@ from app.services.statement_match import (
 from app.services.statement_match._rules import RuleView
 from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests.test_services.test_statement_match._builders import (
+    add_purchase,
     a_bank_line,
     a_later_period,
     a_one_off_envelope,
@@ -44,7 +44,6 @@ from tests.test_services.test_statement_match._builders import (
     a_scope,
     a_statement,
     a_transaction,
-    an_answers,
     an_import,
     the_accounts,
 )
@@ -102,12 +101,9 @@ def _charge(seed_user, account, *, statement=None, posted_on=None):
 
 def _file(seed_user, account, line, **destination):
     """Record *line* of *account*'s statement as a purchase, through the door."""
-    created = statement_match.create_purchase_from_line(
-        PurchaseCreation(line_id=line.id, **destination),
-        a_scope(seed_user, account),
-        MintedEnvelopes.none_yet(),
-        an_answers(seed_user, account),
-        applied_by_rule=False,
+    created = add_purchase(
+        seed_user, PurchaseCreation(line_id=line.id, **destination),
+        account=account,
     )
     db.session.commit()
     return created

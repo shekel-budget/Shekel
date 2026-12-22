@@ -16,6 +16,7 @@ Federal withholding follows the IRS Publication 15-T Percentage Method:
 import logging
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.enums import TaxTypeEnum
 from app.services.exceptions import (
@@ -24,7 +25,10 @@ from app.services.exceptions import (
     InvalidGrossPayError,
     InvalidPayPeriodsError,
 )
-from app.utils.money import round_money
+from app.utils.money import round_money, round_money_to_dollar
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.services.tax_config_service import StateTaxRules
 
 logger = logging.getLogger(__name__)
 
@@ -540,31 +544,72 @@ def _refundable_actc(
 # ── State Tax ─────────────────────────────────────────────────────
 
 
-def calculate_state_tax(annual_gross, state_config, *, additional_deduction=ZERO):
-    """Calculate annual state income tax.
+def _taxes_income(state_config: "StateTaxRules | None") -> bool:
+    """Whether *state_config* is a state whose income tax a formula here prices.
 
-    **Two tax types are priced, and anything else is refused** (plan step
-    salary:X-at-3: the engine refuses "a flat state with no rate"; ruling
-    **salary:R-SAL78**).  A state with no income tax prices ``$0.00``; a flat-rate
-    state prices its rate on the base after its deductions.  Until X-at-3 a
-    flat-rate config with no rate, or a type no formula prices, fell through
-    to ``$0.00`` -- the silent figure finding **SAL-575** names.  The law
-    cannot hold either (:class:`app.tax_law.StateYearLaw` refuses both when it
-    loads); this refusal is what keeps the formula from answering for one
-    handed in from anywhere else.
+    The ONE ladder both state formulas climb first.  **Two tax types are
+    priced, and anything else is refused** (plan step salary:X-at-3: the
+    engine refuses "a flat state with no rate"; ruling **salary:R-SAL78**).
+    No rules at all -- a filing status the law does not model, since the
+    resolver refuses a state it does not list -- and a state with no income
+    tax price ``$0.00``; a flat-rate state is priced.  Until X-at-3 a type no
+    formula prices fell through to ``$0.00``, the silent figure finding
+    **SAL-575** names.  The law cannot hold one
+    (:class:`app.tax_law.StateYearLaw` refuses it when it loads); this
+    refusal is what keeps a formula from answering for one handed in from
+    anywhere else.
 
     Args:
-        annual_gross:  Total annual gross income (Decimal).
+        state_config: The year's state rules for the filer's status, or
+            ``None``.
+
+    Returns:
+        ``True`` for a flat-rate state, ``False`` for no rules or no income
+        tax.
+
+    Raises:
+        ValueError: *state_config* is of a tax type no formula here prices.
+    """
+    if state_config is None or state_config.tax_type is TaxTypeEnum.NONE:
+        return False
+    if state_config.tax_type is not TaxTypeEnum.FLAT:
+        raise ValueError(
+            f"no formula prices state tax type {state_config.tax_type.value}: "
+            f"only a flat rate or no income tax is priced"
+        )
+    return True
+
+
+def calculate_annual_state_liability(
+    annual_gross: Decimal,
+    state_config: "StateTaxRules | None",
+    *,
+    additional_deduction: Decimal = ZERO,
+) -> Decimal:
+    """Calculate the year's state income tax as the tax RETURN prices it.
+
+    The filing-time liability the Taxes tab's refund is measured against
+    (:func:`app.services.tax_liability_service.compute_annual_liability`, its
+    one caller), on the return's flat rate and standard deduction.  **It is
+    not what a paycheck withholds** (ruling#5239, step#2682): until then the
+    paycheck priced this figure spread over the year's paychecks, as a
+    federal paycheck priced the return's figures until ruling#3213;
+    :func:`calculate_state_withholding` is the employer's formula.
+
+        tax = max(annual_gross - standard deduction - additional_deduction, 0)
+              x flat rate, to the cent
+
+    Args:
+        annual_gross:  The year's state base (Decimal): wages plus W-4 Step
+                       4(a) income less pre-tax deductions, floored at zero
+                       by the caller.
         state_config:  The year's state rules for the filer's status
                        (:class:`app.services.tax_config_service.StateTaxRules`),
-                       or ``None`` when the law resolved none -- a filing
-                       status it does not model, since the resolver refuses a
-                       state it does not list -- which returns 0.
+                       or ``None`` when the law resolved none, which returns 0
+                       (:func:`_taxes_income`).
         additional_deduction:  A further deduction subtracted from the base
-            alongside the state standard deduction (the resolved NC per-child
-            deduction total -- T-P5).  Defaults to ``ZERO`` so the withholding
-            path (which does NOT apply the child deduction) is unchanged; the
-            liability service passes the resolved child-deduction total.
+            alongside the state standard deduction: the resolved NC per-child
+            deduction total (T-P5).  ``ZERO`` for a filer with none.
 
     Returns:
         Decimal -- annual state tax owed.
@@ -573,15 +618,8 @@ def calculate_state_tax(annual_gross, state_config, *, additional_deduction=ZERO
         ValueError: *state_config* is a flat-rate state's with no rate, or of
             a tax type no formula here prices.
     """
-    if state_config is None:
+    if not _taxes_income(state_config):
         return ZERO
-    if state_config.tax_type is TaxTypeEnum.NONE:
-        return ZERO
-    if state_config.tax_type is not TaxTypeEnum.FLAT:
-        raise ValueError(
-            f"no formula prices state tax type {state_config.tax_type.value}: "
-            f"only a flat rate or no income tax is priced"
-        )
     if state_config.flat_rate is None:
         raise ValueError(
             "a flat-rate state's rules state no rate, so its tax cannot be priced"
@@ -592,6 +630,107 @@ def calculate_state_tax(annual_gross, state_config, *, additional_deduction=ZERO
     taxable = annual_gross - std_ded - Decimal(str(additional_deduction))
     taxable = max(taxable, ZERO)
     return round_money(taxable * rate)
+
+
+@dataclass(frozen=True)
+class StateCertificate:
+    """The employee's state withholding certificate: North Carolina's Form NC-4.
+
+    Its two entries (step#2682), as the salary profile holds them:
+
+    * ``allowances``: line 1, or ``None`` when the employee gave the employer
+      no certificate (ruling#5241), which the state withholds under its own
+      rule (:attr:`app.tax_law.StateWithholding.no_certificate_status`) and
+      which 0 allowances under a head of household's status is not;
+    * ``additional_withholding``: line 2, the whole dollars added to each
+      paycheck's withholding (ruling#5240), ``0.00`` when none is asked.
+
+    ``additional_withholding`` is rebuilt from its string, as
+    :class:`W4Inputs` rebuilds its money fields, so a ``float`` never reaches
+    the Decimal constructor.
+
+    Attributes:
+        allowances: NC-4 line 1, or ``None`` for no certificate on file.
+        additional_withholding: NC-4 line 2, per paycheck.
+    """
+
+    allowances: int | None = None
+    additional_withholding: Decimal = ZERO
+
+    def __post_init__(self):
+        """Coerce the additional amount to a Decimal from its string."""
+        object.__setattr__(
+            self, "additional_withholding",
+            Decimal(str(self.additional_withholding)),
+        )
+
+
+def calculate_state_withholding(
+    taxable_pay: Decimal,
+    pay_periods: Decimal,
+    state_config: "StateTaxRules | None",
+    certificate: StateCertificate,
+) -> Decimal:
+    """Return one paycheck's state income tax withholding, as the employer withholds it.
+
+    **The state's own withholding method, not its return** (ruling#5239,
+    step#2682): North Carolina's is NCDOR NC-30's Annualized Method, the same
+    in its 2025, 2026 and 2027 booklets, priced on the figures the law states
+    for withholding (``state_config.withholding``,
+    :class:`app.services.tax_config_service.StateWithholdingRules`) and the
+    employee's certificate:
+
+        deduction  = the filing status's withholding standard deduction, or,
+                     with no certificate on file, the deduction of the status
+                     the state withholds under then (allowances 0)
+        annual     = taxable_pay x pay_periods
+        base       = max(annual - deduction - allowance x allowances, 0)
+        withheld   = base x withholding rate / pay_periods, to the whole
+                     dollar, half up (:func:`round_money_to_dollar`)
+                     + the certificate's additional amount
+
+    Rounded ONCE, at the end of the formula, as NC-30 rounds "the final
+    amount".  Example (made up, 2026, $3,000.00 taxable biweekly, married,
+    4 allowances): (78,000 - 12,750 - 10,000) x 4.09% / 26 = 86.91 -> $87.
+
+    Args:
+        taxable_pay: One paycheck's state taxable wages: its gross less the
+            pre-tax deductions, floored at zero.
+        pay_periods: How many paychecks a year the rhythm in force on the
+            payday pays: what the pay is annualised by and divided back by.
+        state_config: The year's
+            :class:`app.services.tax_config_service.StateTaxRules` for the
+            filer's status, or ``None`` when the law resolved none
+            (:func:`_taxes_income`).
+        certificate: The employee's :class:`StateCertificate`.
+
+    Returns:
+        Decimal -- the paycheck's state withholding, whole dollars written at
+        the cent; ``0.00`` for no rules or a state with no income tax, where
+        nothing is withheld and so no additional amount either.
+
+    Raises:
+        ValueError: *state_config* is a flat-rate state's that states no
+            withholding figures, or of a tax type no formula here prices.
+    """
+    if not _taxes_income(state_config):
+        return round_money(ZERO)
+    rules = state_config.withholding
+    if rules is None:
+        raise ValueError(
+            f"{state_config.state_code}'s rules state no withholding figures, "
+            f"so a paycheck's state tax cannot be priced"
+        )
+    if certificate.allowances is None:
+        deduction = rules.no_certificate_deduction
+        allowances = 0
+    else:
+        deduction = rules.standard_deduction
+        allowances = certificate.allowances
+    annual = Decimal(str(taxable_pay)) * pay_periods
+    base = max(annual - deduction - rules.allowance * allowances, ZERO)
+    withheld = round_money_to_dollar(base * rules.rate / pay_periods)
+    return withheld + certificate.additional_withholding
 
 
 def resolve_child_deduction_per_child(agi, tiers):

@@ -1,11 +1,13 @@
 """Account-anchor genesis walk: the DAY-granular correction producer.
 
-One chronological framing (:func:`account_corrections`) replays a NON-loan
+One chronological framing (:func:`account_corrections`) of a NON-loan
 account's anchor assertions -- its
-:class:`~app.models.account.AccountAnchorHistory` rows -- against the account's
-settled RECORDS, as its :class:`~app.services.cash_ledger.CashLedgerWalk`
-holds them, and produces the balanced OPENING / TRUE-UP corrections that drive
-the ledger's running total to each asserted balance at its assertion moment.
+:class:`~app.models.account.AccountAnchorHistory` rows -- as the replay
+measured them against what the account's books hold (its settled RECORDS, as
+its :class:`~app.services.cash_ledger.CashLedgerWalk` holds them, and on a card
+the items it counts from their dates), producing the balanced OPENING / TRUE-UP
+corrections that drive the ledger's running total to each asserted balance at
+its assertion moment.
 What each correction books is the sibling rule's (:mod:`._account_anchors`),
 which the worked-out read sums; this module only computes (no query, no
 write).  It was ``account_posting_service._walk`` until task#2526
@@ -49,7 +51,11 @@ running total, held equal by the clearing rule they shared and by the writer
 having posted each movement's leg exactly as the walk values it: agreement by
 maintenance, which is what rule 14 forbids.  So the running total is the fold's
 and this module only frames it as the ledger books it -- the account's opening
-equity first, then one correction per assertion.  Deleted with the loaders:
+equity first, then one correction per assertion.  **It ran the replay itself,
+over the records alone, until task#4583**: a card's fold measures its
+true-ups with the items it counts from their dates too (ruling#2926), so
+two replays of one card parted while a bill on it was unmarked, and the caller
+now hands the fold's own corrections in.  Deleted with the loaders:
 
 * **the RESIDUE bucket** -- linked-ledger entries whose movement link was
   SET-NULLed by a hard delete, read so the walked total stayed equal to the live
@@ -76,6 +82,7 @@ with amortization, a different mechanism), and the worked-out read hands
 this framing no loan's walk (:func:`._worked_out._is_loan`).
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -115,13 +122,15 @@ class AccountAnchorCorrection:
             the assertion's own ``observed_on``, or the opening's ``opened_on``.
         target_balance: What the linked ledger must read once this correction
             posts -- the asserted balance, or the opening equity.
-        ledger_before: The records' running total JUST BEFORE this correction
-            -- the read fold's
+        ledger_before: The books' running total JUST BEFORE this correction
+            -- the fold's
             :attr:`~app.services.balance_at.CashAnchorCorrection.balance_before`
-            for an assertion, the opening equity plus every source this
+            for an assertion: the opening equity plus every source this
             assertion or an earlier one cleared on top of the prior
-            assertions' resets (task#2525).  ``Decimal("0.00")`` for
-            the opening, which by definition precedes every posting.
+            assertions' resets (task#2525), and on a card the items it
+            counts from their dates with them (task#4583).
+            ``Decimal("0.00")`` for the opening, which by definition precedes
+            every posting.
         opens_the_books: ``True`` for the ONE correction that books the
             account's opening equity, ``False`` for every balance assertion.
             A stored fact read off ``budget.account_openings``, not a position
@@ -137,40 +146,50 @@ class AccountAnchorCorrection:
     opens_the_books: bool
 
 
-def account_corrections(walk: CashLedgerWalk) -> list[AccountAnchorCorrection]:
-    """Return a non-loan account's corrections, framed off its walk.
+def account_corrections(
+    walk: CashLedgerWalk,
+    measured: "Sequence[balance_at.CashAnchorCorrection]",
+) -> list[AccountAnchorCorrection]:
+    """Return a non-loan account's corrections: its opening, then each true-up measured.
 
-    The framing of the read fold's replay, over a walk the caller already
-    holds: the opening equity first, then one correction per assertion
-    carrying the records' running total just before it
-    (:func:`app.services.balance_at.assertion_corrections`).  The
-    corrections' cumulative effect plus the cleared sources equals each
+    The framing of the read fold's replay: the opening equity first, then one
+    correction per assertion carrying the books' running total just before it.
+    The corrections' cumulative effect plus what the books hold equals each
     asserted balance as of the day it is the closing balance for, and which
     assertion absorbs which source is the clearing rule's, asked once inside
     that replay (:class:`~app.services.cash_ledger.StatementCoverage`, ruling
-    R-FL).  An assertion is per-ACCOUNT and a source per-scenario, so the same
-    assertions frame every scenario's own walk.  The worked-out read hands it
-    each account's walk from the owner's one load
-    (:func:`app.services.cash_ledger.owner_cash_records`,
-    **ruling#2623**), so it walks no account a second time.  Pure: no query.
+    R-FL).  Pure: no query.
+
+    **It frames a replay and runs none** (task#4583, ruling#4578).  The
+    caller hands the corrections the account's balance is read with
+    (:func:`._worked_out._account_lines`): a card's from its fold
+    (:func:`app.services.balance_at.card_books`), measured with the items it
+    counts from their dates, and every other account's from the replay over its
+    records (:func:`app.services.balance_at.assertion_corrections`).  It ran that
+    replay itself over the records alone until then, so a card's true-up over an
+    unmarked $800 bill booked the $800 to the card's opening equity where the
+    card's balance read it as the bill.
 
     Args:
-        walk: A non-loan account's :class:`~app.services.cash_ledger.CashLedgerWalk`.
-            Which kind of account walks here is the caller's dispatch: the
-            worked-out read walks a loan through its loan walk
+        walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`,
+            whose stored opening (:attr:`~app.services.cash_ledger.CashLedgerWalk.opening`)
+            opens the books.  Which kind of account walks here is the caller's
+            dispatch: the worked-out read walks a loan through its loan walk
             (:func:`._worked_out._is_loan`), and this framing is kind-blind.
+        measured: One correction per assertion of *walk*, in its business-date
+            order, measured as the account's balance is.
 
     Returns:
-        The :class:`AccountAnchorCorrection` list, chronological; empty for a
-        walk carrying no assertion.
+        The :class:`AccountAnchorCorrection` list, chronological; empty for an
+        account with no assertion.
     """
-    if not walk.anchor_facts:
+    if not measured:
         return []
     # The OPENING EQUITY is the first correction and it is not an assertion
     # (plan step X-f3c-2a, ruling R-GX): what the account held before its
     # records begin, read from ``budget.account_openings``.  Booking it here --
     # rather than letting the earliest assertion's delta come out equal to it --
-    # is what gives the quantity ONE definition, and the replay below seeds its
+    # is what gives the quantity ONE definition, and the replay seeds its
     # running total at the same stored figure.
     opening = walk.opening
     return [
@@ -187,6 +206,6 @@ def account_corrections(walk: CashLedgerWalk) -> list[AccountAnchorCorrection]:
                 ledger_before=correction.balance_before,
                 opens_the_books=False,
             )
-            for correction in balance_at.assertion_corrections(walk)
+            for correction in measured
         ),
     ]

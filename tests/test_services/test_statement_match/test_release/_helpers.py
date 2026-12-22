@@ -8,7 +8,6 @@ from app.extensions import db
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import NewEnvelope, PurchaseCreation
-from app.services.statement_match import _create
 
 from tests._ledger_reads import account_net
 
@@ -16,7 +15,7 @@ from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_scope,
     a_submission,
-    an_answers,
+    add_purchase,
     an_import,
 )
 
@@ -36,12 +35,9 @@ def _record(seed_user, line, minted=None, **destination):
     Returns:
         The :class:`~app.services.statement_match.CreatedPurchase`.
     """
-    return statement_match.create_purchase_from_line(
-        PurchaseCreation(line_id=line.id, **destination),
-        a_scope(seed_user),
-        minted if minted is not None else _create.MintedEnvelopes.none_yet(),
-        an_answers(seed_user),
-        applied_by_rule=False,
+    return add_purchase(
+        seed_user, PurchaseCreation(line_id=line.id, **destination),
+        minted=minted,
     )
 
 

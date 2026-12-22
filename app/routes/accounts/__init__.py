@@ -22,8 +22,11 @@ Module map:
   declaration (leaf module; F-25 cycle-break).
 * :mod:`app.routes.accounts.crud` -- Account CRUD endpoints
   (``list_accounts``, ``new_account``, ``create_account``,
-  ``edit_account``, ``update_account``, ``archive_account``,
-  ``unarchive_account``, ``hard_delete_account``).
+  ``edit_account``, ``update_account``).
+* :mod:`app.routes.accounts.lifecycle` -- An account's archive, unarchive
+  and hard-delete (``archive_account``, ``unarchive_account``,
+  ``hard_delete_account``), split from ``crud`` at task#3697 as the
+  transfer routes split theirs (ruling R-R84).
 * :mod:`app.routes.accounts.anchor` -- The grid and Net Worth Cockpit
   anchor true-up endpoints, consumers of
   :func:`app.services.anchor_service.apply_anchor_true_up`.
@@ -91,6 +94,10 @@ Module map:
   on the way in", plan step ``bank_import:X-gi-1`` repointed or deleted every
   inbound link, and ``bank_import:X-gi-2`` deleted the nine endpoints, their
   seven templates, ``statement_review.js`` and the three route test modules.
+* :mod:`app.routes.accounts.statement_held` -- Which rows the books may
+  already hold a line as, for the envelope the owner just picked on the
+  Reconcile page's ADD tab (ruling#5151).  A read ``statement_reconcile`` has
+  no room for.
 * :mod:`app.routes.accounts.bank_agreement` -- The two records SIDE BY SIDE
   (plan step ``bank_import:X-f6e-2``, ruling R-GF): a per-day comparison of
   what the app's own rows moved against what the bank's lines did, and of the
@@ -129,6 +136,7 @@ from app.routes.accounts._bp import accounts_bp
 # otherwise fire on what is, by design, a deferred-import side-
 # effect registration.
 from app.routes.accounts import crud  # noqa: F401, E402
+from app.routes.accounts import lifecycle  # noqa: F401, E402
 from app.routes.accounts import reconcile  # noqa: F401, E402
 from app.routes.accounts import history  # noqa: F401, E402
 from app.routes.accounts import anchor  # noqa: F401, E402
@@ -139,6 +147,7 @@ from app.routes.accounts import types  # noqa: F401, E402
 from app.routes.accounts import detail  # noqa: F401, E402
 from app.routes.accounts import statements  # noqa: F401, E402
 from app.routes.accounts import statement_reconcile  # noqa: F401, E402
+from app.routes.accounts import statement_held  # noqa: F401, E402
 from app.routes.accounts import statement_merchants  # noqa: F401, E402
 from app.routes.accounts import bank_agreement  # noqa: F401, E402
 

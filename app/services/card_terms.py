@@ -63,10 +63,13 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.exceptions import CardTermsRemovalRefused
 from app.extensions import db
+from app.models.account import Account
 from app.models.credit_card_params import (
     CREDIT_CARD_TERMS_UNIQUE_CONSTRAINT,
     CreditCardParams,
 )
+from app.services.account_projection import is_revolving
+from app.services.card_statement import DueDateSchedule
 
 
 def load_card_term_versions(account_id: int) -> list[CreditCardParams]:
@@ -83,7 +86,67 @@ def load_card_term_versions(account_id: int) -> list[CreditCardParams]:
         db.session.query(CreditCardParams)
         .filter_by(account_id=account_id)
         .order_by(CreditCardParams.effective_date)
+        # :func:`set_terms` writes around the ORM, so a version the session
+        # still holds would otherwise answer with the terms a same-date
+        # correction just replaced.  The save door compares the card's due
+        # dates before and after its write, and two equal readings would move
+        # no payment.
+        .populate_existing()
         .all()
+    )
+
+
+def due_dates_of(versions: list[CreditCardParams]) -> DueDateSchedule | None:
+    """Return the due dates *versions* decide, or ``None`` for a dormant card.
+
+    Args:
+        versions: The card's versions (:func:`load_card_term_versions`).
+
+    Returns:
+        The :class:`~app.services.card_statement.DueDateSchedule`, or ``None``
+        when *versions* is empty: a card with no terms has no statement to
+        fall due.
+    """
+    return DueDateSchedule.of(versions) if versions else None
+
+
+def is_configured_card(account: Account) -> bool:
+    """Return whether *account* is a credit card with its terms stated.
+
+    The ONE statement of "a configured card" (design 3.4): revolving FIRST,
+    because the rows outlive a re-type, then at least one terms version,
+    because a card with none is dormant and has no statement to fall due.
+    Read by the configured-card gate
+    (:func:`app.routes.card._helpers.load_configured_card_or_404`), by every
+    door that refuses a repeat on a card's due dates anywhere else, and by the
+    transfer form's offer of it (:func:`configured_card_ids`), so what the
+    form offers and what the doors accept cannot part.
+
+    Args:
+        account: The account, with its ``account_type`` loaded or loadable.
+
+    Returns:
+        ``True`` for a revolving account holding a terms version.
+    """
+    return is_revolving(account) and bool(load_card_term_versions(account.id))
+
+
+def configured_card_ids(accounts: list[Account]) -> frozenset[int]:
+    """Return the ids of *accounts* that are configured cards.
+
+    One terms read per revolving account, none for any other: the owner's
+    cards are a handful, and this is the price of one spelling
+    (:func:`is_configured_card`), which the loan destination's lock set pays
+    for the same reason.
+
+    Args:
+        accounts: The accounts a form offers.
+
+    Returns:
+        The ids of those :func:`is_configured_card` answers ``True`` for.
+    """
+    return frozenset(
+        account.id for account in accounts if is_configured_card(account)
     )
 
 
@@ -151,7 +214,7 @@ def set_terms(
     )
 
 
-def remove_terms(account_id: int, row_id: int) -> bool:
+def remove_terms(versions: list[CreditCardParams], row_id: int) -> bool:
     """Delete the card's terms version *row_id*, reporting whether it was there.
 
     The version is looked for among the card's OWN versions
@@ -172,8 +235,13 @@ def remove_terms(account_id: int, row_id: int) -> bool:
     refused.  A caller outside a request takes no such lock and owns that
     serialisation itself.
 
+    **It takes the card's versions rather than reading them** (plan step
+    CC-6, task#2675): the door has read them already, for the due dates its
+    payments follow, so a read here would be the same rows twice in a request.
+
     Args:
-        account_id: The revolving account the door has gated.
+        versions: The versions of the revolving account the door has gated
+            (:func:`load_card_term_versions`), read after the owner's lock.
         row_id: The ``budget.credit_card_params`` row's id, from the URL.
 
     Returns:
@@ -185,7 +253,6 @@ def remove_terms(account_id: int, row_id: int) -> bool:
         CardTermsRemovalRefused: When *row_id* is the card's only version
             (nothing written).
     """
-    versions = load_card_term_versions(account_id)
     doomed = version_with_id(versions, row_id)
     if doomed is None:
         return False

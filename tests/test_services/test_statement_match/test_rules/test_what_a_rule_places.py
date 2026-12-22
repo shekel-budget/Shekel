@@ -126,6 +126,10 @@ class TestWhatARuleResolvesTo:
 
         assert placement.kind is PlacementKind.UNRESOLVED
         assert "2 of them" in placement.unresolved_reason
+        # Which envelope the owner files this merchant in is still known, so a
+        # purchase already logged in either row can be named (ruling#5151).
+        assert placement.definition_id == first.template_id
+        assert placement.home_name == "Groceries"
 
     def test_a_NEW_ENVELOPE_answer_carries_its_name_and_category(
         self, app, db, seed_user,

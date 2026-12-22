@@ -85,6 +85,7 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
+from tests.test_routes._notices import LEFT_IN_PLACE
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -411,7 +412,7 @@ class TestARuleLessDefinitionsEditReachesItsRows:
                 auth_client, template, seed_periods, account_id=str(other.id),
             )
             assert resp.status_code == 200
-            assert b"kept the value" not in resp.data
+            assert LEFT_IN_PLACE.encode() not in resp.data
 
             db.session.expire_all()
             assert db.session.get(Transaction, row.id).account_id == other.id
@@ -430,7 +431,7 @@ class TestARuleLessDefinitionsEditReachesItsRows:
         because its endpoint move re-files the shadows' movements.  A
         transaction row's note is filed on no account and its purchases stay
         on their own, so the row follows its definition and the panel prints
-        no "kept the value" notice for it.
+        no "left in place" notice for it.
         """
         with app.app_context():
             template, row = self._rule_less_with_a_row(seed_user, seed_periods)
@@ -446,7 +447,7 @@ class TestARuleLessDefinitionsEditReachesItsRows:
                 name="Streaming (moved)", account_id=str(other.id),
             )
             assert resp.status_code == 200
-            assert b"kept the value it already had" not in resp.data
+            assert LEFT_IN_PLACE.encode() not in resp.data
 
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)

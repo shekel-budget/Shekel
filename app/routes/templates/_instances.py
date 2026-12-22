@@ -27,7 +27,7 @@ services isolated from Flask globals.
 """
 
 from app.services import definition_edit
-from app.routes._recurrence_conflict_chooser import flash_retained_notice
+from app.routes._retained_notice import flash_retained_notice
 
 
 def propagate_to_non_repeating_rows(template) -> None:

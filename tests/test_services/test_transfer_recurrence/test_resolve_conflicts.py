@@ -289,7 +289,7 @@ class TestTransferResolveConflicts:
 
         The transaction twin's guard, which this resolver lacked until it
         moved into the one rule both ask
-        (``definition_unarchive.restored_by_use``, its ``orphaned``): a LIVE
+        (``use_the_template.restored_by_use``, its ``orphaned``): a LIVE
         one raised ``ck_transfers_adhoc_owns_amount`` on the TEMPLATE
         declaration, and a DELETED one was counted as held by its books with
         no notice.  Both are skipped, counted, and left exactly as found.

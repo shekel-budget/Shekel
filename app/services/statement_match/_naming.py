@@ -33,7 +33,7 @@ def name_the_filed_definition(
     line: BankStatementLine,
     envelope: Transaction,
     answers: MerchantAnswers,
-) -> "NewEnvelope | None":
+) -> NewEnvelope | None:
     """Make the merchant's NEW-ENVELOPE answer NAME the definition it just filed into.
 
     **A new-envelope answer mints a rule-less definition the first time it
@@ -103,7 +103,7 @@ def name_the_filed_definition(
     row.template_id = envelope.template_id
     row.envelope_name = None
     row.category_id = None
-    return NewEnvelope(name=stated.envelope_name, category_id=stated.category_id)
+    return stated.new_envelope
 
 
 def unname_the_disposed_definition(container: Transaction) -> None:

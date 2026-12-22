@@ -223,8 +223,14 @@ _NON_INTEGER_FIELD_FACTORIES = frozenset({
 #: field accepts exactly the strings an option posts
 #: (``month_reading_from_token``) -- ``"031"`` and ``" 31"`` included among
 #: the refused, which no integer parse would refuse.
+#: **``BalanceAnswerField`` is here on ``PurchaseDestination``'s terms**
+#: (**ruling#5127**): one token carries a typed balance's id and whether a payment is
+#: already in it, and it returns a value object, so it cannot derive from ``RowId``;
+#: :meth:`TestNoIdFieldWasMissed
+#: ::test_the_balance_answer_field_is_strict_about_the_id_it_carries` asserts the
+#: strictness on the id directly.
 _NON_INTEGER_FIELD_SPELLINGS = frozenset({
-    "Boolean", "Date", "Decimal", "Dict", "Nested", "RuleAnswerField",
+    "BalanceAnswerField", "Boolean", "Date", "Decimal", "Dict", "Nested", "RuleAnswerField",
     "PurchaseDestination", "RepeatsOnField", "ReviewedDifferenceField",
     "ReviewedLineField", "ReviewedRowField", "ShownIds", "String",
 })
@@ -342,6 +348,10 @@ _NON_ROW_ID_INTEGERS = frozenset({
     "rolling_target_periods",
     "second_day_of_month",
     "sort_order",
+    # ``state_withholding_allowances`` is a COUNT, NC-4 line 1's allowances (step#2682),
+    # as ``qualifying_children`` is the W-4's: 0..99 here, legitimately 0, and
+    # refused again by ``ck_salary_profiles_nonneg_state_withholding_allowances``.
+    "state_withholding_allowances",
     "statement_close_day",
     "term_months",
     # ``terminal_year`` is a CALENDAR YEAR, not a row: the last year a

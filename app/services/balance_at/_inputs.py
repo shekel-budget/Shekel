@@ -61,6 +61,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from decimal import Decimal
 from functools import partial
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.investment_projection import AccountPayrollFeed
@@ -71,12 +72,16 @@ from app.services.projection_inputs import (
 )
 
 from ._asset_contributions import ContributionInputs
-from ._context import BalanceContext
 from ._levers import ProjectionLevers
 from ._memoize import _memoize_once, require_scenario
 from . import _kernel
 from ._positions import positions_period_map
 from ._resolution import configured_loan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 ZERO = Decimal("0")
 

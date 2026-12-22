@@ -98,7 +98,7 @@ logs/
 .worktrees/
 
 # Per-app runtime state.  In production this lives in the
-# ``shekel-prod-app-state`` named volume mounted at
+# ``app-state-65520`` named volume mounted at
 # /home/shekel/app/state, but the dev compose bind-mounts the entire
 # repo into the container so entrypoint.sh's ``mkdir -p`` would
 # create the directory inside the host's checkout.  Ignoring it here

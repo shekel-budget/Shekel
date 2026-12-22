@@ -13,6 +13,7 @@ from app.enums import BusinessDayShiftEnum
 from app.schemas.validation import _helpers, _recurrence
 from app.schemas.validation._helpers import RowId
 from app.schemas.validation.merchant_rules import SubmittedAnswer
+from app.schemas.validation.transfers import BalanceAnswerField
 from app.services.statement_match import (
     ReviewedDifference,
     ReviewedLine,
@@ -20,6 +21,7 @@ from app.services.statement_match import (
     RowKind,
     RuleAnswer,
 )
+from app.services.transfer_service import BalanceAnswer
 from tests._repo_root import REPO_ROOT
 
 from ._helpers import (
@@ -241,6 +243,27 @@ class TestNoIdFieldWasMissed:
         # ...and the two things it DOES accept.
         assert field.deserialize("12") == 12
         assert field.deserialize(NEW_ENVELOPE) == NEW_ENVELOPE
+
+    def test_the_balance_answer_field_is_strict_about_the_id_it_carries(self):
+        """``BalanceAnswerField`` names a typed BALANCE and is graded like every row id.
+
+        :meth:`test_the_destination_field_is_strict_about_the_id_it_carries`'s terms
+        (**ruling#5127**): listed as a non-integer spelling because it returns the
+        balance and the answer together.  A laxer reading would let ``'out-007'`` say a
+        payment is not in balance 7, which decides whether the card still owes it.
+        """
+        field = BalanceAnswerField()
+        for lax in ("\u0661\u0662", " 12 ", "+12", "1_0", "007", "-5", "0", ""):
+            for said in ("in", "out"):
+                with pytest.raises(ValidationError):
+                    field.deserialize(f"{said}-{lax}")
+        for no_answer in ("12", "-12", "yes-12", "IN-12", "in", "in12"):
+            with pytest.raises(ValidationError):
+                field.deserialize(no_answer)
+        # ...and the two things it DOES accept, spelled as the page posts them.
+        for already_in in (True, False):
+            answer = BalanceAnswer(12, already_in)
+            assert field.deserialize(answer.posted) == answer
 
     def test_the_shown_lines_field_is_strict_about_the_ids_it_carries(self):
         """``ShownIds`` names BANK LINES and is graded like every row id.

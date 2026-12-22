@@ -8,9 +8,16 @@ task#4146, with the view they test.
 from datetime import date
 from decimal import Decimal
 
+from app.enums import AcctTypeEnum
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import last_covered_day
+from tests._test_helpers import (
+    create_loan_account,
+    insert_tracking_start_event,
+    insert_trueup_event,
+    last_covered_day,
+    loan_params_for,
+)
 
 from ._helpers import _paid_then_trued_loan
 
@@ -58,7 +65,6 @@ class TestScalarAndMapAgree:
     begun period, ``period.end_date`` for a future one.
     """
 
-    # pylint: disable=too-many-arguments
     def _assert_agrees(self, acct, bctx, periods, shape):
         """Every period: map[p] == balance_at at the day that period is keyed to."""
         bmap = balance_at.balance_map(acct, bctx)
@@ -84,13 +90,6 @@ class TestScalarAndMapAgree:
         ``seed_periods`` in the past and four ahead, so both splice branches run
         for every shape.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import AcctTypeEnum
-        from tests._test_helpers import (
-            create_loan_account, insert_tracking_start_event,
-            insert_trueup_event, loan_params_for,
-        )
-
         with app.app_context():
             periods = seed_periods
             bctx_user = seed_user["user"].id

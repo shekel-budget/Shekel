@@ -191,7 +191,7 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
         # in whole months fires at most once a month, so a ceiling beside one
         # could never bind.  It reads the carried flag rather than ``unit_id``
         # because a CHECK comparing that to a literal id would tie the table
-        # to a seed.  ``recurrence._resolution._require_month_ceiling_pair``
+        # to a seed.  ``recurrence._spec._require_month_ceiling_pair``
         # answers first, with the sentence a person can act on; this guards a
         # writer that never sees it -- a restore, a hand edit, a raw-SQL
         # migration.

@@ -80,7 +80,8 @@ here (``app.services.planned_rows_books``).
 
 **The conflict chooser's "use the template" restores by this scope too**
 (ruling **R-BAL253**, developer 2026-10-09, "Leave it deleted, both kinds"):
-both engines' ``resolve_conflicts`` ask :func:`restored_by_use`, which
+both engines' ``resolve_conflicts`` ask
+:func:`~app.services.use_the_template.restored_by_use`, which
 narrows a definition's scope to the deleted rows the owner picked
 (:attr:`UnarchiveScope.among`), so a row its books hold stays deleted and is
 named in this module's sentence.  Measured before it, through the edit route
@@ -92,17 +93,16 @@ books, Savings $600.00 where the books give $540.00.
 deleted by hand ABOVE the books, and so does the conflict chooser, which never
 asks whether the rule still names the row's occurrence (ledger row
 **REC-535**): both follow from the shared flag, which ledger row
-**REC-536** holds.  Plan step ``recurrence:R22`` designs the from-scratch
-model -- a recurring item's unpaid occurrences computed from its schedule and
-never stored, only the owner's acts kept -- under which no hidden copy exists
-for an unarchive to bring back.
+**REC-536** holds.  step#5217 stores the two facts apart, so an unarchive
+leaves a hand delete alone; and under ruling#5205's model, which step#5221
+builds, an unpaid occurrence is worked out from its schedule and never stored,
+so no hidden copy exists for an unarchive to bring back.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): ORM reads in, SQL
 criteria and a sentence out; no Flask symbol, no write, no clock.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from typing import NamedTuple
 
@@ -136,8 +136,9 @@ class UnarchiveScope:
     Read off the definition AS IT STANDS on the reader's pass: before any
     save the caller is grading at the unarchive, the edit doors and the
     opening restatement, because that is what an unarchive would act on;
-    and AFTER the edit's staged write and its regeneration at the conflict
-    chooser (:func:`restored_by_use`, ruling **R-BAL253**), because the rows
+    and AFTER the edit's staged write at the conflict
+    chooser (:func:`~app.services.use_the_template.restored_by_use`,
+    ruling **R-BAL253**), because the rows
     "use" hands back go to the definition the save leaves.
 
     Attributes:
@@ -163,7 +164,8 @@ class UnarchiveScope:
             to say to be true.
         among: The ids of the hidden rows the scope speaks for, or ``None``
             for every one.  The conflict chooser asks about the rows its
-            owner picked alone (:func:`restored_by_use`, ruling
+            owner picked alone
+            (:func:`~app.services.use_the_template.restored_by_use`, ruling
             **R-BAL253**), and narrowing HERE narrows :meth:`restores`,
             :meth:`stays_deleted` and :func:`stays_deleted_notice` at once,
             so the sentence counts only those rows.
@@ -432,7 +434,8 @@ def rows_held_where_they_sit(
     (:func:`~app.services.balance_at.definition_books`) -- the edited
     object's own at an edit door.  The query loads only rows the books COULD
     hold (:func:`_could_be_held`), so the books-opening card, asking at every
-    render, never loads a schedule's future.
+    render, never loads a schedule's future -- and every row an edit rewrites,
+    whose stored date is not the one asked about.
 
     Args:
         definition: The transaction or transfer template.
@@ -452,12 +455,11 @@ def rows_held_where_they_sit(
     rewrites = {} if rewrites is None else rewrites
     _table_order, model, _template_fk = rows_of(definition)
     is_envelope = definition_books(definition, memo).is_envelope
+    worth_asking = _could_be_held(model, definition.user_id, memo)
+    if rewrites:
+        worth_asking = or_(worth_asking, model.id.in_(sorted(rewrites)))
     held = {}
-    for row in (
-        db.session.query(model)
-        .filter(*criteria, _could_be_held(model, definition.user_id, memo))
-        .all()
-    ):
+    for row in db.session.query(model).filter(*criteria, worth_asking).all():
         own = own_day_held(
             row, calendar, memo, is_envelope=is_envelope,
             rewrite=rewrites.get(row.id),
@@ -475,12 +477,11 @@ def _could_be_held(model, user_id: int, memo: dict):
     on start after the latest day any of the owner's accounts' books start
     and any day *memo* holds (a restatement's candidate).  So a row due after
     that day in a paycheck starting after it is never held -- a bound the
-    query filters by, never a books floor.  **It reads the STORED columns,
-    and a row an edit's regeneration rewrites is still never wrongly
-    dropped**: rewritten, it sits on its definition's accounts on the day its
-    walk names for an occurrence the books did not drop, so as a bill it is
-    never held, and as an envelope its own day is still the last day of the
-    paycheck it keeps, which starts no later.
+    query filters by, never a books floor.  **It reads the STORED columns, so
+    it speaks for no row an edit's regeneration rewrites**: a row left over from
+    an ended paycheck is kept on a day its walk may not name
+    (**ruling#4960**), and its stored date can fall after books that hold its new
+    one.  :func:`rows_held_where_they_sit` loads those beside it.
 
     **Each account's start is the database's own statement of it**,
     ``budget.account_books_opened_on`` (task#3960): a configured
@@ -631,8 +632,9 @@ def unarchive_scope_on(definition, ctx: BalanceContext) -> UnarchiveScope:
     Args:
         definition: The owner-checked transaction or transfer template.
         ctx: A PRE-WRITE read pass for its owner at the unarchive and the
-            edit doors; at the conflict chooser, the edit's own pass, after
-            its staged write and its regeneration (:func:`restored_by_use`).
+            edit doors; at the conflict chooser, a pass of the edit's own,
+            built after its staged write
+            (:func:`~app.services.use_the_template.restored_by_use`).
 
     Returns:
         The :class:`UnarchiveScope`.
@@ -735,115 +737,6 @@ def _stays_deleted_sentence(
     )
 
 
-class UseRestore(NamedTuple):
-    """What the conflict chooser's "use the template" does with the rows it is handed.
-
-    **The partition is stated HERE, once**, so neither engine's resolver
-    spells "which picked rows go back to the definition" for itself.
-
-    Attributes:
-        handed_back: The picked rows "use" hands back to their definition,
-            in the order given: every live one that names a definition, and
-            every deleted one the definition's unarchive would restore.
-        left_deleted: The ids of the picked deleted rows it leaves deleted
-            and untouched because the unarchive would not restore them --
-            through the chooser, which offers only Projected rows, because
-            their books hold them.
-        orphaned: The ids of the picked rows that name NO definition, live
-            or deleted, left untouched (ledger row **N-440**): there is no
-            definition to hand them back to.
-        notice: :func:`stays_deleted_notice`'s sentence naming the rows left
-            deleted, or ``None`` when there are none.
-    """
-
-    handed_back: tuple
-    left_deleted: tuple
-    orphaned: tuple
-    notice: str | None
-
-
-def restored_by_use(
-    rows: Sequence[Transaction | Transfer], ctx: BalanceContext,
-) -> UseRestore:
-    """Return which of *rows* the conflict chooser's "use the template" may un-delete.
-
-    **Ruling R-BAL253** (developer 2026-10-09, "Leave it deleted, both
-    kinds": *"'Use the template' brings back only what un-archiving would: an
-    item whose due day sits inside its books stays deleted, and the page
-    names it the way un-archiving does"*).  The one rule both engines'
-    ``resolve_conflicts`` ask, so a transfer and a bill cannot come to
-    disagree: each picked deleted row is judged by its definition's
-    :class:`UnarchiveScope` as it stands on the edit's read pass, narrowed to
-    the picked rows (:attr:`UnarchiveScope.among`) so the sentence names only
-    rows the owner asked back.  A live row naming a definition is not asked
-    about: "use" hands it back to its definition as before.
-
-    **A row that names NO definition is never handed back** (ledger row
-    **N-440**; the guard the transaction resolver spelled for itself until it
-    moved here, and the transfer resolver lacked): a transfer can outlive its
-    definition (``transfer_template_id`` is ON DELETE SET NULL) or never have
-    had one (an ad-hoc transfer), and a card payback names none.  Declaring
-    such a row derived would write the one state no rule can price -- a
-    transaction's amount rule refuses it in a money path, a transfer's
-    ``ck_transfers_adhoc_owns_amount`` refuses it outright -- so it keeps
-    what it owns, live or deleted, and is reported as
-    :attr:`UseRestore.orphaned`; no unarchive restores one either.
-    UNREACHABLE from the route -- the conflict set is built by selecting on
-    the definition, and its hard delete 404s the Apply -- so this is defence
-    in depth for a published service entry.
-
-    Args:
-        rows: The owner-checked rows the owner picked "use" for --
-            :class:`~app.models.transaction.Transaction` or
-            :class:`~app.models.transfer.Transfer`, each read through its
-            ``template``.
-        ctx: The edit's read pass, the one its regeneration resolved
-            against: the books, the rule and the calendar the save leaves.
-            Built after the edit is staged
-            (``routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser``
-            builds it on entry, which both edit routes reach only after
-            writing the edit's fields), so nothing it memoises predates the
-            edit.
-
-    Returns:
-        The :class:`UseRestore`.
-
-    Raises:
-        RecurrenceResolutionError: See :func:`unarchive_scope_on`.
-        RecurrenceGenerationError: See :func:`unarchive_scope_on`.
-    """
-    owned = [row for row in rows if row.template is not None]
-    picked: dict = {}
-    for row in owned:
-        if row.is_deleted:
-            picked.setdefault(
-                (type(row.template), row.template.id), (row.template, set()),
-            )[1].add(row.id)
-    restores: set = set()
-    notices = []
-    for definition, row_ids in picked.values():
-        scope = replace(
-            unarchive_scope_on(definition, ctx), among=frozenset(row_ids),
-        )
-        _table_order, model, _template_fk = rows_of(definition)
-        restores.update(
-            db.session.scalars(select(model.id).where(*scope.restores())),
-        )
-        notice = stays_deleted_notice(scope)
-        if notice is not None:
-            notices.append(notice)
-    return UseRestore(
-        handed_back=tuple(
-            row for row in owned if not row.is_deleted or row.id in restores
-        ),
-        left_deleted=tuple(
-            row.id for row in owned if row.is_deleted and row.id not in restores
-        ),
-        orphaned=tuple(row.id for row in rows if row.template is None),
-        notice=" ".join(notices) or None,
-    )
-
-
 def books_named(holder, books_opened_on: date) -> str:
     """Return the accounts whose books open on *books_opened_on*, as a sentence names them.
 
@@ -901,12 +794,10 @@ __all__ = [
     "BooksReading",
     "OwnDayHeld",
     "UnarchiveScope",
-    "UseRestore",
     "books_named",
     "books_reading",
     "own_books_day",
     "own_day_held",
-    "restored_by_use",
     "rows_held_where_they_sit",
     "rows_of",
     "scope_holding_nothing_back",

@@ -36,6 +36,7 @@ Architecture:
 from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
 
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.cash_ledger import (
     AmountBasis,
@@ -62,6 +63,7 @@ from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, PlanParent, cell_key, parent_of
 from app.utils.balance_predicates import is_identity_move, settled_status_ids
 
+from ._card_day import settle_day_on_a_card
 from ._row_rules import reject_unsettleable, settles_from_entries
 
 
@@ -517,7 +519,8 @@ def settle_transaction(
     the statement covers, and stamping the user's today instead would date the
     money to when they got round to reconciling.  ``None`` leaves the seam's own
     rule in force -- the user's today on first entry to the settled band,
-    preserved on re-entry -- which is what every other door means.
+    preserved on re-entry -- which is what every other door means, but where
+    the payment lands on a card: that takes the row's own date, as Credit does.
 
     Does NOT commit -- the caller owns the session boundary.
 
@@ -553,9 +556,12 @@ def settle_transaction(
         settle_day: The civil day the money moved and HOW that day is known
             (:class:`app.services.settle_day.SettleDay`), when the CALLER knows
             it -- the reconcile tick's statement date on the ``asserted``
-            basis, the matcher's bank day on ``observed``.  ``None`` derives it
-            through the seam.  A day in the future or one supplied for a non-settled
-            status is refused there (rulings **R-EJ** / finding **N-183**);
+            basis, the matcher's bank day on ``observed``.  ``None`` derives it:
+            the row's own date where the payment lands on a card, as Credit
+            dates one (``._card_day.settle_day_on_a_card``,
+            task#3234), else the seam's rule.  A day in the future or one
+            supplied for a non-settled status is refused there (rulings
+            **R-EJ** / finding **N-183**);
             the tick cannot reach either, because an assertion's own
             ``observed_on`` is already refused in the future by
             ``anchor_service``.
@@ -579,10 +585,11 @@ def settle_transaction(
             untouched, which always shows the recorded tender -- names
             nothing new and is dropped (``status_seam.tender_for_status``,
             the one echo rule, shared with the identity arm); anything else
-            is gated here against the ROW's owner and the owner's cash-flow
-            set by the one gate the purchase door uses
-            (``movement_account.admitted_movement_account_id``), so a
-            payment on a 401(k) or a savings account is unwritable and a
+            is gated here against the ROW's owner and "Paid from"'s list by
+            the one gate the purchase door uses
+            (``movement_account.admitted_movement_account_id``,
+            ruling#3227), so a payment on a 401(k) or a loan is unwritable, a
+            bill's payment on a card is Credit's and refused here, and a
             foreign account is a 404, before any mutation.  ``None`` means
             nobody named one, and the seam books on its one default -- the
             kept record's account, else the row's own (ruling **R-CC42**:
@@ -616,8 +623,10 @@ def settle_transaction(
             to store) or a soft-deleted row, from the
             envelope branch's remaining preconditions, from an illegal
             transition, from the seam's settle-day refusals, or from the
-            tender gate (an archived account, or one outside the owner's
-            cash-flow set).  All are 400s at the route.
+            tender gate (an archived account, a credit card other than the
+            row's own, or one that holds no cash) and the tender's reading
+            before it (a row put on the card, whose way off it is Undo CC,
+            task#3289).  All are 400s at the route.
         NotFoundError: When *tender_account_id* names no account of the ROW's
             owner (the security response rule: one answer for "not found"
             and "not yours").  A 404 at the route.
@@ -659,13 +668,84 @@ def settle_transaction(
     # tender nobody changed), and R-CC42 keeps a kept record where it is.
     # The status handed to the reading is the one this verb settles INTO, so
     # its non-settled refusal cannot fire here.
+    #
+    # **The gate is "Paid from"'s** (task#3232, ruling#3227):
+    # every door that reaches this verb names the account a bill was PAID
+    # from -- the popover's picker, a Mark Paid, the matcher and the reconcile
+    # tick naming none -- so it admits what that box lists.  Credit puts a row
+    # on a card through the same settle and admits a card instead, so it
+    # enters at :func:`settle_onto_card`, its card gated by its own act
+    # (``movement_account.the_card``); the gate cannot sit below the fork
+    # without refusing Credit's card or admitting Paid's.
     tender = tender_for_status(
         txn, settled_status_id(txn), tender_account_id,
         tender_account_id_of(txn),
     )
     if tender is not None:
         tender = admitted_movement_account_id(txn, tender, movement="payment")
+    return _settle(
+        txn, submitted=submitted, settle_day=settle_day, tender=tender,
+        press=press,
+    )
 
+
+def settle_onto_card(
+    txn: Transaction, card: Account, *,
+    settle_day: SettleDay, press: Press | None,
+) -> None:
+    """Settle *txn* with its money moved on *card*: what a Credit press books.
+
+    :func:`settle_transaction` with the card as its tender
+    (task#2929, ruling#2887 and ruling#2888), entered here rather than
+    through that verb's tender because the two acts admit different accounts
+    (task#3232, ruling#3227): "Paid from" lists the cash a
+    bill was paid with and refuses a card, and Credit names the card it went
+    on, gated by ``movement_account.the_card`` -- the one gate of the two
+    acts that put money on a card, asked by the press before its day so its
+    refusals come first.  Both entries share :func:`_settle`, so a Credit
+    press records what Paid records, with its movement on the card, and
+    nothing else.  The tender is read as that verb reads one (the echo rule):
+    a row whose kept payment is on the card already names nothing new.
+
+    Args:
+        txn: The row pressed, already proven the caller's by the door.
+        card: The card :func:`~app.services.movement_account.the_card`
+            answered for this press.
+        settle_day: The day the press puts the row on the card, and how it
+            is known.
+        press: The save's :class:`~app.services.match_press.Press`, or
+            ``None`` when its door named nothing.
+
+    Raises:
+        ValidationError: From :func:`settle_transaction`'s own refusals but
+            the tender gate's: a deleted row, an illegal transition, the
+            seam's settle-day refusals.
+    """
+    reject_unsettleable(txn)
+    _settle(
+        txn, submitted=None, settle_day=settle_day,
+        tender=tender_for_status(
+            txn, settled_status_id(txn), card.id, tender_account_id_of(txn),
+        ),
+        press=press,
+    )
+
+
+def _settle(
+    txn: Transaction, *, submitted: StatedFigure | None,
+    settle_day: SettleDay | None, tender: int | None, press: Press | None,
+) -> bool:
+    """Settle *txn* on a tender its entry has read and gated: the verb's two acts.
+
+    The body of :func:`settle_transaction` and :func:`settle_onto_card`
+    below each one's tender gate (task#3232): the identity no-op,
+    then the amount and the status in one seam pass.  Its arguments are
+    :func:`settle_transaction`'s, the tender already admitted by the entry
+    that read it, or ``None`` for the seam's default.
+
+    Returns:
+        Whether the settle booked a human's figure (:func:`settle_transaction`).
+    """
     # **A row ALREADY in the status this settle would move it to is an
     # idempotent no-op**, which is the rule
     # ``transfer_service._update.settle_transfer`` has always stated one table
@@ -742,6 +822,10 @@ def settle_transaction(
         # questions until plan step X-au-d, whose third was a cache refresh
         # this verb no longer performs -- a derived row holds no cache.
         basis = derived_amount_basis(txn.account.user_id, txn.scenario_id)
+        # A payment landing on a card is dated as Credit dates one: the row's
+        # own date, not today (task#3234, ruling#3225).
+        if settle_day is None:
+            settle_day = settle_day_on_a_card(txn, tender)
         # What this settle BOOKS, read from the same published rule the
         # reconcile panel prefills from, so the figure offered and the figure
         # recorded cannot differ.

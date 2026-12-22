@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.test_deploy._compose import rendered
+from tests.test_deploy._compose import load_compose, rendered
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -596,8 +596,7 @@ class TestProdComposeOverrideInheritsHardening:
         Class-scoped so the YAML is parsed once and reused across
         every parametrize case in the class.
         """
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+        return load_compose(PROD_COMPOSE_OVERRIDE)
 
     @pytest.mark.parametrize("service_name", ("app", "migrate"))
     @pytest.mark.parametrize(

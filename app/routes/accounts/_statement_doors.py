@@ -41,7 +41,7 @@ second spelling of ``try``.
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from flask import Response, flash, redirect, request
@@ -58,6 +58,7 @@ from app.utils.log_events import (
     EVT_STATEMENT_DOOR_REFUSED,
     log_event,
 )
+from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     NEW_ENVELOPE,
     Consent,
@@ -358,7 +359,9 @@ def fragment_door(  # pylint: disable=too-many-arguments
         # **Read AFTER the write, and only on the path that wrote** -- built
         # here as a thunk rather than a value so nothing derives a second pass
         # on the refusal arms, where the request's own is what must be shown.
-        reread=lambda: ReviewScope.build(current_user.id, account_id),
+        reread=lambda: ReviewScope.build(
+            BalanceContext.build(current_user.id), account_id,
+        ),
         log_message=f"user_id=%d failed to {act} on account %d",
         log_args=(current_user.id, account_id),
         db_error_message=db_error_message,
@@ -568,13 +571,13 @@ def submitted_batch(submitted) -> ReviewedBatch:
         consent=Consent.TICKED,
         matches=tuple(submitted_match(item) for item in submitted["matches"]),
         creations=tuple(
-            _purchase_creation(item) for item in submitted["creations"]
+            purchase_creation(item) for item in submitted["creations"]
         ),
         # **Every kind of act a pass can carry** (ruling
         # **bank_import:R-GW**).  A construction naming two of three kinds
         # would silently drop every deposit the owner ticked.
         incomes=tuple(
-            IncomeCreation(line_id=item["line_id"])
+            IncomeCreation(line_id=item["line_id"], **_what_add_was_shown(item))
             for item in submitted["incomes"]
         ),
         skips=tuple(
@@ -584,7 +587,25 @@ def submitted_batch(submitted) -> ReviewedBatch:
     )
 
 
-def _purchase_creation(item: dict) -> PurchaseCreation:
+def _what_add_was_shown(item: dict) -> dict:
+    """Return what the ADD card showed the owner, as either creation takes it.
+
+    Args:
+        item: One loaded creation or income.
+
+    Returns:
+        ``reviewed_line`` and ``separate_from``, each only where the body
+        stated it, so the value's own default speaks for an absence.
+    """
+    shown = {}
+    if "reviewed_line" in item:
+        shown["reviewed_line"] = item["reviewed_line"]
+    if "separate_from" in item:
+        shown["separate_from"] = frozenset(item["separate_from"])
+    return shown
+
+
+def purchase_creation(item: dict) -> PurchaseCreation:
     """Return one ticked line's creation, its destination read into ONE arm.
 
     The schema's :class:`~app.schemas.validation.statements.PurchaseDestination`
@@ -596,24 +617,28 @@ def _purchase_creation(item: dict) -> PurchaseCreation:
     value is built here once rather than by three conditionals per field.
 
     Args:
-        item: One loaded creation from the batch schema.
+        item: What
+            :class:`~app.schemas.validation.statements.StatementPurchaseSchema`
+            loaded: one item of a pass, or the one card whose held rows are
+            being listed again (:func:`~._reconcile_query.read_creation`).
 
     Returns:
         The creation.
     """
+    nowhere_yet = PurchaseCreation(
+        line_id=item["line_id"], **_what_add_was_shown(item),
+    )
     destination = item["destination"]
     if destination == NEW_ENVELOPE:
-        return PurchaseCreation(
-            line_id=item["line_id"],
+        return replace(
+            nowhere_yet,
             new_envelope=NewEnvelope(
                 name=item["envelope_name"], category_id=item["category_id"],
             ),
         )
     if isinstance(destination, PlaceIn):
-        return PurchaseCreation(
-            line_id=item["line_id"], template_id=destination.template_id,
-        )
-    return PurchaseCreation(line_id=item["line_id"], transaction_id=destination)
+        return replace(nowhere_yet, template_id=destination.template_id)
+    return replace(nowhere_yet, transaction_id=destination)
 
 
 def outcome_counts(outcome) -> dict:

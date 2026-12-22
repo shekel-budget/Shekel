@@ -12,12 +12,12 @@ import shutil
 import subprocess
 
 from tests._repo_root import REPO_ROOT
-# The script and the functions it sources, from the one module that reads the repository the
-# script names.
+# The script, the functions it sources and the address it pulls from, from the one module that
+# reads the repository the script names.
 from tests.test_deploy._repository import (
-    DEPLOY_LAUNCHER as _DEPLOY_LAUNCHER, DEPLOY_LIB as _DEPLOY_LIB,
-    DEPLOY_REFUSALS as _DEPLOY_REFUSALS, DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
+    DEPLOY_LIB as _DEPLOY_LIB, DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
 )
+from tests.test_deploy.installed_tree import TREE_FILES, TREE_LINKS
 
 from ._stub_programs import _FAKE_ANSWERS, _write_fake_docker, _write_fake_pacman
 
@@ -93,46 +93,25 @@ def _version(commit: str) -> str:
     return f"r8641.{commit}-1"
 
 
-#: The tree each stack runs: the script and the three files it loads, laid out as an installed
-#: tree lays them out (the script's header, "Where it runs"), the launcher production starts it
-#: through, the emergency command's entry (:data:`_TREE_LINKS`), and the settings file the stack
-#: writes beside the script.  The restore the script's refusals name is the tree's own, which the
-#: tests read and never run, so it is named and never copied.
-_TREE_FILES = {
-    pathlib.Path("deploy") / "shekel-deploy.sh": _DEPLOY_SCRIPT,
-    pathlib.Path("deploy") / "_shekel_deploy_lib.sh": _DEPLOY_LIB,
-    pathlib.Path("deploy") / "_shekel_deploy_refusals.sh": _DEPLOY_REFUSALS,
-    pathlib.Path("deploy") / "shekel-deploy-launcher.sh": _DEPLOY_LAUNCHER,
-    pathlib.Path("scripts") / "_container_lib.sh": REPO_ROOT / "scripts" / "_container_lib.sh",
-}
-
-
-#: The links an installed tree holds, by what each points to, as the repository holds them: the
-#: emergency command's entry, the deploy started by another name (the script's header, "The
-#: signature check is not an option").
-_TREE_LINKS = {
-    pathlib.Path("deploy") / "shekel-deploy-unchecked.sh": pathlib.Path("shekel-deploy.sh"),
-}
-
-
 def _write_tree(root: pathlib.Path, *, leave_out: tuple[pathlib.Path, ...] = ()) -> pathlib.Path:
-    """Copy the deploy's files and links into a tree at *root*, laid out as production's is
-    installed.
+    """Copy the deploy's files and links into a tree at *root*, laid out as production's package
+    installs them (``installed_tree``, which ``packages/shekel-prod``'s test holds the package
+    to).  The stack writes its settings file beside the script.
 
     Args:
         root: The tree's folder, made here.
-        leave_out: The files, as :data:`_TREE_FILES` names them, the tree does not get.
+        leave_out: The files, as ``TREE_FILES`` names them, the tree does not get.
 
     Returns:
         The tree's copy of the script.
     """
-    for relative, source in _TREE_FILES.items():
+    for relative, source in TREE_FILES.items():
         if relative in leave_out:
             continue
         copy = root / relative
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, copy)
-    for relative, target in _TREE_LINKS.items():
+    for relative, target in TREE_LINKS.items():
         (root / relative).symlink_to(target)
     return root / "deploy" / "shekel-deploy.sh"
 

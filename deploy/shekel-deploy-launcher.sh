@@ -50,11 +50,11 @@
 #                         journal's time, host and process on each, and
 #                         without systemd-run's own summary.
 #
-# What runs is that entry beside this file, found through `readlink -f` of it:
-# the link resolves, once and at the start, to one installed commit's tree, so
-# an install during a run changes nothing the run reads.  `systemd-run` is
-# started with no environment at all, so nothing of the caller's that `sudo`
-# keeps reaches it either.
+# What runs is that entry beside this file, found through `readlink -f` of it,
+# so a command linking to this file runs the deploy of the tree it is in:
+# production's, /etc/shekel/deploy, which its package installs
+# (packages/shekel-prod).  `systemd-run` is started with no environment at
+# all, so nothing of the caller's that `sudo` keeps reaches it either.
 
 set -euo pipefail
 

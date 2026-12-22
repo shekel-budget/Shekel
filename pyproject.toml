@@ -145,12 +145,17 @@ dev = [
     # rumdl is the Markdown lint and format gate (living docs only; see
     # ``.rumdl.toml``).  0.2.79 to 0.4.2 re-wrap a checkbox item that has
     # nested sub-items wrongly: they measure its first line without its
-    # "[x] ", so their own fix writes it at 101 to 104 characters and their
-    # own check passes it, which held rumdl at 0.2.78 (developer ruling
-    # R-BAL332, ruling#2076).  0.4.3 fixes it (ruling#5591), measured
-    # 2026-12-21 on the ten items 0.2.79 failed on and on items written to
-    # trip it.  No document here holds an item of that shape whose first line
-    # 0.4.2 lengthens, so polyglot-lint alone cannot judge a rumdl move:
+    # "[x] ", so their own fix writes it at 101 to 104 characters.  Their own
+    # check passes some of those lines and refuses others (on 0.4.2, a
+    # 103-character line of ordinary words and a 104-character line of
+    # two-letter words), so a document either goes over the limit unseen or
+    # has no layout the check accepts.  Developer ruling R-BAL332
+    # (ruling#2076) skipped 0.2.79 and 0.3.0 by name, and the ``<0.3.0``
+    # major ceiling held the rest of 0.3.x, so rumdl stayed at 0.2.78.
+    # 0.4.3 fixes it (ruling#5591), measured 2026-12-21 on the ten items
+    # 0.2.79 failed on and on items written to trip it.  No document here
+    # holds an item of that shape whose first line 0.4.2 lengthens, so
+    # polyglot-lint alone cannot judge a rumdl move:
     # tools/ci/test_rumdl_line_limit.py does, in CI's tools job, failing 0.2.79
     # to 0.4.2 and passing 0.2.78 and 0.4.3 (ruling#5598).  Two
     # rumdl versions can reject each other's formatting, so after a move sync

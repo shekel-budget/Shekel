@@ -38,8 +38,8 @@ class TestCreditPaybackBalance:
         press wrote a CC Payback row (until task#2929).  The card is
         added on Jan 2, the first payday, with its one payment
         (task#2933): a payoff row each payday paying what the card owes the day
-        before.  Dinner Out has no date, so Credit puts it on the card on its
-        paycheck's first day, Jan 2 (``credit_day``).  Checking reads as it read
+        before.  Dinner Out is dated its paycheck's first day, Jan 2, so Credit
+        puts it on the card that day (``credit_day``).  Checking reads as it read
         with the payback (ruling#2888, to the cent):
 
         * Jan 2's payoff row pays what the card owed at the end of Jan 1, $0.00,

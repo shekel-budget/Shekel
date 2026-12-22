@@ -10,9 +10,8 @@ Bills" card, and the separate "Due Soon" list was likewise REMOVED by
 developer ruling (``docs/design/dashboard_card_audit.md`` "Rebuild
 decisions" anatomy item 3, locked 2026-06-12: per-bill rows live on the
 grid).  The STREET band in ``_pulse.html`` is now the only per-bill
-surface: a dated tracked row renders its dual ``$spent / $budget`` figure
-in its street event label, and an undated tracked row renders it on the
-"anytime this period" shelf -- both via the SAME money macro the retired
+surface: a tracked row renders its dual ``$spent / $budget`` figure
+in its street event label, via the SAME money macro the retired
 ``_bill_row.html`` used.  These tests are re-pointed at that surface (the
 sanctioned rule-5 exception): they drive ``GET /dashboard`` (and the
 ``balanceChanged`` swap target ``GET /dashboard/pulse``) and assert the

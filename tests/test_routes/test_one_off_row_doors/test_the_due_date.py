@@ -114,7 +114,7 @@ class TestDueDate:
     ):
         """A CLEAR meets the rule's own sentence, not a constraint's.
 
-        ``ck_transactions_template_row_needs_due_date`` would refuse the
+        The column's NOT NULL would refuse the
         write anyway, rendered as *Invalid reference*; the gate says why.
         """
         with app.app_context():

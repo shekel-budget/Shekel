@@ -844,9 +844,9 @@ class Transaction(
         """Days between due date and payment, or None.
 
         Positive means paid early, negative means paid late, zero means
-        paid on the due date.  Returns None when either field is missing --
-        which for :attr:`settled_on` means the row is not settled, so its
-        timeliness is not yet a question.  The arithmetic is
+        paid on the due date.  Returns None while the row is not settled
+        (:attr:`settled_on` is ``None``), when its timeliness is not yet a
+        question.  The arithmetic is
         :func:`app.utils.dates.days_paid_before_due` since plan step
         ``balance:X-bi-6-1b``, where a transfer leg answers the same question
         off its covering movement's day.

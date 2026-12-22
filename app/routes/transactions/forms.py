@@ -289,16 +289,16 @@ def render_full_edit(txn, *, page_refusal):
         # Credit is offered at all (``credit_offered``, the one predicate the
         # cell's C key and palette stamps ask too, task#3114); the
         # day it puts the row on the card, in its "Money moved on" box for
-        # the owner to correct (``credit_day``, reading this render's
-        # calendar); the cards it could mean, for the card it names, the
-        # picker it offers with two or more, or the ask to add one with none
+        # the owner to correct (``credit_day``); the cards it could mean, for
+        # the card it names, the picker it offers with two or more, or the ask
+        # to add one with none
         # (``credit_cards``, the producer the press itself asks); and whether
         # it frees a bank line a match names (``credit_frees_a_line``, the
         # producer the C key asks too, over the ``payment_withdraws`` read
         # above), so its caption names those lines and the press posts them
         # (ruling **R-CC127**).
         credit_offered=transaction_service.credit_offered(txn, credit_cards),
-        credit_on=transaction_service.credit_day(txn, calendar),
+        credit_on=transaction_service.credit_day(txn),
         credit_cards=credit_cards,
         credit_frees_a_line=transaction_service.credit_frees_a_line(
             txn, credit_cards, payment_withdraws,

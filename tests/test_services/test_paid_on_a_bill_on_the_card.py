@@ -48,7 +48,6 @@ _EIGHT_HUNDRED = Decimal("800.00")
 _TWENTY_FIVE = Decimal("25.00")
 _JAN_3 = date(2026, 1, 3)
 _JAN_6 = date(2026, 1, 6)
-_JAN_16 = date(2026, 1, 16)
 _JAN_27 = date(2026, 1, 27)
 _FEB_27 = date(2026, 2, 27)
 
@@ -136,13 +135,6 @@ class TestPaidWithItsCardPicked:
         row = _paid(_groceries(seed_user, seed_periods[0], account=card, due_date=ahead))
 
         assert row.settled_on == display_today()
-
-    def test_an_undated_bill_takes_its_paycheck_s_first_day(self, seed_user, seed_periods):
-        """No date, in Jan 16's paycheck: Jan 16, or today if that has not come."""
-        card = _card(seed_user)
-        row = _paid(_groceries(seed_user, seed_periods[1], account=card, due_date=None))
-
-        assert row.settled_on == min(_JAN_16, display_today())
 
     def test_a_bill_inside_the_cards_opening_is_refused(self, seed_user, seed_periods):
         """Dated the day the Visa's books open: inside its opening already, so refused.

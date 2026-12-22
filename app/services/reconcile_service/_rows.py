@@ -346,7 +346,7 @@ class Statement:
         (:attr:`offerable_period_ids`, finding#3042).
         ``None`` off a card, for a row planned on another account (the "Paid
         from this account" list), for an item with no date of its own (an
-        envelope's unspent budget, an undated row), which the card holds forward
+        envelope's unspent budget, an undated transfer), which the card holds forward
         by ruling R-G, and for a row or a payment dated by the card's books'
         opening, which already holds it.  A purchase dated by then has the day
         after, the first the card counts it from (ruling#5060).

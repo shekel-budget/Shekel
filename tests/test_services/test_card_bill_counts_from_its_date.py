@@ -304,12 +304,10 @@ class TestWhatKeepsTheStandingRule:
     def _undated_transfer_into_the_card(self, seed_user, card, period):
         """$500 from checking into *card*, filed in *period*: an ad-hoc transfer with no date.
 
-        The one undated item a card can hold.  A row naming a definition must
-        carry a date (``ck_transactions_template_row_needs_due_date``) and every
-        row names one since step#1034 deleted the CC payback, the undated row
-        these cases planted until then; a transfer must too unless it names no
-        definition (``ck_transfers_template_row_needs_due_date``).  It is the
-        card's only item.
+        The one undated item a card can hold: a row always carries a date
+        (``Transaction.due_date`` is NOT NULL), and so must a transfer unless it
+        names no definition (``ck_transfers_template_row_needs_due_date``).  It
+        is the card's only item.
         """
         _one_off(seed_user, card, period, "500.00", None)
 

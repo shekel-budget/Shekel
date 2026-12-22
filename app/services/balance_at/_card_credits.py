@@ -25,7 +25,6 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.cash_ledger import CashLedgerWalk, CashSourceFact
 from app.services.pay_calendar import FiledRow, PayCalendar
@@ -200,21 +199,6 @@ def _first_paid_after(
     )
 
 
-def _filed(fact: CashSourceFact) -> FiledRow:
-    """Return the row a recorded movement's parent is filed as."""
-    if fact.transfer_id is not None:
-        return FiledRow(
-            table=Transfer.__table__.fullname,
-            row_id=fact.transfer_id,
-            period_id=fact.pay_period_id,
-        )
-    return FiledRow(
-        table=Transaction.__table__.fullname,
-        row_id=fact.transaction_id,
-        period_id=fact.pay_period_id,
-    )
-
-
 def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
     """Return the day a recorded credit counts from: its row's date or the day it moved.
 
@@ -222,32 +206,37 @@ def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
     late, it counts from its row's date, so it is not paid twice; paid early,
     from the day it moved.  Its row's date is the one a planned credit is
     dated by (:func:`~._cash_plan.dated_on_a_card`, ruling#4823): the
-    parent's own ``due_date``, unclamped, or its paycheck's day with none.  So
-    a payment into the card marked as moved on its date reads as it did
-    unmarked.  It read the paycheck's clamp of that date until task#4588,
-    and a payment dated outside its paycheck moved onto another statement when
-    marked: $200 dated Jan 3 in the Jan 16 paycheck, marked as moved Jan 6,
-    counted from Jan 6, after a Jan 5 close it was dated before.
+    parent's own ``due_date``, unclamped, or its paycheck's day where the parent
+    is an ad-hoc transfer with none (a row always has one).  So a payment into
+    the card marked as moved on its date reads as it did unmarked.  It read the
+    paycheck's clamp of that date until task#4588, and a payment dated outside
+    its paycheck moved onto another statement when marked: $200 dated Jan 3 in
+    the Jan 16 paycheck, marked as moved Jan 6, counted from Jan 6, after a Jan 5
+    close it was dated before.
 
     A refund under an expense row is dated the day it was made: that row was
     budgeted for something else, so its date says nothing about the refund.
 
     Args:
         fact: A recorded movement into the card.
-        calendar: The owner's pay calendar, read for a row with no date.
+        calendar: The owner's pay calendar, read for a transfer with no date.
 
     Returns:
         The day it counts from.
 
     Raises:
-        RuntimeError: A row with no date names a pay period *calendar* does
-            not hold.
+        RuntimeError: A transfer with no date names a pay period *calendar*
+            does not hold.
     """
     if not fact.is_income:
         return fact.purchased_on
     row_day = fact.parent_due_date
     if row_day is None:
-        row_day = calendar.require_period(_filed(fact)).attribution_day(None)
+        row_day = calendar.require_period(FiledRow(
+            table=Transfer.__table__.fullname,
+            row_id=fact.transfer_id,
+            period_id=fact.pay_period_id,
+        )).attribution_day(None)
     return min(row_day, fact.settled_on)
 
 

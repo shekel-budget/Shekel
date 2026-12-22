@@ -143,11 +143,11 @@ def _reject_generated_due_date_edit(txn, data):
     (``test_one_off_row_doors``); a one-off's series holds ONE version once
     the doors leaf mints it (**R-BAL21**), and then the move prices nothing
     differently.  CLEARING it is not allowed: the same rule 3 needs the day,
-    which is what ``ck_transactions_template_row_needs_due_date`` (plan step
-    X-bv-2) says in storage.  The CHECK would refuse the clear
-    anyway; this arm exists so the owner reads *why* rather than the generic
-    invalid-reference sentence a constraint hit renders, which is the
-    screens-stating-what-is-false defect this arc keeps closing.  The popover
+    which is what ``Transaction.due_date``'s NOT NULL says in storage.  The
+    column would refuse the clear anyway; this arm exists so the owner reads
+    *why* rather than the generic invalid-reference sentence a constraint hit
+    renders, which is the screens-stating-what-is-false defect this arc keeps
+    closing.  The popover
     renders the input ``required`` for such a row since leaf 7b-2 of
     ``X-bi-7b``, so this arm is the crafted-request and stale-form backstop
     every guard in this module is.  A MOVED date carries ``occurs_on`` with

@@ -369,7 +369,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
         one-off is a rule-less definition's row since that step and its
         definition prices it AS OF its due date (amount rule 3), so the date
         may move but never be cleared (ruling R-BAL22; the storage-tier
-        sentence is ``ck_transactions_template_row_needs_due_date``).  The
+        sentence is the column's NOT NULL).  The
         route gate ``_reject_generated_due_date_edit`` answers the empty
         submit with the reason rather than the generic invalid-reference
         sentence, and the date stands.  The popover stops OFFERING the clear

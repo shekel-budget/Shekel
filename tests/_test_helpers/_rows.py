@@ -64,7 +64,8 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             ``StatusEnum.PROJECTED`` (resolved lazily to avoid importing
             the enum at module-load time).
         is_income: When True, an income row; otherwise an expense row.
-        due_date: The transaction's due date, or ``None``.
+        due_date: The transaction's due date, or ``None`` for its paycheck's
+            start.
         category_key: A key into ``seed_user["categories"]`` to set the
             category, or ``None`` for no category.
         is_deleted: The soft-delete flag.

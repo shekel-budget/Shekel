@@ -173,28 +173,13 @@ class TestThePressPutsTheRowOnTheCard:
 
 
 class TestTheDay:
-    """The row's own date; today if it has not come; its paycheck's first day if it has none."""
+    """The row's own date; today if it has not come."""
 
     def test_a_date_that_has_not_come_is_today(self, seed_user, seed_periods):
         """Dated ten days ahead: put on the card today, since money cannot move in the future."""
         _card(seed_user)
         ahead = display_today() + timedelta(days=10)
         row = _press(_groceries(seed_user, seed_periods[0], due_date=ahead))
-
-        assert row.settled_on == display_today()
-
-    def test_an_undated_row_takes_its_paycheck_s_first_day(self, seed_user, seed_periods):
-        """No date, in Jan 16's paycheck: Jan 16, or today if that has not come."""
-        _card(seed_user)
-        row = _press(_groceries(seed_user, seed_periods[1], due_date=None))
-
-        assert row.settled_on == min(_JAN_16, display_today())
-
-    def test_an_undated_row_in_a_paycheck_not_started_is_today(self, seed_user, seed_periods):
-        """No date, in the last paycheck, which has not started: put on the card today."""
-        _card(seed_user)
-        assert seed_periods[-1].start_date > display_today(), "precondition: not started"
-        row = _press(_groceries(seed_user, seed_periods[-1], due_date=None))
 
         assert row.settled_on == display_today()
 

@@ -554,11 +554,10 @@ def _own_date(item: "_PlanItem | TransactionEntry") -> "date | None":
     The DATE half of :func:`_day_it_counts_from`, whose bullets say why each kind
     has the date it has: a row and a dated transfer their ``due_date``, a swipe or
     a refund in flight the day it happened, and an envelope's unspent budget and an
-    undated transfer none.  Every row is dated (it names a definition,
-    ``ck_transactions_template_row_needs_due_date``), so the ``None`` date is a
-    transfer's: an ad-hoc one may carry none.  What the fold adds is WHEN a
-    transfer starts counting from it; the reconcile tick asks only the date
-    (:func:`tick_day_on_a_card`).
+    undated transfer none.  Every row is dated (``Transaction.due_date`` is NOT
+    NULL), so the ``None`` date is a transfer's: an ad-hoc one may carry none.
+    What the fold adds is WHEN a transfer starts counting from it; the reconcile
+    tick asks only the date (:func:`tick_day_on_a_card`).
 
     Args:
         item: A plan item on a card, or a purchase in flight as it is stored.

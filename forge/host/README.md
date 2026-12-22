@@ -28,15 +28,19 @@ and gives Josh the commit to apply.
    refuses one with an install script, a `backup=` file, or a file another account could write
    (`build.py`).
 4. It shows the diff: each file and link the install adds, changes or removes, a text file line by
-   line, the units it restarts if they are running, and any package pacman would add from Arch's
-   repositories (`diff.py`). A character a terminal would act on is shown as its escape.
+   line, the units it restarts if they are running, the units it starts if they are not, and any
+   package pacman would add from Arch's repositories (`diff.py`). A character a terminal would act
+   on is shown as its escape.
 5. It asks for the first 7 or more characters of the commit, at the terminal. Anything else, or no
    answer, stops it with nothing installed (`approval.py`).
 6. It installs every package in one `pacman -U` transaction, so pacman refusing one refuses all.
    Then it records the commit as installed from the branch, reloads systemd and restarts the units
-   it listed that are running, moves a branch root keeps to the commit, and runs the check
-   (`install.py`). Once pacman succeeds each of these runs, though one before it fails. A failure
-   among them ends it with `homelab-apply: COMMIT is installed, but:` and each failure, exit 1.
+   it listed that are running, starts each unit a changed package enables that is not running, moves
+   a branch root keeps to the commit, and runs the check (`install.py`). A unit a package enables is
+   one its link in a `.wants/`, `.requires/` or `.upholds/` folder names; systemd would start it
+   only at the next boot. Once pacman succeeds each of these runs, though one before it fails. A
+   failure among them ends it, exit 1, with `homelab-apply: COMMIT is installed, but:` and each
+   failure.
 
 ## Files
 
@@ -95,14 +99,12 @@ python3 -EsB "$work/tree/forge/host/homelab_apply.py" "$commit"
 `COMMIT` is the commit's full id. `mktemp` makes a folder only root can read, and the `trap` removes
 it when the script ends, however it ends.
 
-The diff lists every file of the package as new. Once the characters are typed, it installs, and the
+The diff lists every file of the package as new, and the check's timer, which the package enables,
+as started if not running. Once the characters are typed, it installs, starts the timer, and the
 check runs. **The check's first run fails:** it lists each file root acts on that another account
 can write today, and the apply ends `is installed, but:` with that list, exit 1. The lane records
 what it lists on step#5224, whose later steps close each one, never in this repository, which is
 public.
-
-The timer runs the check each night from the next boot, or from
-`sudo systemctl start root-inputs-check.timer`.
 
 ## A change, from a session to the machine
 
@@ -113,8 +115,8 @@ The timer runs the check each night from the next boot, or from
 3. Josh runs `sudo homelab-apply COMMIT`. He sees where the commit was fetched, each package left
    out and why, then the diff and the question.
 4. He types the commit's first 7 or more characters, or anything else to stop it.
-5. It prints pacman's output and each step after it: the commit recorded, the units restarted, and
-   the check finding nothing.
+5. It prints pacman's output and each step after it: the commit recorded, the units restarted and
+   started, and the check finding nothing.
 
 A source whose rule is `descends from installed` (the homelab's, once it is a source) takes only a
 commit whose history holds the one installed from its branch, and the branch's newest commit, so an

@@ -193,6 +193,68 @@ def test_a_changed_packages_units_are_listed_with_their_state(
     assert changes[0].units == {"systemd-journald.service": "active"}
 
 
+def test_a_changed_packages_enabled_units_are_listed_with_their_state(
+        built: Build, machine: Machine) -> None:
+    """Each link in a unit's ``.wants``, ``.requires`` or ``.upholds`` folder enables the unit it
+    is named, a template's instance by its own name, each once; journald is running on this host.
+    A file there, a link in a folder below one, or in a folder of another name, enables nothing."""
+    units = "$pkgdir/usr/lib/systemd/system"
+    changes = diff(built(alpha(
+        f'install -d "{units}/multi-user.target.wants" "{units}/graphical.target.wants" '
+        f'"{units}/sockets.target.requires" "{units}/alpha.service.upholds" '
+        f'"{units}/alpha.service.d" "{units}/timers.target.wants/deeper"\n'
+        f'ln -s ../systemd-journald.service '
+        f'"{units}/multi-user.target.wants/systemd-journald.service"\n'
+        f'ln -s ../systemd-journald.service '
+        f'"{units}/graphical.target.wants/systemd-journald.service"\n'
+        f'ln -s ../alpha.socket "{units}/sockets.target.requires/alpha.socket"\n'
+        f'ln -s ../alpha@.service "{units}/alpha.service.upholds/alpha@one.service"\n'
+        f'install -m644 /dev/null "{units}/multi-user.target.wants/beta.service"\n'
+        f'ln -s ../gamma.service "{units}/alpha.service.d/gamma.service"\n'
+        f'ln -s ../../gamma.service "{units}/timers.target.wants/deeper/gamma.service"')),
+        machine)
+    assert changes.changes[0].units == {}
+    assert changes.changes[0].enabled == {"alpha.socket": "inactive",
+                                          "alpha@one.service": "inactive",
+                                          "systemd-journald.service": "active"}
+    assert changes.shown().splitlines()[-2] == (
+        "  the units it enables, started if not running: alpha.socket (now inactive), "
+        "alpha@one.service (now inactive), systemd-journald.service (now active)")
+    assert changes.started() == ["alpha.socket", "alpha@one.service", "systemd-journald.service"]
+
+
+def test_a_unit_two_packages_enable_is_started_once(built: Build, machine: Machine) -> None:
+    """alpha and beta each enable gamma, under two targets: the install starts it once."""
+    units = "$pkgdir/usr/lib/systemd/system"
+    changes = diff(built({
+        **alpha(f'install -d "{units}/multi-user.target.wants"\n'
+                f'ln -s ../gamma.service "{units}/multi-user.target.wants/gamma.service"'),
+        "packages/beta/PKGBUILD": pkgbuild(
+            "beta", f'install -d "{units}/graphical.target.wants"\n'
+                    f'ln -s ../gamma.service "{units}/graphical.target.wants/gamma.service"')}),
+        machine)
+    assert [change.enabled for change in changes.changes] == [{"gamma.service": "inactive"}] * 2
+    assert changes.started() == ["gamma.service"]
+
+
+def test_an_unchanged_package_starts_none_of_the_units_it_enables(
+        built: Build, machine: Machine) -> None:
+    """Built again at a new commit, alpha, which enables its timer, installs nothing the machine
+    lacks: the install starts nothing."""
+    files = alpha('install -Dm644 /dev/null "$pkgdir/usr/lib/systemd/system/alpha.timer"\n'
+                  'install -d "$pkgdir/usr/lib/systemd/system/timers.target.wants"\n'
+                  'ln -s ../alpha.timer '
+                  '"$pkgdir/usr/lib/systemd/system/timers.target.wants/alpha.timer"')
+    first = built(files)
+    assert diff(first, machine).started() == ["alpha.timer"]
+    install(machine, first)
+    again = diff(built({**files, "README": "again\n"}), machine)
+    assert [(change.name, change.units, change.enabled) for change in again.changes] == [
+        ("alpha", {}, {})]
+    assert not again.started()
+    assert again.shown() == "alpha: unchanged\npacman adds no other package"
+
+
 def test_a_dependency_pacman_adds_from_its_repositories_is_listed(
         built: Build, shekel: Repository, sources: list[Source], machine: Machine,
         tmp_path: Path) -> None:

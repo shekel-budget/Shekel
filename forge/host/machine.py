@@ -2,7 +2,7 @@
 files, the packages pacman holds, which its repositories hold, their files and whether one
 changed, what a transaction would add, pacman's hook folders, systemd's units and their state,
 its fonts and its accounts), and what
-homelab-apply does to it (the install, and the restart of its units).
+homelab-apply does to it (the install, and the restart and start of its units).
 
 ``THIS`` is this host.  A test's machine is a throwaway folder with a pacman database of its own,
 whose files the test's account owns, a systemctl that only notes what it is told, and a busctl
@@ -255,6 +255,13 @@ class Machine:
         self._tell("daemon-reload")
         if units:
             self._tell("try-restart", "--", *units)
+
+    def start(self, units: list[str]) -> None:
+        """Have systemd start each of ``units`` that is not running; one running stays as it is.
+
+        Raises Refusal, quoting systemctl, when a start fails.
+        """
+        self._tell("start", "--", *units)
 
     def _tell(self, *arguments: str) -> None:
         """Run systemctl ``arguments`` on the machine.

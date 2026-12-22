@@ -8,7 +8,8 @@ the commit names (``convention.py``), as a throwaway account, and re-packs each 
 (``build.py``).  It shows him each package it leaves out and why, then every change the install
 makes to the machine (``diff.py``), and goes on only when he types the commit's first characters
 back (``approval.py``).  Then it installs them in one transaction, records the commit, restarts
-what changed and moves the branch root keeps (``install.py``).
+what changed, starts what a changed package enables and moves the branch root keeps
+(``install.py``).
 
 Its sources are the file ``sources.toml`` beside the program, which its own package installs
 (``packages/homelab-apply``), so the homelab-apply installed, never the commit it applies, says

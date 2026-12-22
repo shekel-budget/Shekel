@@ -8,11 +8,13 @@
    record.
 3. **The restart.**  systemd reads its units again, then restarts each unit the diff listed, those
    of each package the install changes, that is running (``Diff.restarted``).
-4. **The branch.**  Each branch that takes the commit by ``descends from installed`` is moved to it
+4. **The start.**  systemd starts each unit the diff listed as enabled by a package the install
+   changes (``Diff.started``), as a boot would.  A unit running already stays as it is.
+5. **The branch.**  Each branch that takes the commit by ``descends from installed`` is moved to it
    at the source, with root's key, so the repository holds what the machine runs (ruling#5336).
    The fetch took the commit only if it descends from the branch (``fetch.py``), so the move is a
    fast-forward, and git refuses it if another push moved the branch since.
-5. **The check.**  root-inputs-check runs (``root_inputs_check.py``): each file root acts on that
+6. **The check.**  root-inputs-check runs (``root_inputs_check.py``): each file root acts on that
    another account can write is a failure, and so is a check that cannot run.
 
 Once the install is done, each step after it runs, though one before it failed, and their failures
@@ -34,7 +36,8 @@ from terminal import visible, visible_lines
 
 def install(fetched: Fetched, built: list[Built], changes: Diff, machine: Machine) -> None:
     """Install ``built``, the packages of ``fetched``'s commit, on ``machine``, then record the
-    commit, restart the units ``changes`` lists, move each branch root keeps and run the check.
+    commit, restart and start the units ``changes`` lists, move each branch root keeps and run the
+    check.
 
     Raises Refusal when the install fails, and Unfinished when it is done but a step after it
     fails.
@@ -49,6 +52,9 @@ def install(fetched: Fetched, built: list[Built], changes: Diff, machine: Machin
         restarted = changes.restarted()
         _then(failed, f"systemd reloaded its units; restarted if running: "
                       f"{', '.join(restarted) or 'no unit'}", machine.restart, restarted)
+        if started := changes.started():
+            _then(failed, f"systemd started if not running: {', '.join(started)}", machine.start,
+                  started)
     for branch in fetched.taking:
         if branch.rule == DESCENDS:
             _then(failed, f"{fetched.mirror.source.name}'s {branch.name} is moved to {commit}",

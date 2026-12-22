@@ -17,13 +17,27 @@ from machine import Machine
 from mirror import Mirror, installed
 from refusal import Refusal, Unfinished
 from sources import Source
-from throwaway import BOTH, Repository, failing, host, make, service, terminal, told, units
+from throwaway import (BOTH, Repository, failing, host, make, pkgbuild, service, terminal, told,
+                       units)
 
 # alpha's unit, which the throwaway machine's systemctl says is not running.
 _ALPHA_STATE = "is-active -- alpha.service"
 
 # What the end of an apply prints when root-inputs-check finds nothing.
 _CHECKED = "root-inputs-check finds no file root acts on that another account can write\n"
+
+# alpha and beta, alpha also installing a timer that it enables, as homelab-apply's own package
+# enables the check's.
+_UNITS = "$pkgdir/usr/lib/systemd/system"
+_TIMED = BOTH | {"packages/alpha/PKGBUILD": pkgbuild(
+    "alpha", f'install -Dm755 "$startdir/run" "$pkgdir/usr/lib/alpha/run"\n'
+             f'install -Dm644 "$startdir/alpha.service" "{_UNITS}/alpha.service"\n'
+             f'install -Dm644 /dev/null "{_UNITS}/alpha.timer"\n'
+             f'install -d "{_UNITS}/timers.target.wants"\n'
+             f'ln -s ../alpha.timer "{_UNITS}/timers.target.wants/alpha.timer"')}
+
+# alpha's two units, which the throwaway machine's systemctl says are not running.
+_TIMED_STATE = "is-active -- alpha.service alpha.timer"
 
 
 def _sources(name: str, repository: Repository, rule: str, branches: dict[str, str]) -> str:
@@ -213,3 +227,54 @@ def test_a_file_the_check_finds_is_reported_after_the_install(
             "shekel", shekel, "reachable from branch", {"dev": '"alpha", "beta"'})), machine)
     assert machine.installed() == {"alpha", "beta"}
     assert _recorded(tmp_path, "shekel", "dev") == commit
+
+
+def test_an_apply_starts_each_unit_a_package_enables(
+        shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """alpha enables its timer: Josh is shown it is started if not running, and once systemd
+    reloads and restarts alpha's units, the timer is started, before a boot would start it."""
+    commit = shekel.commit("packages", _TIMED)
+    _apply(commit, tmp_path, write_sources(_sources(
+        "shekel", shekel, "reachable from branch", {"dev": '"alpha", "beta"'})), machine)
+    assert told(machine) == [_TIMED_STATE, "daemon-reload",
+                             "try-restart -- alpha.service alpha.timer", "start -- alpha.timer"]
+    out = capsys.readouterr().out
+    assert ("  the units it enables, started if not running: alpha.timer (now inactive)\n"
+            in out)
+    assert out.endswith("systemd reloaded its units; restarted if running: alpha.service, "
+                        "alpha.timer\nsystemd started if not running: alpha.timer\n"
+                        f"{_CHECKED}")
+
+
+def test_a_package_that_changes_nothing_starts_no_unit(
+        shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A second commit changes only beta's file: alpha, which enables its timer and is left as it
+    was, has nothing started."""
+    sources = write_sources(_sources("shekel", shekel, "reachable from branch",
+                                     {"dev": '"alpha", "beta"'}))
+    _apply(shekel.commit("packages", _TIMED), tmp_path, sources, machine)
+    capsys.readouterr()
+    _apply(shekel.commit("beta", {"packages/beta/beta.conf": "beta = 2\n"}), tmp_path, sources,
+           machine)
+    assert told(machine)[4:] == ["daemon-reload"]
+    assert "started if not running" not in capsys.readouterr().out
+
+
+def test_a_failed_start_is_reported_after_the_install(
+        shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
+        tmp_path: Path) -> None:
+    """systemd fails to reload, and to start alpha's timer: the start is still tried, and both
+    failures are reported, saying the commit is installed."""
+    commit = shekel.commit("packages", _TIMED)
+    with pytest.raises(Unfinished, match=(
+            rf"^{commit} is installed, but:\nsystemctl daemon-reload, exit 1: Job for "
+            rf"daemon-reload failed\.\nsystemctl start -- alpha\.timer, exit 1: Job for start -- "
+            rf"alpha\.timer failed\.$")):
+        _apply(commit, tmp_path, write_sources(_sources(
+            "shekel", shekel, "reachable from branch", {"dev": '"alpha", "beta"'})),
+            failing(machine))
+    assert machine.installed() == {"alpha", "beta"}
+    assert _recorded(tmp_path, "shekel", "dev") == commit
+    assert told(machine) == [_TIMED_STATE, "daemon-reload", "start -- alpha.timer"]

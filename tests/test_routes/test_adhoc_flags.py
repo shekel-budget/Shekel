@@ -77,7 +77,6 @@ def _add_entry(txn, seed_user, amount, description, purchased_on=None):
         amount=Decimal(str(amount)),
         description=description,
         purchased_on=purchased_on or date.today(),
-        is_credit=False,
     )
     db.session.add(entry)
     db.session.commit()

@@ -245,7 +245,7 @@ class TestWhichRulePricesARow:
             is_envelope=True,
         )
         payback = payback_row_of(
-            db.session, seed_user, source, Decimal("123.18"),
+            seed_user, source, Decimal("123.18"),
             seed_periods[0].start_date,
         )
         assert payback.pay_period_id == seed_periods[1].id

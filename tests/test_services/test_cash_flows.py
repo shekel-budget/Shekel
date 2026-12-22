@@ -237,11 +237,11 @@ class TestTheTwoLegs:
         reservation -- an EXPENSE rule -- cannot price it.  Figure: +2000.00
         (reduction: (2000.00, 0.00)).  (Was: 5000 + 2000 = 7000.)
 
-        **The $500.00 credit entry is what gives this test teeth, and it is
-        the only shape that can.**  The version this moved from asserted the
-        same figure on an income row carrying NO entries, where both valuation
-        rules return ``effective_amount`` and the assertion therefore held
-        whichever one priced it -- finding N-69's shape.  Measured: routing the
+        **The $500.00 purchase is what gives this test teeth.**  The version
+        this moved from asserted the same figure on an income row carrying NO
+        entries, where both valuation rules return ``effective_amount`` and
+        the assertion therefore held whichever one priced it -- finding
+        N-69's shape.  Measured: routing the
         income leg through ``_entry_aware_amount`` failed nothing until the entry
         was added.  With it, the expense rule would answer
         max(2000.00 - 0 - 500.00, 0) = 1500.00 and this fails.
@@ -260,7 +260,6 @@ class TestTheTwoLegs:
             )
             add_entry(
                 db.session, seed_user, txn, Decimal("500.00"), _PURCHASED_ON,
-                is_credit=True,
             )
             db.session.commit()
 

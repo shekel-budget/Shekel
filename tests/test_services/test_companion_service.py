@@ -240,7 +240,7 @@ class TestVisibilityFiltering:
         )
         envelope = _make_txn(seed_periods_today[0], template)
         payback = payback_row_of(
-            db.session, seed_user, envelope, Decimal("40.00"),
+            seed_user, envelope, Decimal("40.00"),
             seed_periods_today[0].start_date,
         )
         db.session.commit()

@@ -221,10 +221,10 @@ class TestConcurrentCCTicks:
             .all()
         )
         assert sorted(
-            (entry.account_id, entry.amount, entry.is_credit) for entry in entries
+            (entry.account_id, entry.amount) for entry in entries
         ) == [
-            (card_id, Decimal("50.00"), False),
-            (card_id, Decimal("75.00"), False),
+            (card_id, Decimal("50.00")),
+            (card_id, Decimal("75.00")),
         ]
 
 
@@ -239,7 +239,7 @@ class TestConcurrentCCTicks:
         trigger's parent-row lock fires on an INSERT or a re-parent, not on
         this UPDATE, so the request's owner lock (plan step ``balance:X-bn``)
         alone serialises the pair.  Graded as the OUTCOME: both purchases on
-        the card, unflagged, and no payback.
+        the card, and no payback.
         """
         data = _create_concurrent_user(db.session)
         card = add_card({
@@ -292,12 +292,12 @@ class TestConcurrentCCTicks:
             credit_payback_for_id=txn_id,
         ).count() == 0
         assert sorted(
-            (entry.account_id, entry.amount, entry.is_credit)
+            (entry.account_id, entry.amount)
             for entry in db.session.query(TransactionEntry)
             .filter_by(transaction_id=txn_id)
         ) == [
-            (card_id, Decimal("50.00"), False),
-            (card_id, Decimal("75.00"), False),
+            (card_id, Decimal("50.00")),
+            (card_id, Decimal("75.00")),
         ]
 
 

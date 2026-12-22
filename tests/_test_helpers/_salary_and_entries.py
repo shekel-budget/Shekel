@@ -4,7 +4,12 @@ credit purchase's payback and a purchase marked settled.
 
 from decimal import Decimal
 
-from ._settle_days_and_sides import an_entered_day, settle_day_columns, figure_source_columns
+from ._settle_days_and_sides import (
+    an_entered_day,
+    figure_source_columns,
+    settle_day_columns,
+    typed,
+)
 
 
 def start_test_pay_list(profile, pay, payday=None):
@@ -139,7 +144,7 @@ def make_recurring_raise(
 
 def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     db_session, seed_user, txn, amount, purchased_on,
-    *, is_credit=False, settled_on=None, description="purchase", account_id=None,
+    *, settled_on=None, description="purchase", account_id=None,
 ):
     """Attach one :class:`TransactionEntry` of ``amount`` to ``txn``.
 
@@ -171,8 +176,6 @@ def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-argumen
         amount: The entry amount (Decimal).
         purchased_on: The day the purchase was made.  Never after the user's
             today, which the service refuses (ruling R-M).
-        is_credit: The old CC flag's column, which no reader reads since
-            step#1034's task#5586: a purchase on a card is *account_id*'s.
         settled_on: The day the bank took the money, or ``None`` (the default)
             for a purchase not yet seen on a statement.  A purchase whose
             ``settled_on`` is at or before the account's latest asserted day is
@@ -199,12 +202,11 @@ def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-argumen
         purchased_on=purchased_on,
         **settle_day_columns(settled_on),
         **figure_source_columns(),
-        is_credit=is_credit,
     ))
     db_session.flush()
 
 
-def payback_row_of(db_session, seed_user, envelope, amount, purchased_on):
+def payback_row_of(seed_user, envelope, amount, purchased_on):
     """Return the CC PAYBACK the old shape holds for a credit purchase under *envelope*.
 
     **The suite's builder for a payback row** (plan step ``balance:X-bi-7c``,
@@ -214,14 +216,13 @@ def payback_row_of(db_session, seed_user, envelope, amount, purchased_on):
     repays, in the paycheck AFTER its source's.  The application wrote it
     through two doors, ``credit_workflow.mark_as_credit`` and the envelope
     purchases' payback sync, until step#1034 deleted both: no app code writes
-    one now, so this records the credit purchase through :func:`add_entry`
-    and plants the payback the sync wrote
-    (``tests._legacy_credit.sync_old_payback``).  Four cases built a row
+    one now, so this plants the purchase carrying the old CC flag and the
+    payback the sync wrote, as the old add door did
+    (``tests._legacy_credit.plant_old_flagged_purchase``).  Four cases built a row
     through a one-off builder and then set the link on it, which the CHECK
     refuses once that row carries a definition.
 
     Args:
-        db_session: The test ``db.session``.
         seed_user: The ``seed_user`` fixture dict (the owner).
         envelope: The purchase-tracking
             :class:`~app.models.transaction.Transaction` the card was used
@@ -236,13 +237,17 @@ def payback_row_of(db_session, seed_user, envelope, amount, purchased_on):
         flushed, in the paycheck after *envelope*'s.
     """
     # pylint: disable=import-outside-toplevel  -- the module convention.
-    from tests._legacy_credit import sync_old_payback
+    from app.services.entry_service import EntryDetails
+    from tests._legacy_credit import live_payback, plant_old_flagged_purchase
 
-    add_entry(
-        db_session, seed_user, envelope, amount, purchased_on, is_credit=True,
-        description="card purchase",
+    plant_old_flagged_purchase(
+        envelope.id, seed_user["user"].id,
+        EntryDetails(
+            figure=typed(amount), description="card purchase",
+            purchased_on=purchased_on,
+        ),
     )
-    payback = sync_old_payback(envelope)
+    payback = live_payback(envelope)
     assert payback.credit_payback_for_id == envelope.id
     return payback
 

@@ -52,14 +52,14 @@ class TestEnvelopePostingLifecycle:
     def test_envelope_mark_done_posts_debit_only(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A 60 debit + 40 credit envelope: the dated $60 posts -60 / +60, the close nothing.
+        """A 60 dated + 40 un-dated envelope: the dated $60 posts -60 / +60, the close nothing.
 
         Arithmetic (plan Section 1 / Decision D2, re-expressed under ruling
         **R-BAL77** at plan step ``balance:X-bi-4a``): the $60 debit purchase
         the bank took posts its own leg when it is dated -- cash -60.00 /
         Groceries-Expense +60.00 -- and the close books NOTHING: an un-dated
         purchase is in flight, not the row's leg, and a plan row posts nothing
-        of its own (ruling **R-BAL80**).  The $40 credit posts nothing here.
+        of its own (ruling **R-BAL80**).  The un-dated $40 posts nothing here.
         Through ``X-bi-3e`` the close booked ``sum(entries) - credit = 60``
         as the row's leg; the same family net, one writer fewer.
         """
@@ -69,7 +69,7 @@ class TestEnvelopePostingLifecycle:
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
             self._posted_purchase(seed_user, txn, "60.00")
-            _add_purchase(seed_user, txn, "40.00", is_credit=True)
+            _add_purchase(seed_user, txn, "40.00")
             db.session.commit()
             txn_id = txn.id
 
@@ -103,13 +103,13 @@ class TestEnvelopePostingLifecycle:
     # make every total read $1,000.00 and grade nothing.
 
     @staticmethod
-    def _posted_purchase(seed_user, txn, amount, *, is_credit=False):
+    def _posted_purchase(seed_user, txn, amount):
         """Attach a purchase the bank has TAKEN, and return it.
 
         Two acts because the entry doors are two: the purchase is recorded, then
         the day it posted is.  Both move what the case grades.
         """
-        entry = _add_purchase(seed_user, txn, amount, is_credit=is_credit)
+        entry = _add_purchase(seed_user, txn, amount)
         db.session.flush()
         return entry_service.update_entry(
             entry.id, seed_user["user"].id,
@@ -298,7 +298,7 @@ class TestEnvelopePostingLifecycle:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            entry = _add_purchase(seed_user, txn, "40.00", is_credit=False)
+            entry = _add_purchase(seed_user, txn, "40.00")
             db.session.commit()
             entry_id = entry.id
             purchased_on = entry.purchased_on

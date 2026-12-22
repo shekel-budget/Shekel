@@ -109,7 +109,9 @@ class TestBuildEntrySumsDict:
                 estimated=Decimal("300.00"),
             )
             _add_entry(txn2, seed_user, Decimal("250.00"))
-            _add_entry(txn2, seed_user, Decimal("50.00"), is_credit=True)
+            _add_entry(
+                txn2, seed_user, Decimal("50.00"), account_id=add_card(seed_user).id,
+            )
             db.session.commit()
 
             result = _sums([txn1, txn2])

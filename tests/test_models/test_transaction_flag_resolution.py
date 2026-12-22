@@ -84,7 +84,7 @@ def _payback(seed_user, period):
         seed_user, period, is_envelope=True, companion_visible=True,
     )
     payback = payback_row_of(
-        db.session, seed_user, envelope, Decimal("40.00"), period.start_date,
+        seed_user, envelope, Decimal("40.00"), period.start_date,
     )
     db.session.commit()
     assert payback.template_id is None

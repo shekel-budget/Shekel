@@ -553,7 +553,6 @@ class TestGridPeriodSubtotalCanonical:
                     amount=amt,
                     description="confirmed purchase",
                     purchased_on=current.start_date,
-                    is_credit=False,
                 )
                 db.session.add(entry)
                 db.session.flush()
@@ -693,7 +692,6 @@ class TestGridPeriodSubtotalCanonical:
                     amount=amt,
                     description="confirmed purchase",
                     purchased_on=target_period.start_date,
-                    is_credit=False,
                 )
                 db.session.add(entry)
                 db.session.flush()

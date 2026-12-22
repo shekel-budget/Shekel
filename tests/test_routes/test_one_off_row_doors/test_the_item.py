@@ -241,7 +241,7 @@ class TestTheItemIsEditedOnTheDefinition:
                 is_envelope=True,
             )
             payback = payback_row_of(
-                db.session, seed_user, envelope, Decimal("5.00"),
+                seed_user, envelope, Decimal("5.00"),
                 seed_periods_today[0].start_date,
             )
             db.session.commit()

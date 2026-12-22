@@ -307,7 +307,6 @@ class TestASettledRowMayStillGAINAPurchase:
                 user_id=seed_user["user"].id,
                 amount=Decimal("600.00"), description="BJs",
                 purchased_on=display_today(), **settle_day_columns(display_today()),
-                is_credit=False,
             )
             db.session.add(entry)
             db.session.flush()

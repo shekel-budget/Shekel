@@ -180,7 +180,7 @@ class TestResolveConflicts:
                 is_envelope=True,
             )
             payback = payback_row_of(
-                db.session, seed_user, envelope, Decimal("999.99"),
+                seed_user, envelope, Decimal("999.99"),
                 seed_periods[0].start_date,
             )
             payback.is_override = True

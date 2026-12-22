@@ -72,9 +72,8 @@ class TestUpdateEntry:
         """PATCH with is_credit=true moves a checking purchase onto the owner's card.
 
         task#3142, ruling#2888: the tick says where the money
-        went, so it MOVES the purchase (``entry_service._details.tick_edit``)
-        and writes no CC flag; it set the flag until then, which the ruling
-        changed.
+        went, so it MOVES the purchase (``entry_service._details.tick_edit``);
+        it set the old CC flag until then, which the ruling changed.
         """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
@@ -89,7 +88,7 @@ class TestUpdateEntry:
 
             db.session.expire_all()
             entry = db.session.get(TransactionEntry, entry.id)
-            assert (entry.account_id, entry.is_credit) == (visa.id, False)
+            assert entry.account_id == visa.id
 
     def test_update_validation_error_zero_amount(
         self, app, auth_client, seed_user, seed_periods,

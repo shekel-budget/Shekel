@@ -41,6 +41,7 @@ from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction_entry import TransactionEntry
 
+from tests._cards import add_card
 from tests._test_helpers import (
     current_pay_period,
     figure_source_columns,
@@ -111,17 +112,22 @@ def _create_plain_txn_in_period(
 
 
 def _add_entry(
-    txn, seed_user, amount, is_credit=False, description="Purchase",
+    txn, seed_user, amount, account_id=None, description="Purchase",
 ):
-    """Add a purchase entry to a transaction (dated inside the period)."""
+    """Add a purchase entry to a transaction (dated inside the period).
+
+    *account_id* is the account the purchase's money moved on, the row's
+    when ``None``; a card's puts it on the card.
+    """
     entry = TransactionEntry(
         **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+        transaction_id=txn.id,
+        account_id=txn.account_id if account_id is None else account_id,
+        owner_id=txn.user_id,
         user_id=seed_user["user"].id,
         amount=amount,
         description=description,
         purchased_on=txn.pay_period.start_date,
-        is_credit=is_credit,
     )
     db.session.add(entry)
     db.session.flush()
@@ -144,7 +150,7 @@ class TestDashboardEntryProgressDisplay:
     ):
         """Tracked + projected + entries: the row shows '$X / $Y' format.
 
-        Arithmetic: 150 + 80 debit + 100 credit = 330 total on 500 budget.
+        Arithmetic: 150 + 80 debit + 100 on a card = 330 total on 500 budget.
         """
         with app.app_context():
             period = _current_period_for(seed_user["user"].id, seed_periods_today)
@@ -153,7 +159,9 @@ class TestDashboardEntryProgressDisplay:
             )
             _add_entry(txn, seed_user, Decimal("150.00"))
             _add_entry(txn, seed_user, Decimal("80.00"))
-            _add_entry(txn, seed_user, Decimal("100.00"), is_credit=True)
+            _add_entry(
+                txn, seed_user, Decimal("100.00"), account_id=add_card(seed_user).id,
+            )
             db.session.commit()
 
             resp = auth_client.get("/dashboard")
@@ -257,16 +265,18 @@ class TestDashboardEntryProgressDisplay:
             # Spent ($200) is below budget ($500).
             assert "$200.00 / $500.00" in html
 
-    def test_tracked_credit_only_entries_show_progress(
+    def test_tracked_card_only_entries_show_progress(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Tracked txn with only credit entries: progress uses the credit sum."""
+        """Tracked txn with only purchases on a card: progress uses their sum."""
         with app.app_context():
             period = _current_period_for(seed_user["user"].id, seed_periods_today)
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
-            _add_entry(txn, seed_user, Decimal("75.00"), is_credit=True)
+            _add_entry(
+                txn, seed_user, Decimal("75.00"), account_id=add_card(seed_user).id,
+            )
             db.session.commit()
 
             resp = auth_client.get("/dashboard")

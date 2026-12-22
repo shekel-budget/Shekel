@@ -11,6 +11,7 @@ from app.models.transaction import Transaction
 from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
+from tests._cards import add_card
 from tests._test_helpers import generate_row_of
 
 from ._helpers import (
@@ -98,16 +99,16 @@ class TestCarryForwardEnvelopePartialSpend:
                 f"{len(target_rows)} rows in target."
             )
 
-    def test_partial_spend_with_credit_entries_in_sum(
+    def test_partial_spend_with_a_card_purchase_in_sum(
         self, app, db, seed_user, seed_periods,
     ):
-        """Credit entries count toward entries_sum (mirrors helper contract).
+        """A purchase on a card counts toward entries_sum (mirrors helper contract).
 
-        purchases_total sums BOTH debit and credit entries
-        for analytics correctness.  That is the contract the carry-
+        purchases_total sums every purchase, on the row's account or on a
+        card, for analytics correctness.  That is the contract the carry-
         forward branch inherits.
 
-        Setup: $40 debit + $25 credit = $65 against $100 envelope.
+        Setup: $40 debit + $25 on a card = $65 against $100 envelope.
         Expected: leftover = 100 - 65 = 35, so the target is worth 135.
         """
         with app.app_context():
@@ -117,7 +118,8 @@ class TestCarryForwardEnvelopePartialSpend:
             _add_entry(source, seed_user, "40.00",
                        description="Kroger debit")
             _add_entry(source, seed_user, "25.00",
-                       description="Amazon credit", is_credit=True)
+                       description="Amazon on the card",
+                       account_id=add_card(seed_user).id)
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(

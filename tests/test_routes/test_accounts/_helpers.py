@@ -274,7 +274,6 @@ def _add_cleared_debit_entry(db_session, *, txn, user_id, amount):
         amount=amount,
         description="Cleared purchase",
         purchased_on=_CLEARED_PURCHASE_DAY,
-        is_credit=False,
         **settle_day_columns(_CLEARED_PURCHASE_DAY),
     ))
     db_session.flush()

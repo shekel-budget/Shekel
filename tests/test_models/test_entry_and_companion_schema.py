@@ -562,20 +562,6 @@ class TestTransactionEntryEdgeCases:
                 db.session.flush()
             db.session.rollback()
 
-    def test_entry_is_credit_default_false(self, app, db, seed_user, seed_periods):
-        """Entries default to is_credit=False when not specified.
-
-        Both the Python default and server_default are False.
-        """
-        with app.app_context():
-            txn = _make_txn(seed_user, seed_periods)
-            entry = _make_entry(
-                txn, seed_user["user"], Decimal("10.00"), "Cash purchase",
-            )
-            db.session.commit()
-            db.session.expire(entry)
-            assert entry.is_credit is False
-
     def test_entry_credit_payback_set_null_on_delete(self, app, db, seed_user, seed_periods):
         """Deleting the payback transaction sets credit_payback_id to NULL.
 
@@ -589,7 +575,7 @@ class TestTransactionEntryEdgeCases:
 
             entry = _make_entry(
                 txn, seed_user["user"], Decimal("10.00"), "CC purchase",
-                is_credit=True, credit_payback_id=payback_txn.id,
+                credit_payback_id=payback_txn.id,
             )
             db.session.commit()
 

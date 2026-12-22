@@ -386,8 +386,8 @@ class TestACompanionIsNeverShownTheOwnersLines:
                 e for e in db.session.get(Transaction, txn.id).purchases
                 if e.id != card.id
             )
-            assert (refund.account_id, refund.amount, refund.is_credit) == (
-                visa.id, Decimal("-60.00"), False,
+            assert (refund.account_id, refund.amount) == (
+                visa.id, Decimal("-60.00"),
             )
 
     def test_a_crafted_phone_card_draws_no_line_for_a_companion(

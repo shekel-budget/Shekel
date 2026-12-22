@@ -129,7 +129,7 @@ def _create_plain_txn(seed_user, seed_periods_today, period_index=0,
     return txn
 
 
-def _add_entry(txn, seed_user, amount, is_credit=False,
+def _add_entry(txn, seed_user, amount,
                description="Purchase", purchased_on=None, account_id=None):
     """Add a purchase entry to a transaction.
 
@@ -137,8 +137,6 @@ def _add_entry(txn, seed_user, amount, is_credit=False,
         txn: The parent transaction.
         seed_user: The seed_user fixture dict.
         amount: The purchase amount.
-        is_credit: The old CC flag's column, which no reader reads since
-            step#1034's task#5586.
         description: The store name / note.
         purchased_on: The day the purchase was made.  **Pass one wherever the
             test asserts anything about the OUT-OF-PERIOD warning**, and pass
@@ -164,7 +162,6 @@ def _add_entry(txn, seed_user, amount, is_credit=False,
         amount=amount,
         description=description,
         purchased_on=purchased_on or date(2026, 4, 12),
-        is_credit=is_credit,
     )
     db.session.add(entry)
     db.session.flush()

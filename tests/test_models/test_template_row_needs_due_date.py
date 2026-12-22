@@ -294,7 +294,7 @@ class TestATransactionOfADefinitionIsDated:
             db.session.add(envelope)
             db.session.flush()
             payback = payback_row_of(
-                db.session, seed_user, envelope, Decimal("40.00"),
+                seed_user, envelope, Decimal("40.00"),
                 seed_periods[0].start_date,
             )
             db.session.commit()

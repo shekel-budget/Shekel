@@ -92,10 +92,10 @@ def _save(client, txn, entry, change=lambda fields: fields):
 
 
 def _stored(entry_id):
-    """*entry_id* as committed: its account, its flag, its posting day."""
+    """*entry_id* as committed: its account and its posting day."""
     _committed()
     entry = db.session.get(TransactionEntry, entry_id)
-    return entry.account_id, entry.is_credit, entry.settled_on
+    return entry.account_id, entry.settled_on
 
 
 def _swipe(seed_user, txn, card):
@@ -174,11 +174,11 @@ class TestTheEditFormDrawsTheTickAsTheDoorReadsIt:
             response = _save(auth_client, txn, swipe)
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(swipe.id) == (amex.id, False, None)
+            assert _stored(swipe.id) == (amex.id, None)
 
 
 class TestTheTickMovesThePurchase:
-    """Onto the card, back to checking, between cards: one write, no flag, no payback."""
+    """Onto the card, back to checking, between cards: one write, no payback."""
 
     def test_ticking_moves_a_checking_purchase_onto_the_card(
         self, app, auth_client, seed_user,
@@ -200,7 +200,7 @@ class TestTheTickMovesThePurchase:
             response = _save(auth_client, txn, kroger, _ticked)
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(kroger.id) == (visa.id, False, None)
+            assert _stored(kroger.id) == (visa.id, None)
             assert _paybacks(txn.id) == []
             assert [
                 (m.entry_id, m.delta, m.purchased_on)
@@ -230,7 +230,7 @@ class TestTheTickMovesThePurchase:
             response = auth_client.patch(url, data=MultiDict(_unticked(fields)))
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(swipe.id) == (txn.account_id, False, None)
+            assert _stored(swipe.id) == (txn.account_id, None)
 
     def test_picking_another_card_moves_it_there(self, app, auth_client, seed_user):
         """The Visa purchase re-picked as the Amex is on the Amex."""
@@ -245,7 +245,7 @@ class TestTheTickMovesThePurchase:
             )
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(swipe.id) == (amex.id, False, None)
+            assert _stored(swipe.id) == (amex.id, None)
 
     def test_another_card_picked_with_the_tick_off_is_refused(
         self, app, auth_client, seed_user,
@@ -266,7 +266,7 @@ class TestTheTickMovesThePurchase:
             assert "A card is picked for Kroger but CC is not ticked" in (
                 html_lib.unescape(response.get_data(as_text=True))
             )
-            assert _stored(swipe.id) == (visa.id, False, None)
+            assert _stored(swipe.id) == (visa.id, None)
 
     def test_an_edit_form_drawn_before_the_deploy_is_refused_and_moves_nothing(
         self, app, auth_client, seed_user,
@@ -295,7 +295,7 @@ class TestTheTickMovesThePurchase:
             assert "drawn before the CC box started moving purchases" in (
                 html_lib.unescape(response.get_data(as_text=True))
             )
-            assert _stored(swipe.id) == (visa.id, False, None)
+            assert _stored(swipe.id) == (visa.id, None)
             assert db.session.get(TransactionEntry, swipe.id).description == "Kroger"
 
     def test_another_owners_card_picked_is_not_found_and_moves_nothing(
@@ -316,7 +316,7 @@ class TestTheTickMovesThePurchase:
                 )
                 assert response.status_code == 404
                 assert "Account not found." in response.get_data(as_text=True)
-            assert _stored(kroger.id) == (txn.account_id, False, None)
+            assert _stored(kroger.id) == (txn.account_id, None)
 
     def test_two_cards_and_no_pick_is_refused_in_words(
         self, app, auth_client, seed_user,
@@ -334,7 +334,7 @@ class TestTheTickMovesThePurchase:
             assert "You have 2 credit cards: pick the one Kroger went on." in (
                 response.get_data(as_text=True)
             )
-            assert _stored(kroger.id) == (txn.account_id, False, None)
+            assert _stored(kroger.id) == (txn.account_id, None)
 
     def test_a_paid_envelope_recording_its_purchases_draws_the_tick_and_moves_one(
         self, app, auth_client, seed_user,
@@ -366,7 +366,7 @@ class TestTheTickMovesThePurchase:
             response = auth_client.patch(url, data=MultiDict(_ticked(fields)))
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(kroger.id) == (visa.id, False, None)
+            assert _stored(kroger.id) == (visa.id, None)
             paid = db.session.get(Transaction, txn.id)
             assert paid.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert settled_figure(paid) == Decimal("12.34")
@@ -403,7 +403,7 @@ class TestThePostingDayGoesWithTheOldAccount:
             response = _save(auth_client, txn, kroger, _ticked)
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(kroger.id) == (visa.id, False, None)
+            assert _stored(kroger.id) == (visa.id, None)
             moved = db.session.get(TransactionEntry, kroger.id)
             assert (moved.settled_day_basis_id, moved.reconciled_by_id) == (None, None)
 
@@ -425,7 +425,7 @@ class TestThePostingDayGoesWithTheOldAccount:
                 on_card=True, settle_day=typed_day,
             )
 
-            assert _stored(kroger.id) == (visa.id, False, typed_day.day)
+            assert _stored(kroger.id) == (visa.id, typed_day.day)
 
     def test_a_typed_day_the_cards_books_do_not_reach_is_refused(
         self, app, seed_user,
@@ -454,7 +454,7 @@ class TestThePostingDayGoesWithTheOldAccount:
                     ),
                 )
             db.session.rollback()
-            assert _stored(kroger.id) == (txn.account_id, False, None)
+            assert _stored(kroger.id) == (txn.account_id, None)
 
 
 class TestAMatchedPurchaseNamesItsLineFirst:
@@ -480,7 +480,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             response = auth_client.patch(url, data=MultiDict(_ticked(fields)))
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(kroger.id)[:2] == (visa.id, False)
+            assert _stored(kroger.id)[0] == visa.id
             assert not _claimed(seed_user, line)
             assert _paybacks(txn.id) == []
 
@@ -495,7 +495,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             response = _save(auth_client, txn, kroger)
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            account_id, _flag, _posted = _stored(kroger.id)
+            account_id, _posted = _stored(kroger.id)
             assert account_id == txn.account_id
             assert _claimed(seed_user, line)
 
@@ -518,7 +518,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             assert "Nothing was saved: this page was out of date." in (
                 response.get_data(as_text=True)
             )
-            account_id, _flag, _posted = _stored(kroger.id)
+            account_id, _posted = _stored(kroger.id)
             assert account_id == txn.account_id
             assert _claimed(seed_user, line)
 
@@ -542,7 +542,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
                 "the account owner can move it onto or off a card."
                 in html_lib.unescape(response.get_data(as_text=True))
             )
-            account_id, _flag, _posted = _stored(kroger.id)
+            account_id, _posted = _stored(kroger.id)
             assert account_id == txn.account_id
             assert _claimed(seed_user, line)
 

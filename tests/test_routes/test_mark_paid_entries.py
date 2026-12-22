@@ -23,6 +23,7 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 
 from app.services.row_valuation import settled_figure
+from tests._cards import add_card
 from tests._legacy_credit import live_payback
 from tests._test_helpers import (
     typed,
@@ -54,15 +55,17 @@ from app.services import entry_service, status_seam
 
 
 def _make_entry(txn_id, user_id, amount="50.00", description="Kroger",
-                purchased_on=None, is_credit=False):
+                purchased_on=None, account_id=None):
     """Create an entry directly via ORM (bypasses service validation).
 
     Uses IDs rather than ORM objects to avoid session detachment
-    issues when combined with auth_client HTTP requests.
+    issues when combined with auth_client HTTP requests.  *account_id* is
+    the account the purchase's money moved on, the parent's when ``None``;
+    a card's puts it on the card.
     """
     # The parent, resolved here rather than taken as an argument: this
     # helper's whole point is that a caller passes IDS.  The entry takes its
-    # account (the parent's, because no door here says otherwise -- it is the
+    # account (the parent's unless the caller names one -- it is the
     # movement's OWN since plan step credit_card:CC-5-1) and its owner (the
     # parent's, which ``fk_transaction_entries_owner_transaction`` refuses to
     # see any other way).
@@ -70,13 +73,12 @@ def _make_entry(txn_id, user_id, amount="50.00", description="Kroger",
     entry = TransactionEntry(
         **figure_source_columns(),
         transaction_id=txn_id,
-        account_id=parent.account_id,
+        account_id=parent.account_id if account_id is None else account_id,
         owner_id=parent.user_id,
         user_id=user_id,
         amount=Decimal(amount),
         description=description,
         purchased_on=purchased_on or date(2026, 1, 5),
-        is_credit=is_credit,
     )
     db.session.add(entry)
     db.session.flush()
@@ -156,13 +158,13 @@ class TestMarkPaidRecordsThePurchases:
             assert settled_figure(txn) == Decimal("400.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
 
-    def test_mark_done_actual_includes_credit_entries(
+    def test_mark_done_actual_includes_a_card_purchase(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Actual includes both debit and credit entries.
+        """Actual includes a purchase on a card like any other.
 
-        Setup: $300 debit + $100 credit.
-        Expected actual: 300 + 100 = $400 (credit is included for analytics).
+        Setup: $300 debit + $100 on a card.
+        Expected actual: 300 + 100 = $400 (the card's is included for analytics).
         """
         with app.app_context():
             txn = _create_tracked_txn(seed_user, seed_periods)
@@ -171,7 +173,7 @@ class TestMarkPaidRecordsThePurchases:
 
             _make_entry(txn_id, user_id, amount="300.00", description="Kroger")
             _make_entry(txn_id, user_id, amount="100.00",
-                        description="Amazon", is_credit=True)
+                        description="Amazon", account_id=add_card(seed_user).id)
             db.session.commit()
 
             resp = auth_client.post(f"/transactions/{txn_id}/mark-done")

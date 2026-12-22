@@ -458,7 +458,7 @@ class TestMarkDoneCompanionAccess:
             is_envelope=True, companion_visible=True,
         )
         payback = payback_row_of(
-            db.session, seed_user, envelope, Decimal("40.00"),
+            seed_user, envelope, Decimal("40.00"),
             seed_periods_today[0].start_date,
         )
         db.session.commit()

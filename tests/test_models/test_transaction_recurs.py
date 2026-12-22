@@ -66,7 +66,7 @@ def _payback(seed_user, period):
         make_expense_template(db.session, seed_user, is_envelope=True), period,
     )
     payback = payback_row_of(
-        db.session, seed_user, envelope, Decimal("40.00"), period.start_date,
+        seed_user, envelope, Decimal("40.00"), period.start_date,
     )
     db.session.commit()
     return envelope, payback

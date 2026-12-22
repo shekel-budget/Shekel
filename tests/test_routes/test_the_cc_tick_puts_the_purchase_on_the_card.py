@@ -6,8 +6,8 @@ files the purchase ON the owner's card (``entry_service._details.
 purchase_account_id``, through ``movement_account.the_card``, the answer the
 row's Credit press asks too), dated the day it was bought as every swipe in
 flight is, and writes no CC Payback: checking pays the card through the card's
-payoff row, so a payback would pay it twice.  The add door writes no CC flag
-(the edit door's tick is task#3142).
+payoff row, so a payback would pay it twice.  The edit door's tick is
+task#3142.
 
 Each case posts what the add form draws (``grid/_transaction_entries.html``):
 the tick posts ``is_credit=true`` (loaded as ``on_card``) and the pick
@@ -128,12 +128,12 @@ class TestTheFormDrawsTheTickWhereItMeansACard:
 
 
 class TestTheTickFilesThePurchaseOnTheCard:
-    """The add door with the tick: on the card, no payback, no flag."""
+    """The add door with the tick: on the card, no payback."""
 
     def test_one_card_takes_the_ticked_purchase_and_no_payback_is_made(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The $120.00 is on the Visa, unflagged, and the list chips the Visa."""
+        """The $120.00 is on the Visa, and the list chips the Visa."""
         with app.app_context():
             visa = add_card(seed_user, "Visa")
             row = _envelope(seed_user, seed_periods[0])
@@ -143,7 +143,6 @@ class TestTheTickFilesThePurchaseOnTheCard:
             assert response.status_code == 200
             [entry] = _purchases(row.id)
             assert entry.account_id == visa.id
-            assert entry.is_credit is False
             assert entry.credit_payback_id is None
             assert _paybacks(row.id) == []
             assert 'title="On Visa"' in response.get_data(as_text=True)
@@ -238,7 +237,7 @@ class TestTheTickFilesThePurchaseOnTheCard:
 
             assert response.status_code == 200
             [entry] = _purchases(row.id)
-            assert (entry.account_id, entry.is_credit) == (visa.id, False)
+            assert entry.account_id == visa.id
             assert _paybacks(row.id) == []
 
     def test_another_owners_card_is_not_found(

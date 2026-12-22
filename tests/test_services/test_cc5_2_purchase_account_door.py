@@ -322,8 +322,7 @@ class TestWhatTheDoorRefuses:
         the card*, and so does a card named as the account.  Both at once is
         one fact in two homes (rule 14), refused before anything is written,
         by the test that refused the CC flag beside another account until
-        then.  The tick alone files the purchase on the owner's one card, and
-        the add door writes no CC flag (the old lines keep theirs, step#1034).
+        then.  The tick alone files the purchase on the owner's one card.
         """
         with app.app_context():
             card = _card(seed_user)
@@ -337,7 +336,6 @@ class TestWhatTheDoorRefuses:
 
             ticked = _swipe(row, seed_user["user"].id, on_card=True)
             db.session.flush()
-            assert ticked.is_credit is False
             assert ticked.account_id == card.id
 
 
@@ -401,17 +399,17 @@ class TestTheBooksBoundaryIsTheMovementsAccounts:
 
 
 class TestTheUpdateDoorRefusesTheSameCombination:
-    """The update door writes the flag ON nowhere; a stored one beside another account is kept."""
+    """The update door's tick on a purchase already on the card moves nothing."""
 
-    def test_ticking_cc_on_a_card_purchase_writes_no_flag(
+    def test_ticking_cc_on_a_card_purchase_moves_nothing(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The combination the add door refuses is unwritable at the edit door: its tick moves.
 
         Until task#3142 a tick here flipped the flag ON beside the
         card and was refused ("not both"); since then the tick says where the
-        money went, the purchase is on the card already, and nothing moves or
-        is flagged (``entry_service._details.tick_edit``).
+        money went, the purchase is on the card already, and nothing moves
+        (``entry_service._details.tick_edit``).
         """
         with app.app_context():
             card = _card(seed_user)
@@ -424,4 +422,4 @@ class TestTheUpdateDoorRefusesTheSameCombination:
             db.session.flush()
             # Re-read from the database rather than trusted in memory.
             db.session.refresh(entry)
-            assert (entry.account_id, entry.is_credit) == (card.id, False)
+            assert entry.account_id == card.id

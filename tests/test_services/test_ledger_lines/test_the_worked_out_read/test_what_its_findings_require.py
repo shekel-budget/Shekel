@@ -500,7 +500,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
                 transaction_id=envelope.id, account_id=checking.id,
                 owner_id=envelope.user_id, user_id=envelope.user_id,
                 amount=Decimal("367.62"), description="Past the door",
-                purchased_on=_TODAY, is_credit=False,
+                purchased_on=_TODAY,
             )
             record_settle_day(past_the_door, an_entered_day(_TODAY))
             _db.session.add(past_the_door)

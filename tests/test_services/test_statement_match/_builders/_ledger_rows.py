@@ -149,7 +149,7 @@ def a_transaction(
 
 def a_purchase(
     seed_user, parent, *, amount="25.00", description="Kroger",
-    purchased_on=None, settled_on=None, is_credit=False, reconciled_by=None,
+    purchased_on=None, settled_on=None, reconciled_by=None,
     settle_day_basis=None,
 ):
     """Stage and return one purchase under *parent*.
@@ -161,7 +161,6 @@ def a_purchase(
         description: What it is called.
         purchased_on: The day it was made.
         settled_on: The day the bank took it, or ``None``.
-        is_credit: Whether it went on a card (and so never touches checking).
         settle_day_basis: WHICH KIND of day *settled_on* is
             (:class:`~app.enums.SettledDayBasisEnum`), or ``None`` for
             ``entered``.  See :func:`a_transaction`; a purchase ticked on the
@@ -199,7 +198,6 @@ def a_purchase(
         description=description,
         purchased_on=purchased_on or seed_user["bootstrap_period"].start_date,
         **settle_day_columns(settled_on, settle_day_basis),
-        is_credit=is_credit,
         reconciled_by_id=reconciled_by.id if reconciled_by else None,
     )
     db.session.add(entry)

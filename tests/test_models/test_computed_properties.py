@@ -796,7 +796,7 @@ class TestDaysUntilDue:
                 seed_periods[0].start_date, is_envelope=True,
             )
             payback = payback_row_of(
-                db.session, seed_user, envelope, Decimal("40.00"),
+                seed_user, envelope, Decimal("40.00"),
                 seed_periods[0].start_date,
             )
             db.session.flush()

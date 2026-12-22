@@ -148,7 +148,12 @@ together, so an update takes both. From your `shekel` directory:
    docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
    ```
 
-4. Start the new release:
+4. If `.env` still sets `SEED_USER_EMAIL`, remove the `SEED_USER_` lines, as [Security](#security)
+   step 5 says. An update from a release whose app ran as uid 1000 (below) makes a new
+   `app-state-65520` volume, which holds no record of the first user's seed, so the seed runs again:
+   it creates no user, as yours exists, but a `SEED_USER_PASSWORD` under 12 characters, or
+   `.env.example`'s, stops the update.
+5. Start the new release:
 
    ```bash
    docker compose pull && docker compose up -d --remove-orphans
@@ -174,11 +179,6 @@ nothing it reads, and `docker compose down -v` does not remove them; remove them
 ```bash
 docker volume rm shekel-prod_static_files shekel-prod_shekel-prod-app-state shekel-prod_valkey-socket
 ```
-
-The new `app-state-65520` volume holds no record of the first user's seed, so an `.env` that still
-sets `SEED_USER_EMAIL` runs the seed again at that update. It creates no user, as yours exists, but
-a `SEED_USER_PASSWORD` under 12 characters, or `.env.example`'s, stops the update: remove the
-`SEED_USER_` lines, as [Security](#security) step 5 says.
 
 ### Stopping and Removing
 
@@ -214,6 +214,7 @@ docker volume rm shekel-prod-pgdata
 | `VALKEY_PASSWORD is not set` in `docker compose logs app` | Your `docker-compose.yml` is older than the image, so it does not hand the app the rate limiter's password. Follow [Updating](#updating) from step 1. |
 | `the web server was handed a database credential it must not hold` in `docker compose logs app` | Your `docker-compose.yml` is older than the image: it hands the app the database superuser's password, and has no `migrate` service to run the deploy. Follow [Updating](#updating) from step 1. If the two are from the same release, your `docker-compose.override.yml` gives the app a variable the message lists: remove it there. |
 | Signing in fails, and `docker compose logs app` names `redis:6379` | Your configuration files are newer than the image, as when `SHEKEL_IMAGE` pins an older digest: an image from before the switch to Valkey looks for a Redis the files no longer start. Follow [Updating](#updating) from step 1. |
+| `static file copy to /var/www/static failed` in `docker compose logs app`, after a `cp: ... Permission denied` line | Your configuration files are newer than the image, as when `SHEKEL_IMAGE` pins an older digest: an image from before the app ran as uid 65520 cannot write the `static-files-65520` volume. Follow [Updating](#updating) from step 1. |
 
 ### Deployment Architecture
 
@@ -287,7 +288,10 @@ server {
 
 The app serves its own static files (CSS, JavaScript, images) through that one `location`: the
 override mounts no static-files volume on the app, so there is none for your Nginx to serve them
-from.
+from. An Nginx set up to serve `/static/` from the `shekel-prod_static_files` volume, as an earlier
+version of this section offered, serves an earlier release's files from now on, as nothing copies
+into that volume any more: remove that mount and its `location`, then the volume itself
+(`docker volume rm shekel-prod_static_files`).
 
 **3. Start and verify:**
 

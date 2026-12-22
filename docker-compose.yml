@@ -477,9 +477,12 @@ services:
     # admits alone, given to the app's container whatever group its image
     # runs as (ruling#5385), so the group is this file's, never the
     # image's.  The image runs as 65520 (its Dockerfile); an image from
-    # before ruling#5382 runs as group 1000, and production's automatic
-    # rollback starts one, as a by-hand rollback to an older release
-    # does, under this file.
+    # before ruling#5382 runs as group 1000.  Production's rollbacks,
+    # automatic or by hand (docs/runbook/2_deployment.md 2.3), start one
+    # under this file and its override, which mounts no static-files
+    # volume.  Under this file alone such an image does not start: it
+    # cannot write the static-files-65520 volume mounted above, and its
+    # entrypoint refuses a failed copy (README.md, Troubleshooting).
     group_add:
       - "65520"
     networks:

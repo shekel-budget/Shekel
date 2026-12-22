@@ -580,24 +580,34 @@ The host and the image move in this order:
   socket through the group the base file gives the app; and with no static-files volume mounted its
   entrypoint copies nothing, as `/proc/mounts` names none.
 
-The dry run (`/release` step 9) meets today's host, and its pre-flight asks nothing this card
-changes (the stamp, the migrate service and its program), so it adds no refusal there.
+Step 1 comes before the dry run (`/release` step 9) and is the developer's, as its `sudo` is
+(ruling#5384). The dry run then meets step 1's secret files and today's compose files. Its
+pre-flight reads no secret file and asks nothing this card changes (the stamp, the migrate service
+and its program), so it adds no refusal there.
 
-**1. The secret files**, before `shekel-deploy` (ruling#5384):
+**1. The secret files**, before the dry run (`/release` step 9), the developer's (ruling#5384). The
+developer runs, in a terminal of his own:
 
 ```bash
 S=/opt/docker/shekel/secrets
 sudo chgrp 65520 "$S/secret_key" "$S/totp_encryption_key" \
     && chmod 0640 "$S/secret_key" "$S/totp_encryption_key" \
-    && chmod 0644 "$S/valkey_password" \
-    && stat -c '%a %u:%g %n' "$S"/*; echo "exit=$?"
+    && chmod 0644 "$S/valkey_password"; echo "exit=$?"
+```
+
+It prints `exit=0`. Then the read-back:
+
+```bash
+stat -c '%a %u:%g %n' /opt/docker/shekel/secrets/*; echo "exit=$?"
 ```
 
 It must print six lines and `exit=0`: `640 1000:65520` for `secret_key` and `totp_encryption_key`,
-and `644 1000:1000` for the other four. Nothing running changes, as each container read its files
-when it started. This is the state `scripts/reconcile_prod_to_canonical.sh` step 3 keeps from this
-release on. The way back needs nothing: today's image reads each file as its owner, and Valkey reads
-`valkey_password` through the 0644 mode.
+and `644 1000:1000` for the other four. Anything else is a STOP, and nothing deploys. Nothing
+running changes, as each container read its files when it started, and a release that stops after
+this step leaves today's image reading each file as before. This is the state
+`scripts/reconcile_prod_to_canonical.sh` step 3 keeps from this release on. The way back needs
+nothing: today's image reads each file as its owner, and Valkey reads `valkey_password` through its
+group, 1000, the operating user's.
 
 **2. The compose files**, from `~/projects/Shekel` at `main`, today's two kept for the way back:
 
@@ -667,10 +677,20 @@ docker volume rm shekel-prod_static_files shekel-prod_shekel-prod-app-state shek
 ```
 
 It prints the three names and `exit=0`. From here a way back is 2.3's re-pin of today's image, which
-runs under the new files.
+runs under the new files. A refusal names a volume a container still holds, and
+`docker ps -a --filter volume=<name>` names that container: remove it, then run the block again with
+only the names `docker volume ls` still lists. On 2026-12-21 only the stack's own three containers
+held the three volumes, and step 3 makes each again on the new ones.
 
 **Measured** on 2026-12-21:
 
+- **The whole sequence on production's layout** (task#5391), on the rootless daemon, from copies of
+  production's two compose files, `.env` and Valkey files, its secret files' names and modes, and a
+  same-day dump of its database. In one pass: steps 1 to 3 with `shekel-deploy`, step 3's checks and
+  step 5, then 2.3's re-pin of today's image. In another, on a fresh copy, step 3 with a release
+  image made to fail, `shekel-deploy`'s automatic rollback to today's image under the new files,
+  then step 2's way back. Each side passed `VERIFY OK`, the process ids step 3 names and a
+  rate-limited sign-in. The dry run ran before step 1 there; it reads no secret file.
 - **Production, read-only:** the secret files as step 1 expects them before it, `secret_key` and
   `totp_encryption_key` 0600, `valkey_password` 0640 and the other three 0644, all `1000:1000` in
   the 0700 directory; the three volumes step 5 names; and the app run as `1000:1000`, mounting

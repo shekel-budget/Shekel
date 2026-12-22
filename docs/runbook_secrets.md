@@ -71,13 +71,15 @@ own owner, group and mode, and each file's group and mode follow the users that 
 The app and the migrate service run as uid and gid 65520, the image's own user (ruling#5382), and
 the app service is also given group 65520 by `docker-compose.yml` (its `group_add`, ruling#5385),
 whatever image it runs. So the app reads its two files through their group, and every other file
-through the "other" bits, as the database container, uid 70 (postgres), and Valkey, uid 999 gid
-1000, do; the 0700 directory contains them. An image from before ruling#5382 runs as uid 1000, the
-operating user on the production host, and reads every file as its owner, so a rollback to one reads
-them too. The operating user is not in group 65520, so giving a file that group takes `sudo`
-(`sudo chgrp 65520 <file>`), and `cp -p` by that user makes a copy in the user's own group instead
-(measured 2026-12-21, GNU coreutils 9.12). `totp_encryption_key_old` exists only during a TOTP key
-rotation ("Rotating TOTP_ENCRYPTION_KEY" below).
+through the "other" bits, as the database container, uid 70 (postgres), does. Valkey, uid 999 gid
+1000, reads `valkey_password` through the group bits where the operating user's group is 1000, as on
+the production host, and through the "other" bits elsewhere. The 0700 directory contains them all.
+An image from before ruling#5382 runs as uid 1000, the operating user on the production host, and
+reads every file as its owner, so a rollback to one reads them too. The operating user is not in
+group 65520, so giving a file that group takes `sudo` (`sudo chgrp 65520 <file>`), and `cp -p` by
+that user makes a copy in the user's own group instead (measured 2026-12-21, GNU coreutils 9.12).
+`totp_encryption_key_old` exists only during a TOTP key rotation ("Rotating TOTP_ENCRYPTION_KEY"
+below).
 
 Trade-off: `docker inspect` shows only the placeholder values; the real values live only in the
 operator-controlled secrets directory.

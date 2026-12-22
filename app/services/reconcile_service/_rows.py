@@ -459,8 +459,8 @@ def outstanding_scope(statement: Statement, scope_clauses: tuple) -> list:
     ``is_projected_clause`` composed with ``balance_contributing_clause`` is
     exactly what
     :func:`app.services.cash_ledger._facts.planned_cash_rows` narrows with.
-    The status pair inside the second is redundant by construction (Projected
-    is neither Credit nor Cancelled) and composed anyway, for the reason that
+    The status gate inside the second is redundant by construction (Projected
+    is not Cancelled) and composed anyway, for the reason that
     loader gives: one shared statement of "which rows exist at all" beats two
     hand-written filters that agree today.
 

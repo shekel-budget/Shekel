@@ -643,9 +643,17 @@ def upgrade():
 #: transaction's start (``executed_at`` defaults to ``now()``), and the last CC
 #: Payback ever deleted is the upgrade's, so its instant names the upgrade's
 #: rows.  In order: the payments put on the card go; each converted row is back
-#: in status Credit with no day; each payback and then each of its payments is
-#: back as it was; each purchase that carried the flag or a payback link is back
+#: in status Credit with no day; each category a payback names and revision
+#: ``b7bf7238c785`` deleted since is back, from the log too; each payback and
+#: then each of its payments is back as it was; each purchase that carried the flag or a payback link is back
 #: on its account, flagged and linked as it was.
+#:
+#: **A converted row is found by its payback, not by Credit's id.**  Revision
+#: ``41dcb2a1f33f`` deletes Credit's ``ref.statuses`` row and its downgrade puts
+#: it back under a new id, so the id the log holds names nothing.  Each converted
+#: row is one a payback deleted in that transaction names, whose status that
+#: transaction changed (an envelope's payback names it too, and its status
+#: stayed), and it goes back to the Credit there is now.
 HAND_REVERT_SQL = """\
 CREATE TEMP TABLE old_credit_audit ON COMMIT DROP AS
 SELECT a.* FROM system.audit_log a
@@ -657,25 +665,42 @@ SELECT a.* FROM system.audit_log a
         AND d.operation = 'DELETE'
         AND d.old_data->>'credit_payback_for_id' IS NOT NULL);
 
+CREATE TEMP TABLE old_credit_rows ON COMMIT DROP AS
+SELECT u.row_id, u.old_data FROM old_credit_audit u
+ WHERE u.table_name = 'transactions' AND u.operation = 'UPDATE'
+   AND u.old_data->>'status_id' <> u.new_data->>'status_id'
+   AND u.row_id IN (
+     SELECT (p.old_data->>'credit_payback_for_id')::integer
+       FROM old_credit_audit p
+      WHERE p.table_name = 'transactions' AND p.operation = 'DELETE');
+
 DELETE FROM budget.transaction_entries
  WHERE id IN (
    SELECT i.row_id FROM old_credit_audit i
     WHERE i.table_name = 'transaction_entries' AND i.operation = 'INSERT'
       AND (i.new_data->>'transaction_id')::integer IN (
-        SELECT u.row_id FROM old_credit_audit u
-         WHERE u.table_name = 'transactions' AND u.operation = 'UPDATE'
-           AND (u.old_data->>'status_id')::integer =
-               (SELECT id FROM ref.statuses WHERE name = 'Credit')));
+        SELECT row_id FROM old_credit_rows));
 
 UPDATE budget.transactions t
-   SET status_id = o.status_id, settled_on = o.settled_on,
+   SET status_id = (SELECT id FROM ref.statuses WHERE name = 'Credit'),
+       settled_on = o.settled_on,
        settled_day_basis_id = o.settled_day_basis_id,
        version_id = o.version_id, updated_at = o.updated_at
-  FROM old_credit_audit u,
+  FROM old_credit_rows u,
        jsonb_populate_record(NULL::budget.transactions, u.old_data) o
- WHERE u.table_name = 'transactions' AND u.operation = 'UPDATE'
-   AND o.status_id = (SELECT id FROM ref.statuses WHERE name = 'Credit')
-   AND t.id = o.id;
+ WHERE t.id = o.id;
+
+INSERT INTO budget.categories
+SELECT DISTINCT ON (o.id) o.* FROM system.audit_log c,
+       jsonb_populate_record(NULL::budget.categories, c.old_data) o
+ WHERE c.table_schema = 'budget' AND c.table_name = 'categories'
+   AND c.operation = 'DELETE'
+   AND NOT EXISTS (SELECT 1 FROM budget.categories k WHERE k.id = o.id)
+   AND o.id IN (
+     SELECT (p.old_data->>'category_id')::integer FROM old_credit_audit p
+      WHERE p.table_name = 'transactions' AND p.operation = 'DELETE'
+        AND p.old_data->>'credit_payback_for_id' IS NOT NULL)
+ ORDER BY o.id, c.id DESC;
 
 INSERT INTO budget.transactions
 SELECT o.* FROM old_credit_audit d,

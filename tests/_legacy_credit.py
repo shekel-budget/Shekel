@@ -176,6 +176,17 @@ def _new_payback(source: Transaction, amount: Decimal) -> Transaction:
     return db.session.get(Transaction, payback_id)
 
 
+def _credit_status_id() -> int:
+    """Credit's ``ref.statuses`` id, by name: no enum member names it since step#1034.
+
+    The row is back where a case stepped down below that card's drops
+    (``41dcb2a1f33f``'s downgrade, first in ``below_the_old_credit_drop``).
+    """
+    return db.session.execute(
+        text("SELECT id FROM ref.statuses WHERE name = 'Credit'")
+    ).scalar_one()
+
+
 def plant_old_credit(txn: Transaction) -> Transaction:
     """Put *txn* in the old Credit shape and return its live payback.
 
@@ -199,15 +210,14 @@ def plant_old_credit(txn: Transaction) -> Transaction:
             through the seam's state machine); a test that needs that
             refusal has no old shape to plant.
     """
-    # The column read as it is written two lines down: the app's predicate
-    # for a row stored in Credit went with the last such row (step#1034).
-    if txn.status_id == ref_cache.status_id(StatusEnum.CREDIT):
+    credit_id = _credit_status_id()
+    if txn.status_id == credit_id:
         existing = live_payback(txn)
         if existing is not None:
             return existing
     else:
         assert is_projected(txn), "the old Credit was pressed on a Projected row"
-        txn.status_id = ref_cache.status_id(StatusEnum.CREDIT)
+        txn.status_id = credit_id
         db.session.flush()
         db.session.expire(txn, ["status"])
     amount = priced_alone(

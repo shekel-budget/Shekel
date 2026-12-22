@@ -526,7 +526,7 @@ def _accepted_row(
 
     **The valuation is the cash ledger's, and it is what makes a soft-deleted
     member visible.**  ``covered_cash_leg`` answers ``0.00`` for a row that
-    contributes nothing -- soft-deleted, Credit or Cancelled -- and for one
+    contributes nothing -- soft-deleted or Cancelled -- and for one
     whose covering movement is un-dated (REVERTED since the match was
     accepted, plan step ``X-bi-3e-2``), so a member that has quietly left
     the balance shows up in :func:`_still_holds`'s sum even though its

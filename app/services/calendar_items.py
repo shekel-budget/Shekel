@@ -333,7 +333,7 @@ def query_transactions_for_range(
 
     Per F-3 / HIGH-02 / W-065, the item set is constrained by
     :func:`~app.utils.balance_predicates.balance_contributing_clause`
-    (``is_deleted=False AND status_id NOT IN (Credit, Cancelled)``), the
+    (``is_deleted=False AND status_id NOT IN (Cancelled)``), the
     :attr:`~app.services.cash_flow_set.StatusBand.BALANCE_CONTRIBUTING` band
     the loader states once over ``Transaction`` for the rows and ``Transfer``
     for the legs' parents, rather than the prior inline

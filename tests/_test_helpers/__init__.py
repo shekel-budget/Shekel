@@ -135,7 +135,6 @@ from ._rows import (
     one_off_row_of,
     generate_transfer_of,
     _the_one_row_the_engine_writes,
-    stored_statuses,
     unheld_status_id,
 )
 from ._owner_edits import (

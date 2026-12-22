@@ -398,7 +398,7 @@ class PayPeriodDiscardRequired(ShekelError):
     Raised by truncate / regenerate when the affected window holds rows
     regeneration cannot reproduce -- hand-entered (no template), manual
     overrides, rows holding money carried from another paycheck, or
-    deliberately Credit/Cancelled rows -- and the caller has not passed
+    deliberately Cancelled rows -- and the caller has not passed
     ``confirm_discard=True``.  Unlike :class:`PayPeriodLocked`, this gate is
     overridable: the user may confirm and proceed.  The operation deletes
     nothing until confirmed.

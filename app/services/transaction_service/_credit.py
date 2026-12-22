@@ -17,11 +17,11 @@ and two spellings of one payment would pay the card twice.
 **Stored as Paid with its movement on the card, drawn as Credit** (decided
 under R-BAL207 in the trace, and graded there).  The movement's account is
 the fact's one home: a row whose payment is on a card IS a purchase on the
-card, whatever its status column says.  The alternative, status Credit
-holding the movement, loses the money: Credit is outside the settled band
-every balance predicate reads, so the card's fold drops the purchase and
-reads $800 short (review B, ``cash_ledger._cash_leg``), and teaching those
-predicates a fourth settled status would state the fact twice.
+card, whatever its status column says.  The alternative, a status Credit
+holding the movement, lost the money: Credit was outside the settled band
+every balance predicate reads, so the card's fold dropped the purchase and
+read $800 short (review B, ``cash_ledger._cash_leg``), and teaching those
+predicates a further settled status would state the fact twice.
 
 **Undo CC takes the row off the card** (task#3055,
 ruling#2887: "Paid means paid"): :func:`undo_credit` sets it back to Projected
@@ -50,10 +50,10 @@ offered, so they do nothing; on every other row they press at once
 Which rows offer Credit at all is :func:`credit_offered`, read by the popover
 and the cell alike.
 
-**No row stores status Credit** since step#1034's migration put the old
-Credit rows on the card (ruling#5552), so the old Undo CC, which deleted such
-a row's CC Payback, went with them: Undo CC on a row not on a card is refused
-in words (:func:`undo_credit`).
+**Credit is no status** since step#1034 put the old Credit rows on the card
+(ruling#5552) and took it out of ``ref.statuses`` (ruling#5810), so the old
+Undo CC, which deleted such a row's CC Payback, went with them: Undo CC on a
+row not on a card is refused in words (:func:`undo_credit`).
 
 Architecture: no Flask imports; reads the row, the owner's cards, the day
 ``._card_day`` gives, what a moved payment's matches would withdraw and, on the

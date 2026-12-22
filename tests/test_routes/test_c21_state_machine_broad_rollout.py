@@ -27,6 +27,7 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     settlement_if_settling,
     transfer_side_settle_day,
+    unheld_status_id,
 )
 from app.models.amount_ownership import AmountOwnership
 
@@ -446,19 +447,20 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
             # band, so ``update_transfer`` dispatches to the settle verb, which
             # refuses before ``_apply_remaining_fields`` has staged anything --
             # and this case then passed with the rollback DELETED, measured.
-            # ``projected -> credit`` is illegal AND settles nothing, so the
-            # amount is staged first and the seam raises after it: the rollback
-            # is the only thing that unstages it.
+            # A move to an id no status holds (``projected -> credit`` until
+            # step#1034 took Credit off the list, ruling#5810) is illegal AND
+            # settles nothing, so the amount is staged first and the seam raises
+            # after it: the rollback is the only thing that unstages it.
             assert not db.session.dirty  # clean baseline before the PATCH
 
             # PATCH carries an amount change AND an illegal transition
-            # (transfer projected -> credit): update_transfer stages the
-            # amount mutation, then verify_transition raises ValidationError.
+            # (to an id no status holds): update_transfer stages the amount
+            # mutation, then verify_transition raises ValidationError.
             result = _execute_transfer_update(
                 xfer,
                 {
                     "amount": Decimal("999.00"),
-                    "status_id": ref_cache.status_id(StatusEnum.CREDIT),
+                    "status_id": unheld_status_id(db.session),
                 },
                 amount_authored=True,
             )

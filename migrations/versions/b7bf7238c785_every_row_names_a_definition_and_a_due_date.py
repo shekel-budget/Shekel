@@ -91,7 +91,9 @@ are in the lane's record, not here: this repository is public.
 **The downgrade puts the schema back, empty**: the three columns (the flag
 false on every purchase, both links NULL), their keys, indexes and CHECKs, and
 both columns nullable again.  It does not put the category back: no reader at
-``078c307c3932`` reads it, and which owners held one is not recorded.
+``078c307c3932`` reads it.  The CC Paybacks below ``3dc073ccf390`` are filed
+under it, so that revision's HAND_REVERT_SQL puts back each one they name, from
+``system.audit_log``'s record of its deletion here.
 
 Self-contained dependency policy: this migration imports nothing from ``app``.
 """

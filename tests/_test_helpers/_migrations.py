@@ -502,8 +502,13 @@ _OLD_CREDIT_DROP_REVISION_FILE = (
 )
 
 
+#: Step#1034's revision deleting Credit's ``ref.statuses`` row
+#: (``41dcb2a1f33f``), whose ``downgrade()`` puts it back under a new id.
+_CREDIT_STATUS_REVISION_FILE = "41dcb2a1f33f_credit_leaves_the_status_list.py"
+
+
 def step_down_through_the_old_credit_drop(db_session):
-    """Run the downgrade of revision ``b7bf7238c785``: the old Credit shape's columns back, empty.
+    """Run the downgrades of ``41dcb2a1f33f`` and ``b7bf7238c785``: the old Credit shape back, empty.
 
     **The ONE statement of what a migration case below step#1034's column drop
     does first** (its task#5587).  The suite's database is built at head, where
@@ -516,7 +521,10 @@ def step_down_through_the_old_credit_drop(db_session):
     whose statements name one of those, or a case that plants a row a lower
     revision held (a CC Payback, a flagged purchase, a row with no definition
     or no date), fails at head; the downgrade puts each back as
-    ``078c307c3932`` left it, every column empty.
+    ``078c307c3932`` left it, every column empty.  Credit's ``ref.statuses``
+    row goes back first (its task#5818), as ``flask db downgrade`` walks them:
+    those revisions' rows are stored in it, and no enum member names it, so a
+    case reads its id by name.
 
     It does not come back up, for
     :func:`step_down_through_the_transfer_column_drop`'s reason: each case's
@@ -525,10 +533,8 @@ def step_down_through_the_old_credit_drop(db_session):
     Args:
         db_session: The test ``db.session``.
     """
-    run_migration_callable(
-        load_migration_module(_OLD_CREDIT_DROP_REVISION_FILE).downgrade,
-        db_session,
-    )
+    for filename in (_CREDIT_STATUS_REVISION_FILE, _OLD_CREDIT_DROP_REVISION_FILE):
+        run_migration_callable(load_migration_module(filename).downgrade, db_session)
 
 
 def step_down_through_the_transfer_column_drop(db_session):

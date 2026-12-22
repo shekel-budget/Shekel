@@ -171,7 +171,7 @@ def _movements_of(
       read through ``transaction_id`` and never copied (ruling **R-BAL35**).
     * the parent is BALANCE-CONTRIBUTING -- the shared
       :func:`~app.utils.balance_predicates.balance_contributing_clause`, so a
-      soft-deleted or Credit / Cancelled parent's movements are worth nothing
+      soft-deleted or Cancelled parent's movements are worth nothing
       here, and the worked-out ledger, which books this same load, holds no
       line for one.
     * the parent is a PLAN ROW, by the join on ``transaction_id``: a

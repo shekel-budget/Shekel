@@ -15,8 +15,8 @@ different forms:
   ``savings_dashboard_service.py``, ``loan_payment_service.py``.
 - Jinja conditionals against status IDs across the grid templates.
 
-In addition the ``[CREDIT, CANCELLED]`` exclusion set is re-derived under a
-different name (``_get_excluded_status_ids`` in
+In addition the exclusion set (Credit and Cancelled then) is re-derived under
+a different name (``_get_excluded_status_ids`` in
 ``year_end_summary_service.py``) plus reproduced inline.
 
 Every site is individually ID-based and correct today (E-15 is satisfied
@@ -44,8 +44,9 @@ This module is the single source of truth for the predicate. It exposes:
   step X-au-b asked it of a transfer (``cash_ledger._amount_source``), where
   the alternative was a second spelling of the same comparison.
 - ``balance_excluded_status_ids() -> frozenset[int]`` is the cached
-  ``{Credit.id, Cancelled.id}`` set, derived from the same ``ref_cache``
-  lookups as the clause builder so they can never disagree.
+  ``{Cancelled.id}`` set (Credit's too until step#1034, ruling#5810),
+  derived from the same ``ref_cache`` lookups as the clause builder so they
+  can never disagree.
 - ``balance_contributing_clause()`` is the SQLAlchemy boolean expression
   for ORM queries. It uses ``Transaction.status_id`` directly so callers
   do not need to ``.join(Status)``: the ID set comes from the same
@@ -65,7 +66,7 @@ and SQL clause builders the residual sites consume:
   branch on. ``is_projected`` was introduced in Commit 2; Commit 29
   adds the rest so every per-status equality check in business logic
   routes through one cached-ID source.  ``is_credit`` was a fourth until
-  step#1034 left no row stored in Credit (ruling#5552): Credit is what a
+  step#1034 took Credit out of the statuses (ruling#5810): it is what a
   row on a card is DRAWN as (``grid_view_service.drawn_status``), worked out
   from its payment's account (``status_seam.settled_on_a_card``).
 - ``is_projected_clause(model_class)`` -- the SQL form of
@@ -96,18 +97,16 @@ from app.models.transfer import Transfer
 def balance_excluded_status_ids() -> frozenset[int]:
     """Return the cached set of status IDs excluded from balance contribution.
 
-    Per ``app/ref_seeds.py`` the rows with ``excludes_from_balance=True``
-    are exactly ``Credit`` and ``Cancelled`` -- both represent a
-    transaction whose dollar amount is settled elsewhere (paid by credit
-    card, or cancelled outright) and therefore must contribute zero to
-    the projected checking balance. The valuation
+    Per ``app/ref_seeds.py`` the one row with ``excludes_from_balance=True``
+    is ``Cancelled``: a cancelled transaction moves no money, so it must
+    contribute zero to the projected checking balance. The valuation
     already encodes this exclusion; the SQLAlchemy clause builder
     consumes this same set so the in-Python predicate and the ORM filter
     cannot disagree.
 
     Returns:
-        A ``frozenset[int]`` of the ``ref.statuses.id`` values for
-        ``StatusEnum.CREDIT`` and ``StatusEnum.CANCELLED``. ``frozenset``
+        A ``frozenset[int]`` of the ``ref.statuses.id`` value for
+        ``StatusEnum.CANCELLED``. ``frozenset``
         (not ``set``) so the value is hashable and immutable -- callers
         treat it as an inert lookup, never mutate it.
 
@@ -117,10 +116,7 @@ def balance_excluded_status_ids() -> frozenset[int]:
             populated by ``create_app()`` after seeding; production and
             test paths both initialize it before any service runs.
     """
-    return frozenset({
-        ref_cache.status_id(StatusEnum.CREDIT),
-        ref_cache.status_id(StatusEnum.CANCELLED),
-    })
+    return frozenset({ref_cache.status_id(StatusEnum.CANCELLED)})
 
 
 def settled_status_ids() -> frozenset[int]:
@@ -231,8 +227,8 @@ def enters_settled_band(row: Transaction | Transfer, new_status_id: int) -> bool
 
     **The predicate that tells a status ASSIGNMENT from a SETTLE.**  Settling
     is entering the band from outside it: Projected -> Paid or Projected ->
-    Received, the only two the state machine admits inward (Credit and
-    Cancelled reach the band through Projected, never directly).
+    Received, the only two the state machine admits inward (Cancelled
+    reaches the band through Projected, never directly).
 
     **Staying inside the band is NOT a settle**, and that half is load-bearing.
     ``Paid -> Paid`` is an idempotent re-submit -- an HTMX double click, a stale
@@ -574,11 +570,9 @@ def is_cancelled(txn: Transaction) -> bool:
     (block entries on cancelled-status transactions). Pure status
     equality, does not consider ``is_deleted``.
 
-    Note that this predicate is intentionally narrower than
-    ``is_balance_contributing``: a ``Credit`` transaction is excluded
-    from balance contribution but is NOT cancelled, and the grid
-    still renders the Credit row (with strike-through styling)
-    whereas a Cancelled row is omitted from the row-key set.
+    Note that this predicate asks another question than
+    ``is_balance_contributing``, which leaves out a soft-deleted row too:
+    a Cancelled row is the one the grid omits from the row-key set.
 
     Args:
         txn: a ``Transaction`` instance with ``status_id`` populated.
@@ -693,7 +687,7 @@ def balance_contributing_clause(model_class=Transaction):
     Returns:
         A SQLAlchemy ``and_`` clause equivalent to
         ``model_class.is_deleted IS FALSE AND
-        model_class.status_id NOT IN (Credit.id, Cancelled.id)``.
+        model_class.status_id NOT IN (Cancelled.id)``.
         Suitable for ``query.filter(balance_contributing_clause())``
         on any select rooted at ``Transaction``, or
         ``balance_contributing_clause(Transfer)`` on one rooted at

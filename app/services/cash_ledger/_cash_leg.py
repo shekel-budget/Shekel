@@ -281,7 +281,7 @@ def movement_cash_leg(txn: Transaction, entry) -> Decimal:
 
     **TOTAL over the fact that makes a movement move nothing**, so a caller
     that forgets to pre-filter still reads the right figure: a movement under
-    a NON-CONTRIBUTING parent -- soft-deleted, Credit or Cancelled -- moves
+    a NON-CONTRIBUTING parent -- soft-deleted or Cancelled -- moves
     nothing, the family's zero :func:`cash_leg_of` states for the parent
     (ruling **R-FM**).  A purchase the old CC flag marked was the other such
     fact until step#1034 put each on the card it was bought on (ruling#5552,

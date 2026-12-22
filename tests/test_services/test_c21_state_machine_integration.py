@@ -170,15 +170,15 @@ class TestTransferServiceIllegalTransitions:
     asymmetry the transfer map exists for.
     """
 
-    def test_projected_to_credit_rejected(self, app, db, transfer_data):
-        """A transfer may never be Credit, whatever its current status.
+    def test_projected_to_received_rejected(self, app, db, transfer_data):
+        """A transfer may never be Received, whatever its current status.
 
-        The refusal the transfer map exists for: the credit / auto-payback
-        workflow is expense-only, so a Credit transfer would be
-        balance-excluded on BOTH accounts with no compensating payback and
-        would vanish from both projections.  Graded at the SERVICE tier here
-        because a transfer's status is both legs' status -- each side shows
-        it -- so an accepted move would be wrong on both accounts at once.
+        The refusal the transfer map exists for: Received is an income row's
+        settled status, and a transfer settles as Paid on both sides.  It was
+        asked of Credit too, which the map also excluded, until step#1034 took
+        that status off the list (ruling#5810).  Graded at the SERVICE tier
+        here because a transfer's status is both legs' status -- each side
+        shows it -- so an accepted move would be wrong on both accounts at once.
 
         It also read the two shadow rows back as Projected until plan step
         ``balance:X-bi-6-4d-2`` (ruling R-BAL167 class 1): a transfer is one
@@ -193,7 +193,7 @@ class TestTransferServiceIllegalTransitions:
             with pytest.raises(ValidationError) as excinfo:
                 transfer_service.update_transfer(
                     xfer.id, td["user"].id,
-                    status_id=ref_cache.status_id(StatusEnum.CREDIT),
+                    status_id=ref_cache.status_id(StatusEnum.RECEIVED),
                 )
             assert "transfer" in str(excinfo.value)
 

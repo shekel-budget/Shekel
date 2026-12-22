@@ -53,7 +53,7 @@ from app.utils.balance_predicates import (
     is_projected_clause,
     settled_status_ids,
 )
-from tests._test_helpers import one_off_row_of, stored_statuses
+from tests._test_helpers import one_off_row_of
 
 
 def _make_txn(db, seed_user, seed_periods, status_member, *, is_deleted=False):
@@ -189,7 +189,7 @@ class TestPredicateClauseParity:
         with app.app_context():
             txns_by_status = {
                 member: _make_txn(db, seed_user, seed_periods, member)
-                for member in stored_statuses()
+                for member in StatusEnum
             }
             deleted_projected = _make_txn(
                 db, seed_user, seed_periods,
@@ -235,8 +235,8 @@ class TestPredicateClauseParity:
 class TestBalanceExcludedStatusIds:
     """Pins the cached exclusion ID set."""
 
-    def test_excluded_ids_are_credit_cancelled(self, app, db):
-        """C2-7: the set is exactly {Credit.id, Cancelled.id}.
+    def test_the_excluded_id_is_cancelled_alone(self, app, db):
+        """C2-7: the set is exactly {Cancelled.id}, Credit's too until step#1034 (ruling#5810).
 
         Derives the expected IDs by querying the seeded ``Status``
         rows whose ``excludes_from_balance=True`` (independent of the
@@ -255,11 +255,10 @@ class TestBalanceExcludedStatusIds:
                 )
             }
             assert seeded_excluded_ids == {
-                ref_cache.status_id(StatusEnum.CREDIT),
                 ref_cache.status_id(StatusEnum.CANCELLED),
             }, (
                 "Seed matrix in app/ref_seeds.py has changed -- only "
-                "Credit and Cancelled should carry excludes_from_balance=True"
+                "Cancelled should carry excludes_from_balance=True"
             )
             assert balance_excluded_status_ids() == frozenset(seeded_excluded_ids)
 
@@ -474,12 +473,11 @@ class TestIsProjected:
     ):
         """A txn with any other status returns ``False``.
 
-        Iterates every non-Projected status a row stores
-        (``stored_statuses``) so a future new status added to the enum
-        cannot silently be classified as Projected by omission.
+        Iterates every non-Projected status so a future new status added to
+        the enum cannot silently be classified as Projected by omission.
         """
         with app.app_context():
-            for member in stored_statuses():
+            for member in StatusEnum:
                 if member is StatusEnum.PROJECTED:
                     continue
                 txn = _make_txn(db, seed_user, seed_periods, member)
@@ -535,7 +533,7 @@ class TestIsCancelled:
     ):
         """A txn in any other status a row stores returns ``False``."""
         with app.app_context():
-            for member in stored_statuses():
+            for member in StatusEnum:
                 if member is StatusEnum.CANCELLED:
                     continue
                 txn = _make_txn(db, seed_user, seed_periods, member)
@@ -576,7 +574,7 @@ class TestIsDone:
         equality and must not collapse the two.
         """
         with app.app_context():
-            for member in stored_statuses():
+            for member in StatusEnum:
                 if member is StatusEnum.DONE:
                     continue
                 txn = _make_txn(db, seed_user, seed_periods, member)
@@ -611,7 +609,7 @@ class TestIsProjectedClause:
         with app.app_context():
             txns_by_status = {
                 member: _make_txn(db, seed_user, seed_periods, member)
-                for member in stored_statuses()
+                for member in StatusEnum
             }
             seeded_ids = {t.id for t in txns_by_status.values()}
 
@@ -648,7 +646,7 @@ class TestIsProjectedClause:
         with app.app_context():
             txns = [
                 _make_txn(db, seed_user, seed_periods, member)
-                for member in stored_statuses()
+                for member in StatusEnum
             ]
             seeded_ids = {t.id for t in txns}
 
@@ -686,17 +684,15 @@ class TestCreditCancelledSingleDefinition:
     tree.
     """
 
-    def test_no_competing_credit_cancelled_helper(self):
-        """No other module defines a helper that returns the
-        ``[Credit, Cancelled]`` ID list.
+    def test_no_competing_excluded_status_helper(self):
+        """No other module defines a helper that returns the excluded ID set.
 
-        Greps for the ``_get_excluded_status_ids`` name (the
-        pre-Commit-29 duplicated helper in
-        ``year_end_summary_service``) plus the inline list-literal
-        pattern ``[ref_cache.status_id(StatusEnum.CREDIT)``. Either
-        match outside ``balance_predicates.py`` would be a
-        regression: a future contributor would have re-introduced
-        the duplication MED-02 fixes.
+        Greps for the ``_get_excluded_status_ids`` name, the pre-Commit-29
+        duplicated helper in ``year_end_summary_service``.  It grepped for an
+        inline ``[CREDIT, CANCELLED]`` list too until step#1034 took Credit
+        out of ``StatusEnum`` (ruling#5810), which leaves that list
+        unwritable; an inline comparison with Cancelled's id is
+        :class:`TestNoInlineStatusBusinessLogic`'s.
         """
         app_root = Path(__file__).resolve().parents[2] / "app"
         offenders: list[str] = []
@@ -709,24 +705,8 @@ class TestCreditCancelledSingleDefinition:
                     f"{py_path.relative_to(app_root)}: defines "
                     "_get_excluded_status_ids (pre-Commit-29 dup)"
                 )
-            # The inline list literal whose first element binds the
-            # CREDIT status id is the structural form of the
-            # pre-Commit-29 ``excluded_status_ids = [CREDIT,
-            # CANCELLED]`` reproduction.  Detected by the substring
-            # "StatusEnum.CREDIT)," appearing in a list-literal
-            # context (the trailing comma differentiates it from a
-            # bare ``ref_cache.status_id(StatusEnum.CREDIT)`` access).
-            if (
-                "ref_cache.status_id(StatusEnum.CREDIT),"
-                in source.replace(" ", "").replace("\n", "")
-            ):
-                offenders.append(
-                    f"{py_path.relative_to(app_root)}: inline "
-                    "[CREDIT, CANCELLED] list literal "
-                    "(pre-Commit-29 dup)"
-                )
         assert not offenders, (
-            "The [Credit, Cancelled] exclusion set is re-derived "
+            "The balance-excluded status set is re-derived "
             "outside balance_predicates.py. Route through "
             "balance_excluded_status_ids() instead. Offenders: "
             + "; ".join(offenders)

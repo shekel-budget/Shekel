@@ -34,7 +34,14 @@ from app.services import entry_service, transaction_service
 from app.services.grid_view_service import drawn_status
 from app.services.row_valuation import settled_figure
 from tests._cards import DRAWN_CREDIT, add_card
-from tests._test_helpers import an_entered_day, append_balance_assertion, typed
+from tests._test_helpers import (
+    an_entered_day,
+    append_balance_assertion,
+    load_migration_module,
+    run_migration_callable,
+    step_down_through_the_old_credit_drop,
+    typed,
+)
 
 from ._helpers import (
     EIGHT_HUNDRED,
@@ -54,6 +61,17 @@ from ._helpers import (
     row_record,
     scalar,
     upgrade,
+)
+
+#: The later revisions that drop what the hand revert needs, in order.
+_THE_LATER_DROPS = (
+    load_migration_module("b7bf7238c785_every_row_names_a_definition_and_a_due_date.py"),
+    load_migration_module("41dcb2a1f33f_credit_leaves_the_status_list.py"),
+)
+
+_PAYBACK_CATEGORIES = (
+    "SELECT count(*) FROM budget.categories "
+    "WHERE group_name = 'Credit Card' AND item_name = 'Payback'"
 )
 
 #: The old shapes are planted below step#1034's column drop, which head
@@ -315,6 +333,13 @@ class TestTheDowngrade:
         purchase still linked to that envelope's payback (staged by SQL: no
         constraint forbids the link without the flag, and the payback's
         deletion clears it through the key's ``ON DELETE SET NULL``).
+
+        **By way of head**, where a deploy leaves it: ``b7bf7238c785`` drops the
+        old columns and deletes the paybacks' category, which nothing uses by
+        then, ``41dcb2a1f33f`` deletes Credit's ``ref.statuses`` row, and their
+        downgrades put back empty columns, no category, and Credit under a new
+        id.  So the revert finds neither the category the paybacks name nor the
+        status id the audit log holds, and puts both right.
         """
         add_card(seed_user)
         owner_id = seed_user["user"].id
@@ -351,9 +376,19 @@ class TestTheDowngrade:
 
         upgrade()
         assert _every_row() != before
+        old_id = ref_id("statuses", "Credit")
+        for later in _THE_LATER_DROPS:
+            run_migration_callable(later.upgrade, db.session)
+        step_down_through_the_old_credit_drop(db.session)
+        new_id = ref_id("statuses", "Credit")
+        assert new_id != old_id, "the case reverts under the id the log holds"
+        assert scalar(_PAYBACK_CATEGORIES) == 0, "the case reverts with the category there"
         db.session.connection().exec_driver_sql(M.HAND_REVERT_SQL)
         db.session.commit()
 
+        for row in before[0]:
+            if row["status_id"] == old_id:
+                row["status_id"] = new_id
         assert _every_row() == before
 
 

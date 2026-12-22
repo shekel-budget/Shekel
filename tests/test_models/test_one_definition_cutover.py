@@ -383,8 +383,12 @@ class TestTheCutoverMintsADefinitionPerBareRow:
             _run(_MIGRATION.downgrade)
             parent = _plant_bare(
                 seed_user, seed_periods[1], name="Cube storage", amount="45.00",
-                status=StatusEnum.CREDIT, companion_visible=True,
+                companion_visible=True,
             )
+            db.session.execute(sa.text(
+                "UPDATE budget.transactions SET status_id = "
+                "(SELECT id FROM ref.statuses WHERE name = 'Credit') WHERE id = :id"
+            ), {"id": parent})
             db.session.commit()
             payback = db.session.execute(sa.text("""
                 INSERT INTO budget.transactions

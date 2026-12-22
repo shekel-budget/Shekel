@@ -542,20 +542,3 @@ def unheld_status_id(db_session):
     # pylint: disable=import-outside-toplevel  -- the module convention.
     from app.models.ref import Status
     return max(status_id for (status_id,) in db_session.query(Status.id)) + 1
-
-
-def stored_statuses():
-    """Return every status a row stores, in the enum's order: each but Credit.
-
-    Credit is what a row on a card is DRAWN as
-    (``grid_view_service.drawn_status``), never what a row stores: step#1034's
-    migration put every row stored in it on the card (ruling#5552).  Read by
-    the tests that store a row, or a transfer, in each status in turn, so a
-    status added to the enum is stored by them the day it is added.
-
-    Returns:
-        A tuple of :class:`~app.enums.StatusEnum` members.
-    """
-    # pylint: disable=import-outside-toplevel  -- the module convention.
-    from app.enums import StatusEnum
-    return tuple(member for member in StatusEnum if member is not StatusEnum.CREDIT)

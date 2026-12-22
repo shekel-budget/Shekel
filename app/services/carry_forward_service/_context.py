@@ -506,7 +506,7 @@ def _is_finalised(target_row):
     """True if *target_row* cannot receive a carry.
 
     A row is finalised when it has no status or an immutable one (Paid,
-    Received, Credit, Cancelled).  Its money is already spoken for, so
+    Received, Cancelled).  Its money is already spoken for, so
     nothing rolled into it would be budget still to spend; both the preview
     and the mutating path look past it by this one rule.
     """

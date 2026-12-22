@@ -253,7 +253,7 @@ class TransactionType(db.Model):
 class Status(db.Model):
     """Transaction status reference.
 
-    Values: Projected, Paid, Received, Credit, Cancelled.
+    Values: Projected, Paid, Received, Cancelled.
 
     Boolean columns capture logical groupings so that application code
     can branch on a single column instead of comparing against sets of
@@ -265,11 +265,10 @@ class Status(db.Model):
                                rather than the row's plan (plan step X-au-c3;
                                it read actual_amount until then).
         is_immutable        -- The recurrence engine must not overwrite
-                               this transaction (Paid, Received, Credit,
+                               this transaction (Paid, Received,
                                Cancelled).
         excludes_from_balance -- This status contributes zero to the
-                               projected checking balance (Credit,
-                               Cancelled).
+                               projected checking balance (Cancelled).
     """
 
     __tablename__ = "statuses"

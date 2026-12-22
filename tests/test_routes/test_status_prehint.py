@@ -99,15 +99,14 @@ class TestTransactionCardPreHint:
     def test_projected_offers_every_status_but_credit(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """From Projected, no option is disabled but the type mismatch and Credit.
+        """From Projected, no option is disabled but the type mismatch.
 
         The other half of the pre-hint, and it is the assertion plan step
-        **balance:X-am** makes possible: Projected reaches every status but
-        Credit, so what is greyed on an EXPENSE card is ``Received`` -- which
-        the state machine allows and ``transaction_service.offerable_status_ids``
-        removes, because an expense settles as Paid -- and ``Credit``, which
-        no row enters since task#3057 (finding#2133: the
-        Credit button puts a row on the card).  Only Received until then.
+        **balance:X-am** makes possible: Projected reaches every status, so
+        what is greyed on an EXPENSE card is ``Received`` -- which the state
+        machine allows and ``transaction_service.offerable_status_ids``
+        removes, because an expense settles as Paid.  Credit was greyed beside
+        it from task#3057 until step#1034 took it off the list (ruling#5810).
 
         Asserting the whole set rather than one option is what catches a status
         added to the enum with nobody deciding whether Projected may reach it.
@@ -125,24 +124,23 @@ class TestTransactionCardPreHint:
                     html, ref_cache.status_id(member),
                 )
             }
-            assert disabled == {"Received", "Credit"}, (
+            assert disabled == {"Received"}, (
                 f"expense card disables {sorted(disabled)}; expected only the "
-                "type-mismatched settled status and Credit"
+                "type-mismatched settled status"
             )
 
 
 class TestTransferCardPreHint:
     """The transfer card's dropdown excludes transaction-only statuses."""
 
-    def test_transfer_disables_credit_and_received(
+    def test_transfer_disables_received(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Credit and Received are disabled on a transfer's dropdown.
+        """Received is disabled on a transfer's dropdown.
 
-        The transfer transition map excludes both statuses entirely
-        (credit/payback is expense-only; Received is an income display
-        convention), so they are never selectable regardless of the
-        current status.
+        The transfer transition map excludes it entirely (an income display
+        convention), so it is never selectable regardless of the current
+        status.
         """
         with app.app_context():
             savings_type = (
@@ -177,9 +175,10 @@ class TestTransferCardPreHint:
             assert resp.status_code == 200
             html = resp.data.decode()
 
-            for member in (StatusEnum.CREDIT, StatusEnum.RECEIVED):
-                tag = _option_tag(html, ref_cache.status_id(member))
-                assert "disabled" in tag
+            received_tag = _option_tag(
+                html, ref_cache.status_id(StatusEnum.RECEIVED),
+            )
+            assert "disabled" in received_tag
 
             done_tag = _option_tag(html, ref_cache.status_id(StatusEnum.DONE))
             assert "disabled" not in done_tag

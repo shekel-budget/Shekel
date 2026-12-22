@@ -302,7 +302,7 @@ def fixed_contribution(parent: PlanParent) -> "Decimal | None":
     consulted at all, so every valuation built on it -- the batch, the one-row
     form, and the cheap accessor -- cannot come to disagree about them:
 
-      * a row that does not contribute -- soft-deleted, Credit or Cancelled --
+      * a row that does not contribute -- soft-deleted or Cancelled --
         is worth ``0``, whatever prices it; and
       * a row whose money has MOVED is worth what it recorded
         (:func:`settled_figure`), because a record of what left the account is a

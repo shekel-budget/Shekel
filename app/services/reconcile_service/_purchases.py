@@ -166,7 +166,7 @@ def _outstanding_scope(
       base alike.  Worth planting because the clone carries no outstanding
       purchase of its own, so the whole before/after would have diffed clean
       over an arm it never ran.
-    * the parent is CONTRIBUTING -- a Credit or Cancelled parent's purchases
+    * the parent is CONTRIBUTING -- a Cancelled parent's purchases
       are not money this account owes, and a soft-deleted one's are not money
       at all (``movement_cash_leg`` and ``_events.settled_cash_facts`` both
       zero the whole family for such a row).  Routed through the shared
@@ -506,7 +506,7 @@ def record_settled_days(
     **Every id is re-scoped through :func:`_outstanding_scope` rather than
     trusted.**  The ids arrive from a form, so an id belonging to another
     user, another account, a credit purchase, a NON-CONTRIBUTING parent
-    (Credit, Cancelled, soft-deleted) or an already-reconciled entry simply
+    (Cancelled, soft-deleted) or an already-reconciled entry simply
     does not match and is silently skipped.  A SETTLED parent's purchase is no
     longer in that list and that is the developer's 2026-08-17 ruling: it
     matches, and recording its day is the point.  Skipping is --

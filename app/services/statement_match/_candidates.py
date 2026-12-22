@@ -379,7 +379,7 @@ def _transaction_candidates(
       Python;
     * it CONTRIBUTES to a balance and is not soft-deleted
       (:func:`~app.utils.balance_predicates.balance_contributing_clause`) -- a
-      Credit or Cancelled row is not money this account moved, and it is the
+      Cancelled row is not money this account moved, and it is the
       shared gate every cash reader here narrows with rather than a filter
       written again;
     * its pay period is one of the OWNER'S -- ownership, reached through the
@@ -773,7 +773,7 @@ def _purchase_candidates(
     matchable at all.
 
     One clause beyond the account and the owner: its PARENT contributes.  A
-    purchase under a soft-deleted, Credit or Cancelled row posts nothing
+    purchase under a soft-deleted or Cancelled row posts nothing
     (ruling **R-FM**), so offering one would propose to record a movement the
     ledger books at zero.  A purchase on a card is on the CARD's account, so
     the account clause alone keeps it off checking's statement and offers it

@@ -11,8 +11,9 @@ paycheck (this package's frozen day), checking holding $1,000.00 and nothing
 else planned on it.  A Visa is added through its door owing $500.00 today, so
 its payoff row is made with it (task#2933): the next payday, Mar 30, pays
 what the card owes at the end of Mar 29, $500.00, and every payday after it
-$0.00.  A year on (26 paychecks), checking holds 1,000 - 500 = $500.00 and the
-card owes $0.00.
+$0.00.  A year on (26 paychecks), checking holds 1,000 - 500 = $500.00.  The
+card's tile states its next payment, Mar 30 at $500.00, where it drew a
+horizon until ruling#5672 (step#1035).
 """
 
 import re
@@ -22,6 +23,7 @@ import pytest
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
+from tests.test_routes.test_savings._helpers import _card_tile
 
 #: One tile's caption on the savings page: its last horizon and the figure.
 _HORIZON = re.compile(
@@ -29,17 +31,17 @@ _HORIZON = re.compile(
 )
 
 
-def _caption(html, account):
-    """The *account* tile's last horizon and figure, read from the savings page.
+def _caption(html, page):
+    """The tile linking *page*, its last horizon and figure, read from the savings page.
 
     Args:
         html: The page.
-        account: The account whose tile to read.
+        page: The address the tile links: checking's ``/accounts/<id>/details``.
 
     Returns:
         ``(label, figure)`` as drawn.
     """
-    start = html.index(f'href="/accounts/{account.id}/details"')
+    start = html.index(f'href="{page}"')
     cap = html.index('<div class="acct-cell__cap">', start)
     found = _HORIZON.search(html, cap, html.index("</div>", cap))
     return found.group(1), found.group(2)
@@ -55,11 +57,11 @@ def _paydays(seed_schedule_at_cadence):
 def test_checking_and_the_card_a_year_on_read_the_payoffs_price(
     app, auth_client, seed_user,
 ):
-    """Checking reads 1 year $500 and the card 1 year $0: the payoff's $500.00 moved between them.
+    """Checking reads 1 year $500 and the card's next payment $500.00: the payoff's price on both.
 
-    Priced at $0.00, the payoff would leave checking at $1,000 and the card
-    owing $500 a year on; at any figure but $500.00 the two tiles disagree
-    with what the card owes.
+    Priced at $0.00, the payoff would leave checking at $1,000 a year on and
+    the card's tile would name a $0.00 payment; at any figure but $500.00 the
+    two tiles disagree with what the card owes.
     """
     with app.app_context():
         card_type = db.session.query(AccountType).filter_by(
@@ -77,5 +79,7 @@ def test_checking_and_the_card_a_year_on_read_the_payoffs_price(
 
         assert response.status_code == 200
         html = response.get_data(as_text=True)
-        assert _caption(html, seed_user["account"]) == ("1 year", "$500")
-        assert _caption(html, card) == ("1 year", "$0")
+        assert _caption(
+            html, f"/accounts/{seed_user['account'].id}/details",
+        ) == ("1 year", "$500")
+        assert _card_tile(html, card.id) == (None, "Next payment Mar 30 \u00b7 $500.00")

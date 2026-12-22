@@ -23,8 +23,8 @@
    divides, the template multiplies back through |to_percent.
 
    The controls sit two across from the small breakpoint up, one per line on a
-   phone: the Card terms card is half the page on a wide screen
-   (ruling#4641), too narrow for four.
+   phone: the Card terms card is a column of the card's page on a wide screen
+   (card/dashboard.html), too narrow for four.
 
    Context: account, form_terms (the CreditCardParams version the controls
    start from, or None for a dormant card), editing (true when the owner
@@ -37,12 +37,12 @@
     Editing the terms from {{ form_terms.effective_date.strftime('%b %-d, %Y') }}.
     Saving with this date corrects them; a different date adds a new set of
     terms starting from these.
-    <a href="{{ url_for('accounts.cash_detail', account_id=account.id) }}#card-terms-form">Start from today's terms instead</a>
+    <a href="{{ url_for('card.dashboard', account_id=account.id) }}#card-terms-form">Start from today's terms instead</a>
   </p>
   {% elif form_terms is not none %}
   <p class="text-muted small mb-2">
     Filled in with the terms in effect today. To correct an earlier set of
-    terms, use its Edit button below.
+    terms, use its Edit button in the Terms history.
   </p>
   {% endif %}
   <div class="row g-3">

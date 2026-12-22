@@ -1,4 +1,4 @@
-{% from "_money_macros.html" import money %}
+{% from "_money_macros.html" import money, worded %}
 {# Balance history: every balance you have told this account it held.
 
    The durable record of a balance assertion (ruling R-EV, plan step X-f2-b)
@@ -43,12 +43,20 @@
 
    Expected context, all under ``history``
    (``accounts.history.balance_history_context``):
-     recent        -- list[CashAnchorRow], newest ``observed_on`` first: the
-                      most recently RECORDED rows, shown by default.
+     recent        -- the most recently RECORDED rows, newest ``observed_on``
+                      first, shown by default: each the producer's
+                      CashAnchorRow in the page's words
+                      (``accounts.history._StatedRow``, ruling#5542), so a
+                      card's balances read "$640.00 owed" and its correction
+                      keeps its sign in owed terms.
      earlier       -- the rest, behind the disclosure; empty when everything
                       fits.
      opening       -- CashOpeningRow, always present: what the books opened
                       with, and whether anybody declared it.
+     opening_equity -- its figure, in the page's words.
+     owes          -- whether the figures are what the account owes (a card's
+                      page alone, ``liability_sign.page_speaks_owed``), so the
+                      footer says which way a correction runs there.
      total         -- how many assertions the account carries in all.  The
                       opening is NOT counted: the header says "recorded", and
                       nobody recorded the books opening.
@@ -74,11 +82,11 @@
     </div>
     {% endif %}
   </td>
-  <td class="text-end font-mono">{{ money(row.recorded) }}</td>
+  <td class="text-end font-mono">{{ worded(row.recorded) }}</td>
   {% if reconcilable %}
   <td class="text-end font-mono">
     {%- if row.ledger is none %}<span class="text-muted">--</span>
-    {%- else %}{{ money(row.ledger) }}{% endif -%}
+    {%- else %}{{ worded(row.ledger) }}{% endif -%}
   </td>
   {# NO COLOR ON THE CORRECTION, and that is the same ruling X-f2-a's preview
      made one surface over.  Neither direction is a money state: a positive
@@ -169,7 +177,7 @@
               <a href="{{ url_for('accounts.edit_account', account_id=history.account_id) }}#books-opening">Restate</a>
             </div>
           </td>
-          <td class="text-end font-mono">{{ money(history.opening.equity) }}</td>
+          <td class="text-end font-mono">{{ worded(history.opening_equity) }}</td>
           {% if history.reconcilable %}
           <td class="text-end font-mono"><span class="text-muted">--</span></td>
           <td class="text-end font-mono"><span class="text-muted">--</span></td>
@@ -192,7 +200,12 @@
   {% endif %}
 
   <div class="card-footer text-muted small">
-    {% if history.reconcilable %}
+    {% if history.reconcilable and history.owes %}
+    Correction is what you recorded as owed minus what the ledger owed just
+    before it, so positive means you owed more than the ledger did. On a day you
+    recorded more than once, "just before" is your previous entry, not the
+    records: the entries on one day add up to that day's whole correction.
+    {% elif history.reconcilable %}
     Correction is the balance you recorded minus what the ledger held just
     before it, so negative means your bank held less than the ledger did. On a
     day you recorded more than once, "just before" is your previous entry, not

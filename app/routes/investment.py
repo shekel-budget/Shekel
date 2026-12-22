@@ -130,7 +130,7 @@ def render_balance_hero(account_id: int) -> str | None:
 
     The investment / retirement page's DRAW (rulings R-CC74 / R-CC77, finding
     CC-365): the ONE function behind :func:`balance_hero` -- the Cancel /
-    Escape target ``accounts.anchor._anchor_revert_url`` maps
+    Escape target ``accounts._anchor_surfaces.revert_url`` maps
     ``revert=investment`` to -- and behind the anchor save opened from the
     detail page's hero, which answered with the grid's cell until then.
     Renders ``investment/_balance_hero.html`` with the model-from-anchor
@@ -169,7 +169,7 @@ def balance_hero(account_id):
     """HTMX partial: the investment balance hero cell (Loop B P1 C4).
 
     The Cancel / Escape revert target for the detail page's click-to-edit
-    anchor editor: ``accounts._anchor_revert_url`` maps ``revert=investment``
+    anchor editor: ``accounts._anchor_surfaces.revert_url`` maps ``revert=investment``
     here, mirroring how the cockpit's ``revert=accounts`` maps to
     ``savings.cockpit_balance``.  The cell is :func:`render_balance_hero`'s --
     the draw a save opened from the hero answers with too.

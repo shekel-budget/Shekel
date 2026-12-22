@@ -299,7 +299,7 @@ def render_balance_section() -> str:
     """Draw the dashboard's hero balance -- the dashboard's anchor draw.
 
     The ONE function behind :func:`balance_section` -- the Cancel / Escape
-    target ``accounts.anchor._anchor_revert_url`` maps ``revert=dashboard`` to
+    target ``accounts._anchor_surfaces.revert_url`` maps ``revert=dashboard`` to
     -- and behind the anchor save opened from the hero (rulings R-CC74 /
     R-CC77), which answered with the grid's cell until finding CC-365.  It
     renders ``_pulse_balance.html`` -- the ``#balance-display`` fragment the
@@ -336,7 +336,7 @@ def balance_section():
 
     The anchor editor opened from the dashboard balance control carries
     ``?revert=dashboard``; Cancel / Escape revert through
-    ``accounts._anchor_revert_url``, which maps ``dashboard`` to THIS
+    ``accounts._anchor_surfaces.revert_url``, which maps ``dashboard`` to THIS
     endpoint, and it answers with :func:`render_balance_section` -- the draw a
     save opened from the hero answers with too.  Non-HTMX requests redirect to
     the dashboard page.

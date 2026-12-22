@@ -163,7 +163,11 @@ class TestTheOutstandingDifferenceCard:
     def test_nothing_is_unexplained_and_the_purchase_is_named(
         self, auth_client, seed_user, seed_periods,
     ):
-        """$250.00 typed Jan 20: books -$250.00, $0.00 apart, -$55.00 left out."""
+        """$250.00 typed Jan 20: books $250.00 owed, $0.00 apart, $55.00 left out.
+
+        Each figure as the card's page states it, what is owed (ruling#5542); before
+        step#1035 the books read -$250.00 and the purchases -$55.00.
+        """
         card, _ = _spent_on_the_card(seed_user, seed_periods)
         _true_up(card, "250.00", _JAN_20)
 
@@ -171,7 +175,7 @@ class TestTheOutstandingDifferenceCard:
 
         assert "Outstanding difference $0.00" in words
         assert (
-            "Leaves out -$55.00 of purchases not ticked as posted by that day. They count "
+            "Leaves out $55.00 of purchases not ticked as posted by that day. They count "
             "on top of the balance you recorded."
         ) in words
         assert "Everything you have recorded adds up to the balance you declared." in words
@@ -301,7 +305,7 @@ class TestARowCreditPutOnTheCard:
         assert "1 purchase ($55.00) counting on top of that balance until ticked." in words
         assert page.count("Pharmacy") == 1
         assert "Bills 01/18 Pharmacy" in words
-        assert "Leaves out -$55.00 of purchases" in _words(
+        assert "Leaves out $55.00 of purchases" in _words(
             auth_client.get(f"/accounts/{card.id}/outstanding-difference"),
         )
 

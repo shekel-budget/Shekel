@@ -23,8 +23,10 @@ What is pinned:
   :func:`app.services.liability_sign.owed`);
 * the minimum is ``max(floor, round_money(pct x balance))`` clamped to the
   balance and floored at zero, rounded HALF_UP at that one boundary;
-* grace is kept when the prior statement was paid in full by its due date,
-  and lost one cent short;
+* grace is NOT pinned here: R-CC2's test left this module at task#5766, when
+  ruling#5785 made it the card payment rule's figure at the due date's end
+  (:attr:`app.services.balance_at.StatementToFallDue.grace_kept`, graded in
+  ``tests/test_services/test_card_page_figures.py``);
 * with one version every figure is the one close day's, due day's and
   minimum rule's (the cases above, each on a one-version series); with two or
   more, a day is a close when it is the clamped close day of the version in
@@ -54,7 +56,6 @@ from app.services.card_statement import (
     CycleWindow,
     cycle_containing,
     due_date_for,
-    grace_kept,
     minimum_payment,
     statement_sequence,
     terms_in_effect,
@@ -410,36 +411,6 @@ class TestTheMinimumPayment:
             assert result.as_tuple().exponent == -2, (balance, result)
 
 
-class TestGraceKept:
-    """The prior statement paid in full by its due date keeps grace (R-CC2)."""
-
-    PRIOR = Decimal("1234.56")
-
-    def test_paid_in_full_keeps_grace(self):
-        """1,234.56 credited against 1,234.56 owed."""
-        assert grace_kept(self.PRIOR, Decimal("1234.56")) is True
-
-    def test_one_cent_short_loses_grace(self):
-        """1,234.55 credited against 1,234.56 owed: the control fires."""
-        assert grace_kept(self.PRIOR, Decimal("1234.55")) is False
-
-    def test_overpaid_keeps_grace(self):
-        """1,300.00 credited against 1,234.56 owed."""
-        assert grace_kept(self.PRIOR, Decimal("1300.00")) is True
-
-    def test_nothing_paid_loses_grace(self):
-        """0.00 credited against a balance."""
-        assert grace_kept(self.PRIOR, Decimal("0.00")) is False
-
-    def test_nothing_owed_keeps_grace_with_nothing_paid(self):
-        """A zero statement has nothing to pay by its due date."""
-        assert grace_kept(Decimal("0.00"), Decimal("0.00")) is True
-
-    def test_a_credit_statement_keeps_grace(self):
-        """A statement the issuer owes on (-50.00) has nothing to pay."""
-        assert grace_kept(Decimal("-50.00"), Decimal("0.00")) is True
-
-
 #: ruling#2333's example: close 20, due 15, 2% with a $25.00 floor through
 #: February; from Mar 1 the close moves to the 5th, the due day to the 30th,
 #: and the minimum to 3% with a $35.00 floor (the floor and percent changed
@@ -545,7 +516,10 @@ class TestTheCloseFollowsTheVersionInForce:
 
 
 def _is_close(series, day):
-    """The DEFINITION, by brute force: *day* is the clamped close day of the version in force on it."""
+    """The DEFINITION, by brute force: is *day* a close?
+
+    It is when it is the clamped close day of the version in force on it.
+    """
     close_day = terms_in_effect(series, day).statement_close_day
     return clamped_day(month_ordinal(day), close_day) == day
 

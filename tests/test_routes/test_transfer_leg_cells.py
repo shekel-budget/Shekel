@@ -226,21 +226,45 @@ class TestTheGridDrawsALegOffItsParent:
         assert 'class="paybtn"' in cell
 
 
+def _summary(html):
+    """The grid's figure rows: Total Income, Total Expenses, Net Cash Flow, then the footer.
+
+    Each totals row from its label to its own ``</tr>``, so the item rows
+    between them -- which DO change when a payment is drawn -- are left out.
+    """
+    rows = []
+    for label in ("Total Income", "Total Expenses", "Net Cash Flow"):
+        start = html.index(f">{label}</th>")
+        rows.append(html[start:html.index("</tr>", start)])
+    footer_start = html.index('<tfoot id="grid-summary"')
+    rows.append(html[footer_start:html.index("</tfoot>", footer_start)])
+    return rows
+
+
 class TestAPaymentToTheOtherCardSeenFromACard:
     """Two cards, a checking -> card B payment, the grid seen from card A.
 
     The cash-flow set is checking plus BOTH cards whichever member's balance
     line renders (``account_resolver``), so from card A the payment has both
-    endpoints in the set and the balance line on neither -- the arm the
-    leaf's first cut turned from "drawn nowhere" (the row rule's answer) into
-    a 500 (the leg loader asked ``leg_of`` for a leg on A).  Pins the page
-    rendering and the payment drawn nowhere on it, which is today's rule and
-    an open question for the developer (R-CC23 never named this arm).
+    endpoints in the set and the balance line on neither.  Ruling R-CC38
+    (amending R-CC23; task#5546) draws it there once, from its FROM side:
+    checking's expense leg, with checking's chip.  It was drawn nowhere until
+    then (this case pinned that, as the row rule's answer), and before that
+    the leaf's first cut asked ``leg_of`` for a leg on A, a 500.
     """
 
-    def test_the_grid_renders_and_the_payment_is_drawn_nowhere(
+    def test_the_payment_is_the_checking_leg_on_card_as_grid_and_moves_none_of_its_totals(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
+        """Card A's grid draws checking's leg of the payment, chipped Checking, and its totals do not move.
+
+        The leg is the FROM side's (checking's), never A's (the transfer has
+        no side on A) nor B's income leg.  A's totals are what moves on A
+        (ruling#2926), and the payment moves nothing on A, so its Total
+        Income, Total Expenses, Net Cash Flow and balance rows render
+        byte-identically with the payment and without it: it is drawn and
+        not added in, as card B's own bills on A's grid are.
+        """
         with app.app_context():
             checking = seed_user["account"]
             card_a = create_account_of_type(
@@ -250,22 +274,39 @@ class TestAPaymentToTheOtherCardSeenFromACard:
                 seed_user, db.session, "Credit Card", "Card B",
             )
             db.session.commit()
+            a_id, b_id, checking_id, checking_name = (
+                card_a.id, card_b.id, checking.id, checking.name,
+            )
+            before = auth_client.get(f"/grid?account_id={a_id}")
+            checking_before = auth_client.get("/grid")
             payment = _create_transfer(
                 seed_user, seed_periods_today[4], card_b, amount=Decimal("165.00"),
             )
-            xfer_id, a_id, b_id, checking_id = (
-                payment.id, card_a.id, card_b.id, checking.id,
-            )
+            xfer_id = payment.id
             resp = auth_client.get(f"/grid?account_id={a_id}")
             from_checking = auth_client.get("/grid")
 
+        assert before.status_code == 200, before.get_data(as_text=True)[:300]
         assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
         html = resp.get_data(as_text=True)
-        for account_id in (checking_id, a_id, b_id):
+        leg_id = leg_dom_id(xfer_id, checking_id)
+        assert html.count(f'id="{leg_id}"') == 1
+        for account_id in (a_id, b_id):
             assert f'id="{leg_dom_id(xfer_id, account_id)}"' not in html
-        # From checking's own line the same payment shows once, from checking.
+        cell = _cell(html, leg_id)
+        assert "Transfer to Card B: $165.00 -- Projected" in cell
+        assert f'title="On {checking_name}"' in cell
+        assert f'data-leg-account-id="{checking_id}"' in cell
+        assert _summary(html) == _summary(before.get_data(as_text=True))
+        # From checking's own line the same payment shows once, from checking,
+        # and moves checking's totals: the control that ``_summary`` reads
+        # the figures a counted payment would move.
         assert from_checking.status_code == 200
-        assert f'id="{leg_dom_id(xfer_id, checking_id)}"' in from_checking.get_data(as_text=True)
+        checking_html = from_checking.get_data(as_text=True)
+        assert f'id="{leg_id}"' in checking_html
+        assert _summary(checking_html) != _summary(
+            checking_before.get_data(as_text=True),
+        )
 
 
 class TestTheTransferDoorsServeTheLeg:

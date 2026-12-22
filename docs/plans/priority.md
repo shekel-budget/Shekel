@@ -31,10 +31,7 @@ one spelling of which cards take one.
   an outcome milestone, not only the next in each (ruling#2843): The flip, Credit card arc in
   production, Paycheck earnings lines, SimpleFIN daily feed, Week and nth-weekday cadences, and Loan
   event stream, but never Fences made unnecessary, whose steps rank on their own merits
-  (ruling#2802); or a question blocking High work. Two named steps are the exception, not a rule:
-  step#1246 and step#1247, the two card-interest steps, are Low though both hold an outcome
-  milestone, on the option the developer picked ("all 23, which is the 25 minus the two
-  card-interest steps", ruling#2843; step#2797's comment of 2026-11-04).
+  (ruling#2802); or a question blocking High work.
 - **Medium:** a real improvement to production or to how work gets done, not pressing. Most of the
   Fences made unnecessary steps land here.
 - **Low:** polish, speculative or cosmetic work, tool and process work with no effect on production,
@@ -58,4 +55,7 @@ reachable holes, so wrong money is not Urgent by those words alone, and ruling#2
 wrong amount the grid displays Urgent. ruling#3303 dropped "it blocks most other work": a card is
 not Urgent because it blocks other cards, Urgent meaning it must be done now, and how many cards a
 card holds up is shown apart from its Priority (step#3302). The draft's High named "the next
-prerequisite" of an outcome milestone; ruling#2843 made it every step.
+prerequisite" of an outcome milestone; ruling#2843 made it every step but the two card-interest
+steps, step#1246 and step#1247, which it left Low ("all 23, which is the 25 minus the two
+card-interest steps"; step#2797's comment of 2026-11-04). ruling#5819 ended that exception on
+2026-12-22: both are High with the rest of the credit card goal, ordered like it.

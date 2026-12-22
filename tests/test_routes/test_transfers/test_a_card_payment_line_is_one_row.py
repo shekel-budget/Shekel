@@ -276,7 +276,7 @@ class TestALineTheBankFilesAsACardPayment:
     def test_it_is_proposed_the_payoff_row_and_booked_by_its_ok(
         self, auth_client, seed_user, template,
     ):
-        """A -$500.00 line filed as a card payment: off Transfers, proposed Jan 16's row, booked."""
+        """A -$500.00 card-payment line: off Transfers, proposed Jan 16's row, booked."""
         payoff = _row(template, _JAN_16)
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-500.00", posted_on=_JAN_16,

@@ -207,17 +207,20 @@ class _Stack:
         assert pin is not None, "the stack's .env lost its pin line entirely"
         return pin
 
-    def settings(self, overrides: dict[str, str] | None = None) -> dict[str, str]:
+    def settings(self, overrides: dict[str, str | None] | None = None) -> dict[str, str]:
         """The settings a run of this stack writes: every value naming something on the machine
         the stack's, every program its stub, then *overrides*.
 
         Args:
-            overrides: Settings replacing or joining the stack's.
+            overrides: Settings replacing or joining the stack's; one whose value is None is
+                left out, so the script's own default applies.  Leave out only a setting whose
+                default names something in the stack's folder: a program's default is the
+                machine's own, and the run would start the real one.
 
         Returns:
             The settings, by key.
         """
-        return {
+        merged = {
             "SHEKEL_DIR": str(self.shekel_dir),
             "SHEKEL_BACKUP_DIR": str(self.backup_dir),
             "SHEKEL_CONTAINER_NAME": "probe-app",
@@ -233,6 +236,7 @@ class _Stack:
             "SHEKEL_CHECKED_VERSIONS": str(self.record_file),
             **(overrides or {}),
         }
+        return {key: value for key, value in merged.items() if value is not None}
 
     @property
     def record(self) -> list[str]:
@@ -327,7 +331,7 @@ class _Stack:
             config_rc: str = "0",
             script: pathlib.Path | None = None,
             args: list[str] | None = None,
-            settings: dict[str, str] | None = None,
+            settings: dict[str, str | None] | None = None,
             settings_file: bool = True,
             environment: dict[str, str] | None = None,
             ) -> subprocess.CompletedProcess:
@@ -424,9 +428,9 @@ class _Stack:
             args: The script's arguments, given whole; when absent they are
                 ``--dry-run`` per *dry_run*, then *target* unless
                 *pull_latest*, or those of a *rollback*.
-            settings: Settings joining or replacing the stack's
-                (:meth:`settings`) in the file written beside the script,
-                unless *settings_file* is False.
+            settings: Settings joining or replacing the stack's, or left out
+                where None (:meth:`settings`), in the file written beside the
+                script, unless *settings_file* is False.
             settings_file: Whether to write that file; False runs the tree as
                 it stands.
             environment: Variables the run is started with beyond this

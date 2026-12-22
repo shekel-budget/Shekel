@@ -118,6 +118,28 @@ class TestAPathOthersCanWriteStopsTheRun:
         _refused(stack, result, tokens, "is writable by another account")
 
 
+class TestTheAlertsTokenIsTheStacksOwn:
+    """The alerts go with production's own token, in the stack's secrets folder (ruling#5544),
+    root's as everything there is, so no other account can empty it and silence an alert."""
+
+    def test_a_run_naming_no_token_sends_the_one_in_the_stack_s_secrets(self, stack):
+        """A deploy whose settings name no token sends its alert with the one in
+        ``secrets/ntfy_token`` in the stack's folder, which the stub ``curl`` records."""
+        token = stack.shekel_dir / "secrets" / "ntfy_token"
+        token.parent.mkdir()
+        token.write_text("the-stack-s-token\n", encoding="utf-8")
+        log = stack.root / "curl.log"
+        curl = stack.bin_dir / "curl"
+        curl.write_text("#!/usr/bin/env bash\n" f"printf '%s\\n' \"$@\" >>'{log}'\n",
+                        encoding="utf-8")
+        curl.chmod(0o755)
+        result = stack.run(settings={"SHEKEL_NTFY_TOKEN_FILE": None}, health="healthy",
+                           **_NO_MIGRATIONS)
+        assert result.returncode == 0, _said(result, stack.invocations)
+        assert "Authorization: Bearer the-stack-s-token" in (
+            log.read_text(encoding="utf-8").splitlines()), _said(result, stack.invocations)
+
+
 class TestLinksAreFollowedAndJudged:
     """A link is followed as the kernel follows it, and the folders on both sides count."""
 

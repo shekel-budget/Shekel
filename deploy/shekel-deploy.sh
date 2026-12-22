@@ -510,10 +510,12 @@ CHECKED_VERSIONS="${SHEKEL_CHECKED_VERSIONS:-/var/lib/shekel/checked-versions}"
 # ntfy.  Overridable for the same reason as the block above -- a rehearsal
 # that paged the operator with a fake "deploy FAILED" would be worse than no
 # rehearsal.  Point SHEKEL_NTFY_TOKEN_FILE at a path that holds nothing to
-# silence it.
+# silence it.  The token is production's own, which no other sender reads, in
+# the stack's secrets folder (ruling#5544): root's, as everything there is, so
+# no other account can empty it and silence a failure's alert.
 NTFY_URL="${SHEKEL_NTFY_URL:-https://ntfy.saltyreformed.com}"
 NTFY_TOPIC="${SHEKEL_NTFY_TOPIC:-alerts}"
-NTFY_TOKEN_FILE="${SHEKEL_NTFY_TOKEN_FILE:-/opt/docker/monitoring/secrets/wud_ntfy_token}"
+NTFY_TOKEN_FILE="${SHEKEL_NTFY_TOKEN_FILE:-${SHEKEL_DIR}/secrets/ntfy_token}"
 
 # Health poll
 HEALTH_TIMEOUT_S="${SHEKEL_HEALTH_TIMEOUT_S:-240}"

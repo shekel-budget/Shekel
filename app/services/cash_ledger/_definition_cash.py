@@ -27,14 +27,20 @@ a loan's last installment what closes the loan on its record, so the row and
 its estimate both bill the `$1,008.35` and the payoff reads `2026-04-15`
 either way.
 
-Two arms, decided the way :func:`._amount_rule.transfer_amount_rule` decides
-them for a written row:
+One arm per rule a transfer definition can take, chosen by the one reading
+of the definition the written row's classifier asks too
+(:func:`._amount_rule.transfer_definition_rule`, ruling#4548):
 
 * **rule 4** (:func:`_loan_payment_cash_from`) -- a loan payment, one arm per
   MODE: derive from the loan (:class:`._loan_pricing.LoanPricing`), or the
   definition's stated series plus the standing extra;
-* **rule 3** (:func:`_stated_amount`) -- any other definition's stated
-  series as of the row's own due date.
+* **rule 3** (:func:`_series_cash`) -- any other definition's stated
+  series as of the row's own due date;
+* **the card's rule** (:func:`_card_payment_refusal`) -- REFUSED here, by
+  name.  A card works its payment out inside its own balance, each payment
+  priced off what the card owes after the ones before it
+  (ruling#4547), so a leaf pricing one occurrence at a time cannot state it:
+  the card's balance is asked instead.
 
 Rule 1 -- a figure the owner typed onto the row -- has no analogue for a row
 that does not exist, which is exactly why a written row's own figure always
@@ -60,7 +66,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 from app.exceptions import AmountUnresolvable
 from app.services import template_amount_service
@@ -68,7 +74,11 @@ from app.services.recurring_transfer_query import loan_payment_config
 from app.utils.money import round_money
 
 from ._amount_basis import AmountBasis
-from ._amount_rule import is_loan_payment_definition, is_paycheck_definition
+from ._amount_rule import (
+    AmountRule,
+    is_paycheck_definition,
+    transfer_definition_rule,
+)
 from ._input_graph import DEFINITION
 from ._inputs import _load_inputs
 
@@ -129,7 +139,8 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
 
     * **the definition does not own its amount**
       (``template_amount_service.owns_its_amount`` is False -- a salary-linked
-      template, a derive-mode loan payment).  Its price is COMPUTED by something
+      template, a derive-mode loan payment, a card's worked-out payment).  Its
+      price is COMPUTED by something
       else, so any versions it holds are dormant rather than authoritative.
       **The test for this is not "is the series empty", and a control found the
       difference**: a template switched from manual to derive-mode KEEPS the
@@ -152,10 +163,10 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
     schema's: ``ck_transactions_template_row_needs_due_date`` and
     ``ck_transfers_template_row_needs_due_date`` refuse the row at flush,
     every writer of a linked row dates it (``compute_due_date``'s answer,
-    which always exists, or the chosen paycheck's start where the definition
+    which always exists, or ``one_off.due_date_for``'s where the definition
     names no cadence -- the one-time transfer, the cleared-rule carry-forward
-    arm -- which is that function's own answer for a rule dated on its
-    funding payday),
+    arm -- whose paycheck's start is that function's own answer for a rule
+    dated on its funding payday),
     and an occurrence no row answers yet is dated by the same function -- so
     ``on_date`` is a ``date`` here by construction, and a refusal over a
     state that cannot be stored is a fence.
@@ -196,7 +207,8 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
         raise AmountUnresolvable(
             f"{subject} is priced by template "
             f"{template.id}, whose own amount is DERIVED rather than stated -- "
-            "a salary-linked template, or a loan payment in derive mode. Its "
+            "a salary-linked template, a loan payment in derive mode, or a "
+            "card's worked-out payment. Its "
             "price series is dormant and may still hold versions stated while "
             "it owned its amount, so reading it here would answer a price "
             "nobody is stating any more. The rule that prices this row is the "
@@ -342,8 +354,10 @@ def stated_prices(
     a day rather than what its row costs: the conflict chooser's new price
     (what an edit stated, from the day it stated it), carry-forward's price
     for the row a rollover generates, and the Recurring and savings pages'
-    price of a definition no paycheck or loan prices
-    (``obligations_aggregator.todays_price``).  A different question from
+    price of a definition no paycheck, loan or card prices
+    (``obligations_aggregator.todays_price``, by the one reading of which
+    rule prices a definition, :func:`._amount_rule.transfer_definition_rule`,
+    ruling#4548).  A different question from
     :func:`definition_cash_by_row` on exactly one kind: a MANUAL loan
     payment's row costs its series plus the standing extra, and this answers
     the series.  Rule 3 needs no :class:`AmountBasis`, so this takes none.
@@ -390,13 +404,16 @@ def _occurrence_cash(
     ``recurrence:R16-f``: a loan's last installment bills what closes the
     loan on its record (ruling#3980).
 
-    Which rule prices a generated transfer is decided the way
-    :func:`._amount_rule.transfer_amount_rule` decides it for a written one:
-    a definition with a loan-payment settings row is rule 4
-    (:func:`_loan_payment_cash_from`, either mode), and any other definition
-    is rule 3 (:func:`_stated_amount`).  Rule 1 -- a figure the owner typed
-    onto the row -- cannot apply to a row that does not exist, which is why a
-    written row's OWN figure always wins over this estimate once it is there.
+    **Which rule prices a generated transfer is the one reading the written
+    row's classifier asks too** (:func:`._amount_rule.transfer_definition_rule`,
+    ruling#4548), dispatched through :data:`_DEFINITION_RULE_ANSWERS`: a
+    definition with a loan-payment settings row is rule 4
+    (:func:`_loan_payment_cash_from`, either mode), a card's worked-out
+    payment is refused by name (:func:`_card_payment_refusal`: the card's
+    balance prices it, ruling#4547), and any other definition is rule 3
+    (:func:`_series_cash`).  Rule 1 -- a figure the owner typed onto the row
+    -- cannot apply to a row that does not exist, which is why a written row's
+    OWN figure always wins over this estimate once it is there.
 
     **An EMPTY series REFUSES here as it does on the row**, where the copy
     this replaces answered the contract instead.  A definition owning its
@@ -427,13 +444,114 @@ def _occurrence_cash(
 
     Raises:
         AmountUnresolvable: See :func:`_loan_payment_cash_from` and
-            :func:`_stated_amount`.
+            :func:`_stated_amount`; and for a card's worked-out payment,
+            always (:func:`_card_payment_refusal`).
         BaselineMissingError: From *basis_source*, for a loan payment priced
             for an owner with no baseline scenario.
     """
-    if is_loan_payment_definition(row.template):
-        return _loan_payment_cash_from(row, basis_source(), subject=subject)
+    return _DEFINITION_RULE_ANSWERS[transfer_definition_rule(row.template)](
+        row, basis_source, subject=subject,
+    )
+
+
+def _series_cash(
+    row: DefinitionRow, _basis_source: Callable[[], AmountBasis], *, subject: str,
+) -> Decimal:
+    """Rule 3 over a row's values: its definition's stated series on its due date.
+
+    :func:`_stated_amount` in the signature :data:`_DEFINITION_RULE_ANSWERS`
+    calls every arm with.  Rule 3 reads no live producer, so the basis source
+    it is handed is never asked.
+
+    Args:
+        row: The occurrence's pricing values; its template and due date are
+            read.
+        subject: What is being priced, for the refusal messages.
+
+    Returns:
+        The stated amount on the row's due date.
+
+    Raises:
+        AmountUnresolvable: See :func:`_stated_amount`.
+    """
     return _stated_amount(row.template, row.due_date, subject)
+
+
+def _loan_payment_cash(
+    row: DefinitionRow, basis_source: Callable[[], AmountBasis], *, subject: str,
+) -> Decimal:
+    """Rule 4 in the signature :data:`_DEFINITION_RULE_ANSWERS` calls every arm with.
+
+    :func:`_loan_payment_cash_from`, handed the basis its source answers: the
+    one arm that asks for it (:func:`definition_cash_by_row` says why).
+
+    Args:
+        row: The occurrence's pricing values.
+        basis_source: Answers the read pass's basis.
+        subject: What is being priced, for the refusal messages.
+
+    Returns:
+        What the loan payment's row would cost.
+
+    Raises:
+        AmountUnresolvable: See :func:`_loan_payment_cash_from`.
+        BaselineMissingError: From *basis_source*, for an owner with no
+            baseline scenario.
+    """
+    return _loan_payment_cash_from(row, basis_source(), subject=subject)
+
+
+def _card_payment_refusal(
+    row: DefinitionRow, _basis_source: Callable[[], AmountBasis], *, subject: str,
+) -> NoReturn:
+    """The card's rule, which this leaf cannot state, refused by name.
+
+    A card's worked-out payment is ``max(0, min(A - X, B - Y))`` off the card's
+    own balance (rulings **R-CC22** and ruling#2887), and each priced payment joins what the next
+    one reads, so the payments are one walk in date order on the card's
+    balance (ruling#4547), never a function of one occurrence's four
+    values.  The card's balance prices them (``balance_at._card_payment``),
+    and a reader of a card's payment asks it there.  Until ruling#4548
+    this leaf had no card arm at all, and a card's payment fell through to
+    rule 3, whose refusal said only that the definition's amount is derived;
+    this one names where the figure lives.
+
+    Args:
+        row: The occurrence's pricing values; its template and the card it
+            pays are named in the message.  The basis source it is handed is
+            never asked: no basis prices this here.
+        subject: What was being priced, for the message.
+
+    Raises:
+        AmountUnresolvable: Always.
+    """
+    raise AmountUnresolvable(
+        f"{subject} is a card's worked-out payment (template "
+        f"{row.template.id}, into card account {row.to_account_id}), and "
+        "this pricer cannot state the card's rule. The card works that "
+        "payment out inside its own balance, each payment priced off what "
+        "the card owes after the ones before it (ruling#4547), so it "
+        "is never a function of one occurrence. Read it from the card's "
+        "balance (balance_at._card_payment), which prices the card's "
+        "worked-out payments in date order."
+    )
+
+
+# The estimate's dispatch: one arm per rule a transfer DEFINITION can take,
+# keyed by the rule :func:`._amount_rule.transfer_definition_rule` answers
+# (ruling#4548).  A mapping for the reason ``_amount_source``'s
+# ``_TRANSFER_RULE_ANSWERS`` is one: a rule added without an arm here raises at
+# the lookup instead of taking whichever branch an ``if`` chain ended on, which
+# is how this leaf came to send a card's payment to rule 3.  Rule 1 is absent
+# because a definition has no figure of its own, and rule 2 because a salary
+# profile names a TRANSACTION template.
+# ``tests/test_services/test_amount_source/test_which_rule_prices_a_row.py``
+# grades the key set against the rules a transfer definition can take.
+_DEFINITION_RULE_ANSWERS = {
+    AmountRule.TEMPLATE: _series_cash,
+    AmountRule.LOAN_PAYMENT: _loan_payment_cash,
+    AmountRule.CARD_PAYMENT: _card_payment_refusal,
+}
 
 
 @dataclass(frozen=True)
@@ -589,7 +707,7 @@ def _transaction_occurrence_cash(
         return _stated_amount(row.template, row.due_date, subject)
     # Pylint: ``import-outside-toplevel`` -- the paycheck / tax stack stays off
     # this module's load path (finding N-267), as at
-    # ``_amount_source._salary_answer``.
+    # ``_rule_answers._salary_answer``.
     # pylint: disable=import-outside-toplevel
     from app.services.salary_row_pricing import salary_net_on
     net = salary_net_on(

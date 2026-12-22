@@ -106,7 +106,9 @@ def _set_status(txn, status_enum):
     are display only.  The suites this moved from queried
     ``Status.filter_by(name=...)`` directly, and this assigned ``status_id``
     past the seam; :func:`~app.services.status_seam.apply_status_change`
-    reaches both statuses the cases below need.
+    reaches the status the cases below need (Cancelled; the legacy Credit
+    case writes its status as a column, since no door enters Credit after
+    task#3057).
     """
     status_seam.apply_status_change(txn, ref_cache.status_id(status_enum))
 
@@ -204,14 +206,16 @@ class TestOnlyProjectedRowsContribute:
 
         An entry-capable row should never reach Credit (OQ-10); this pins the
         legacy edge rather than endorsing it.  Figure: 0.00 (reduction: (0.00, 0.00)).
-        (Was: the balance stayed at 5000.00.)
+        (Was: the balance stayed at 5000.00.)  The status is written as a
+        column: no door enters Credit since task#3057, and
+        production holds no Credit row that tracks purchases (2026-11-09).
         """
         with app.app_context():
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[1], "Groceries", Decimal("500.00"),
             )
             _add_outstanding_purchases(db.session, seed_user, txn, [("300.00", True)])
-            _set_status(txn, StatusEnum.CREDIT)
+            txn.status_id = ref_cache.status_id(StatusEnum.CREDIT)
             db.session.commit()
 
             assert planned_deltas([txn], _unreconciled(txn)) == {txn: _ZERO}
@@ -303,7 +307,7 @@ class TestEachItemIsPricedByItsOwnRule:
     """Each item is priced by its own rule, once, and the figures sum.
 
     The property the fold depends on structurally: the door answers ONE
-    figure per item, so ``_cash_fold._planned_day_nets`` adds them up per
+    figure per item, so ``_cash_plan._planned_day_nets`` adds them up per
     DAY and ``_budget_legs`` adds the SAME figures up per pay period and the
     two reconcile to the cent by construction (ruling#4568; until
     task#4541 ``sum_projected`` priced each group apart, and its being

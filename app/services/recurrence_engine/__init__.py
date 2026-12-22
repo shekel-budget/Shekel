@@ -97,7 +97,6 @@ from app.services.recurrence_engine._pass import (
     PassReporting,
     RegenerationPreview,
     create_for_unclaimed_occurrences,
-    derived_by_occurrence,
     preview_regeneration,
     regenerate_definition,
 )
@@ -116,7 +115,6 @@ __all__ = [
     "PlannedOccurrence",
     "RegenerationPreview",
     "create_for_unclaimed_occurrences",
-    "derived_by_occurrence",
     "generate_for_template",
     "log_use_resolved",
     "occurrences_in_period",

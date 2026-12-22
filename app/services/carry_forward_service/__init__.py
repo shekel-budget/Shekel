@@ -40,13 +40,9 @@ each:
     goes through (CLAUDE.md, Architecture): the move writes the transfer's
     period, and each side's leg reads it there.
 
-The whole batch is atomic.  The envelope branch raises a
-``ValidationError`` on the AMBIGUOUS guard -- a destination period
-with more than one mutable row for the same (template, scenario), a
-corrupt pre-existing state -- and on the CLOSED one (a rule-less
-definition whose row there has closed, ruling **R-BAL44**).  The route
-catches it and rolls back the session, so no source is settled and no
-row is linked or created on failure.
+The whole batch is atomic.  A refusal is a ``ValidationError``, and
+``carry_forward_unpaid`` names each one.  The route catches it and rolls back the
+session, so no source is settled and no row is linked or created on failure.
 
 The module also exposes ``preview_carry_forward`` -- a read-only
 inspection that returns one ``CarryForwardPlan`` per source row,
@@ -69,9 +65,12 @@ from ._execute import carry_forward_unpaid
 from ._preview import (
     BLOCK_AMBIGUOUS_TARGETS,
     BLOCK_CLOSED_TARGET,
+    BLOCK_EARLIER_PAYCHECK,
+    BLOCK_NOWHERE_TO_LAND,
     PLAN_KIND_DISCRETE,
     PLAN_KIND_EMPTY_ENVELOPE,
     PLAN_KIND_ENVELOPE,
+    PLAN_KIND_PAYOFF,
     PLAN_KIND_TRANSFER,
     CarryForwardPlan,
     CarryForwardPreview,
@@ -89,6 +88,9 @@ __all__ = [
     "PLAN_KIND_EMPTY_ENVELOPE",
     "PLAN_KIND_DISCRETE",
     "PLAN_KIND_TRANSFER",
+    "PLAN_KIND_PAYOFF",
     "BLOCK_AMBIGUOUS_TARGETS",
     "BLOCK_CLOSED_TARGET",
+    "BLOCK_EARLIER_PAYCHECK",
+    "BLOCK_NOWHERE_TO_LAND",
 ]

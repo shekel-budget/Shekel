@@ -24,6 +24,14 @@ form percent (``"2.5"``) to its fraction (``"0.025"``) so the schema's
 
 **The APR.**  :class:`CardAprSchema` is the second form, two controls, for the
 set-by-date door (developer ruling **R-CC27**).
+
+**The payment.**  :class:`CardPaymentSchema` is the third, one control, for the
+door that switches the card's payment between payoff rows and a payment
+scheduled with the card company (plan step credit_card:CC-6, task#2679).
+
+**A payment toward a statement.**  :class:`StatementPaymentSchema` is the
+fourth, for the door that plans the one the card page's warning offers
+(task#4119).
 """
 
 from decimal import Decimal
@@ -39,6 +47,8 @@ from app.schemas.validation._helpers import (
     _normalize_empty_inputs,
     _normalize_percent_fields,
 )
+from app.services.card_payoff import PAYMENT_CHOICES
+from app.services.card_statement_payment import CHOICES as STATEMENT_PAYMENT_CHOICES
 
 #: A stored dollar figure that must be a real amount: above zero, under the
 #: ceiling ``_NON_NEGATIVE_MONETARY`` states (read from it, so the two cannot
@@ -141,3 +151,53 @@ class CardAprSchema(BaseSchema):
     interest_rate = fields.Decimal(
         required=True, places=5, as_string=True, validate=_RATE_FRACTION_RANGE,
     )
+
+
+class CardPaymentSchema(BaseSchema):
+    """Validates the card's payment form: which of the four payments it has.
+
+    One radio group (task#2679): payoff rows, or the statement balance,
+    the minimum or everything on the card on each statement's due date.  Its
+    values are :data:`app.services.card_payoff.PAYMENT_CHOICES`' tokens, read
+    from there so the form and the door cannot part; the door looks the
+    token up there for the payment it names.
+    """
+
+    payment = fields.String(
+        required=True, validate=validate.OneOf(tuple(PAYMENT_CHOICES)),
+    )
+
+
+class StatementPaymentSchema(BaseSchema):
+    """Validates a payment toward a statement: which statement, which choice.
+
+    The card page's warning (task#4119): one form per statement short of
+    its balance, its due date a hidden field, one radio group of
+    :data:`app.services.card_statement_payment.CHOICES`' tokens, the amount box
+    the ``typed`` choice reads, and the three figures the page drew for its
+    choices (``0.00`` for an amount it did not offer), which the door compares
+    with what its own pass reads (the service's module docstring).  The door
+    plans the pass's figure, never one of these.
+
+    **The amount's sign is the door's to refuse**, in its own sentence, and only
+    for the ``typed`` choice: the box posts whatever choice is picked, so an
+    amount left in it beside another choice is no refusal.  Here it is only a
+    figure of cents under the stored ceiling.
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **kwargs):
+        """Drop empty inputs; map an empty amount box to None."""
+        return _normalize_empty_inputs(self, data)
+
+    due_on = fields.Date(required=True)
+    choice = fields.String(
+        required=True, validate=validate.OneOf(tuple(STATEMENT_PAYMENT_CHOICES)),
+    )
+    amount = fields.Decimal(
+        allow_none=True, load_default=None, places=2, as_string=True,
+        validate=validate.Range(max=_NON_NEGATIVE_MONETARY.max),
+    )
+    shown_minimum = fields.Decimal(required=True, places=2, as_string=True)
+    shown_statement = fields.Decimal(required=True, places=2, as_string=True)
+    shown_everything = fields.Decimal(required=True, places=2, as_string=True)

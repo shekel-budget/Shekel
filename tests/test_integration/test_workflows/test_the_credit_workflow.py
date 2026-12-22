@@ -1,27 +1,61 @@
-"""The mark-as-credit workflow: a payback in the next period leaving the balance unaffected, and
-its edge cases (the payback's amount, a row already on credit, done or cancelled, the last
-period with no next one, unmarking removing the payback, an income row refused).
+"""The mark-as-credit workflow: the row on the card and the card's payoff row paying it next
+paycheck, leaving checking unaffected now, and its edge cases (a row already on credit, done or
+cancelled, unmarking removing an old payback, an income row refused).
+
+**Since task#2929 the press writes no payback**: it puts the row on the card
+(ruling#2887, ruling#2888), graded in
+``tests/test_services/test_credit_puts_the_row_on_the_card.py``, and since task#2933
+the card is made with its payoff row, which pays it.  The first
+test presses Credit and reads checking to the cent as it read when the press wrote a payback
+(ruling#2888).  The edge cases of an OLD Credit row plant its payback shape
+(``tests._legacy_credit``): 21 rows on production still hold one, and keep its path until
+step#1034's re-plan.
 """
 
 from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.models.ref import Status, TransactionType
 from app.models.transaction import Transaction
-from app.services import credit_workflow
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
+from app.services import credit_workflow, status_seam, transaction_service
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import one_off_row_of
-from app.services.row_valuation import settled_contribution
+from app.services.cash_ledger import amounts_by_key
+from tests._cards import add_card_with_its_payoff
+from tests._legacy_credit import plant_old_credit
+from tests._test_helpers import one_off_row_of, priced_alone
 
 
 class TestCreditPaybackBalance:
-    """Credit workflow → payback in next period → balance unaffected."""
+    """Credit → the card's payoff row pays it next paycheck → checking unaffected now."""
 
-    def test_credit_creates_payback_and_zeroes_effective(self, app, db, seed_user, seed_periods):
-        """Marking as credit creates payback and makes original effective_amount 0."""
+    def test_credit_is_paid_off_next_paycheck_and_zeroes_effective(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Credit puts the $75.00 on the card, and the card's payoff row pays it next paycheck.
+
+        Named ``test_credit_creates_payback_and_zeroes_effective`` while the
+        press wrote a CC Payback row (until task#2929).  The card is
+        added on Jan 2, the first payday, with its one payment
+        (task#2933): a payoff row each payday paying what the card owes the day
+        before.  Dinner Out has no date, so Credit puts it on the card on its
+        paycheck's first day, Jan 2 (``credit_day``).  Checking reads as it read
+        with the payback (ruling#2888, to the cent):
+
+        * Jan 2's payoff row pays what the card owed at the end of Jan 1, $0.00,
+          so period 0 is 1,000.00 - 0.00 = $1,000.00;
+        * Jan 16's pays what it owed at the end of Jan 15, the $75.00, so
+          period 1 is 1,000.00 - 75.00 = $925.00.
+        """
         with app.app_context():
+            card = add_card_with_its_payoff(
+                seed_user, added_on=seed_periods[0].start_date,
+            )
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
             txn = one_off_row_of(
@@ -36,35 +70,42 @@ class TestCreditPaybackBalance:
             )
             db.session.commit()
 
-            # Mark as credit -- creates payback in next period.
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+            transaction_service.mark_as_credit(txn)
             db.session.commit()
 
             db.session.refresh(txn)
 
-            # Original transaction is credit status → effective_amount is 0.
-            assert txn.status.name == "Credit"
-            assert settled_contribution(txn) == Decimal("0")
-
-            # Payback exists in next period with matching amount.
-            assert payback.pay_period_id == seed_periods[1].id
-            assert payback.estimated_amount == Decimal("75.00")
-            assert payback.credit_payback_for_id == txn.id
-
-            # Balance: the Credit txn contributes 0, the payback the full
-            # amount.  Read through the seam (plan step X-g4b) rather than by
-            # handing a producer a hand-loaded row list -- the fold loads the
-            # account's own rows, which is what makes the Credit exclusion a
-            # property of the PRODUCER here rather than of this query.
-            balances = balance_at.cash_balance_map(
-                seed_user["account"],
-                BalanceContext.build(
-                    seed_user["user"].id, as_of=seed_periods[0].start_date,
-                ),
+            # Drawn as Credit, its $75.00 moved on the card and none on checking.
+            assert status_seam.drawn_status_id(txn) == ref_cache.status_id(
+                StatusEnum.CREDIT,
             )
-            # Period 0: credit txn → $0 effect, balance stays 1000.
+            assert [(m.account_id, m.amount) for m in txn.entries] == [
+                (card.id, Decimal("75.00")),
+            ]
+            assert credit_workflow.get_active_payback(txn.id) is None
+
+            # The payoff row pays nothing in period 0 and the $75.00 in period 1.
+            ctx = BalanceContext.build(
+                seed_user["user"].id, as_of=seed_periods[0].start_date,
+            )
+            template = db.session.query(TransferTemplate).filter_by(
+                to_account_id=card.id,
+            ).one()
+            payoff = {
+                row.pay_period_id: priced_alone(amounts_by_key, row, ctx.amounts())
+                for row in db.session.query(Transfer).filter_by(
+                    transfer_template_id=template.id,
+                )
+            }
+            assert payoff[seed_periods[0].id] == Decimal("0.00")
+            assert payoff[seed_periods[1].id] == Decimal("75.00")
+
+            # Balance: read through the seam (plan step X-g4b), so the fold
+            # loads the account's own rows and the payoff row's legs.
+            balances = balance_at.cash_balance_map(seed_user["account"], ctx)
+            # Period 0: the row is on the card, so checking stays 1000.
             assert balances[seed_periods[0].id] == Decimal("1000.00")
-            # Period 1: payback expense of $75 → balance drops.
+            # Period 1: the payoff row of $75 leaves checking.
             assert balances[seed_periods[1].id] == Decimal("925.00")
 
 
@@ -74,55 +115,14 @@ class TestCreditPaybackBalance:
 class TestCreditWorkflowEdgeCases:
     """Edge-case scenarios for the mark-as-credit workflow."""
 
-    def test_mark_as_credit_creates_payback_with_correct_amount(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Marking as credit creates a payback in the next period with exact amount.
-
-        Verifies the payback transaction's name, amount, status, and
-        credit_payback_for_id link back to the original.
-        """
-        with app.app_context():
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-
-            txn = one_off_row_of(
-                seed_periods[0],
-                name="Grocery Run",
-                amount=Decimal("75.43"),
-                user_id=seed_periods[0].user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=expense_type.id,
-                category_id=seed_user["categories"]["Groceries"].id,
-            )
-            db.session.commit()
-            txn_id = txn.id
-
-            payback = credit_workflow.mark_as_credit(txn_id, seed_user["user"].id)
-            db.session.commit()
-
-            db.session.expire_all()
-            txn = db.session.get(Transaction, txn_id)
-
-            # Original transaction status changed to credit.
-            assert txn.status.name == "Credit"
-            assert settled_contribution(txn) == Decimal("0")
-
-            # Payback transaction created in next period.
-            assert payback.pay_period_id == seed_periods[1].id
-            assert payback.estimated_amount == Decimal("75.43")
-            assert payback.status.name == "Projected"
-            assert payback.credit_payback_for_id == txn_id
-            assert payback.name == "CC Payback: Grocery Run"
-
     def test_mark_as_credit_on_already_credit_transaction(
         self, app, db, seed_user, seed_periods,
     ):
-        """Marking as credit twice is idempotent -- returns existing payback.
+        """A press on an old Credit row is idempotent -- its payback stays the one.
 
-        The source code has an idempotency guard: if already credit with
-        an existing payback, it returns that payback instead of creating
-        a second one.
+        The old Credit row is planted (``tests._legacy_credit``); the press
+        changes nothing on it, so no second payback appears and the row is
+        not put on the card as well (task#2929).
         """
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -140,16 +140,17 @@ class TestCreditWorkflowEdgeCases:
             db.session.commit()
             txn_id = txn.id
 
-            # First mark-as-credit.
-            payback1 = credit_workflow.mark_as_credit(txn_id, seed_user["user"].id)
+            # The old Credit shape.
+            payback1 = plant_old_credit(txn)
             db.session.commit()
             payback1_id = payback1.id
 
-            # Second mark-as-credit -- idempotent, returns same payback.
-            payback2 = credit_workflow.mark_as_credit(txn_id, seed_user["user"].id)
+            # The press on it -- idempotent, nothing written.
+            transaction_service.mark_as_credit(db.session.get(Transaction, txn_id))
             db.session.commit()
 
-            assert payback2.id == payback1_id
+            assert credit_workflow.get_active_payback(txn_id).id == payback1_id
+            assert not db.session.get(Transaction, txn_id).entries
 
             # Exactly 1 payback exists.
             db.session.expire_all()
@@ -183,7 +184,7 @@ class TestCreditWorkflowEdgeCases:
 
             from app.exceptions import ValidationError as ShekelValidationError
             with pytest.raises(ShekelValidationError, match="Cannot mark a 'Paid' transaction"):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+                transaction_service.mark_as_credit(txn)
 
     def test_mark_as_credit_on_cancelled_transaction(self, app, db, seed_user, seed_periods):
         """Cannot mark a 'Cancelled' transaction as credit -- raises ValidationError.
@@ -209,35 +210,7 @@ class TestCreditWorkflowEdgeCases:
 
             from app.exceptions import ValidationError as ShekelValidationError
             with pytest.raises(ShekelValidationError, match="Cannot mark a 'Cancelled' transaction"):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
-
-    def test_mark_as_credit_last_period_no_next_period(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Credit on last period raises ValidationError -- no next period for payback.
-
-        The source calls pay_period_service.get_next_period() which returns
-        None for the last period. The source then raises ValidationError.
-        """
-        with app.app_context():
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-
-            last_period = seed_periods[-1]
-            txn = one_off_row_of(
-                last_period,
-                name="Last Period Purchase",
-                amount=Decimal("99.99"),
-                user_id=last_period.user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=expense_type.id,
-                category_id=seed_user["categories"]["Groceries"].id,
-            )
-            db.session.commit()
-
-            from app.exceptions import ValidationError as ShekelValidationError
-            with pytest.raises(ShekelValidationError, match="No next pay period"):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+                transaction_service.mark_as_credit(txn)
 
     def test_unmark_credit_removes_payback(self, app, db, seed_user, seed_periods):
         """Unmarking credit reverts status to projected and deletes the payback.
@@ -262,7 +235,7 @@ class TestCreditWorkflowEdgeCases:
             txn_id = txn.id
 
             # Mark as credit → creates payback.
-            payback = credit_workflow.mark_as_credit(txn_id, seed_user["user"].id)
+            payback = plant_old_credit(db.session.get(Transaction, txn_id))
             db.session.commit()
             payback_id = payback.id
 
@@ -307,4 +280,4 @@ class TestCreditWorkflowEdgeCases:
 
             from app.exceptions import ValidationError as ShekelValidationError
             with pytest.raises(ShekelValidationError, match="Cannot mark income as credit"):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+                transaction_service.mark_as_credit(txn)

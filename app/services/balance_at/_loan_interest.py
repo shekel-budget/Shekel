@@ -59,14 +59,19 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 
 from collections.abc import Callable
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.loan_ledger import LoanLedgerWalk, PaymentOutcome
 
-from ._context import BalanceContext
 from ._inputs import _require_scenario
 from ._loan_stream import loan_timeline
 from ._resolution import resolved_loan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")
 

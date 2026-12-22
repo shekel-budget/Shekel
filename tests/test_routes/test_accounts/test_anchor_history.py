@@ -150,7 +150,7 @@ class TestAnchorDifference:
             day = self._statement_day(seed_user)
             records = balance_at.records_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
-            )
+            ).balance
             entered = records - Decimal("48.25")
 
             html = self._preview(
@@ -182,7 +182,7 @@ class TestAnchorDifference:
             day = self._statement_day(seed_user)
             records = balance_at.records_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
-            )
+            ).balance
 
             auth_client.patch(
                 f"/accounts/{account.id}/true-up",
@@ -224,7 +224,7 @@ class TestAnchorDifference:
             day = self._statement_day(seed_user)
             records = balance_at.records_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
-            )
+            ).balance
 
             for delta, expected in (
                 (Decimal("-25.00"), "spend Shekel has not recorded"),

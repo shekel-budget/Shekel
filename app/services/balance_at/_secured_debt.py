@@ -72,18 +72,23 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.loan_ledger import LoanEventStream
 from app.utils.dates import add_months, months_between
 
-from ._context import BalanceContext
 from ._fold import fold_from_walk
 from ._loan_figures import LoanFigures, loan_figures
 from ._loan_stream import origination_contract_line
 from ._plan import memoized_plan
 from ._positions import positions, window_sample_date
 from ._resolution import ResolvedLoan, resolved_loan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 # ``debt_tier`` values: the per-month confidence of the summed debt line, so the
 # renderer can style the pre-tracking contractual estimate apart from recorded

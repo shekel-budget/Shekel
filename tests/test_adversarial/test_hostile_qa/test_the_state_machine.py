@@ -14,6 +14,7 @@ from app.services import status_seam
 from app.services.cash_ledger import contributions_by_key
 from app.services.row_valuation import settled_contribution, settled_figure
 from tests._test_helpers import amount_basis_for, priced_alone
+from tests._legacy_credit import plant_old_credit
 
 from ._helpers import _make_transaction
 
@@ -280,9 +281,10 @@ class TestStateMachineViolations:
             txn = _make_transaction(seed_user, seed_periods, period_index=0)
             db.session.commit()
 
-            # Mark as credit -- creates payback in next period.
-            resp = auth_client.post(f"/transactions/{txn.id}/mark-credit")
-            assert resp.status_code == 200
+            # The old Credit shape, a payback in the next period (no door
+            # writes it since task#2929).
+            plant_old_credit(txn)
+            db.session.commit()
 
             db.session.refresh(txn)
             assert txn.status.name == "Credit"
@@ -328,8 +330,8 @@ class TestStateMachineViolations:
             txn = _make_transaction(seed_user, seed_periods, period_index=0)
             db.session.commit()
 
-            resp = auth_client.post(f"/transactions/{txn.id}/mark-credit")
-            assert resp.status_code == 200
+            plant_old_credit(txn)
+            db.session.commit()
 
             payback = db.session.query(Transaction).filter_by(
                 credit_payback_for_id=txn.id,
@@ -445,7 +447,7 @@ class TestStateMachineViolations:
     ):
         """POST mark-credit on a done transaction -- rejected by service.
 
-        credit_workflow.mark_as_credit only allows projected transactions.
+        The Credit press only allows projected transactions.
         Attempting to mark a done transaction as credit returns 400.
         """
         with app.app_context():
@@ -456,7 +458,7 @@ class TestStateMachineViolations:
             db.session.commit()
 
             resp = auth_client.post(f"/transactions/{txn.id}/mark-credit")
-            # credit_workflow raises ValidationError for non-projected transactions.
+            # The press raises ValidationError for non-projected transactions.
             # Route catches it and returns 400.
             assert resp.status_code == 400
             assert b"Only projected" in resp.data

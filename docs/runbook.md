@@ -77,7 +77,7 @@ Measured against the running maintainer host 2026-08-08. The nginx row differs b
 | Container | Image | Network(s) | Health Check |
 |-----------|-------|------------|--------------|
 | `shekel-prod-db` | `postgres:18-alpine` (digest-pinned; server 18.4) | backend | `pg_isready` every 10s |
-| `shekel-prod-valkey` | `valkey/valkey:<version>-alpine` (digest-pinned in `docker-compose.yml`; Valkey replaced Redis under ruling R-BAL298) | none: the app reaches it over a socket file in the `valkey-socket` volume (ruling#2612) | `valkey-cli ping` over the socket as the `healthcheck` ACL user every 10s |
+| `shekel-prod-valkey` | `valkey/valkey:<version>-alpine` (digest-pinned in `docker-compose.yml`; Valkey replaced Redis under ruling R-BAL298) | none: the app reaches it over a socket file in the `valkey-socket-65520` volume (ruling#2612) | `valkey-cli ping` over the socket as the `healthcheck` ACL user every 10s |
 | `shekel-prod-app` | `<address>@sha256:...`, the image's full reference `shekel-deploy` pins in `.env` as `SHEKEL_IMAGE` | backend, monitoring | `GET /health` every 30s |
 | `shekel-prod-migrate` | the app's image, by the same `SHEKEL_IMAGE`. From the compose files since card step#2166, not measured on the host | backend | none: a one-shot that runs the deploy as the database owner and exits, so `docker compose ps -a` shows it `Exited (0)` between deploys |
 | `shekel-prod-nginx` | the `nginx:<minor>-alpine` tag `docker-compose.yml` pins (`1.29-alpine` since #434) -- **bundled mode only**. In shared mode (this host) there is no such container; the shared `nginx` reverse proxy fronts it | frontend, backend | `wget /health` every 30s |

@@ -19,7 +19,7 @@ from app.services import (
     transaction_service,
     transfer_service,
 )
-from app.services.account_resolver import resolve_owner_cash_flow_set
+from app.services.movement_account import owner_accounts
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import unspent_budget
 from app.services.cash_ledger._amounts import _entry_aware_amount
@@ -30,6 +30,7 @@ from app.services.entry_service._sums import build_entry_lists_dict, build_entry
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.reconcile_service._rows import wholly_spent_by
 from app.services.settle_day import SettleDay
+from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_savings_account,
     generate_row_of,
@@ -115,7 +116,7 @@ class TestAKeptMovementIsNotAPurchase:
             assert survivor.purchased_on <= statement.observed_on
             offered = {
                 group.key: group.purchases
-                for group in reconcile_service.outstanding_set(statement).groups
+                for group in outstanding_set_of(statement).groups
             }
             assert offered.get(envelope.id, ()) == (), (
                 "the reverted envelope is offered as a ROW at most, never its close"
@@ -206,7 +207,7 @@ class TestAKeptMovementIsNotAPurchase:
             }
             listed = build_entry_lists_dict(
                 [envelope], budgets, periods,
-                resolve_owner_cash_flow_set(envelope.user_id),
+                owner_accounts(envelope.user_id),
                 envelope.user_id,
             )
             assert listed[envelope.id]["entries"] == []

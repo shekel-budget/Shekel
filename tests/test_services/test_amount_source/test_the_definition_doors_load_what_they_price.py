@@ -331,10 +331,12 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
     def test_a_derive_mode_definition_prices_with_no_statement(
         self, app, db, seed_user, seed_periods,
     ):
-        """A derive-mode loan payment's definition loaded with its settings row alone: no statement.
+        """A derive-mode loan payment's definition with its two settings rows loaded: no statement.
 
         Its series holds the $1,300.00 stated when it was made, dormant in
-        derive mode.
+        derive mode.  The rules ask both settings rows of every transfer
+        definition, the card's first (``transfer_definition_rule``), so the
+        card's, empty here, is loaded beside the loan's (ruling#5017).
         """
         payment = _loan_payment(seed_user, derive=True)
         db.session.commit()
@@ -344,7 +346,10 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         basis = _basis_for(seed_user)
         [template] = _loaded(
             TransferTemplate, [payment.transfer_template_id],
-            options=(selectinload(TransferTemplate.settings),),
+            options=(
+                selectinload(TransferTemplate.settings),
+                selectinload(TransferTemplate.card_payment_settings),
+            ),
         )
         # P&I $1,199.10 + escrow $300.00.
         assert basis.loans.derive_cash(

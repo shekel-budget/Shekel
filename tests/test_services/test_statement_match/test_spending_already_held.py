@@ -55,7 +55,8 @@ from app.services.statement_match._pairing import (  # pylint: disable=protected
     DAY_WINDOW,
 )
 
-from tests._test_helpers import create_account_of_type, payback_row_of
+from tests._cards import add_savings
+from tests._test_helpers import payback_row_of
 
 from ._builders import (
     a_bank_line,
@@ -90,14 +91,12 @@ def _a_swipe(seed_user, statement, *, amount="-54.12", merchant=MERCHANT, **kw):
     )
 
 
-def _the_fact_for(seed_user, line, account=None):
+def _the_fact_for(seed_user, line):
     """Return what the pass says the books may already hold *line* as.
 
     Args:
         seed_user: The seeded user bundle.
         line: The recorded outflow.
-        account: The account whose statement shows it; the seeded checking
-            one by default.
 
     Returns:
         The creatable line's ``already_held``, or ``None``.
@@ -108,7 +107,7 @@ def _the_fact_for(seed_user, line, account=None):
             case about that state says so itself rather than reading
             ``None`` as *nothing held*.
     """
-    review = review_set(a_scope(seed_user, account))
+    review = review_set(a_scope(seed_user))
     for item in review.creatable:
         if item.line.line_id == line.id:
             return item.already_held
@@ -118,7 +117,7 @@ def _the_fact_for(seed_user, line, account=None):
     )
 
 
-def _offered(seed_user, kind, account=None):
+def _offered(seed_user, kind):
     """Return the rows of *kind* this pass searched, and what each is worth.
 
     A case that a row is NOT counted asserts this first: the fact is ``None``
@@ -127,14 +126,13 @@ def _offered(seed_user, kind, account=None):
     Args:
         seed_user: The seeded user bundle.
         kind: The :class:`RowKind` to list.
-        account: The account reviewed; the seeded checking one by default.
 
     Returns:
         ``{row id: signed cash}`` over the rows nothing explains.
     """
     return {
         row.row_id: row.cash_amount
-        for row in review_set(a_scope(seed_user, account)).held_rows.unexplained
+        for row in review_set(a_scope(seed_user)).held_rows.unexplained
         if row.kind is kind
     }
 
@@ -550,23 +548,25 @@ class TestWhatIsNotSpendingTheBooksHold:
         assert [row.transaction_id for row in held.rows] == [paid.id]
         assert held.total == Decimal("-60.00")
 
-    def test_an_empty_envelope_paid_from_the_CARD_and_REOPENED_is_a_plan(
+    def test_an_empty_envelope_paid_from_ANOTHER_account_and_REOPENED_is_a_plan(
         self, app, db, seed_user,
     ):
-        """The card's screen offers the payment a reopened envelope keeps.
+        """A $500.00 Savings envelope paid from Checking, then reopened: not held.
 
-        Marked paid from the card and set back to Projected, the envelope is
-        offered on the card's statement as that kept, undated payment rather
-        than as the row.  It is still only planned, whichever of the two
-        shapes it is offered in.
+        Checking's statement offers the payment a reopened envelope keeps, with
+        no day, rather than the row, which is on Savings (ruling R-CC137).  It
+        is still only planned, whichever of the two shapes it is offered in, so
+        a $54.12 swipe at the store is not told the books may hold it.  The case
+        paid it from the card until ruling#5019 (no door pays an envelope
+        from a card).
         """
-        card = create_account_of_type(
-            seed_user, db.session, "Credit Card", "Rewards Card",
-            anchor_balance=Decimal("-500.00"),
-        )
         envelope = an_envelope(seed_user, name=MERCHANT)
+        savings = add_savings(seed_user)
+        envelope.account_id = savings.id
+        envelope.template.account_id = savings.id
+        db.session.flush()
         transaction_service.settle_transaction(
-            envelope, tender_account_id=card.id,
+            envelope, tender_account_id=seed_user["account"].id,
         )
         db.session.flush()
         transaction_service.apply_requested_status(
@@ -574,12 +574,15 @@ class TestWhatIsNotSpendingTheBooksHold:
         )
         db.session.flush()
         (payment,) = envelope.covering_movements
-        line = _a_swipe(seed_user, an_import(seed_user, card))
+        assert (payment.account_id, payment.settled_on) == (
+            seed_user["account"].id, None,
+        )
+        line = _a_swipe(seed_user, an_import(seed_user))
 
-        assert _offered(seed_user, RowKind.SETTLEMENT, card) == {
+        assert _offered(seed_user, RowKind.SETTLEMENT) == {
             payment.id: Decimal("-500.00"),
         }
-        assert _the_fact_for(seed_user, line, card) is None
+        assert _the_fact_for(seed_user, line) is None
 
     def test_a_card_PAYBACK_named_for_the_merchant_is_not(
         self, app, db, seed_user,

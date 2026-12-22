@@ -10,6 +10,7 @@ from decimal import Decimal
 from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.services.ledger_lines import LedgerLine, linked_key, loan_key, worked_out_lines
+from tests._ledger_reads import scenario_pass
 from tests._test_helpers import create_loan_with_trueup
 
 
@@ -21,7 +22,7 @@ _TODAY = date(2026, 5, 15)
 
 def _read(seed_user):
     """Return the seed owner's worked-out lines in the baseline scenario."""
-    return worked_out_lines(seed_user["user"].id, seed_user["scenario"].id)
+    return worked_out_lines(scenario_pass(_db.session, seed_user["scenario"].id))
 
 
 def _budgeted(lines):

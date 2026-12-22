@@ -13,6 +13,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import derived_amount_basis
 from app.services import statement_match
 from app.services.statement_match import (
@@ -346,7 +347,8 @@ def a_scope(seed_user, account=None):
         The :class:`~app.services.statement_match.ReviewScope`.
     """
     return ReviewScope.build(
-        seed_user["user"].id, (account or seed_user["account"]).id,
+        BalanceContext.build(seed_user["user"].id),
+        (account or seed_user["account"]).id,
     )
 
 

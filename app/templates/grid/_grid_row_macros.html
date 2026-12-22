@@ -24,7 +24,8 @@
    Transaction row or, since plan step balance:X-bi-6-1 (ruling R-BAL87), a
    TransferLeg -- one side of a transfer read off its parent rather than a
    shadow row.  Every map the macros index (`budgets`, `settled`, `retained`,
-   `due_captions`, `entry_sums`, `entry_lists`) is keyed by `cell_key(item)`
+   `due_captions`, `credit_opens_popover`, `entry_sums`, `entry_lists`) is
+   keyed by `cell_key(item)`
    -- a row's `id`, a leg's `(transfer id, account id)` -- and every DOM id
    by `cell_dom_id` / `card_dom_id`, so the identity of each shape is
    spelled in `grid_view_service` and nowhere in here.  The `transfer_leg`
@@ -71,7 +72,14 @@
    line.
 
    Jinja globals consumed (registered in app/jinja_globals.py):
-     STATUS_PROJECTED, STATUS_CREDIT.
+     STATUS_PROJECTED, STATUS_CREDIT; and `drawn_status`
+     (app/jinja_filters.py), the status an item is DRAWN as -- Credit for a
+     row put on the card, which is stored Paid (task#3054) -- so
+     the mobile card's and the Plan row's badges and labels say what the
+     desktop cell says; and `draws_blank` (`grid_view_service`), whether a
+     card's payoff row has nothing to pay and so draws no figure
+     (task#3698), which the three ask alike; and `other_accounts`
+     (`grid_view_service`), the accounts an item's chips name.
 #}
 
 {% macro mstart(periods, idx) -%}
@@ -147,29 +155,29 @@
 {%- if value > 0 %}+{% endif %}{{ money(value, cents=cents) }}
 {%- endmacro %}
 
-{% macro account_chips(item, account, is_leg, chip_class='ms-1') -%}
-{#- The account chips of one plan item, on every surface that draws it: the
-    desktop cell, the mobile card and the Plan row (plan steps
-    credit_card:CC-4-2 and CC-5-2, rulings R-CC16 and R-CC15).  ONE rule for
-    "which accounts is this item's money on, other than the balance line's":
-    the item's own account, then the account of each MOVEMENT in the item's
-    family (`entries`: purchases and the seam's covering movement alike, so
-    a settle-with-tender's movement earns its chip by the same test), each
-    distinct account once, in that order, LESS the balance line's account.
-    A row on checking holding a card swipe chips the card from checking's
-    grid and chips checking from the card's; a row on the balance line whose
-    money moved on it chips nothing.  A LEG has no family (its covering
-    movement is on its own account), so it chips its own account or nothing.
+{% macro account_chip(name, chip_class='ms-1') -%}
+{#- The ONE spelling of the chip naming the account an item's money is on
+    when that is not the balance line's: `account_chips` below draws it on
+    the grid's surfaces, and the dashboard's due-soon street and the
+    analytics calendar draw it by the same rule (task#5096).  The shared
+    non-money marker's NEUTRAL variant (`.flag-chip--neutral`,
+    components.css), told apart by its text, never by colour; it emits no
+    whitespace of its own. -#}
+<span class="flag-chip flag-chip--neutral {{ chip_class }}" title="On {{ name }}">{{ name }}</span>
+{%- endmacro %}
+
+{% macro account_chips(item, account, chip_class='ms-1') -%}
+{#- The account chips of one plan item, on every grid surface that draws it:
+    the desktop cell, the mobile card and the Plan row (plan steps
+    credit_card:CC-4-2 and CC-5-2, rulings R-CC16 and R-CC15).  WHICH accounts
+    is `other_accounts`' answer (`grid_view_service`), the one rule the
+    analytics calendar's and the dashboard's chips follow too.
 
     `account` is the balance line's Account and is read with `is not none`
     rather than by truth: a surface that forgets to publish it RAISES on
     `.id`, while a legitimate `none` (no balance line: the companion) draws
-    no chip.  Accounts are compared by id and a NAME is read only for a
-    chipped one (`Transaction.account` is a joined load; a movement's
-    account is lazy and identity-mapped, so a movement on a member of the
-    owner's set reads no query -- measured at CC-5-2).  The chip is the
-    shared non-money marker's NEUTRAL variant (`.flag-chip--neutral`,
-    components.css), told apart by its text, never by colour.
+    no chip.  The chip itself is `account_chip` above, the one spelling the
+    dashboard and the calendar draw too.
 
     Emits NOTHING -- no bytes at all -- when there is no chip, so a caller
     can capture the output and wrap it only when it is non-empty (the cell
@@ -178,17 +186,13 @@
     layout class: `ms-1` beside the badges on a card row, `mw-100
     text-truncate` under the amount in the desktop cell. -#}
 {%- if account is not none %}
-{%- set ns = namespace(seen=[account.id]) %}
-{%- for candidate in ([item] if is_leg else [item] + item.entries|list) %}
-{%- if candidate.account_id not in ns.seen %}
-{%- set ns.seen = ns.seen + [candidate.account_id] %}
-<span class="flag-chip flag-chip--neutral {{ chip_class }}" title="On {{ candidate.account.name }}">{{ candidate.account.name }}</span>
-{%- endif %}
+{%- for other in other_accounts(item, account) %}
+{{ account_chip(other.name, chip_class) }}
 {%- endfor %}
 {%- endif %}
 {%- endmacro %}
 
-{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, settled, retained, due_captions, txn_type_id, account, today, current_period_id=none, band=none) -%}
+{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, settled, retained, due_captions, credit_opens_popover, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
     cell"> per visible period.  Group-header rows are emitted by
@@ -211,6 +215,11 @@
     partial INDEXES.  That partial decided it itself, off
     `t.pay_period.start_date`, until pay-calendar plan step C4-a-1 --
     a database query issued from inside the render.
+
+    `credit_opens_popover` is a fourth, threaded the same way
+    (task#3114): `{cell_key(item): none, true or false}` from
+    `transaction_service.credit_opens_the_popover_by_key`, which the cell
+    partial INDEXES for what the C key and the palette's Credit do.
 
     `today` is accepted for caller-shape parity with the grid
     route's context; it is intentionally unread here.  The
@@ -436,6 +445,9 @@
       is what a template cannot read half of. -#}
   {% set is_leg = txn is transfer_leg %}
   {% set key = cell_key(txn) %}
+  {#- The status the card DRAWS: Credit for a row put on the card
+      (task#3054), `drawn_status`, as the desktop cell draws it. -#}
+  {% set drawn = drawn_status(txn) %}
   {% set est_display = budgets[key] %}
   {# The row's RECORDED figure where its money has moved, else its plan
      (plan step X-au-c3). #}
@@ -444,6 +456,10 @@
   {# What a tick WOULD book, where that is neither the plan nor a recorded
      figure (plan step X-au-c3).  ``none`` for every row without that gap. #}
   {% set will_book = retained[key] %}
+  {#- A card's payoff row with nothing to pay draws no figure
+      (task#3698, `draws_blank`, as the desktop cell asks); the card's
+      `aria-label` still says it. -#}
+  {% set blank = draws_blank(txn, display_amount, will_book) %}
   {% set es = entry_sums.get(key) if entry_sums is defined else none %}
   {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
   {% if show_progress %}
@@ -461,13 +477,13 @@
         role="button" tabindex="0"
         aria-expanded="false"
         aria-controls="{{ _aid }}"
-        aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {{ money(remaining|abs) }} {% if over_budget %}over{% else %}remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if will_book is not none %} -- marking paid records {{ money(will_book) }}{% endif %}{% if txn.status %} -- {{ txn.status.name }}{% endif %}{% endif %}">
+        aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {{ money(remaining|abs) }} {% if over_budget %}over{% else %}remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if will_book is not none %} -- marking paid records {{ money(will_book) }}{% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
       <span class="text-truncate me-2">
         {{ rk.display_name }}
-        {% if txn.status %}
-          {% if txn.status.is_settled %}
+        {% if drawn %}
+          {% if drawn.is_settled %}
             <span class="badge-done ms-1">&#10003;</span>
-          {% elif txn.status_id == STATUS_CREDIT %}
+          {% elif drawn.id == STATUS_CREDIT %}
             <span class="badge-credit ms-1">CC</span>
           {% endif %}
         {% endif %}
@@ -481,12 +497,12 @@
             row's own account and its movements' accounts, less the balance
             line's -- ONE rule, `account_chips` above.  It emits no bytes for
             a row on the balance line whose money moved on it. -#}
-        {{- account_chips(txn, account, is_leg) }}
+        {{- account_chips(txn, account) }}
       </span>
       <span class="font-mono fw-semibold text-nowrap{% if show_progress and over_budget %} text-danger{% endif %}">
         {% if show_progress %}
           {{ money(es.total, cents=false) }} / {{ money(es.budget, cents=false) }}
-        {% else %}
+        {% elif not blank %}
           {{ money(display_amount, cents=false) }}
         {% endif %}
         {{ retained_badge(will_book) }}
@@ -561,8 +577,9 @@
          ``entry_lists`` (built by ``entry_service.build_entry_lists_dict``
          on the route, passed via ``render_template`` context) carries
          ``entries`` / ``remaining`` / ``out_of_period_ids`` /
-         ``posted_ids`` / ``accounts`` / ``removals`` / ``owner_viewing`` /
-         ``purchases_closed`` for every envelope txn; the include uses those plus ``today`` (also from
+         ``posted_ids`` / ``accounts`` / ``tick_cards`` / ``cards_on`` /
+         ``on_a_card`` / ``removals`` / ``owner_viewing`` / ``purchases_closed``
+         for every envelope txn; the include uses those plus ``today`` (also from
          context) and the default ``editing_id=None`` to mirror what
          ``_render_entry_list`` in ``app/routes/entries.py`` produces per
          HTMX request.
@@ -601,6 +618,22 @@
              is 0 SILENTLY, which would hide the picker on every initial render
              while the HTMX refresh drew it. #}
           {% set accounts = _entry_data.accounts %}
+          {# The cards the CC tick offers (task#2930).  The same trap:
+             an Undefined is falsy SILENTLY, which would hide the tick on every
+             initial render while the HTMX refresh drew it. #}
+          {% set tick_cards = _entry_data.tick_cards %}
+          {# The card each purchase is on, which the edit form's pick is drawn
+             as (task#3142).  `cards_on[entry.id]` over an
+             Undefined raises, rather than drawing the pick unset. #}
+          {% set cards_on = _entry_data.cards_on %}
+          {# Whether each purchase is on a card, which the CC badge and the
+             tick read (task#3143).  `on_a_card[entry.id]` over an
+             Undefined raises too. #}
+          {% set on_a_card = _entry_data.on_a_card %}
+          {# Whether each purchase's money moved on a card, which the posted
+             indicator's words read (ruling#5060); raises over an
+             Undefined too. #}
+          {% set counts_on_a_card = _entry_data.counts_on_a_card %}
           {# What each purchase's X and CC un-tick would free, and whether the
              session's user may be shown it (plan step credit_card:CC-5-4a-5).
              The same trap again: `removals[entry.id]` over an Undefined
@@ -684,6 +717,8 @@
       is what a template cannot read half of. -#}
   {% set is_leg = txn is transfer_leg %}
   {% set key = cell_key(txn) %}
+  {#- The DRAWN status, as on the interactive card: `drawn_status`. -#}
+  {% set drawn = drawn_status(txn) %}
   {% set est_display = budgets[key] %}
   {# The row's RECORDED figure where its money has moved, else its plan
      (plan step X-au-c3). #}
@@ -692,13 +727,17 @@
   {# What a tick WOULD book, where that is neither the plan nor a recorded
      figure (plan step X-au-c3).  ``none`` for every row without that gap. #}
   {% set will_book = retained[key] %}
+  {#- A card's payoff row with nothing to pay draws no figure
+      (task#3698, `draws_blank`), which a screen reader still reads, since
+      this row has no label of its own. -#}
+  {% set blank = draws_blank(txn, display_amount, will_book) %}
   <li class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
     <span class="text-truncate me-2">
       {{ rk.display_name }}
-      {% if txn.status %}
-        {% if txn.status.is_settled %}
+      {% if drawn %}
+        {% if drawn.is_settled %}
           <span class="badge-done ms-1">&#10003;</span>
-        {% elif txn.status_id == STATUS_CREDIT %}
+        {% elif drawn.id == STATUS_CREDIT %}
           <span class="badge-credit ms-1">CC</span>
         {% endif %}
       {% endif %}
@@ -710,10 +749,14 @@
       {% endif %}
       {#- The account chips, as on the interactive card: `account_chips`
           above, the one rule. -#}
-      {{- account_chips(txn, account, is_leg) }}
+      {{- account_chips(txn, account) }}
     </span>
     <span class="font-mono fw-semibold text-nowrap">
+      {%- if blank %}
+      <span class="visually-hidden">{{ money(display_amount, cents=false) }}</span>
+      {%- else %}
       {{ money(display_amount, cents=false) }}{{ retained_badge(will_book) }}
+      {%- endif %}
     </span>
   </li>
 {% endfor %}

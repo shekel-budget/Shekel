@@ -719,7 +719,7 @@ class TestATransferRecordsItsOccurrence:
         """Finding **REC-516**, the TRANSFER half -- the destructive one.
 
         The shared classifier
-        (``_recurrence_common.classify_maintain_work``, both engines since
+        (``_recurrence_maintain.classify_maintain_work``, both engines since
         plan step R10-b) read *answers no occurrence* as *the rule dropped
         this occurrence* and routed an undated row to ``work.retire``.  Here
         that arm is ``transfer_service.delete_transfer(..., soft=False)``,

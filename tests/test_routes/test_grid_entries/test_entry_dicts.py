@@ -9,7 +9,7 @@ import pytest
 
 from app.extensions import db
 from app.routes._render_helpers import fragment_amounts
-from app.services.account_resolver import resolve_owner_cash_flow_set
+from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_lists_dict
 
 from tests._test_helpers import generate_row_of, make_expense_template
@@ -280,7 +280,7 @@ class TestBuildEntryListsDict:
 
             with pytest.raises(KeyError):
                 build_entry_lists_dict(
-                    [txn], budgets, {}, resolve_owner_cash_flow_set(txn.user_id),
+                    [txn], budgets, {}, owner_accounts(txn.user_id),
                     txn.user_id,
                 )
 

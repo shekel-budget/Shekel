@@ -11,6 +11,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.dates import display_today
+from tests._cards import add_card
 from tests._test_helpers import typed
 
 from ._helpers import _make_entry
@@ -40,16 +41,22 @@ class TestUpdateEntry:
     def test_update_entry_credit_toggle(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """Toggle is_credit from False to True."""
+        """Ticking CC on a checking purchase moves it onto the owner's card, unflagged.
+
+        task#3142, ruling#2888: the tick says where the money
+        went (``entry_service._details.tick_edit``); it flipped the old CC
+        flag until then, which the ruling changed.
+        """
         with app.app_context():
+            card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
             entry = _make_entry(txn, seed_user["user"], is_credit=False)
 
             updated = entry_service.update_entry(
-                entry.id, seed_user["user"].id, is_credit=True,
+                entry.id, seed_user["user"].id, on_card=True,
             )
 
-            assert updated.is_credit is True
+            assert (updated.account_id, updated.is_credit) == (card.id, False)
 
     def test_update_entry_description(
         self, app, db, seed_user, seed_entry_template,
@@ -88,16 +95,17 @@ class TestUpdateEntry:
             txn = seed_entry_template["transaction"]
             entry = _make_entry(txn, seed_user["user"])
 
+            card = add_card(seed_user)
             updated = entry_service.update_entry(
                 entry.id, seed_user["user"].id,
                 figure=typed(Decimal("99.99")),
                 description="Updated",
-                is_credit=True,
+                on_card=True,
             )
 
             assert updated.amount == Decimal("99.99")
             assert updated.description == "Updated"
-            assert updated.is_credit is True
+            assert (updated.account_id, updated.is_credit) == (card.id, False)
 
     def test_update_entry_empty_kwargs(
         self, app, db, seed_user, seed_entry_template,

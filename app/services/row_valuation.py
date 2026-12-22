@@ -230,9 +230,8 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
             every SETTLED row.  Callers that value many rows eager-load it
             with ``selectinload(Transaction.entries)`` -- the grid, the
             dashboard's bills, the companion, the reconcile panel, the
-            matcher, ``spending_analysis`` and
-            ``savings_dashboard_service._metrics`` -- and the amount model's
-            set doors load it for a settled row they value
+            matcher and ``spending_analysis`` -- and the amount model's set
+            doors load it for a settled row they value
             (``cash_ledger._input_graph.VALUATION``).
 
     Returns:
@@ -363,9 +362,10 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     """Return what a parent that has SETTLED contributes, refusing one that has not.
 
     The cheap accessor for a reader whose rows have ALL settled -- the loan
-    replay and its confirmed history, the settled-spend metric and the
-    spending report (and the loan posting sync, until task#3133
-    deleted it).  **Each loads its rows with
+    replay and its confirmed history, and the spending report (and the loan
+    posting sync, until task#3133 deleted it, and the Savings page's
+    average expenses, until task#4940 read what each moved on
+    checking).  **Each loads its rows with
     ``status_id.in_(settled_status_ids())`` in SQL**, so building an amount
     basis for them would run the paycheck engine to re-derive a figure the
     row already recorded.  A seventh, ``cash_ledger.settled_cash_leg`` -- the

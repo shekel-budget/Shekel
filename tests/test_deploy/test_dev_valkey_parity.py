@@ -12,27 +12,16 @@ running server in ``test_valkey_store.py``.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
-import yaml
 
 from app.config import CONFIG_MAP
-from tests.test_deploy._compose import BASE_COMPOSE, REPO_ROOT
+from tests.test_deploy._compose import BASE_COMPOSE, DEV_COMPOSE, load_compose
 
-DEV_COMPOSE = REPO_ROOT / "docker-compose.dev.yml"
 #: The volume Valkey makes its socket in, in both files.
-_SOCKETS = "valkey-socket"
-
-
-def _parsed(path: Path) -> dict:
-    """The compose file at ``path``, parsed."""
-    with path.open(encoding="utf-8") as fh:
-        return yaml.safe_load(fh)
-
+_SOCKETS = "valkey-socket-65520"
 
 #: Each file parsed: production's base file, then dev's.
-_FILES = {path.name: _parsed(path) for path in (BASE_COMPOSE, DEV_COMPOSE)}
+_FILES = {path.name: load_compose(path) for path in (BASE_COMPOSE, DEV_COMPOSE)}
 
 
 def _socket_mount(service: dict) -> dict:
@@ -53,9 +42,10 @@ _SOCKET_SCHEME = "valkey+unix://"
 
 def _meeting(parsed: dict) -> dict:
     """How a file's valkey service and app meet: Valkey's network, its published ports, its
-    socket mount and healthcheck; the app's socket mount, whether it is handed Valkey's own
-    password, and the store its configuration (its ``FLASK_ENV``'s) names in code
-    (ruling#2633); and the socket volume's options."""
+    socket mount and healthcheck; the app's socket mount, the groups it is given beyond its
+    image's (ruling#5385), whether it is handed Valkey's own password, and the store its
+    configuration (its ``FLASK_ENV``'s) names in code (ruling#2633); and the socket volume's
+    options."""
     valkey, app = parsed["services"]["valkey"], parsed["services"]["app"]
     return {
         "valkey network": valkey.get("network_mode"),
@@ -63,6 +53,7 @@ def _meeting(parsed: dict) -> dict:
         "valkey mount": _socket_mount(valkey),
         "healthcheck": valkey["healthcheck"]["test"],
         "app mount": _socket_mount(app),
+        "app groups": app.get("group_add"),
         "app password is valkey's": (app["environment"]["VALKEY_PASSWORD"]
                                      == valkey["environment"]["VALKEY_PASSWORD"]),
         "app store": CONFIG_MAP[app["environment"]["FLASK_ENV"]].RATELIMIT_STORAGE_URI,
@@ -89,3 +80,16 @@ def test_valkey_is_reached_only_over_the_socket_the_app_mounts_read_only(name):
         f"{_SOCKET_SCHEME}{meeting['valkey mount']['target']}/")
     assert meeting["app mount"]["target"] == meeting["valkey mount"]["target"]
     assert meeting["app mount"].get("read_only") is True
+
+
+@pytest.mark.parametrize("name", list(_FILES))
+def test_the_app_is_given_the_socket_s_group(name):
+    """In each file the app is given, beyond its image's group, the group the socket volume's
+    options make the folder's (ruling#5385), so it reaches Valkey whatever group its image
+    runs as: an image from before ruling#5382, which a rollback starts, runs as group 1000.
+    The file's two spellings of the number are graded against a running server in
+    ``test_valkey_store.py``; this reads that they agree."""
+    meeting = _meeting(_FILES[name])
+    options = dict(option.split("=")
+                   for option in meeting["volume"]["driver_opts"]["o"].split(","))
+    assert meeting["app groups"] == [options["gid"]]

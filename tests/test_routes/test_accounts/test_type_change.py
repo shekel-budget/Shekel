@@ -16,9 +16,8 @@ from app.services.ledger_report_service import (
     compute_balance_sheet,
     compute_income_statement,
 )
-from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
-from tests._ledger_reads import account_net
+from tests._ledger_reads import account_net, route_pass
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -39,7 +38,7 @@ def _income_lines(seed_user):
     """Return the income statement's lines as ``{label: amount}``, for the true-up's year."""
     owner_id = seed_user["user"].id
     report = compute_income_statement(
-        owner_id, calendar_for(owner_id),
+        route_pass(owner_id),
         StatementWindow("year", year=(display_today() - timedelta(days=1)).year),
     )
     return {line.label: line.amount for line in report.income.lines}
@@ -86,7 +85,7 @@ def _assert_it_reads_as_interest_bearing(seed_user):
     purchase, ``-30.00 - 70.00 = -100.00``, and equity
     ``1,000.00 - 500.00 - 100.00 = 400.00``.
     """
-    before = compute_balance_sheet(seed_user["user"].id, display_today())
+    before = compute_balance_sheet(route_pass(seed_user["user"].id), display_today())
     assert _sheet_line(before.assets, "Mistaken Card") == Decimal("-600.00")
     assert before.assets.total == Decimal("400.00")
     assert _income_lines(seed_user) == {
@@ -106,7 +105,7 @@ def _assert_it_moved_to_liabilities(seed_user, equity_before):
     true-up leaves the income statement for the opening,
     ``-500.00 - 30.00 = -530.00``, and Retained Earnings holds the purchase alone.
     """
-    after = compute_balance_sheet(seed_user["user"].id, display_today())
+    after = compute_balance_sheet(route_pass(seed_user["user"].id), display_today())
     assert [line.label for line in after.assets.lines] == ["Checking"]
     assert after.assets.total == Decimal("1000.00")
     assert _sheet_line(after.liabilities, "Mistaken Card") == Decimal("600.00")
@@ -122,7 +121,7 @@ def _assert_the_true_up_reads(seed_user, opening, interest):
 
     The seeded Checking earns nothing, so Retained Earnings is that interest alone.
     """
-    sheet = compute_balance_sheet(seed_user["user"].id, display_today())
+    sheet = compute_balance_sheet(route_pass(seed_user["user"].id), display_today())
     assert _sheet_line(sheet.equity, "Rainy -- Opening") == Decimal(opening)
     assert _income_lines(seed_user) == (
         {} if interest is None

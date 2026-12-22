@@ -7,7 +7,6 @@ from decimal import Decimal
 import pytest
 
 from app.services import balance_at
-from app.services.cash_flow_set import CashFlowSet
 
 from ._helpers import _CASES, _bctx
 
@@ -106,7 +105,7 @@ class TestSubtotalReconciliation:
             )
 
             columns = balance_at.grid_balance_view(
-                CashFlowSet.single(ctx["account"]), _bctx(ctx),
+                ctx["account"], _bctx(ctx),
             ).columns
 
             anchor_idx = next(

@@ -17,7 +17,9 @@ from app.enums import RecurrenceUnitEnum
 from app.services.card_statement import DueDateSchedule
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
+    EMPTY,
     FIRST_PLACE_IN_LINE,
+    ClosesOn,
     EndsAfterOccurrences,
     Occurrence,
     RecurrenceResolutionError,
@@ -26,6 +28,7 @@ from app.services.recurrence import (
     occurrence_walk,
     occurrences,
     resolve,
+    stop_on_closing_date,
 )
 
 from tests._test_helpers import eras_of
@@ -348,3 +351,32 @@ class TestTheStartingPlace:
                 unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 4, 15),
                 starts_at_place=0,
             )
+
+
+class TestAClosingDateBeforeTheCurrentDatesStart:
+    """What a closing date before ``starts_on`` says depends on the place that takes it."""
+
+    @staticmethod
+    def _monthly_from_jan_15(place):
+        """A monthly definition whose current dates start Jan 15 2027 at *place*."""
+        return resolved_value(
+            unit=RecurrenceUnitEnum.MONTH, starts_on=date(2027, 1, 15),
+            starts_at_place=place,
+        )
+
+    def test_at_the_first_place_it_never_fires(self):
+        """Closed Dec 28, first due Jan 15: there is no payment before it to have made."""
+        assert stop_on_closing_date(
+            date(2026, 12, 28), self._monthly_from_jan_15(FIRST_PLACE_IN_LINE),
+        ) is EMPTY
+
+    def test_at_a_later_place_it_closed_on_that_day(self):
+        """Its sixth payment, Dec 28, paid the loan off; the seventh would be Jan 15.
+
+        Answered EMPTY, the unpaid Dec 28 payment was read as one that never happens
+        (step#5216).
+        """
+        stop = stop_on_closing_date(date(2026, 12, 28), self._monthly_from_jan_15(7))
+        assert stop == ClosesOn(on=date(2026, 12, 28))
+        assert stop.admits(date(2026, 12, 28))
+        assert not stop.admits(date(2027, 1, 15))

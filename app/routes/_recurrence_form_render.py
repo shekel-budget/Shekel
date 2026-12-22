@@ -84,6 +84,7 @@ from app.enums import RecurrenceUnitEnum
 from app.routes._recurrence_form_refusals import bounds_are_the_loans
 from app.schemas.validation import EFFECTIVE_DATE_MAX, EFFECTIVE_DATE_MIN
 from app.services.balance_at import BalanceContext
+from app.services.loan_recurrence_sync import loan_first_payment
 from app.services.next_due import has_next_due, next_due_of
 from app.services.recurrence import (
     NEVER_ENDS,
@@ -485,7 +486,7 @@ def edit_form_recurrence_state(
         selected_start=(
             _next_due_start(template, ctx)
             if not locked and has_next_due(template, ctx)
-            else edit_form_starts_on(template, locked=locked)
+            else edit_form_starts_on(template, ctx if locked else None)
         ),
         selected_end=edit_form_end(template, resolved, picker, locked=locked),
     )
@@ -554,7 +555,9 @@ def edit_form_cadence(template: Any) -> SelectedCadence | None:
     return selected_cadence(reading)
 
 
-def edit_form_starts_on(template: Any, *, locked: bool) -> RecurrenceStart:
+def edit_form_starts_on(
+    template: Any, loans_ctx: BalanceContext | None,
+) -> RecurrenceStart:
     """Return what an EDIT form's "Starts on" controls start on.
 
     Asked where the form keeps "Starts on": a loan's own payment, a definition that
@@ -572,26 +575,22 @@ def edit_form_starts_on(template: Any, *, locked: bool) -> RecurrenceStart:
     application no longer models still renders its start correctly while the
     cadence controls render unset above the warning.
 
-    **The stored date is what a LOCKED row shows too**, and that is the
-    asymmetry with the "Ends" row stated rather than hidden: the opening bound
-    stays STORED under ruling **R-R29** -- it is the cadence anchor a
-    month-unit rule cannot fire without -- and the sync keeps it current
-    where the loan's contract moves, so the column is the value (plan ledger
-    row **D35** measured it behind on two live loans, phase-preservingly, and
-    both read current on a production clone of 2026-09-13).
+    **A LOCKED row shows the loan's first installment**, which is what its help
+    text says it is, read off the contract as the sync reads it.  The column
+    holds whichever installment the line's current dates start on (step#5216).
 
     Args:
         template: The ``TransactionTemplate`` or ``TransferTemplate`` being
             edited.  Read for ``recurrence_rule`` only; not mutated.
-        locked: Whether the app writes this definition's opening bound -- the
-            definition is the standing payment of the loan it pays into.
-            Decided once by the caller for both rows.
+        loans_ctx: The read pass where the app writes this definition's opening bound,
+            because it is the standing payment of the loan it pays into; ``None`` where
+            the start is its owner's.  Decided once by the caller for both rows.
 
     Returns:
-        The stored :class:`RecurrenceStart`, or the CREATE default when the
-        definition has no rule -- a template that does not repeat opens its
-        "Starts on" row the way a create form does, for the same reason
-        :func:`new_definition_starts_on` gives.
+        The stored :class:`RecurrenceStart`, the loan's for a locked row, or
+        the CREATE default when the definition has no rule -- a template that
+        does not repeat opens its "Starts on" row the way a create form does,
+        for the same reason :func:`new_definition_starts_on` gives.
     """
     rule = template.recurrence_rule
     if rule is None:
@@ -608,11 +607,19 @@ def edit_form_starts_on(template: Any, *, locked: bool) -> RecurrenceStart:
     # display (see the docstring), and a ``ref`` id the enum does not name is
     # the same class of state.  It answers no choices, which renders the
     # control hidden above the warning that tells the user to pick a cadence.
+    unit = modelled_unit(rule.unit_id)
+    if loans_ctx is None or stored_cadence(rule) is None:
+        starts_on = rule.starts_on
+        reading = stored_month_reading(rule.nominal_day, rule.weekday_reading)
+    else:
+        first = loan_first_payment(template, loans_ctx)
+        starts_on = first.starts_on
+        reading = MonthReading(nominal_day=first.nominal_day)
     return RecurrenceStart(
-        starts_on=rule.starts_on,
-        reading=stored_month_reading(rule.nominal_day, rule.weekday_reading),
-        **_reading_choices(modelled_unit(rule.unit_id), rule.starts_on),
-        locked=locked,
+        starts_on=starts_on,
+        reading=reading,
+        **_reading_choices(unit, starts_on),
+        locked=loans_ctx is not None,
     )
 
 

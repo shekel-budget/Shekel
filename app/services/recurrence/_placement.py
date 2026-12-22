@@ -252,6 +252,31 @@ def occurrence_placements(
     )
 
 
+def books_admit(
+    resolved: ResolvedRecurrence, calendar: PayCalendar, occurrence: date,
+) -> bool:
+    """Return whether *occurrence*'s row would land where the app keeps books.
+
+    :func:`projected_occurrence_placements`' test asked of one date, for a reader looking
+    for the first date a definition can pay (``loan_payment_line``) rather than for its rows.
+
+    Args:
+        resolved: The recurrence, carrying its books floor.
+        calendar: The owner's pay-period schedule.
+        occurrence: One of the dates *resolved* names.
+
+    Returns:
+        ``True`` when both walks keep it: its row falls after the books open, or no
+        paycheck holds it (:func:`_lands_inside_the_books`).
+    """
+    return _lands_inside_the_books(resolved, OccurrencePlacement(
+        occurrence=occurrence,
+        # Which place the date holds decides nothing about the books.
+        place_in_line=resolved.starts_at_place,
+        period=_span_search(calendar, resolved.placement)(occurrence),
+    ))
+
+
 def _placements(
     resolved: ResolvedRecurrence,
     calendar: PayCalendar,
@@ -547,6 +572,7 @@ def projected_occurrence_placements(
 __all__ = [
     "BooksWalk",
     "OccurrencePlacement",
+    "books_admit",
     "occurrence_placements",
     "occurrence_walk",
     "place",

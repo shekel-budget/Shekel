@@ -3,8 +3,8 @@ Shekel Budget App -- The Loan's STANDING PAYMENT After a Door's Write
 
 Two route-layer helpers around the loan's standing payment -- the oldest
 active recurring transfer into a loan, whose ``starts_on`` is a stored
-DERIVED value (ruling **R-R29**: the loan's first contractual installment,
-the cadence anchor a month-unit rule cannot fire without):
+DERIVED value (ruling **R-R29**: an installment of the loan's, the cadence
+anchor a month-unit rule cannot fire without):
 
 * :func:`sync_loan_payment_start_or_refuse` -- the ONE entry helper every
   door where a definition can BECOME the standing payment, or where the
@@ -48,11 +48,13 @@ from app.routes._recurrence_regenerate import (
 from app.routes._redirect_target import RedirectTarget
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
 from app.services import loan_recurrence_sync, template_amount_service
+from app.services.line_places import DefinitionLine
 from app.utils.dates import display_today
 
 
 def sync_loan_payment_start_or_refuse(
     account_id: int, *, redirect: RedirectTarget, rows_follow: bool = True,
+    before: DefinitionLine | None = None,
 ) -> Response | None:
     """Bring *account_id*'s standing payment's start onto its contract, or refuse.
 
@@ -102,7 +104,7 @@ def sync_loan_payment_start_or_refuse(
     ``rows_follow=False``: each runs that pass itself for the definition in
     hand afterwards -- the update door for the edited one, the only
     definition the sync can move there (the standing payment cannot move
-    loans, R-R76; one moved INTO a loan had its start derived by the door),
+    loans, R-R76; one moved INTO a loan is the edited one),
     and the unarchive door for the restored one whether or not it moved --
     and a second pass ahead of the update door's would flash a retained
     notice its chooser path then discards.
@@ -117,7 +119,7 @@ def sync_loan_payment_start_or_refuse(
     the flush.  The remedy is the owner's: archive that transfer, or set it
     up again without an end date.  The maintain pass's own refusals -- the
     transfer service's -- are translated the same way; a standing payment's
-    rows start at the first installment, after origination by construction,
+    rows start at the first installment or later, after origination by construction,
     so none is expected, and an unhandled one would be a 500 on a clean
     action.
 
@@ -130,6 +132,8 @@ def sync_loan_payment_start_or_refuse(
         rows_follow: Whether a moved definition's rows are maintained here.
             ``True`` at every door but the transfer update door and the
             unarchive door, whose own passes follow.
+        before: The transfer update door's edited line, as it stood before the
+            save (:func:`~app.services.loan_recurrence_sync.sync_loan_payment_start`).
 
     Returns:
         ``None`` when the start is in step (or nothing needed writing), else
@@ -137,7 +141,9 @@ def sync_loan_payment_start_or_refuse(
         sentence flashed.
     """
     try:
-        moved = loan_recurrence_sync.sync_loan_payment_start(account_id)
+        moved = loan_recurrence_sync.sync_loan_payment_start(
+            account_id, before=before,
+        )
     except ShekelValidationError as exc:
         db.session.rollback()
         flash(str(exc), "danger")

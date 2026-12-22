@@ -120,7 +120,7 @@ is an affordance, and a client may post whatever it likes.
 
 ``loan_recurrence_sync`` owns BOTH of the loan's standing payment's validity
 bounds, each in its own way since ruling **R-R29**: the OPENING bound is
-WRITTEN -- the loan's first contractual installment, re-derived when the
+WRITTEN -- one of the loan's contractual installments, re-derived when the
 loan's ``payment_day`` moves -- and the CLOSING bound is DERIVED, the loan's
 payoff resolved through the composed door on every read and stored nowhere
 (plan step R7d-g).  A start accepted here would be silently discarded by the
@@ -633,7 +633,7 @@ def refuse_recurrence_update(
         flash(LOAN_PAYMENT_CANNOT_BE_ONE_TIME, "danger")
         return ctx.redirect.to_response()
     # The loan's standing payment's validity bounds are the app's -- the
-    # opening one WRITTEN from the loan's first contractual installment, the
+    # opening one WRITTEN from the loan's contractual installments, the
     # closing one DERIVED from its payoff with no authored stop (ruling
     # **R-R59**) -- so a submission stating EITHER is refused rather
     # than accepted and then discarded by the next payoff-affecting edit.  The

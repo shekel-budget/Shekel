@@ -28,32 +28,34 @@ the caller's read pass in, plain values out; no Flask symbol, no write, and toda
 handed in.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date
 
 from app.enums import RecurrenceUnitEnum
-from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services._template_rows import row_selector_for
+from app.services.line_places import (
+    DefinitionLine,
+    LinePlace,
+    apart,
+    reading_on,
+)
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
     UNSET,
-    Closing,
     EndBound,
     MonthReading,
     RecurrenceSubmission,
-    ResolvedRecurrence,
     has_day_of_month_coordinate,
     occurrences,
     stored_cadence,
 )
 from app.services.recurring_definition import UnsavedDefinition, resolved_rule_of
-from app.utils.dates import CALENDAR_DATE_MAX, month_ordinal
+from app.utils.dates import CALENDAR_DATE_MAX
 
 _A_DATE_ALREADY_TAKEN = (
     "There is already one of these on {day}, so the next one can't be due that day "
@@ -106,262 +108,50 @@ class SettledNextDue:
     notice: str | None = None
 
 
-@dataclass(frozen=True)
-class _Place:
-    """One place of the line as it stands.
+def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
+    """Whether *submission* leaves the box as it was rendered.
 
-    Attributes:
-        number: Its place in the line.
-        day: The day it is due: its row's, else the schedule's.
-        is_unpaid: Whether it is still to be paid.
-        is_held: Whether a live row holds it.
-        is_on_schedule: Whether *day* is the date the schedule gives this place, rather
-            than one a row kept from before a re-dating.
+    Asked of the place the box OPENED on: one paid in another tab since then would
+    make the unchanged date another bill's.
+
+    Args:
+        line: The line as it stands.
+        submission: What the form stated, a cadence and a start among it.  Where it
+            names no place, the first one still to be paid is read.
+
+    Returns:
+        ``True`` when the date is that place's own and it is read as it was rendered.
+        A cadence with no day of a month hides the "repeating on" control, so its
+        reading is not asked about; beside one that has a day, a reading not posted
+        is the date's own day of the month.
     """
-
-    number: int
-    day: date
-    is_unpaid: bool
-    is_held: bool
-    is_on_schedule: bool
-
-
-@dataclass(frozen=True)
-class _Line:
-    """A definition's places and their dates, before a save.
-
-    Attributes:
-        resolved: The rule's meaning with no end: which places the schedule's end admits
-            is asked where it matters, because the save may change the end too.
-        authored: The end the rule stores.
-        rows: The definition's rows by place, a live one ahead of a deleted one; none for
-            an owner with no baseline scenario, whose form renders all the same.
-        ctx: The caller's read pass.
-        today: The owner's day.
-    """
-
-    resolved: ResolvedRecurrence
-    authored: EndBound
-    rows: Mapping[int, _Place]
-    ctx: BalanceContext
-    today: date
-
-    @classmethod
-    def of(
-        cls, template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
-        today: date,
-    ) -> "_Line | None":
-        """Return *template*'s line, or ``None`` where it has no dates to show.
-
-        Args:
-            template: The definition, owner-checked by the caller.
-            ctx: The caller's read pass.
-            today: The owner's day.
-
-        Returns:
-            The :class:`_Line`.  ``None`` for a definition that does not repeat, one
-            whose stored cadence the application cannot read (its dates cannot be worked
-            out until the owner chooses another), and an owner with no pay periods.
-        """
-        rule = template.recurrence_rule
-        if rule is None or stored_cadence(rule) is None:
-            return None
-        resolved = resolved_rule_of(template, ctx)
-        if resolved is None:
-            return None
-        return cls(
-            resolved=replace(resolved, closing=Closing(authored=NEVER_ENDS)),
-            authored=resolved.closing.authored,
-            rows=(
-                {} if ctx.scenario is None
-                else _rows_by_place(template, ctx.scenario_id)
-            ),
-            ctx=ctx,
-            today=today,
-        )
-
-    def places_through(self, day: date) -> tuple[_Place, ...]:
-        """Return the line's places in order, far enough to answer for *day*.
-
-        Every place a row holds, and the schedule's own up to the first one no row holds
-        that is dated on or after both *day* and today.  That one is unpaid and no later
-        place is nearer *day*, so the answer to either question is among these.
-
-        Args:
-            day: The day being asked about.
-
-        Returns:
-            The places, ascending.
-        """
-        far_enough = max(day, self.today)
-        last_row = max(self.rows, default=0)
-        places = dict(self.rows)
-        for occurrence in occurrences(
-            self.resolved, self.ctx.calendar(), through=CALENDAR_DATE_MAX,
-        ):
-            number = occurrence.place_in_line
-            row = self.rows.get(number)
-            if row is not None:
-                places[number] = replace(
-                    row, is_on_schedule=row.day == occurrence.day,
-                )
-                continue
-            places[number] = _Place(
-                number=number, day=occurrence.day,
-                is_unpaid=occurrence.day >= self.today,
-                is_held=False, is_on_schedule=True,
-            )
-            if occurrence.day >= far_enough and number > last_row:
-                break
-        return tuple(places[number] for number in sorted(places))
-
-    def first_unpaid(self) -> _Place | None:
-        """Return the first place still to be paid that the schedule's end admits.
-
-        Returns:
-            The place, an overdue one included, or ``None`` when nothing more is due.  A
-            place a live row holds is owed whatever the end says of it.
-        """
-        return next(
+    if submission.opened_on is UNSET:
+        place = line.first_unpaid()
+    else:
+        place = next(
             (
-                place for place in self.places_through(self.today)
-                if place.is_unpaid and (
-                    place.is_held or self.authored.admits(
-                        place_in_line=place.number, occurrence=place.day,
-                    )
-                )
+                place for place in line.places_through(submission.starts_on)
+                if place.number == submission.opened_on
             ),
             None,
         )
-
-    def shows(self, submission: RecurrenceSubmission) -> bool:
-        """Whether *submission* leaves the box as it was rendered.
-
-        Asked of the place the box OPENED on: one paid in another tab since then would
-        make the unchanged date another bill's.
-
-        Args:
-            submission: What the form stated, a cadence and a start among it.  Where it
-                names no place, the first one still to be paid is read.
-
-        Returns:
-            ``True`` when the date is that place's own and it is read as it was rendered.
-            A cadence with no day of a month hides the "repeating on" control, so its
-            reading is not asked about; beside one that has a day, a reading not posted
-            is the date's own day of the month.
-        """
-        if submission.opened_on is UNSET:
-            place = self.first_unpaid()
-        else:
-            place = next(
-                (
-                    place for place in self.places_through(submission.starts_on)
-                    if place.number == submission.opened_on
-                ),
-                None,
-            )
-        if place is None or place.day != submission.starts_on:
-            return False
-        if not has_day_of_month_coordinate(submission.named_cadence.unit):
-            return True
-        stated = MonthReading() if submission.reading is UNSET else submission.reading
-        return stated == self.reading_of(place)
-
-    def reading_of(self, place: _Place) -> MonthReading:
-        """Return how *place*'s day is read by the repeat.
-
-        Args:
-            place: A place of this line.
-
-        Returns:
-            The rule's own reading where the schedule gives the place this day, else the
-            day's own: a day kept from before a re-dating is not one of the repeat's.
-        """
-        if not place.is_on_schedule:
-            return MonthReading()
-        return _reading_on(self.resolved, place.day)
-
-
-def _rows_by_place(
-    template: TransactionTemplate | TransferTemplate, scenario_id: int,
-) -> dict[int, _Place]:
-    """Return the places *template*'s rows hold, each with its row's own date.
-
-    **A deleted row's place is not owed, except on an archived definition**: archiving
-    hides every unpaid row by the same flag, and unarchiving brings them back
-    (:mod:`app.services.definition_unarchive`).
-
-    Args:
-        template: The definition, owner-checked by the caller.
-        scenario_id: The scenario whose rows are read.
-
-    Returns:
-        ``{place: _Place}``, a live row's ahead of a deleted one's.
-    """
-    rows = row_selector_for(template, scenario_id)
-    held: dict[int, _Place] = {}
-    for row in db.session.query(rows.model).filter(
-        rows.template_fk_col == template.id,
-        rows.model.scenario_id == scenario_id,
-        rows.model.place_in_line.isnot(None),
-    ).order_by(rows.model.is_deleted.desc(), rows.model.id):
-        held[row.place_in_line] = _Place(
-            number=row.place_in_line,
-            day=row.occurs_on,
-            is_unpaid=not row.status.is_immutable and not (
-                row.is_deleted and template.is_active
-            ),
-            is_held=not row.is_deleted,
-            is_on_schedule=False,
-        )
-    return held
-
-
-def _reading_on(resolved: ResolvedRecurrence, day: date) -> MonthReading:
-    """Return how *day*, one of *resolved*'s own dates, is read by it.
-
-    Args:
-        resolved: The recurrence.
-        day: A date its walk gives.
-
-    Returns:
-        Its weekday reading; the day of the month it means where *day*'s month is too
-        short to hold it (the 31st on Feb 28); else the day's own.
-    """
-    if resolved.weekday_reading is not None:
-        return MonthReading(weekday_reading=resolved.weekday_reading)
-    meant = resolved.day_of_month
-    if meant is not None and meant > day.day:
-        return MonthReading(nominal_day=meant)
-    return MonthReading()
-
-
-def _apart(one: date, other: date, *, by_month: bool) -> tuple[int, int]:
-    """Return how far apart two dates are, as the nearest place is judged.
-
-    Args:
-        one: A date.
-        other: Another.
-        by_month: Whether whole months count before days do (a monthly repeat).
-
-    Returns:
-        ``(months, days)`` for a monthly repeat; ``(days, days)`` for every other.
-    """
-    days = abs((one - other).days)
-    if not by_month:
-        return days, days
-    return abs(month_ordinal(one) - month_ordinal(other)), days
+    if place is None or place.day != submission.starts_on:
+        return False
+    if not has_day_of_month_coordinate(submission.named_cadence.unit):
+        return True
+    stated = MonthReading() if submission.reading is UNSET else submission.reading
+    return stated == line.reading_of(place)
 
 
 def _place_taking(
-    day: date, places: tuple[_Place, ...], *, by_month: bool, is_ahead: bool,
-) -> _Place:
+    day: date, places: tuple[LinePlace, ...], *, by_month: bool, is_ahead: bool,
+) -> LinePlace:
     """Return the place a typed date belongs to (the module docstring states the rule).
 
     Args:
         day: The first date the new schedule gives from the one typed.
-        places: The line's places, far enough for *day* (:meth:`_Line.places_through`).
-        by_month: See :func:`_apart`.
+        places: The line's places, far enough for *day* (:meth:`DefinitionLine.places_through`).
+        by_month: See :func:`apart`.
         is_ahead: Whether *day* is today or later.
 
     Returns:
@@ -369,9 +159,9 @@ def _place_taking(
         nearer day, then the earlier; and, for a day ahead that a paid or deleted place
         is nearest, the next unpaid one after it.
     """
-    def nearness(place: _Place) -> tuple[int, bool, int, int]:
-        apart, days = _apart(day, place.day, by_month=by_month)
-        return apart, is_ahead and not place.is_unpaid, days, place.number
+    def nearness(place: LinePlace) -> tuple[int, bool, int, int]:
+        months_or_days, days = apart(day, place.day, by_month=by_month)
+        return months_or_days, is_ahead and not place.is_unpaid, days, place.number
 
     nearest = min(places, key=nearness)
     if not is_ahead or nearest.is_unpaid:
@@ -401,7 +191,7 @@ def next_due_of(
         The :class:`NextDue`, or ``None``.  **A loan's payoff is not asked about**: a
         second transfer into a loan shows its next date by its owner's own end.
     """
-    line = _Line.of(template, ctx, today)
+    line = DefinitionLine.of(template, ctx, today)
     place = None if line is None else line.first_unpaid()
     if place is None:
         return None
@@ -419,7 +209,7 @@ def has_next_due(
 
     Returns:
         ``False`` where the form keeps "Starts on": a definition that does not repeat
-        yet, and one whose dates cannot be worked out (:meth:`_Line.of`).
+        yet, and one whose dates cannot be worked out (:meth:`DefinitionLine.of`).
     """
     rule = template.recurrence_rule
     return (
@@ -450,19 +240,19 @@ def settle_next_due(
 
     Returns:
         The :class:`SettledNextDue`: *submission* itself where the form states no cadence
-        or *template* has no line (:meth:`_Line.of`).
+        or *template* has no line (:meth:`DefinitionLine.of`).
     """
-    line = _Line.of(template, ctx, today)
+    line = DefinitionLine.of(template, ctx, today)
     if line is None or submission.named_cadence is None:
         return SettledNextDue(submission)
     rule = template.recurrence_rule
-    if submission.starts_on is UNSET or line.shows(submission):
+    if submission.starts_on is UNSET or _shows(line, submission):
         return SettledNextDue(_with_the_dates_kept(rule, submission, line))
     return _re_dated(rule, submission, line, pays_into)
 
 
 def _with_the_dates_kept(
-    rule: RecurrenceRule, submission: RecurrenceSubmission, line: _Line,
+    rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
 ) -> RecurrenceSubmission:
     """Return *submission* re-dating nothing, whatever end it states.
 
@@ -496,7 +286,7 @@ def _with_the_dates_kept(
 
 
 def _re_dated(
-    rule: RecurrenceRule, submission: RecurrenceSubmission, line: _Line,
+    rule: RecurrenceRule, submission: RecurrenceSubmission, line: DefinitionLine,
     pays_into: int | None,
 ) -> SettledNextDue:
     """Return the settled answer for a date the owner changed.
@@ -548,7 +338,7 @@ def _re_dated(
     refusal = _refusal_of(first, place, places, end) if is_ahead else None
     return SettledNextDue(
         replace(
-            submission, starts_on=first, reading=_reading_on(new, first),
+            submission, starts_on=first, reading=reading_on(new, first),
             starts_at_place=place.number,
         ),
         refusal=refusal,
@@ -556,7 +346,7 @@ def _re_dated(
 
 
 def _nearest_to_the_first_place(
-    days: Iterator[date], first_place: _Place, *, by_month: bool,
+    days: Iterator[date], first_place: LinePlace, *, by_month: bool,
 ) -> date:
     """Return the new schedule's date for a line's first place, for a date typed before it.
 
@@ -566,14 +356,14 @@ def _nearest_to_the_first_place(
     Args:
         days: The new schedule's dates from the one typed.
         first_place: The line's first place.
-        by_month: See :func:`_apart`.
+        by_month: See :func:`apart`.
 
     Returns:
         The date nearest *first_place*'s, the earlier of two as near.
     """
     nearest = next(days)
     for day in days:
-        if _apart(day, first_place.day, by_month=by_month) >= _apart(
+        if apart(day, first_place.day, by_month=by_month) >= apart(
             nearest, first_place.day, by_month=by_month,
         ):
             return nearest
@@ -604,7 +394,7 @@ def _anything_is_due(
 
 
 def _refusal_of(
-    day: date, taking: _Place, places: tuple[_Place, ...], end: EndBound,
+    day: date, taking: LinePlace, places: tuple[LinePlace, ...], end: EndBound,
 ) -> str | None:
     """Return why *day*, today or later, cannot be when *taking* is due, or ``None``.
 

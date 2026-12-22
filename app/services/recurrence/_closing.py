@@ -94,12 +94,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from functools import cache
+from typing import TYPE_CHECKING
 
 from app.services.recurrence._bounds import (
     BoundReading,
     EndBound,
     date_bound_has_closed,
 )
+from app.services.recurrence._spec import FIRST_PLACE_IN_LINE
+
+if TYPE_CHECKING:  # pragma: no cover -- typing only: _resolution imports this module
+    from app.services.recurrence._resolution import ResolvedRecurrence
 
 
 class DerivedStop(ABC):
@@ -371,7 +376,7 @@ EMPTY: Empty = Empty()
 
 
 def stop_on_closing_date(
-    closes: "date | None", first_occurrence: date,
+    closes: "date | None", resolved: "ResolvedRecurrence",
 ) -> DerivedStop:
     """Return the derived stop a source's closing date states for one definition.
 
@@ -387,20 +392,28 @@ def stop_on_closing_date(
     occurrences generation writes and the occurrences the estimate debits are
     admitted by one rule (``CLAUDE.md`` rule 14).
 
+    **"Before its first occurrence" is asked of the line's first place** (step#5216).  A
+    definition whose dates were moved starts at a later place, and the ones before it are
+    payments it made or still owes: a loan paid off by its payment of Dec 28, whose next
+    date is Jan 15, was not finished before it began.
+
     Args:
         closes: The source's closing date (for a loan,
             :attr:`~app.services.balance_at.LoanFigures.closing_date`), or
             ``None`` when it never closes.
-        first_occurrence: The definition's RESOLVED first occurrence
-            (:attr:`~app.services.recurrence.ResolvedRecurrence.starts_on`),
-            never a stored column (plan ledger row **D39**).
+        resolved: The definition's RESOLVED recurrence, read for the date its current
+            dates start on and the place that takes it, never the stored column (plan
+            ledger row **D39**).
 
     Returns:
         The :class:`DerivedStop` the closing date states.
     """
     if closes is None:
         return INDEFINITE
-    if closes < first_occurrence:
+    if (
+        closes < resolved.starts_on
+        and resolved.starts_at_place == FIRST_PLACE_IN_LINE
+    ):
         return EMPTY
     return ClosesOn(on=closes)
 

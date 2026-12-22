@@ -284,6 +284,7 @@ from app.services.recurrence._occurrence import (
 from app.services.recurrence._placement import (
     BooksWalk,
     OccurrencePlacement,
+    books_admit,
     occurrence_placements,
     occurrence_walk,
     place,
@@ -394,6 +395,7 @@ __all__ = [
     "author_rule",
     "authorable_cadences",
     "build_transient_rule",
+    "books_admit",
     "can_repeat_within_month",
     "cadence_of",
     "cadence_options",

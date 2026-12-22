@@ -411,7 +411,7 @@ def _loan_payments(
     if resolved is None:
         # An owner with no pay periods: the loan plan walked nothing either.
         return []
-    stop = stop_on_closing_date(loan_closing_date(loan, ctx), resolved.starts_on)
+    stop = stop_on_closing_date(loan_closing_date(loan, ctx), resolved)
     return [
         PricedOccurrence(payment.unwritten, payment.cash)
         for payment in memoized_plan(loan, ctx).payments

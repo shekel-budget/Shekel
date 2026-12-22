@@ -38,6 +38,7 @@ from app.services import (
     category_service,
     template_amount_service,
 )
+from app.services.line_places import DefinitionLine
 from app.services.card_terms import configured_card_ids
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.recurrence import (
@@ -680,7 +681,9 @@ def update_transfer_template(template_id):
     # rename would otherwise delete it -- which is exactly what a
     # ``Once``-ruled transfer suffered until plan step R2e-3 made it
     # rule-less (defect D16).  ``series`` lets the chooser ask only when the
-    # edit changed the price history (plan step X-bp).
+    # edit changed the price history (plan step X-bp).  ``line`` is each
+    # payment's date before the save, for a loan's own payment (step#5216).
+    line = DefinitionLine.of(template, pass_ctx, display_today())
     before = PreEditTemplateState(
         series=template_amount_service.series_image(template),
         had_recurrence_rule=template.recurs,
@@ -759,7 +762,7 @@ def update_transfer_template(template_id):
         return namedup_redirect
 
     return _regenerate_and_commit_template(
-        template, before, effective_from, template_id, stranding,
+        template, before, effective_from, line, stranding,
     )
 
 
@@ -807,7 +810,7 @@ def _apply_update_fields(template, data):
 
 
 def _regenerate_and_commit_template(
-    template, before, effective_from, template_id, stranding,
+    template, before, effective_from, line, stranding,
 ):
     """Regenerate a transfer template's future transfers, then commit.
 
@@ -858,7 +861,9 @@ def _regenerate_and_commit_template(
             ``had_recurrence_rule`` gates the sweep; see
             :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`.
         effective_from: Date from which regeneration applies.
-        template_id: The template's id, used for redirect kwargs and logging.
+        line: The template's payments and their dates before the edit
+            (:class:`~app.services.line_places.DefinitionLine`), or ``None`` where
+            it named none.
         stranding: The route's
             :class:`~app.routes._recurrence_form_refusals.StrandingCheck`,
             built before the edit: the rows the definition's unarchive would
@@ -870,6 +875,8 @@ def _regenerate_and_commit_template(
         name-duplicate conflict, or a redirect to the template list on
         success.
     """
+    # Read before the commit below: a failed one leaves the row unreadable.
+    template_id = template.id
     edit_form = RedirectTarget(
         "transfers.edit_transfer_template", {"template_id": template_id},
     )
@@ -881,6 +888,7 @@ def _regenerate_and_commit_template(
     # definition the sync can move from this door (see the helper).
     refused = sync_loan_payment_start_or_refuse(
         template.to_account_id, redirect=edit_form, rows_follow=False,
+        before=line,
     )
     if refused is not None:
         return refused

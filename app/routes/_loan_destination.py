@@ -282,7 +282,7 @@ def settle_loan_start(
 ) -> RecurrenceSubmission:
     """Return *submission* with a loan destination's derived first occurrence stated.
 
-    The one derivation both doors run for the recurring transfer that BECOMES
+    The one derivation both doors run for a transfer that STARTS to repeat as
     a loan's standing payment (plan step R7c-b at create, R7d-f-4 at update;
     since plan step R7d-g-2 for a loan holding no active payment alone,
     ruling **R-R81**): the first occurrence is
@@ -314,17 +314,14 @@ def settle_loan_start(
         installment, read by the contract's day (ruling **R-R96**) -- so a
         weekday reading posted beside a date this replaces is replaced with it
         (plan step recurrence:R8-c): it read a date the rule will not carry.
-        Stated rather than left unmentioned because both update branches read
-        it as stated: the authoring branch as the start it builds from, the
-        re-point branch as a start that replaces the stored one.
+        Stated rather than left unmentioned because the authoring branch
+        builds the rule from it.
     """
     cadence_start = loan_recurrence_sync.loan_cadence_start(unit, params)
     return replace(
         submission,
         starts_on=cadence_start.starts_on,
         reading=MonthReading(nominal_day=cadence_start.nominal_day),
-        # The place named for a date the owner typed is not this date's.
-        starts_at_place=UNSET,
     )
 
 
@@ -491,14 +488,15 @@ def settle_destination_for_update(
        the sync overwrite it in the same request): for the two
        edits that make the definition a recurring transfer into it -- adding
        a cadence to a definition that had none, or moving one that repeats
-       onto it -- the first occurrence is DERIVED, whatever the payload said,
-       exactly as at create.  Stated in the submission, where both update
-       branches read it: the authoring branch as the start it builds from,
-       the re-point branch as a stated start that replaces the stored date.
+       onto it -- the first occurrence is DERIVED, whatever the payload said.
+       A definition that had no cadence has it stated in the submission,
+       exactly as at create.  One that repeats has payments already, so its
+       dates are left as they stand here and the sync that runs after the
+       write gives each payment its installment (step#5216).
        A partial submission that moves a recurring definition without
        restating its cadence is COMPLETED from the stored row
        (:func:`~app.services.recurrence.stored_cadence`) so the re-point
-       branch runs and carries the derived start: "an unmentioned cadence
+       branch runs and carries the unbounded stop: "an unmentioned cadence
        leaves the stored one alone" and "restate the stored cadence" are one
        request, and completing it is what keeps the derivation on one branch
        rather than giving this function a rule writer of its own.  A cadence the
@@ -547,8 +545,8 @@ def settle_destination_for_update(
     Returns:
         The :class:`~app.services.recurrence.RecurrenceSubmission` the
         recurrence step applies -- *submission* as given, or, on rule 2's
-        branch, with the derived first occurrence, the completed cadence of a
-        partial move and the unbounded stop (``NEVER_ENDS``, where the
+        branch, with a new repeat's derived first occurrence, the completed
+        cadence of a partial move and the unbounded stop (``NEVER_ENDS``, where the
         submission stated "Never" or nothing) stated in it -- or the refusal
         redirect the caller returns verbatim.
     """
@@ -599,9 +597,11 @@ def _settle_standing_payment(
     Reached once that door knows the edit is one it settles and that the
     definition would be the standing payment of the configured loan the edit
     leaves it paying into.
-    States the first occurrence for the cadence the definition repeats on
-    afterwards, refuses a real stated stop, and hands the unbounded rule to
-    the recurrence step as the stop the write states.
+    States the first occurrence of a definition that did not repeat, leaves one
+    that did to the sync after the write
+    (``_standing_payment.sync_loan_payment_start_or_refuse``), refuses a real
+    stated stop, and hands the unbounded rule to the recurrence step as the
+    stop the write states.
 
     Args:
         rule: The definition's stored rule, or ``None`` when the edit is the
@@ -621,7 +621,16 @@ def _settle_standing_payment(
     if cadence is None:
         # Nothing repeats after this edit: nothing to derive, no stop to judge.
         return completed
-    settled = settle_loan_start(completed, params=params, unit=cadence.unit)
+    if rule is None:
+        settled = settle_loan_start(completed, params=params, unit=cadence.unit)
+    else:
+        # It has payments already, and which of them pays which installment is
+        # read off the dates they have (step#5216).  So the save keeps those
+        # dates, whatever start was posted, and the sync that follows it in
+        # the same save writes the loan's.
+        settled = replace(
+            completed, starts_on=UNSET, reading=UNSET, starts_at_place=UNSET,
+        )
     refusal = _refuse_stop_on_a_new_loan_payment(
         settled.end_bound, redirect=redirect,
     )

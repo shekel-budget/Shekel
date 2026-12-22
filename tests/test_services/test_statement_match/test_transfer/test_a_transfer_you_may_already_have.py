@@ -194,6 +194,55 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert transfer.settled_figure == PLANNED
         assert len(matches_of(seed_user)) == 1
 
+    def test_set_back_to_PROJECTED_after_the_cards_match_it_is_refused_too(
+        self, app, db, seed_user,
+    ):
+        """Asked again at Apply of the PLANNED side, not only of a settled one.
+
+        Set back to Projected, the transfer keeps the card's act, so its
+        Checking side is offered as a planned leg whose other half the
+        card's statement shows at $450.00.  Apply re-reads that leg
+        (``_leg_valuation.repriced_leg``) and asks again whether the other
+        half is matched; were it not asked, the -$500.00 line with its
+        -$50.00 difference would settle the transfer at $500.00 against
+        the card's +$450.00.
+        """
+        card = a_card(seed_user)
+        transfer = _planned(seed_user, seed_user["account"], card)
+        cards_line = a_line(
+            seed_user, account=card, amount=str(PLANNED), ordinal=1,
+        )
+        _match(seed_user, cards_line, transfer, account=card)
+        transfer_service.update_transfer(
+            transfer.id, seed_user["user"].id,
+            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+        )
+        db.session.commit()
+        line = a_line(seed_user)
+        assert _held_side(seed_user, transfer).other_side_matched is True
+        scope = a_scope(seed_user)
+        submission = a_submission(
+            scope, lines=[line], transfers=[transfer], residual="-50.00",
+        )
+
+        with pytest.raises(ValidationError) as caught:
+            statement_match.accept_match(submission, scope)
+        db.session.rollback()
+        db.session.expire_all()
+
+        assert str(caught.value) == (
+            "Your bank shows -500.00 and these do not match it.  "
+            '"Transfer to Everyday Card (transfer leg)" is one half of a '
+            "transfer whose other half the other account's statement already "
+            "shows, which holds this half at -450.00.  A transfer's two halves "
+            "must stay equal, so the two statements disagree about it: check "
+            "both, and undo the other account's match first if that one is "
+            "wrong.  Nothing was changed."
+        )
+        assert transfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+        assert transfer_amount(transfer) == PLANNED
+        assert len(matches_of(seed_user)) == 1
+
     def test_the_offer_says_whether_the_other_statement_has_shown_it(
         self, app, db, seed_user,
     ):

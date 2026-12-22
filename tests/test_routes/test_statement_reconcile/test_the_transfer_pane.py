@@ -9,6 +9,7 @@ transfer the pane describes.
 """
 
 import html
+import logging
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -21,6 +22,7 @@ from app.services.statement_match._verbs import (
     Verb,
 )
 from app.utils.dates import display_today
+from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -268,6 +270,37 @@ class TestThePressFromThePagesOwnBytes:
         assert transfer_amount(transfer) == MOVED
         assert transfer.status.is_settled
         assert len(matches_of(seed_user)) == 1
+
+    def test_the_pass_is_logged_as_one_item_and_one_transfer(
+        self, app, auth_client, seed_user, caplog,
+    ):
+        """The audit trail counts the press among the pass's acts and as a transfer.
+
+        ``_statement_doors.submitted_item_count`` counts every kind the
+        pass loaded and ``outcome_counts`` every count the outcome holds;
+        a pass of one TRANSFER is one item and one transfer, nothing else.
+        """
+        savings = a_savings(seed_user)
+        line = a_line(seed_user)
+        db.session.commit()
+        page = _page(auth_client, seed_user)
+
+        with caplog.at_level(logging.INFO):
+            response = _post(
+                auth_client, seed_user, _pressed(page, line, savings.id), page,
+            )
+
+        assert response.status_code == 200
+        (record,) = [
+            record for record in caplog.records
+            if getattr(record, "event", None) == EVT_STATEMENT_BATCH_APPLIED
+        ]
+        assert (record.item_count, record.transferred_count) == (1, 1)
+        assert (
+            record.applied_count, record.refused_count,
+            record.recorded_count, record.deposited_count,
+            record.skipped_count, record.residual_count,
+        ) == (1, 0, 0, 0, 0, 0)
 
     def test_with_no_account_picked_it_writes_nothing(
         self, app, auth_client, seed_user,

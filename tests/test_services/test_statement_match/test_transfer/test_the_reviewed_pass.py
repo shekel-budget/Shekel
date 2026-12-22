@@ -9,7 +9,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db
 from app.services.statement_match import (
     Consent,
     ReviewedBatch,
@@ -19,7 +18,7 @@ from app.services.statement_match import (
 from app.utils.dates import display_today
 
 from .._builders import a_scope
-from ._helpers import a_line, a_savings, transfers_of
+from ._helpers import MOVED, a_card, a_line, a_savings, transfers_of
 
 
 def _creation(line, other):
@@ -73,6 +72,26 @@ class TestThePassReportsIt:
         assert item.summary == (
             f"Recorded the $500.00 your bank took on {line.posted_on} as a "
             f"new transfer, {seed_user['account'].name} to Rainy Day, "
+            "settled that day."
+        )
+
+    def test_on_the_cards_line_the_receipt_says_the_bank_paid_in(
+        self, app, db, seed_user,
+    ):
+        """The other direction: +500.00 arrived on the card, from Checking."""
+        card = a_card(seed_user)
+        line = a_line(seed_user, account=card, amount=str(MOVED))
+
+        outcome = apply_reviewed(
+            _batch(_creation(line, seed_user["account"])),
+            a_scope(seed_user, card),
+        )
+
+        (item,) = outcome.applied
+        assert item.amount == Decimal("500.00")
+        assert item.summary == (
+            f"Recorded the $500.00 your bank paid in on {line.posted_on} as "
+            f"a new transfer, {seed_user['account'].name} to {card.name}, "
             "settled that day."
         )
 

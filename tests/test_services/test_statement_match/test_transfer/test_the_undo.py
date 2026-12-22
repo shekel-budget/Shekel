@@ -326,6 +326,107 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         assert (released.removed_rows, released.kept_transfers) == (0, 1)
 
 
+class TestOneMatchOverTwoMadeTransfers:
+    """One Savings match naming both transfers' sides restamps only the record still current.
+
+    Two -$500.00 lines on Checking, each pressed TRANSFER to Savings, make
+    two transfers; the second is renamed, so its record is stale.  Savings'
+    two +$500.00 lines of day 7 are then matched to both sides in ONE act,
+    which writes both transfers (day 7 is not the borrowed day 5), so the
+    restamp walks two records and must skip the stale one
+    (``MadeTransfers.restamp``'s per-record check).
+    """
+
+    def _both_pressed_the_second_renamed(self, seed_user):
+        """Press both lines, rename the second transfer, and match both on Savings at once.
+
+        Returns:
+            ``(savings, acts, transfers, pressed_at, accepted)``: the acts
+            and transfers in press order, each transfer's revision as its
+            press left it, and the Savings match.
+        """
+        savings = a_savings(seed_user)
+        statement = an_import(seed_user)
+        acts = []
+        for ordinal in (0, 1):
+            line = a_bank_line(
+                seed_user, statement, amount=str(-MOVED),
+                posted_on=a_day(seed_user), description="ONLINE TRANSFER",
+                sequence_in_group=ordinal,
+            )
+            acts.append(make(seed_user, line, savings))
+            db.session.commit()
+        transfers = transfers_of(seed_user)
+        pressed_at = [transfer.version_id for transfer in transfers]
+        _rename(seed_user, transfers[1])
+
+        theirs_import = an_import(seed_user, savings)
+        theirs = [
+            a_bank_line(
+                seed_user, theirs_import, amount=str(MOVED),
+                posted_on=a_day(seed_user, 7), description="ONLINE TRANSFER",
+                sequence_in_group=ordinal,
+            )
+            for ordinal in (0, 1)
+        ]
+        scope = a_scope(seed_user, savings)
+        accepted = statement_match.accept_match(
+            a_submission(scope, lines=theirs, transfers=transfers), scope,
+        )
+        db.session.commit()
+        db.session.expire_all()
+        return savings, acts, transfers, pressed_at, accepted
+
+    @staticmethod
+    def _record_of(transfer):
+        """Return the record of the button's act naming *transfer*."""
+        return db.session.query(StatementMatchCreation).filter(
+            StatementMatchCreation.transfer_id == transfer.id,
+        ).one()
+
+    def test_the_current_record_follows_and_the_stale_one_keeps_its_press(
+        self, app, db, seed_user,
+    ):
+        """The first record reads the match's revision; the renamed one's stays at its press."""
+        _, _, transfers, pressed_at, _ = (
+            self._both_pressed_the_second_renamed(seed_user)
+        )
+        current, renamed = transfers
+
+        # The match wrote both, and the rename had already moved the second.
+        assert current.version_id != pressed_at[0]
+        assert renamed.version_id != pressed_at[1]
+        assert self._record_of(current).created_version_id == (
+            current.version_id
+        )
+        assert self._record_of(renamed).created_version_id == pressed_at[1]
+
+    def test_so_the_last_undo_removes_the_unedited_one_and_keeps_the_renamed(
+        self, app, db, seed_user,
+    ):
+        """Both Checking acts undone hand their records on; Savings' undo removes one."""
+        savings, acts, transfers, _, accepted = (
+            self._both_pressed_the_second_renamed(seed_user)
+        )
+        for act in acts:
+            _undo(seed_user, seed_user["account"], act.match_id)
+
+        released = _undo(seed_user, savings, accepted.match_id)
+
+        assert [kept.id for kept in transfers_of(seed_user)] == [
+            transfers[1].id,
+        ]
+        assert [kept.name for kept in transfers_of(seed_user)] == [
+            "Rainy day savings",
+        ]
+        # The unedited transfer goes, which Savings stops recording as
+        # +$500.00; the renamed one stays.
+        assert (released.removed_rows, released.removed_cash) == (
+            1, Decimal("500.00"),
+        )
+        assert released.kept_transfers == 1
+
+
 class TestAnEditedTransferIsTheOwners:
     """ruling#5423: the undo frees the line and keeps a transfer the owner has made theirs."""
 
@@ -477,7 +578,7 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
 
 
 class TestDeletingTheImportsInEitherOrder:
-    """``statement_import`` deletes an import through the same undo: the transfer goes with the last."""
+    """``statement_import`` deletes an import by the same undo: the transfer goes with the last."""
 
     def test_the_checking_import_then_the_savings_one(self, app, db, seed_user):
         """Checking's deleted first keeps it; Savings' then removes it, +$500.00 off Savings."""

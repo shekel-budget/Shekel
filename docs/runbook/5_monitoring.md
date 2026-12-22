@@ -63,8 +63,8 @@ docker logs shekel-prod-db --tail 20
 # View cloudflared tunnel logs.
 journalctl -u cloudflared --no-pager -n 20
 
-# View backup cron logs.
-tail -50 /var/log/shekel_backup.log
+# View the nightly dump and local snapshot's log (docs/runbook.md 1, Schedule).
+journalctl -u restic-snapshot.service --no-pager -n 50
 ```
 
 **Flask log format (JSON, RFC3339Nano timestamps):** Each line is a single JSON object with these

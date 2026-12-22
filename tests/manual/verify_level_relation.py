@@ -198,10 +198,19 @@ def _with_context(account, ctx):
 
 
 def _statements_page(user_id, account_id):
-    """The statements page's read model, every row."""
-    records = statement_import.import_history(
-        user_id, account_id, statement_import.bank_record(account_id),
-    )
+    """The statements page's read model, every row of every page.
+
+    Every page since step#1241 gave the imports table pages: until then the
+    read returned the 20 newest and this dump said "every row" over them.
+    """
+    record = statement_import.bank_record(account_id)
+    records = [
+        row
+        for page in range(1, statement_import.last_import_page(account_id) + 1)
+        for row in statement_import.import_history(
+            user_id, account_id, record, page,
+        ).records
+    ]
     return [
         {
             "import_id": r.import_id,

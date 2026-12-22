@@ -604,14 +604,17 @@ class TestClearingATransferTemplatesRecurrence:
         every paycheck from the 3rd payday (Jan 30), as a browser posts it once
         its script has enabled the cadence controls.  The new line numbers the
         3rd to 10th paydays 1 to 8.  The 3rd, 4th and 7th each hold a kept
-        transfer, which answers its date, so the pass writes the 5th, 6th,
-        8th, 9th and 10th at places 3, 4, 6, 7 and 8, and each paycheck from
-        the 1st holds one transfer (the 2nd its deleted one).
+        transfer on a date the line names, so the line takes each in at that
+        date's place, 1, 2 and 5 (task#5768), and the pass writes the 5th,
+        6th, 8th, 9th and 10th at places 3, 4, 6, 7 and 8.  Each paycheck
+        from the 1st holds one transfer (the 2nd its deleted one).
 
-        Were the kept transfers to keep their places, the new line's 3rd, 4th
-        and 7th places would be theirs, so the 5th, 6th and 9th paydays would
-        be dropped with no word, and its 5th place would put a second transfer
-        on the 7th payday beside the paid one.
+        Were the kept transfers to keep their old places, the new line's 3rd,
+        4th and 7th places would be theirs, so the 5th, 6th and 9th paydays
+        would be dropped with no word, and its 5th place would put a second
+        transfer on the 7th payday beside the paid one.  Were they left out of
+        the line, a later move of its dates would owe the 3rd, 4th and 7th
+        paydays again beside them.
         """
         savings = _savings_account(seed_user)
         template = _recurring_transfer_template(seed_user, savings)
@@ -667,7 +670,7 @@ class TestClearingATransferTemplatesRecurrence:
         assert by_index[1].is_deleted is True
         assert [
             by_index[index].place_in_line for index in range(10)
-        ] == [None, None, None, None, 3, 4, None, 6, 7, 8]
+        ] == [None, None, 1, 2, 3, 4, 5, 6, 7, 8]
 
     def test_a_loan_payment_refuses_to_become_one_time(
         self, app, auth_client, seed_user, seed_periods,

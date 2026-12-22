@@ -149,7 +149,9 @@ newest.
 Of each path, every folder above it and each link on the way, it asserts that it is root's, that no
 group or other account can write it by its mode or an ACL, and that a write tried as each other
 account is refused; and of each program, that it is a package's file `pacman -Qkk` finds unchanged.
-What Arch's own repositories installed, unchanged, is trusted and not followed (ruling#5526).
+What Arch installed, unchanged, is trusted and not followed (ruling#5526): a file of a package that
+a key pacman trusts had signed when it was installed, as `pacman -Qi` says (`Validated By`). A
+package nobody signed is followed, whatever its name: the homelab's own, and one built on this host.
 
 It runs at the end of every apply, and each night at about 04:30 by its timer, which alerts through
 `notify-failure@` when it fails. By hand:
@@ -171,7 +173,7 @@ pytest forge/host -c /dev/null -q
 
 They build, re-pack and install packages into throwaway machines, as the test's account, each with a
 pacman database and repository of its own: they need `makepkg` and `strip`, `pacman`, `repo-add`,
-`fakeroot`, `bsdtar`, `setfacl`, a temporary folder that takes ACLs, and systemd running, whose
-`systemctl is-active` they ask a unit's state. They read nothing of this host's pacman, so they run
-on any machine with those, whatever its umask. They took 72 seconds here on 2026-12-21. CI's `tools`
-job runs them, with pacman and makepkg from Ubuntu's archive.
+`gpg`, `fakeroot`, `bsdtar`, `setfacl`, a temporary folder that takes ACLs, and systemd running,
+whose `systemctl is-active` they ask a unit's state. They read nothing of this host's pacman, so
+they run on any machine with those, whatever its umask. They took 72 seconds here on 2026-12-21.
+CI's `tools` job runs them, with pacman and makepkg from Ubuntu's archive.

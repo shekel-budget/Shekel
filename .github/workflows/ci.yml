@@ -224,16 +224,17 @@ jobs:
       # ``forge/host``'s tests build and install Arch packages as homelab-apply
       # does on the host (step#5337): makepkg, and binutils' strip, which it
       # requires; pacman, pacman-conf and repo-add, the throwaway machine's,
-      # whose pacman runs under fakeroot; bsdtar, which writes a re-packed
-      # package's .MTREE; and acl's setfacl, which grants the writes the check
-      # must find.  GitHub's image carries some of them, and this step names
-      # them all.  Ubuntu 26.04 carries pacman and makepkg 7.1.0, the host's
-      # (measured 2026-12-21), and apt checks the archive's signature.
+      # whose pacman runs under fakeroot; gnupg's gpg, which signs its
+      # repository's packages; bsdtar, which writes a re-packed package's
+      # .MTREE; and acl's setfacl, which grants the writes the check must find.
+      # GitHub's image carries some of them, and this step names them all.
+      # Ubuntu 26.04 carries pacman and makepkg 7.1.0, the host's (measured
+      # 2026-12-21), and apt checks the archive's signature.
       - name: Install what forge/host's tests build packages with
         run: |
           sudo apt-get update -q
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            pacman-package-manager makepkg binutils fakeroot libarchive-tools acl
+            pacman-package-manager makepkg binutils fakeroot gnupg libarchive-tools acl
 
       # ── 4b. Every tools package, at one floor, in one step ───────
       # Each package's 10.00/10 pylint floor and its tests: quill

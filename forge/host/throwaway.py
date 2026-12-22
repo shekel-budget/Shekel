@@ -9,6 +9,7 @@ import select
 import shlex
 import shutil
 import subprocess
+import tempfile
 import termios
 import threading
 from collections.abc import Callable, Iterator
@@ -24,6 +25,9 @@ Build = Callable[..., list[Built]]
 
 # The name of a throwaway machine's repository.
 _REPOSITORY = "throwaway"
+
+# The environment of the packaging tools the tests run themselves.
+_ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C"}
 
 # How long Josh waits to be asked before he gives up, so a test that never asks ends.
 _PATIENCE = 30
@@ -136,26 +140,30 @@ else:
 
 def new_machine(folder: Path) -> Machine:
     """A throwaway machine in ``folder``: a root folder, and a pacman database, configuration,
-    repository and hooks folder of its own, a systemctl that changes nothing, a busctl and an
-    fc-list that answer with the units and fonts ``units`` and ``fonts`` give them, and no account
-    but its owner.
+    repository, keyring, cache and hooks folder of its own, a systemctl that changes nothing, a
+    busctl and an fc-list that answer with the units and fonts ``units`` and ``fonts`` give them,
+    and no account but its owner.
 
     pacman runs under fakeroot, as the test's account, which owns each file it installs.  It
-    takes an unsigned package as this host's configuration does, and runs no hook of this host's.
+    takes an unsigned package from a file and only a signed one from its repository, as this
+    host's configuration does, and runs no hook of this host's.
     """
-    root, database, hooks = (folder / part for part in ("root", "pacman", "hooks"))
-    for made in (root, database / "sync", hooks):
+    root, database, hooks, keyring, cache, repository = (folder / part for part in (
+        "root", "pacman", "hooks", "keyring", "cache", "repository"))
+    for made in (root, database / "sync", hooks, keyring, cache, repository):
         made.mkdir(parents=True)
+    # gpg warns of a keyring's folder another account can read.
+    keyring.chmod(0o700)
     # Its /, which root-inputs-check walks first, is writable by its owner alone, as a machine's
     # is, whatever the umask of the account running the test.
     root.chmod(0o755)
     configuration = folder / "pacman.conf"
     configuration.write_text(f"[options]\nLocalFileSigLevel = Optional\nHookDir = {hooks}/\n"
-                             f"[{_REPOSITORY}]\nSigLevel = Never\nServer = file:///nonexistent\n",
-                             encoding="utf-8")
+                             f"GPGDir = {keyring}/\nCacheDir = {cache}/\n[{_REPOSITORY}]\n"
+                             f"SigLevel = Required DatabaseOptional\n"
+                             f"Server = file://{repository}\n", encoding="utf-8")
     # Its repository, which holds no package until a test puts one in it (``in_repository``).
-    subprocess.run(["/usr/bin/bsdtar", "-czf", str(database / "sync" / f"{_REPOSITORY}.db"),
-                    "--files-from", "/dev/null"], check=True)
+    _no_packages(database / "sync" / f"{_REPOSITORY}.db")
     busctl = folder / "busctl"
     busctl.write_text(_BUSCTL.format(units=repr(str(folder / "units.json"))), encoding="utf-8")
     busctl.chmod(0o755)
@@ -167,14 +175,55 @@ def new_machine(folder: Path) -> Machine:
 
 
 def in_repository(machine: Machine, built: list[Built]) -> None:
-    """Put ``built`` in the throwaway ``machine``'s repository, as Arch's repositories hold its
-    packages."""
-    database = machine.root.parent / "repository" / f"{_REPOSITORY}.db.tar.gz"
-    database.parent.mkdir(exist_ok=True)
-    subprocess.run(["/usr/bin/repo-add", "--quiet", str(database),
-                    *(str(package.path) for package in built)], check=True, capture_output=True,
-                   env={"PATH": "/usr/bin", "LC_ALL": "C"})
-    shutil.copyfile(database, machine.root.parent / "pacman" / "sync" / f"{_REPOSITORY}.db")
+    """Have the throwaway ``machine``'s repository hold ``built``, and nothing else, each signed
+    by a key its pacman trusts, as Arch's repositories hold their packages."""
+    folder = machine.root.parent
+    database = folder / "repository" / f"{_REPOSITORY}.db.tar.gz"
+    _no_packages(database)
+    held = [Path(shutil.copy(package.path, database.parent)) for package in built]
+    _sign(folder / "keyring", held)
+    subprocess.run(["/usr/bin/repo-add", "--quiet", str(database), *(str(path) for path in held)],
+                   check=True, capture_output=True, env=_ENVIRONMENT)
+    shutil.copyfile(database, folder / "pacman" / "sync" / f"{_REPOSITORY}.db")
+
+
+def _no_packages(database: Path) -> None:
+    """Make ``database`` a repository's that holds no package."""
+    subprocess.run(["/usr/bin/bsdtar", "-czf", str(database), "--files-from", "/dev/null"],
+                   check=True)
+
+
+def from_repository(machine: Machine, built: list[Built]) -> None:
+    """Install ``built`` on the throwaway ``machine`` from its repository, as pacman installs
+    Arch's packages on this host."""
+    in_repository(machine, built)
+    subprocess.run([*machine.commands.pacman, "-S", "--noconfirm", "--",
+                    *(package.name for package in built)], check=True, capture_output=True,
+                   env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+
+
+def _sign(keyring: Path, packages: list[Path]) -> None:
+    """Sign each of ``packages``, in a ``.sig`` beside it, with a key made for them, and have the
+    pacman whose keyring is ``keyring`` trust the key."""
+    def gpg(home: Path, *arguments: str, given: bytes = b"") -> bytes:
+        """What gpg prints for ``arguments``, with its settings and keys in ``home``."""
+        return subprocess.run(["/usr/bin/gpg", "--homedir", str(home), "--batch", "--quiet",
+                               *arguments], input=given, check=True, capture_output=True,
+                              env=_ENVIRONMENT).stdout
+    # The secret key's folder is not the test's own: gpg's agent listens on a socket in it, whose
+    # path the kernel keeps short.
+    with tempfile.TemporaryDirectory() as made:
+        home = Path(made)
+        try:
+            gpg(home, "--passphrase", "", "--quick-gen-key", "throwaway", "ed25519", "sign",
+                "never")
+            for package in packages:
+                gpg(home, "--yes", "--detach-sign", str(package))
+            gpg(keyring, "--import", given=gpg(home, "--export"))
+            gpg(keyring, "--import-ownertrust", given=gpg(home, "--export-ownertrust"))
+        finally:
+            subprocess.run(["/usr/bin/gpgconf", "--homedir", str(home), "--kill", "all"],
+                           check=True, env=_ENVIRONMENT)
 
 
 def service(user: str = "", command: list[str] | None = None, marks: list[str] | None = None,

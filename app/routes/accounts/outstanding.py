@@ -66,10 +66,11 @@ from app.utils.auth_helpers import require_owner
 class _StatedFigures:
     """The Outstanding difference card's figures in the page's words (ruling#5542).
 
-    Crossed once, from the held figures the verdict is decided on.  On a card
-    every balance is what it owes and the difference keeps its sign in owed
-    terms, so "you say you owe more" sits over a positive figure; on checking
-    each figure is what it always was.
+    Crossed once, from the held figures the verdict is decided on.  On a card's
+    page every balance is what it owes and the difference keeps its sign in
+    owed terms, so "you say you owe more" sits over a positive figure; on every
+    other page each figure is what it always was, a custom debt's held as its
+    band states it (:func:`~app.services.liability_sign.page_speaks_owed`).
 
     Attributes:
         asserted: The balance the owner last recorded.
@@ -95,7 +96,7 @@ def _stated(
     """Return *difference*'s figures as *account*'s own page states them.
 
     Each balance through :func:`app.services.liability_sign.worded_balance` and
-    each difference through :func:`~app.services.liability_sign.shown_figure`,
+    each difference through :func:`~app.services.liability_sign.page_figure`,
     the one flip.  ``paid_since`` is not here: it is an amount paid to the card,
     positive in both signs, and the card prints it as it comes.
 
@@ -113,8 +114,8 @@ def _stated(
         opening=liability_sign.worded_balance(
             account_type, difference.opening_equity,
         ),
-        on_top=liability_sign.shown_figure(account_type, difference.on_top),
-        amount=liability_sign.shown_figure(account_type, difference.amount),
+        on_top=liability_sign.page_figure(account_type, difference.on_top),
+        amount=liability_sign.page_figure(account_type, difference.amount),
     )
 
 
@@ -174,8 +175,10 @@ def outstanding_context(
         is a debt, whose sentences say what is OWED;
         :func:`app.services.liability_sign.asks_owed`), ``panel_id`` and
         ``account_id``.  **The FIGURES are ``figures``, in the page's words**
-        (ruling#5542, amending R-CC57): a card's balances are what it owes,
-        positive, and its difference keeps its sign in owed terms.  The
+        (ruling#5542, amending R-CC57 for a card's page): a card's balances are
+        what it owes, positive, and its difference keeps its sign in owed
+        terms.  Every other page keeps the held figures (R-CC57), a custom
+        debt's too, whose sentences still say what is owed (``owes``).  The
         verdict is decided on the held ``difference``, which the card still
         reads for its days and its flags.
 

@@ -546,8 +546,9 @@ def reconcile_context(
         # be one request putting one question twice and trusting the answers to
         # agree -- finding **N-222**'s shape, which this builder already carries
         # for the day.  Stated in the page's words (ruling#5542): a card's
-        # "$640.00 owed", in the words its balance was just typed in; nothing
-        # compares it.
+        # "$640.00 owed", in the words its balance was just typed in, and every
+        # other account's held balance, a custom debt's included (R-CC57,
+        # ``liability_sign.page_speaks_owed``); nothing compares it.
         "anchor_balance": (
             None if statement is None
             else liability_sign.worded_balance(

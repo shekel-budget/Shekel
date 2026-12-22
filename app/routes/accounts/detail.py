@@ -81,7 +81,6 @@ from app.services import (
     balance_at,
     cash_ledger,
     home_equity_service,
-    liability_sign,
     property_equity_chart,
 )
 from app.services.account_projection import is_revolving
@@ -451,16 +450,6 @@ def _cash_detail_context(account: Account, ctx: BalanceContext) -> dict:
         "account": account,
         "is_interest": is_interest,
         "current_balance": current_balance,
-        # The hero as the page states it (ruling#5542): a card's figure is what
-        # it owes, beside an editor that asks the amount owed.  Crossed here,
-        # once, for the band and for the hero's own draw; ``current_balance``
-        # stays held for the horizon deltas and the cross-page hook.
-        "hero_balance": (
-            None if current_balance is None
-            else liability_sign.worded_balance(
-                account.account_type, current_balance,
-            )
-        ),
         "current_period": current_period,
         # ``anchor_as_of`` is the day the asserted balance was TRUE
         # (``AnchorPoint.observed_on``), NOT the anchor period's start date --
@@ -634,7 +623,6 @@ def render_cash_balance_hero(account: Account) -> str | None:
         "accounts/_cash_balance_hero.html",
         account=account,
         current_balance=context["current_balance"],
-        hero_balance=context["hero_balance"],
     )
 
 

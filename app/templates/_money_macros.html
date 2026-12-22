@@ -23,8 +23,8 @@
 {%- macro worded(balance, cents=true) -%}
 {#- A balance as an account's own page states it (ruling#5542):
     ``liability_sign.worded_balance``'s figure, then its word where it has one.
-    "$1,000.00 owed" and "$50.00 credit" on a card's page; a checking account's
-    balance exactly as ``money`` prints it.  The word is decided in Python, so no
+    "$1,000.00 owed" and "$50.00 credit" on a card's page; on every other page,
+    a custom debt's included, the held balance exactly as ``money`` prints it.  The word is decided in Python, so no
     template states the sign rule a second time. -#}
 {{ money(balance.figure, cents=cents) }}{% if balance.word is not none %} {{ balance.word }}{% endif %}
 {%- endmacro -%}

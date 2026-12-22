@@ -57,17 +57,21 @@
                        flags and ``paid_since`` off it.
      figures        -- the figures printed, in the page's words
                        (``accounts.outstanding._StatedFigures``, ruling#5542):
-                       on a card each balance is what it owes ("$640.00 owed")
-                       and the difference keeps its sign in owed terms.
+                       on a card's page each balance is what it owes
+                       ("$640.00 owed", "$640.00 owed at opening") and the
+                       difference keeps its sign in owed terms; on every other
+                       page, a custom debt's included, each is held, with no
+                       word (ruling R-CC57, liability_sign.page_speaks_owed).
      verdict        -- which of ``verdicts``' three names the sign means.
      verdicts       -- the three DIFF_* names, so the branches below compare
                        against THEM and not against re-typed literals.
      reconciliation -- SpanAgreement, or None when no statement has been
                        imported for the account at all.
-     owes           -- True for a debt, whose figures are what it owes, as
-                       the page around the card states them (ruling#5542); the
-                       sentences say what is OWED, because "more than the
-                       account holds" reads backwards over a debt.
+     owes           -- True for a debt, whose sentences say what is OWED,
+                       because "more than the account holds" reads backwards
+                       over a debt.  Its figures are ``figures``': owed on a
+                       card's page, held on a custom debt's, as the page
+                       around the card states them.
      panel_id       -- the page region's DOM id.
      account_id     -- for the link to the day-by-day comparison.
 #}
@@ -101,7 +105,7 @@
         <dt class="fw-normal text-body-secondary">
           Your books produce
           <span class="fs-xs">
-            {% if books_difference.owes %}{{ worded(f.opening) }} at opening{% else %}{{ worded(f.opening) }} opening{% endif %},
+            {{ worded(f.opening) }}{% if f.opening.word is not none %} at opening{% else %} opening{% endif %},
             plus every transaction you have recorded since &mdash; ignoring
             every balance you have declared
           </span>

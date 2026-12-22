@@ -68,9 +68,11 @@ class _StatedRow:
     """One recorded balance as the card prints it, in the page's words (ruling#5542).
 
     The :class:`~app.services.balance_at.CashAnchorRow`'s figures, crossed once:
-    on a card every balance is what it owes ("$640.00 owed") and the correction
-    keeps its sign in owed terms, positive where the owner recorded more owed
-    than the ledger held.  On checking each is what it always was.
+    on a card's page every balance is what it owes ("$640.00 owed") and the
+    correction keeps its sign in owed terms, positive where the owner recorded
+    more owed than the ledger held.  On every other page each is what it always
+    was, a custom debt's held as its band states it
+    (:func:`~app.services.liability_sign.page_speaks_owed`).
 
     Attributes:
         observed_on: The day the balance was declared true for.
@@ -95,7 +97,7 @@ def _stated(
 
     Each balance through :func:`app.services.liability_sign.worded_balance`, and
     the correction, a difference, through
-    :func:`~app.services.liability_sign.shown_figure`.  Crossed after the rows
+    :func:`~app.services.liability_sign.page_figure`.  Crossed after the rows
     are split, which ranks on the producer's own rows.
 
     Args:
@@ -117,7 +119,7 @@ def _stated(
             ),
             correction=(
                 None if row.correction is None
-                else liability_sign.shown_figure(account_type, row.correction)
+                else liability_sign.page_figure(account_type, row.correction)
             ),
         )
         for row in rows
@@ -211,9 +213,10 @@ def balance_history_context(
         :class:`_StatedRow` in the page's words (ruling#5542),
         ``opening`` (the :class:`app.services.balance_at.CashOpeningRow` the
         card pins as its oldest row -- see below) and ``opening_equity`` (its
-        figure, stated the same way), ``owes`` (whether the account's figures
-        are what it owes, so the footer says what a correction's sign means
-        there; :func:`app.services.liability_sign.asks_owed`),
+        figure, stated the same way), ``owes`` (whether the figures are what
+        the account owes, so the footer says what a correction's sign means
+        there: on a card's page alone,
+        :func:`app.services.liability_sign.page_speaks_owed`),
         ``total`` (every assertion the account carries, so the header can name
         what is NOT shown), ``reconcilable`` (whether the ledger / correction
         columns mean anything for this account -- see
@@ -243,7 +246,7 @@ def balance_history_context(
         "opening_equity": liability_sign.worded_balance(
             account.account_type, history.opening.equity,
         ),
-        "owes": liability_sign.asks_owed(account.account_type),
+        "owes": liability_sign.page_speaks_owed(account.account_type),
         "total": len(history.rows),
         "reconcilable": history.reconcilable,
         "panel_id": _panel_id(account.id),

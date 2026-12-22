@@ -59,7 +59,6 @@ from tests.test_services.test_card_payment_price import (
     _spent,
 )
 from tests.test_services.test_statement_import._placement_builder import _seed_import
-from tests._legacy_credit import plant_old_credit
 
 _ZERO = Decimal("0.00")
 _JAN_1 = date(2026, 1, 1)
@@ -302,41 +301,46 @@ class TestWhatKeepsTheStandingRule:
         fold = assembled_fold(seed_user["account"], _pass(seed_user, _JAN_20))
         assert fold.plan.on_their_dates == {}
 
-    def _payback_on_the_card(self, seed_user, card, period):
-        """A $500 row on *card* in the old Credit shape, an undated payback there.
+    def _undated_transfer_into_the_card(self, seed_user, card, period):
+        """$500 from checking into *card*, filed in *period*: an ad-hoc transfer with no date.
 
-        Planted (``tests._legacy_credit``): the press puts a row on its card
-        since task#2929 and writes no payback, so only an old Credit
-        row holds one.
-
-        The one undated row the schema can hold: a row naming a definition must
-        carry a date (``ck_transactions_template_row_needs_due_date``).  The row
-        itself leaves the plan, so the payback is the card's only item.
+        The one undated item a card can hold.  A row naming a definition must
+        carry a date (``ck_transactions_template_row_needs_due_date``) and every
+        row names one since step#1034 deleted the CC payback, the undated row
+        these cases planted until then; a transfer must too unless it names no
+        definition (``ck_transfers_template_row_needs_due_date``).  It is the
+        card's only item.
         """
-        row = add_txn(
-            db.session, seed_user, period, "Groceries", Decimal("500.00"),
-            due_date=_JAN_3, account=card,
-        )
-        db.session.commit()
-        plant_old_credit(row)
-        db.session.commit()
+        _one_off(seed_user, card, period, "500.00", None)
 
-    def test_an_undated_row_on_a_card_lands_tomorrow(self, seed_user, seed_periods):
-        """The payback, filed in Jan 16's paycheck, read Jan 20: $0.00 Jan 20, -$500.00 Jan 21."""
+    def test_an_undated_transfer_into_a_card_lands_tomorrow(
+        self, seed_user, seed_periods,
+    ):
+        """$500 filed in Jan 16's paycheck, read Jan 20: $0.00 Jan 20, $500.00 Jan 21.
+
+        It has no date to count from, so it is dated by its paycheck, Jan 16,
+        and ruling R-G lands that passed day tomorrow.
+        """
         card = _card(seed_user)
-        self._payback_on_the_card(seed_user, card, seed_periods[0])
+        self._undated_transfer_into_the_card(seed_user, card, seed_periods[1])
 
         assert _card_at(seed_user, card, _JAN_20, _JAN_20) == _ZERO
-        assert _card_at(seed_user, card, _JAN_20, _JAN_21) == Decimal("-500.00")
+        assert _card_at(seed_user, card, _JAN_20, _JAN_21) == Decimal("500.00")
 
-    def test_a_true_up_does_not_include_an_undated_row(self, seed_user, seed_periods):
-        """$300 stated Jan 18, the payback, read Jan 20: -$300.00, then -$800.00 Jan 21."""
+    def test_a_true_up_does_not_include_an_undated_transfer(
+        self, seed_user, seed_periods,
+    ):
+        """$300 stated Jan 18, the transfer, read Jan 20: -$300.00, then $200.00 Jan 21.
+
+        A true-up holds a transfer dated by its day (ruling#2963), and this one
+        has no date, so it comes on top: -300 + 500 = $200.00.
+        """
         card = _card(seed_user)
-        self._payback_on_the_card(seed_user, card, seed_periods[0])
+        self._undated_transfer_into_the_card(seed_user, card, seed_periods[1])
         _true_up(card, "300.00", _JAN_18)
 
         assert _card_at(seed_user, card, _JAN_20, _JAN_20) == Decimal("-300.00")
-        assert _card_at(seed_user, card, _JAN_20, _JAN_21) == Decimal("-800.00")
+        assert _card_at(seed_user, card, _JAN_20, _JAN_21) == Decimal("200.00")
 
     def test_a_swipe_dated_by_the_opening_counts_from_the_day_after(
         self, seed_user, seed_periods,

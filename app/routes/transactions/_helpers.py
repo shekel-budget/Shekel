@@ -507,12 +507,10 @@ def _update_schema_for(txn):
     declares no flag, so a flag in a crafted PATCH is dropped by
     ``Meta.unknown = EXCLUDE`` before any code could write it: a RECURRING
     definition's row since leaf 7b-2 (the writer finding **BAL-484**
-    recorded), and a transfer shadow or a CC payback since the family's
-    cutover (plan step ``balance:X-bi-7d-2``, ruling **R-BAL73**) -- such a
-    row has no definition and no cell of its own, so there is nothing for a
-    flag to land on.  Until that cutover the item schema was loaded for
-    every non-recurring row, because a legacy link-less one-off stated its
-    flags in cells of its own.
+    recorded), which is every other row (``Transaction.recurs`` says why).
+    Until the family's cutover (plan step ``balance:X-bi-7d-2``, ruling
+    **R-BAL73**) the item schema was loaded for every non-recurring row,
+    because a legacy link-less one-off stated its flags in cells of its own.
 
     Args:
         txn: The row being edited.

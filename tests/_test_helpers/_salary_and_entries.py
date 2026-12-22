@@ -1,5 +1,5 @@
-"""Salary profiles and entries: a test pay list, a profile and its raises, an envelope entry, a
-credit purchase's payback and a purchase marked settled.
+"""Salary profiles and entries: a test pay list, a profile and its raises, an envelope entry and a
+purchase marked settled.
 """
 
 from decimal import Decimal
@@ -8,7 +8,6 @@ from ._settle_days_and_sides import (
     an_entered_day,
     figure_source_columns,
     settle_day_columns,
-    typed,
 )
 
 
@@ -204,52 +203,6 @@ def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-argumen
         **figure_source_columns(),
     ))
     db_session.flush()
-
-
-def payback_row_of(seed_user, envelope, amount, purchased_on):
-    """Return the CC PAYBACK the old shape holds for a credit purchase under *envelope*.
-
-    **The suite's builder for a payback row** (plan step ``balance:X-bi-7c``,
-    ruling **R-BAL59**).  A payback is not a one-off: it carries
-    ``credit_payback_for_id`` as its ONE pricing link
-    (``ck_transactions_one_pricing_link``) and is priced by the row it
-    repays, in the paycheck AFTER its source's.  The application wrote it
-    through two doors, ``credit_workflow.mark_as_credit`` and the envelope
-    purchases' payback sync, until step#1034 deleted both: no app code writes
-    one now, so this plants the purchase carrying the old CC flag and the
-    payback the sync wrote, as the old add door did
-    (``tests._legacy_credit.plant_old_flagged_purchase``).  Four cases built a row
-    through a one-off builder and then set the link on it, which the CHECK
-    refuses once that row carries a definition.
-
-    Args:
-        seed_user: The ``seed_user`` fixture dict (the owner).
-        envelope: The purchase-tracking
-            :class:`~app.models.transaction.Transaction` the card was used
-            for; flushed, in a paycheck that has a NEXT one.
-        amount: The credit purchase's figure (:class:`~decimal.Decimal`),
-            which is what the payback repays.
-        purchased_on: The day of the purchase; never after the owner's
-            today (ruling R-M).
-
-    Returns:
-        The Projected payback :class:`~app.models.transaction.Transaction`,
-        flushed, in the paycheck after *envelope*'s.
-    """
-    # pylint: disable=import-outside-toplevel  -- the module convention.
-    from app.services.entry_service import EntryDetails
-    from tests._legacy_credit import live_payback, plant_old_flagged_purchase
-
-    plant_old_flagged_purchase(
-        envelope.id, seed_user["user"].id,
-        EntryDetails(
-            figure=typed(amount), description="card purchase",
-            purchased_on=purchased_on,
-        ),
-    )
-    payback = live_payback(envelope)
-    assert payback.credit_payback_for_id == envelope.id
-    return payback
 
 
 def mark_purchase_settled(db_session, account, entry, settled_on=None):

@@ -367,10 +367,7 @@ class Transaction(
     # plan row now names a definition, and the definition states both
     # (:attr:`~app.models.transaction_template.TransactionTemplate.is_envelope`
     # and ``companion_visible``); :attr:`tracks_purchases` and
-    # :attr:`visible_to_companion` read them there.  A CC payback names no
-    # definition and answers ``False`` (ruling **R-BAL73**); a transfer shadow
-    # did too until plan step ``balance:X-bi-6-4d-2`` deleted the shadows
-    # (ruling **R-BAL166**).
+    # :attr:`visible_to_companion` read them there.
     # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
     credit_payback_for_id = db.Column(
         db.Integer,
@@ -773,21 +770,17 @@ class Transaction(
         minted every bare row one; a cleared cadence's survivors) answers
         ``False`` here while its link is set, so those sites treat it as the
         one-off it is: it hard-deletes, takes a due date, moves whole and is
-        counted unrecoverable.  What the link alone still tells apart is a
-        CC payback, which reads ``credit_payback_for_id`` directly (a
-        transfer shadow, read off ``transfer_id``, was the other until plan
-        step ``balance:X-bi-6-4d-2`` deleted the shadows).
+        counted unrecoverable.
 
-        Reads the template relationship only when ``template_id`` is set, so a
-        link-less row costs no load; the rule rides on the template's own
-        joined load.  A :class:`DerivedFlag` for the reason its neighbours
-        are: the answer lives on the rule's table, and a query keyed on the
-        class-level name refuses to build rather than restating that rule in
-        SQL -- ``pay_period_gates.count_discardable_items`` loads and asks,
-        as **BAL-482**'s remedy did.
+        Every row names a definition (ruling **R-BAL20**): the CC payback, the
+        last row naming none, went at step#1034, so this has no arm for a row
+        without one.  The rule rides on the template's own joined load.  A
+        :class:`DerivedFlag` for the reason its neighbours are: the answer
+        lives on the rule's table, and a query keyed on the class-level name
+        refuses to build rather than restating that rule in SQL --
+        ``pay_period_gates.count_discardable_items`` loads and asks, as
+        **BAL-482**'s remedy did.
         """
-        if self.template_id is None:
-            return False
         return self.template.recurs
 
     @DerivedFlag
@@ -798,10 +791,8 @@ class Transaction(
         ``balance:X-bi-7b``, ruling **R-BAL20**): a definition with no
         recurrence rule PLACES its rows -- a grid one-off's one, a bank-born
         envelope's one per paycheck (**R-BAL24**) -- where a definition with
-        a rule GENERATES them, and a link-less row (a CC payback, the only
-        shape without a definition since plan step ``balance:X-bi-6-4d-2``
-        deleted the transfer shadows; the two were the only such shapes
-        from the family's cutover at leaf 7d-2) names no definition at all.  Five
+        a rule GENERATES them, so it is :attr:`recurs`' complement: every row
+        names a definition (:attr:`recurs` says why).  Five
         doors fork on exactly this: the popover
         edits such a row's name, category, flags and price on its
         DEFINITION (**R-BAL23**) and restates its price in place
@@ -812,11 +803,11 @@ class Transaction(
         Each spelled ``template_id is not None and not recurs`` for itself
         before this name existed; the popover template reads it too.
 
-        Reads :attr:`recurs`, so a link-less row costs no load and the rule
-        rides on the template's own joined load.  A :class:`DerivedFlag` for
-        the reason its neighbours are: the answer lives on the rule's table.
+        Reads :attr:`recurs`, so the rule rides on the template's own joined
+        load.  A :class:`DerivedFlag` for the reason its neighbours are: the
+        answer lives on the rule's table.
         """
-        return self.template_id is not None and not self.recurs
+        return not self.recurs
 
     @DerivedFlag
     def tracks_purchases(self):
@@ -826,15 +817,8 @@ class Transaction(
         row?" question across services, routes and templates (ruling
         **R-JQ**, plan step ``balance:X-bi-1``): it DERIVES and is never
         stored.  The answer is the DEFINITION's ``is_envelope`` -- the
-        definition owns the setting for every row it generates or places --
-        and a row that names no definition (a CC payback) answers ``False``
-        (ruling **R-BAL73**): since plan step ``balance:X-bi-6-4d-2``
-        deleted the transfer shadows it is the only link-less shape (the
-        two were, from plan step ``balance:X-bi-7d-2``), no cell of the
-        row's own exists to ask, and ``False`` is what every
-        such row's cell held before the cutover dropped it (0 of 385 on the
-        2026-09-18 production restore).  Reads the template relationship
-        only when ``template_id`` is set, so a link-less row costs no load.
+        definition owns the setting for every row it generates or places,
+        and every row names one (:attr:`recurs` says why).
 
         A :class:`DerivedFlag` rather than a hybrid, on purpose: no query
         keys on this predicate and none is planned -- the settle path that
@@ -842,8 +826,6 @@ class Transaction(
         not in a ``WHERE`` -- so a query written over the class-level name
         refuses to build.
         """
-        if self.template_id is None:
-            return False
         return self.template.is_envelope
 
     @DerivedFlag
@@ -853,11 +835,8 @@ class Transaction(
         **The ONE accessor** for the companion-visibility question, and
         :attr:`tracks_purchases`'s mirror in every respect since plan step
         ``balance:X-bi-1b`` (ruling **R-BAL19**): the answer is the
-        DEFINITION's ``companion_visible``, and a row that names no
-        definition (a CC payback, since plan step ``balance:X-bi-6-4d-2``
-        deleted the transfer shadows) answers ``False``
-        (ruling **R-BAL73**, for the reason its twin states).  Reads the
-        template relationship only when ``template_id`` is set.
+        DEFINITION's ``companion_visible``, and every row names one
+        (:attr:`recurs` says why).
 
         It is a SECURITY predicate -- ``auth_helpers.get_accessible_transaction``
         and ``companion_service`` both decide what a companion may see by it
@@ -865,8 +844,6 @@ class Transaction(
         and asks each one rather than restating this rule in ``WHERE``, which
         is why the class-level name refuses to key a query.
         """
-        if self.template_id is None:
-            return False
         return self.template.companion_visible
 
     @property
@@ -874,11 +851,11 @@ class Transaction(
         """Days remaining until the due date, or None.
 
         Returns a positive integer for future due dates and a negative
-        integer for overdue transactions.  Returns None when there is no
-        due date or the transaction is already settled (no action needed).
+        integer for overdue transactions.  Returns None when the transaction
+        is already settled (no action needed).  Every row carries a due date:
+        it names a definition (:attr:`recurs` says why), and
+        ``ck_transactions_template_row_needs_due_date`` dates every such row.
         """
-        if self.due_date is None:
-            return None
         if self.status is not None and self.status.is_settled:
             return None
         return (self.due_date - date.today()).days

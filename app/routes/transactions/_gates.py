@@ -150,12 +150,10 @@ def _reject_generated_due_date_edit(txn, data):
     it, which the ruling names as a cost.
 
     **Which rows it refuses is keyed on ``Transaction.recurs`` since plan
-    step ``balance:X-bi-7a``, not on the link**, and the three shapes get
-    three answers.  A row a RULE generated: the FIELD is refused, above.  A
-    LINK-LESS row (ad-hoc, a CC payback, a transfer shadow): untouched -- it
-    owns its figure or is priced through its parent, so amount rule 1 or 5
-    answers it and nothing reads its date; the form still offers it,
-    clearable.  A RULE-LESS DEFINITION's row: the date is the OWNER's to
+    step ``balance:X-bi-7a``, not on the link**, and the two shapes get two
+    answers (every row names a definition: ``Transaction.recurs`` says why).
+    A row a RULE generated: the FIELD is refused, above.  A RULE-LESS
+    DEFINITION's row: the date is the OWNER's to
     state (ruling **R-BAL22** -- due on its placed paycheck's start, or on a
     card today once that paycheck has started, **ruling#2965**, unless
     the owner says otherwise), no cadence derives it and no regeneration puts
@@ -176,7 +174,9 @@ def _reject_generated_due_date_edit(txn, data):
     ``X-bi-7b``, so this arm is the crafted-request and stale-form backstop
     every guard in this module is.  A MOVED date carries ``occurs_on`` with
     it at the field write (ruling **R-BAL25**), which is not this gate's to
-    do.
+    do.  So every date this gate lets through may move and none may clear:
+    a row past the first refusal is placed, or a repeating row whose box a
+    move opened.
 
     Args:
         txn: The Transaction being edited.
@@ -198,7 +198,7 @@ def _reject_generated_due_date_edit(txn, data):
             "transaction to move every instance, or type an amount here to make "
             "this month's figure its own.",
         )
-    if (txn.is_placed or date_box_open) and data["due_date"] is None:
+    if data["due_date"] is None:
         return _error_transaction_response(
             txn.id,
             "This item's due date can be moved but not cleared: its price is "

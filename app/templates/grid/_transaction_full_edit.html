@@ -179,8 +179,8 @@
   <div class="txn-card-meta mb-2">
     {% if txn.category %}{{ txn.category.display_name }} &middot; {% endif
     %}{{ period.label }}{% if drawn %} &middot;
-    {{ drawn.name }}{% endif %}{% if txn.due_date %} &middot;
-    Due {{ txn.due_date.strftime('%-m/%-d') }}{% endif %}
+    {{ drawn.name }}{% endif %} &middot;
+    Due {{ txn.due_date.strftime('%-m/%-d') }}
   </div>
 
   {# Frequent status actions first -- these target the cell by ID #}
@@ -651,7 +651,7 @@
                placeholder="Notes">
       </div>
 
-      {# Due Date -- an INPUT on an ad-hoc row, TEXT on a generated one.
+      {# Due Date -- an INPUT on a placed row, TEXT on a generated one.
 
          **A generated row's due date is its DEFINITION's** (plan step
          balance:X-au-e, developer 2026-09-03).  ``due_date`` is a member of
@@ -673,16 +673,16 @@
          paycheck (rulings R-R94 / R-R95; the
          separate due day left at R-R96) -- which applies it to every
          instance.  A row NO RULE generated keeps the input -- keyed on
-         ``txn.recurs`` since plan step balance:X-bi-7a, not on the link: an
-         ad-hoc row owns its figure, so nothing reads its date; a rule-less
-         DEFINITION's row is due when its owner says (ruling R-BAL22), no
-         cadence derives the day and no pass rewrites it.  **On a PLACED row
-         the input is ``required``** (plan step balance:X-bi-7b, leaf 7b-2):
-         the date prices the row, so it may move and never clear, and the
-         browser refuses the clear first; the gate
-         (``_gates._reject_generated_due_date_edit``) is the backstop.  A
-         CC payback's date is its own optional note, priced through its
-         parent, and stays clearable.
+         ``txn.recurs`` since plan step balance:X-bi-7a, not on the link: a
+         rule-less DEFINITION's row is due when its owner says (ruling
+         R-BAL22), no cadence derives the day and no pass rewrites it.  **The
+         input is ``required``** (plan step balance:X-bi-7b, leaf 7b-2): the
+         date prices the row, so it may move and never clear, and the browser
+         refuses the clear first; the gate
+         (``_gates._reject_generated_due_date_edit``) is the backstop.  Every
+         row names a definition (``Transaction.recurs`` says why), so a row
+         offered the input is placed or re-dated by a move, and neither may
+         clear its date.
 
          **On a card a move leaves a repeating row's date the owner's**
          (ruling#2991; ``card_today.date_left_by_a_move``): its box opens, so a
@@ -692,13 +692,13 @@
         <label class="form-label mb-0 small">Due Date</label>
         {% if not txn.recurs or date_left_by_a_move %}
         <input type="date" name="due_date"
-               value="{{ txn.due_date.isoformat() if txn.due_date is not none else '' }}"
+               value="{{ txn.due_date.isoformat() }}"
                class="form-control form-control-sm"
-               {{ 'required' if txn.is_placed or date_left_by_a_move else '' }}
+               required
                {{ 'disabled' if locked else '' }}>
         {% else %}
         <div class="form-control form-control-sm bg-body-secondary">
-          {{ txn.due_date.strftime('%b %d, %Y') if txn.due_date is not none else '--' }}
+          {{ txn.due_date.strftime('%b %d, %Y') }}
         </div>
         <div class="form-text small">
           Set by this recurring transaction. Change it on the template to move
@@ -768,9 +768,7 @@
          plan step balance:X-bi-7d-2).  A recurring definition's row reads
          its flags off the definition and renders no control, and the PATCH
          door loads a schema that declares none for it (BAL-484's writer is
-         gone); a CC payback names no definition and carries no cell of its
-         own since the cutover dropped both, so it renders no control either
-         and its PATCH drops a flag the same way.
+         gone).
          Until the cutover a legacy link-less row stated its flags in cells
          of its own and the predicate was ``not txn.recurs``.
 

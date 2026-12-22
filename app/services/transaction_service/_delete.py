@@ -102,8 +102,8 @@ row stays as a tombstone the engine reads (``recurrence_engine`` skips the
 OCCURRENCE a ``is_deleted`` row answers -- ``_occurrence_claims.OccurrenceClaims``
 counts every state -- and both generation indexes exclude it so a replacement
 can be created only where the owner has not said no).  A row nothing
-regenerates -- a link-less one, or one whose definition has no rule -- answers
-to nobody, so it goes.  **Keyed on ``Transaction.recurs`` since plan step
+regenerates -- one whose definition has no rule -- answers to nobody, so it
+goes.  **Keyed on ``Transaction.recurs`` since plan step
 ``balance:X-bi-7a``**, not on the link: a rule-less definition's row is a
 one-off (ruling **R-BAL20**), and a soft arm there would keep a tombstone no
 pass will ever read, restorable from an archive drawer for a definition that

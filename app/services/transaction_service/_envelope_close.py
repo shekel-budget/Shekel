@@ -184,9 +184,7 @@ def settle_from_entries(
     reject_unsettleable(txn)
     # Resolved purchase-tracking check: the DEFINITION's ``is_envelope``
     # (``tracks_purchases`` accesses the template exactly as the prior guard
-    # did; a row naming no definition answers False off its own
-    # ``template_id``, so the cheap-first / autoflush-safe ordering holds for
-    # it).
+    # did).
     if not txn.tracks_purchases:
         raise ValidationError(
             f"Transaction {txn.id} is not envelope-tracked; "

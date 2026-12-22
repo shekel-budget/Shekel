@@ -173,8 +173,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             is a row of (``transactions.template_id``), which names that
             envelope across pay periods where :attr:`parent_id` names one
             period's row of it.  ``None`` for every other kind: a payment is
-            in no envelope, whatever row it pays.  ``None`` too for a
-            purchase whose parent names no definition.  Carried so the
+            in no envelope, whatever row it pays.  Carried so the
             double-count safeguard can ask whether a purchase sits inside the
             envelope a merchant's rule files into (ruling
             **bank_import:R-BI19**) of the row as it was read, rather than

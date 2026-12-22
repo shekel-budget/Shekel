@@ -105,7 +105,6 @@ from ._salary_and_entries import (
     make_salary_profile,
     make_recurring_raise,
     add_entry,
-    payback_row_of,
     mark_purchase_settled,
 )
 from ._settle_days_and_sides import (

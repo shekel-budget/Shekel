@@ -25,7 +25,10 @@ What each refusal would cost if it were writable:
   the carried money would show up in a different envelope, in a what-if
   scenario's projection, or in someone else's budget;
 * **on a row with no definition**: ``MATCH SIMPLE`` skips the composite key
-  whenever ``template_id`` is NULL, so the link would be checked by nothing;
+  whenever ``template_id`` is NULL, so the link would be checked by nothing.
+  Not graded here since step#1034 deleted the CC payback, the last row naming
+  none: no row exists to carry the link, and task#5587 makes ``template_id``
+  NOT NULL in place of the CHECK;
 * **with no settle day**: a carry is the settle's own act, and a link left on a
   reverted row would keep carrying money its row no longer settled;
 * **into itself**: a row would count its own unspent budget twice;
@@ -45,7 +48,6 @@ from app.enums import StatusEnum
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.services.settle_day import record_settle_day
-from tests._legacy_credit import plant_old_credit
 from tests._test_helpers import (
     an_entered_day,
     constraint_name_from,
@@ -338,32 +340,7 @@ class TestTheKeyHoldsTheTargetToTheSource:
 
 
 class TestTheChecks:
-    """The four CHECKs, each the one a case breaks."""
-
-    def test_a_link_on_a_row_with_no_definition_is_refused(
-        self, db, seed_user, seed_periods,
-    ):
-        """The hole ``MATCH SIMPLE`` leaves is closed.
-
-        A CC payback names no definition, so the composite key never looks at
-        its link: without this CHECK it could name a row that does not exist.
-        The payback is the old Credit shape's, planted as the deleted writer
-        made it (``tests._legacy_credit.plant_old_credit``: Credit puts a row
-        on a card now and makes none), given a settle day so the settle-day
-        CHECK is not the one that fires.
-        """
-        rent = make_expense_template(db.session, seed_user)
-        charged = generate_row_of(rent, seed_periods[0])
-        db.session.commit()
-        payback = plant_old_credit(charged)
-        assert payback.template_id is None
-        record_settle_day(payback, an_entered_day(seed_periods[1].start_date))
-        db.session.flush()
-        no_such_row = db.session.execute(text(
-            "SELECT max(id) + 1 FROM budget.transactions"
-        )).scalar()
-        payback.rolled_into_id = no_such_row
-        _refused_by(db.session, "ck_transactions_carry_names_a_definition")
+    """Three of the four CHECKs, each the one a case breaks."""
 
     def test_a_link_on_a_row_with_no_settle_day_is_refused(
         self, db, seed_user, seed_periods,

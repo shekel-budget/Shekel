@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.utils.dates import display_today
-from tests._test_helpers import payback_row_of, resolved_amount, state_template_price
+from tests._test_helpers import resolved_amount, state_template_price
 
 from ._helpers import _one_off, _placed, _card, _submit, _recurring
 
@@ -94,35 +94,20 @@ class TestDueDate:
             assert row.due_date == moved_to
             assert row.occurs_on == moved_to
 
-    def test_the_input_is_required_on_a_placed_row_and_not_on_a_payback(
+    def test_the_input_is_required_on_a_placed_row(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The card refuses the clear first; the gate stays the backstop.
 
-        The other half is a row NO definition prices: a CC payback's date
-        is its owner's optional note, priced through its parent, so its box
-        stays clearable.  (A legacy link-less row was that half until the
-        family's cutover, ``balance:X-bi-7d-2``, minted every one a
-        definition.)
+        A CC payback's box was the clearable half, its date its owner's
+        optional note, until step#1034 deleted the last row naming no
+        definition.
         """
         with app.app_context():
             row = _placed(seed_user, seed_periods_today[0])
             html = _card(auth_client, row)
             box = re.search(r'<input type="date" name="due_date"[^>]*>', html)
             assert box is not None and "required" in box.group(0)
-
-            envelope = _placed(
-                seed_user, seed_periods_today[0], name="Card envelope",
-                is_envelope=True,
-            )
-            payback = payback_row_of(
-                seed_user, envelope, Decimal("5.00"),
-                seed_periods_today[0].start_date,
-            )
-            db.session.commit()
-            html = _card(auth_client, payback)
-            box = re.search(r'<input type="date" name="due_date"[^>]*>', html)
-            assert box is not None and "required" not in box.group(0)
 
     def test_clearing_the_date_is_refused_with_the_reason(
         self, app, auth_client, seed_user, seed_periods_today,

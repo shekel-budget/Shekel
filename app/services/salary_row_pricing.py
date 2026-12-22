@@ -312,6 +312,9 @@ def salary_net_for(txn, pricing: SalaryPricing) -> Decimal | None:
     template has no figure here to find.  ``amount_rule`` still places such a
     row under rule 2 (it classifies by the definition, which is salary-linked),
     so this returning ``None`` is what turns it into that rule's refusal.
+    (The template edit door refuses turning a paycheck definition into an
+    expense, finding N-253.)  :func:`salary_net_on` asks the same test of the
+    values a row would carry.
 
     Args:
         txn: The row being priced.  ``is_income``, ``template_id`` and
@@ -327,7 +330,7 @@ def salary_net_for(txn, pricing: SalaryPricing) -> Decimal | None:
         UnsupportedStateError: The profile is in a state the tax law does not
             list (:meth:`SalaryPricing.net_for`; plan step salary:X-at-3).
     """
-    if not _states_a_net(txn.is_income, txn.template_id):
+    if not txn.is_income:
         return None
     return pricing.net_for(txn.template_id, txn.pay_period_id)
 
@@ -340,9 +343,10 @@ def salary_net_on(
     Amount rule 2 for a paycheck generation has NOT written (plan step
     ``pay_calendar:C9``, task#3940; ruling#3930, "priced the way
     its real row would be"): :func:`salary_net_for` again, over the values
-    the row would carry instead of a row.  Both doors ask
-    :func:`_states_a_net` and end in :meth:`SalaryPricing.net_on`, so the
-    estimate and the row a later pass writes cannot part.  The one step
+    the row would carry instead of a row.  Both doors ask whether the row is
+    income (a profile states a NET PAY) and end in
+    :meth:`SalaryPricing.net_on`, so the estimate and the row a later pass
+    writes cannot part.  The one step
     they do not share is how the period is found: a written row names a
     saved period by id, and an occurrence is handed the saved or projected
     period its row would live in, which no id can name past the horizon.
@@ -365,25 +369,6 @@ def salary_net_on(
         UnsupportedStateError: The profile is in a state the tax law does not
             list (:meth:`SalaryPricing.net_on`; plan step salary:X-at-3).
     """
-    if not _states_a_net(is_income, template_id):
+    if not is_income:
         return None
     return pricing.net_on(template_id, period)
-
-
-def _states_a_net(is_income: bool, template_id: "int | None") -> bool:
-    """Return whether a salary profile can state this row's figure at all.
-
-    The test both salary doors ask first (:func:`salary_net_for`,
-    :func:`salary_net_on`), stated once.  A profile states a NET PAY, so an
-    expense row has no figure to find there (the template edit door refuses
-    turning a paycheck definition into an expense, finding N-253); a row
-    with no definition has no profile to ask.
-
-    Args:
-        is_income: Whether the row is, or would be, an income row.
-        template_id: Its definition, or ``None`` for a row with none.
-
-    Returns:
-        ``True`` when a profile may price it.
-    """
-    return is_income and template_id is not None

@@ -17,11 +17,14 @@ The package -- one private leaf per verb
 ----------------------------------------
 
 **A package since plan step salary:C12** (ledger row **P64**), in one-way
-import order: :mod:`._breakdown` (the six value types a priced paycheck IS),
-:mod:`._lines` (the one pass that prices a line of any kind, with its
-cadence, cap and escalation rules, and the one producer of the gross),
-:mod:`._calendar_questions` (the month-position and year-to-date reads the
-next section names; the year-to-date replays the gross producer),
+import order: :mod:`._breakdown` (the seven value types a priced paycheck IS,
+among them :class:`~._breakdown.PayTotals`, which :func:`~._breakdown.pay_totals`
+returns: the one arithmetic of a paycheck, its gross included, since
+step#2638), :mod:`._lines` (the one pass that prices a line of any kind, with
+its cadence, cap and escalation rules), :mod:`._calendar_questions` (the
+month-position and year-to-date reads the next section names; the
+year-to-date adds up each earlier paycheck by
+:func:`~._breakdown.pay_totals`),
 :mod:`._withholding` (the tax formulas), :mod:`._stubs` (the four taxes,
 priced from the paycheck's pay stub through the formulas, since plan step
 salary:S11-c-2c) and :mod:`._pricing` (the two public entries, which compose

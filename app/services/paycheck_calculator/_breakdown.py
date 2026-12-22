@@ -3,7 +3,8 @@ Shekel Budget App -- Paycheck engine: the VALUE a priced paycheck is.
 
 The dataclasses :func:`~._pricing.calculate_paycheck` assembles and every
 reader of a paycheck consumes -- the salary cockpit, the projection ledger,
-the amount model, the payroll feeds.  They carry no behaviour beyond the
+the amount model, the payroll feeds.  Beside :class:`PayTotals`, the
+arithmetic of a paycheck (below), they carry no behaviour beyond the
 section totals that belong to the section owning the data (``taxes.total``,
 ``deductions.total_pre_tax``, ``earnings.total_taxable``,
 ``earnings.take_home_rate_pct``), so this leaf imports nothing of the engine

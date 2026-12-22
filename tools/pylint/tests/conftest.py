@@ -55,7 +55,21 @@ def _isolate_astroid_module_cache():
     astroid's builtin bootstrap stay warm: measured ``0.46s -> 1.63s`` over
     the 146 tests, against ``13.4s`` for a full ``MANAGER.clear_cache()`` per
     test, which finds nothing this does not.
+
+    **The bootstrap is made before the snapshot, or it is not kept warm**
+    (step#4792).  astroid builds ``builtins`` lazily, at the first module a
+    process builds, so the first test to build one "added" it and this
+    removed it.  astroid answers a missing ``builtins`` with
+    ``MANAGER.clear_cache()``, a rebuild of every cache that also drops each
+    transform a plugin registered.  Measured 2026-12-21 on
+    ``test_the_sqlalchemy_hybrid_model.py`` run alone: a first version, which
+    installed the model before its snippet's first build, lost it to that
+    rebuild in its second test (6 failed, 4 errors); the file as committed
+    passes either way, in 16.5 s without the bootstrap here and 0.17 s with
+    it.
     """
+    if "builtins" not in MANAGER.astroid_cache:
+        MANAGER.bootstrap()
     registered_before = set(MANAGER.astroid_cache)
     yield
     for name in set(MANAGER.astroid_cache) - registered_before:

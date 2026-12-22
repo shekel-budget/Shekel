@@ -249,10 +249,7 @@ def filed_merchants(account_id: int) -> FiledMerchants:
         ))
         .filter(
             BankStatementLine.account_id == account_id,
-            # Pylint: ``no-member`` -- a false positive on a hybrid: pylint
-            # infers the getter function, where at class level this is the
-            # sealed ``column_property``'s own expression (R-BI16).
-            BankStatementLine.merchant_id.isnot(None),  # pylint: disable=no-member
+            BankStatementLine.merchant_id.isnot(None),
             db.or_(pays_another, received, cash_back),
         )
         .distinct()

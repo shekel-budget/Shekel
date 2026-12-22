@@ -32,6 +32,21 @@ it is made:
 no row defines nothing), and its link with it (``CASCADE``); the next
 redemption makes it again.
 
+**A redemption is a row of it** (:func:`place_redemption`), and what the row
+is was decided at step#1038 (R-BAL207: card accounts are not in production):
+
+* it **OWNS its figure**, with ``is_override`` beside it, which is ruling
+  **R-BAL43**'s shape for one occurrence of a many-row definition: each
+  redemption is whatever the card paid out that day, and an edit of the item's
+  name or category never re-prices it;
+* it is **due on the day the card credited it**, since a card's row counts
+  from its date (**ruling#2926**);
+* the item holds **any number of rows in a paycheck** (the issuer redeemed
+  twice inside one in February), so ruling **R-BAL24**'s one row per paycheck
+  is the envelope's and is not asked of it; **one row per day is still asked**
+  (the occurrence index, ``idx_transactions_template_scenario_occurrence``),
+  as a designed refusal before anything is written.
+
 Boundary discipline (``CLAUDE.md`` Architecture): ORM rows in, ORM rows out, no
 Flask import, no clock read.  It MUTATES and FLUSHES -- the link's key needs
 the definition's id -- and does NOT commit; the caller owns the unit of work.
@@ -39,6 +54,7 @@ the definition's id -- and does NOT commit; the caller owns the unit of work.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -48,9 +64,13 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.card_cash_back_item import CardCashBackItem
+from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import template_amount_service
 from app.services.account_projection import is_revolving
+from app.services.amount_ownership import state_own_amount
+from app.services.one_off import another_row_answers, place_row_of
+from app.services.pay_calendar import DerivedPeriod
 
 #: What a card's Cash back item is called when it is made.  The owner may
 #: rename it; nothing reads the name to find it.
@@ -105,6 +125,68 @@ def holds_a_cash_back_item(account_id: int) -> bool:
     ).scalar()
 
 
+def held_cash_back_item(card_id: int) -> "TransactionTemplate | None":
+    """Return the Cash back item the card *card_id* holds, or ``None``.
+
+    The READ half of :func:`cash_back_item_for`, which makes nothing: a page
+    that names the item it would record a redemption under reads it here, so a
+    page load writes nothing.  One indexed read
+    (``uq_card_cash_back_items_card_account_id``) and the definition by its
+    key.
+
+    Args:
+        card_id: The card, owner-checked by the caller.
+
+    Returns:
+        The item, or ``None`` before the card's first redemption made one (or
+        after its last row went, and the item with it).
+    """
+    held = (
+        db.session.query(CardCashBackItem.transaction_template_id)
+        .filter(CardCashBackItem.card_account_id == card_id)
+        .scalar()
+    )
+    return None if held is None else db.session.get(TransactionTemplate, held)
+
+
+@dataclass(frozen=True)
+class RedeemedUnder:
+    """What a page says a redemption on a card is recorded under.
+
+    Read, never made (:func:`redeemed_under`), so the page that says it writes
+    nothing.
+
+    Attributes:
+        item: The item's name: the owner's, once a redemption made it and they
+            renamed it, else :data:`CASH_BACK_ITEM_NAME`, the name the first
+            redemption gives it.
+        category: What its rows are filed under, the item's category's display
+            name, or ``None`` while it has none (and before it is made).
+    """
+
+    item: str
+    category: "str | None"
+
+
+def redeemed_under(card_id: int) -> RedeemedUnder:
+    """Return what a redemption on the card *card_id* would be recorded under.
+
+    Args:
+        card_id: The card, owner-checked by the caller.
+
+    Returns:
+        The :class:`RedeemedUnder`: the held item's name and category, or the
+        ones the first redemption makes it with.
+    """
+    held = held_cash_back_item(card_id)
+    if held is None:
+        return RedeemedUnder(item=CASH_BACK_ITEM_NAME, category=None)
+    return RedeemedUnder(
+        item=held.name,
+        category=None if held.category is None else held.category.display_name,
+    )
+
+
 def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTemplate:
     """Return *card*'s Cash back item, making it the first time a write needs it.
 
@@ -139,13 +221,9 @@ def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTempla
             f"Only a credit card holds cash back, and {card.name} is not one. "
             f"Nothing was changed."
         )
-    held = (
-        db.session.query(CardCashBackItem.transaction_template_id)
-        .filter(CardCashBackItem.card_account_id == card.id)
-        .scalar()
-    )
+    held = held_cash_back_item(card.id)
     if held is not None:
-        return db.session.get(TransactionTemplate, held)
+        return held
     item = TransactionTemplate(
         user_id=card.user_id,
         account_id=card.id,
@@ -167,9 +245,70 @@ def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTempla
     return item
 
 
+def place_redemption(
+    card: Account,
+    period: DerivedPeriod,
+    *,
+    on: date,
+    amount: Decimal,
+    scenario_id: int,
+) -> Transaction:
+    """Place a redemption of *amount* on *card*, a row of its Cash back item.
+
+    The one writer of a redemption row (the module docstring says what the row
+    is).  It places the row PROJECTED, the way every placed row is born
+    (:func:`~app.services.one_off.place_row_of`); a caller recording one the
+    card has already credited settles it through the app's own verb.
+
+    **Its refusal fires before anything is written, and the ORDER is why.**
+    The item is made, where none is held, BEFORE the same-day question is
+    asked, because the question needs the item's id.  That is safe exactly
+    because the two cannot both happen: an item made here has no row at all,
+    so nothing answers *on* and the refusal cannot fire; and where the
+    refusal can fire, the item was already held and
+    :func:`cash_back_item_for` wrote nothing.
+
+    Does NOT commit.  FLUSHES, through the producers it calls.
+
+    Args:
+        card: The card the redemption is on, owner-checked by the caller.
+        period: The paycheck holding *on*, as the owner's calendar derived it.
+        on: The day the card credits it: the row's due date and the
+            occurrence it answers.
+        amount: What the card paid out, positive.  The row owns it.
+        scenario_id: The scenario the row is placed in.
+
+    Returns:
+        The placed, flushed row.
+
+    Raises:
+        ValidationError: When *card* is not a credit card
+            (:func:`cash_back_item_for`), or when the item already holds a
+            redemption on *on*: one day answers one row of a definition, and
+            the occurrence index refuses a second at flush.  Neither writes.
+    """
+    item = cash_back_item_for(card, priced_from=on)
+    if another_row_answers(item.id, scenario_id, on):
+        raise ValidationError(
+            f"{card.name} already holds a cash back redemption on {on} under "
+            f"its {item.name} item, which holds one a day.  If this is that "
+            f"redemption, match it to that row; if the card redeemed twice "
+            f"that day, state the two together on that row.  Nothing was "
+            f"changed."
+        )
+    row = place_row_of(item, period, scenario_id=scenario_id, due_date=on)
+    state_own_amount(row, amount)
+    row.is_override = True
+    return row
+
+
 __all__ = [
     "CASH_BACK_ITEM_NAME",
+    "RedeemedUnder",
     "cash_back_item_for",
+    "held_cash_back_item",
     "holds_a_cash_back_item",
     "is_a_cash_back_item",
+    "place_redemption",
+    "redeemed_under",
 ]

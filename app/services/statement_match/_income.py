@@ -79,6 +79,17 @@ a credit ON THE CARD, lowering what it owes (design
 rule names an income category for is recorded on any account, because then they
 have said what it is.
 
+**Cash back is a REDEMPTION, a row of the card's one Cash back item**
+(step#1038, ruling#5568), never a one-off of its own: the item is how every
+reader knows a row redeemed the card's rewards, by its definition's id rather
+than by a name (:mod:`app.services.card_cash_back`).  So a line the card's
+statement calls cash back (:meth:`~._bars.CreationBars.redeems_cash_back`) is
+placed under the item, owning the line's figure, and settled exactly as the
+one-off is (:func:`~._uncategorized.settled_as_observed`).  No answer the owner
+gave decides that or what it is filed under: the item's own category does.  A
+deposit a rule names an income category for, from any other merchant, is not
+a redemption and stays the one-off it was.
+
 **What it deliberately does NOT do.**  It does not touch the PARKED lines
 (ruling **R-GJ**): those are outflows whose money the budget already holds in
 another shape, so recording them is the `$7,412.94` double count that ruling
@@ -98,7 +109,12 @@ from decimal import Decimal
 
 from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
+from app.extensions import db
+from app.models.account import Account
 from app.models.statement_import import BankStatementLine
+from app.services.card_cash_back import place_redemption
+from app.services.pay_calendar import DerivedPeriod
+from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
 from app.services.status_seam import reject_future_settle_day
 from app.utils.log_events import (
@@ -117,7 +133,12 @@ from ._placement import inflow_placement_for
 from ._rules import LinePipeline, is_inflow
 from ._resolve import load_lines
 from ._scope import ReviewScope
-from ._uncategorized import MovementToRecord, mint_uncategorized
+from ._subjects import CandidateRow
+from ._uncategorized import (
+    MovementToRecord,
+    mint_uncategorized,
+    settled_as_observed,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -241,6 +262,43 @@ def _observed(line: BankStatementLine) -> SettleDay:
     )
 
 
+def _redeemed(
+    line: BankStatementLine, amount: Decimal, period: DerivedPeriod,
+    scope: ReviewScope,
+) -> CandidateRow:
+    """Record *line* as a redemption under its card's Cash back item.
+
+    The redemption arm of :func:`record_income_from_line` (step#1038,
+    ruling#5568), in that door's place for :func:`~._uncategorized
+    .mint_uncategorized`: the row is placed under the item rather than minted
+    as a one-off, and settled by the same clauses.  Its one refusal of its own,
+    a second redemption on a day the item already answers, fires inside
+    :func:`~app.services.card_cash_back.place_redemption` before anything is
+    written, after every refusal the door owes.
+
+    Args:
+        line: The cash-back line, already proved this door's.
+        amount: Its figure, positive, as the door read it off the line.
+        period: The paycheck holding its posting day.
+        scope: The pass: whose card, and whose baseline scenario.
+
+    Returns:
+        The settled row as a :class:`~._subjects.CandidateRow`.
+
+    Raises:
+        ValidationError: From :func:`~app.services.card_cash_back
+            .place_redemption`, before it writes.
+    """
+    row = place_redemption(
+        db.session.get(Account, scope.account_id), period,
+        on=line.posted_on, amount=amount,
+        scenario_id=require_baseline_scenario(scope.owner_id).id,
+    )
+    return settled_as_observed(
+        row, posts_on=line.posted_on, signed_amount=amount, scope=scope,
+    )
+
+
 def record_income_from_line(
     creation: IncomeCreation, adds: AddPass,
 ) -> RecordedIncome:
@@ -328,6 +386,9 @@ def record_income_from_line(
     # row exists -- which is the ordering this comment's neighbour above
     # exists because of, one bound over.
     scope.reject_line_before_books_open(line.posted_on, "this deposit")
+    # **A redemption whatever was answered** (step#1038): no stored answer is
+    # read for one, so none can file it elsewhere.
+    redeems = answers.bars.redeems_cash_back(line.merchant_id)
     # **The REFUSALS stay above the READ, and that ordering is the merge's own
     # decision** (``balance:X-f3c-2b-2b`` into ``bank_import:X-gj-2a``,
     # 2026-08-31).  Resolving a refusal BELOW the derivation it guards still
@@ -337,7 +398,10 @@ def record_income_from_line(
     # because the paragraph above states the rule as *every refusal this act
     # owes fires before anything is written*, and a derivation that later grew
     # a write would inherit the wrong side of it.
-    placement = inflow_placement_for(line.merchant_id, answers.view)
+    placement = (
+        None if redeems
+        else inflow_placement_for(line.merchant_id, answers.view)
+    )
     # **ONE reading of what the owner said, used by the WRITE and by the LOG.**
     # Two expressions of the same rule are two things that can come to
     # disagree, and here they would disagree about what a money row records.
@@ -354,37 +418,40 @@ def record_income_from_line(
     # has answered for every row this deposit could be, as the row now stands
     # (ruling#5150).
     adds.reject_unreviewed(creation, line)
-    candidate = mint_uncategorized(
-        MovementToRecord(
-            # What the BANK NAMES the merchant, not the whole line, for the
-            # reason a recorded purchase takes the same label: the app's own
-            # rows are called "Dividend Earned", and a row named ``POINT OF
-            # SALE CREDIT L340 DATE 04-15 AMAZON MKTPLA...`` would be the only
-            # one on the grid nobody can read.  The bank's full wording is not
-            # lost -- it stays on the statement line, which the match this door
-            # records ties to this row.  ``merchant_label`` is TOTAL: it falls
-            # back to the description for a source that names no merchant.
-            name=merchant_label(line.merchant_name, line.description),
-            signed_amount=amount,
-            period=period,
-            posts_on=line.posted_on,
-            # **What the owner said this money IS, or nothing** (**R-HT(a)**).
-            # It is not read from the wire: the Reconcile card renders no
-            # category picker, so this arrives on the creation from the stored
-            # rule the caller resolved -- one derivation for the automatic door
-            # and the owner's own OK, which is what stops the two answering
-            # *what is this deposit* differently.
-            # **What the owner SAID this money is, or nothing** (**R-HT(a)**).
-            # Resolved from the stored rule HERE, so the automatic door and
-            # the owner's own OK reach one answer rather than two.  A
-            # placement that does not RECORD -- no rule, *ask me every time*,
-            # a spending answer whose refund arm is
-            # ``bank_import:X-gj-2b``'s, or an ARCHIVED category -- names no
-            # category, and the row is the uncategorized one this door has
-            # always written.
-            category_id=filed_under,
-        ),
-        scope,
+    candidate = (
+        _redeemed(line, amount, period, scope) if redeems
+        else mint_uncategorized(
+            MovementToRecord(
+                # What the BANK NAMES the merchant, not the whole line, for the
+                # reason a recorded purchase takes the same label: the app's own
+                # rows are called "Dividend Earned", and a row named ``POINT OF
+                # SALE CREDIT L340 DATE 04-15 AMAZON MKTPLA...`` would be the only
+                # one on the grid nobody can read.  The bank's full wording is not
+                # lost -- it stays on the statement line, which the match this door
+                # records ties to this row.  ``merchant_label`` is TOTAL: it falls
+                # back to the description for a source that names no merchant.
+                name=merchant_label(line.merchant_name, line.description),
+                signed_amount=amount,
+                period=period,
+                posts_on=line.posted_on,
+                # **What the owner said this money IS, or nothing** (**R-HT(a)**).
+                # It is not read from the wire: the Reconcile card renders no
+                # category picker, so this arrives on the creation from the stored
+                # rule the caller resolved -- one derivation for the automatic door
+                # and the owner's own OK, which is what stops the two answering
+                # *what is this deposit* differently.
+                # **What the owner SAID this money is, or nothing** (**R-HT(a)**).
+                # Resolved from the stored rule HERE, so the automatic door and
+                # the owner's own OK reach one answer rather than two.  A
+                # placement that does not RECORD -- no rule, *ask me every time*,
+                # a spending answer whose refund arm is
+                # ``bank_import:X-gj-2b``'s, or an ARCHIVED category -- names no
+                # category, and the row is the uncategorized one this door has
+                # always written.
+                category_id=filed_under,
+            ),
+            scope,
+        )
     )
     accepted = record_match(
         scope,
@@ -429,8 +496,10 @@ def record_income_from_line(
         amount=str(recorded.amount),
         # **WHICH category, or none**, so the log tells the two cases apart --
         # a rule-filed deposit and a hand-ticked one write different rows and
-        # an event that named neither could not say which had happened.
+        # an event that named neither could not say which had happened.  A
+        # redemption is filed under its item's category, and says it is one.
         category_id=filed_under,
+        redeems_cash_back=redeems,
         posts_on=recorded.posts_on.isoformat(),
         pay_period_id=pay_period_id,
     )

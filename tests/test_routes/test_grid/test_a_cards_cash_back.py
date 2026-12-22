@@ -29,8 +29,9 @@ from tests.test_services.test_statement_match._builders import a_bank_line, an_i
 
 from ._helpers import _row_figures
 
-#: What the card's Reconcile page says it does with a line of cash back.
-_CREDIT_WORDS = "Add records this as a credit on this card"
+#: What the card's Reconcile page says it does with a line of cash back: a
+#: redemption under the card's Cash back item since step#1038 (ruling#5568).
+_CREDIT_WORDS = "Add records this as cash back redeemed under this card's"
 
 
 def _cash_back_recorded(auth_client, seed_user, paycheck):

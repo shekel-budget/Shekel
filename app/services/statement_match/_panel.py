@@ -109,13 +109,20 @@ class AddAct(enum.Enum):
 
     **CARD_CREDIT is the income door's act on a CREDIT CARD**
     (task#5052, ruling#5048): the same submission and the same row, worded
-    for what it is there -- cash back that lowers what the card is owed, and
-    not income.
+    for what it is there -- a credit that lowers what the card is owed, and
+    not income.  Since step#1038 it is a deposit a rule names an income
+    category for: cash back is the next one.
+
+    **REDEMPTION is the income door's act for cash back on a card**
+    (step#1038, ruling#5568): the same submission, recorded as a row of the
+    card's Cash back item (:meth:`~._bars.CreationBars.redeems_cash_back`), so
+    the pane names the item rather than a category a rule gave.
     """
 
     PURCHASE = "purchase"
     INCOME = "income"
     CARD_CREDIT = "card_credit"
+    REDEMPTION = "redemption"
 
 
 #: What :attr:`AddTab.separate_words` says for each act that is not a refund.
@@ -123,6 +130,7 @@ _SEPARATE_WORDS: "dict[AddAct, str]" = {
     AddAct.PURCHASE: "This is a separate purchase",
     AddAct.INCOME: "This is separate income",
     AddAct.CARD_CREDIT: "This is a separate credit",
+    AddAct.REDEMPTION: "This is a separate redemption",
 }
 
 
@@ -182,6 +190,11 @@ class AddTab:
     #: from in place of the rule's suggestion (**R-BI3**,
     #: :mod:`._came_back`), or ``None`` on a card nobody has pressed.
     refused: "PurchaseCreation | IncomeCreation | None" = None
+    #: The name of the card's Cash back item a REDEMPTION is recorded under
+    #: (step#1038), which the pane prints; ``None`` for every other act.  The
+    #: category it is filed under is :attr:`income_category`, as for the
+    #: income door's other two acts.
+    cash_back_item: "str | None" = None
 
     @classmethod
     def for_purchase(
@@ -272,8 +285,9 @@ class AddTab:
         Returns:
             Whether :attr:`act` is :attr:`AddAct.PURCHASE`.  **A predicate
             rather than a value for the template to compare**, so the screen
-            never spells an enum's own string: this, :attr:`records_income`
-            and :attr:`credits_this_card` partition :class:`AddAct`, and a
+            never spells an enum's own string: this, :attr:`records_income`,
+            :attr:`credits_this_card` and :attr:`redeems_cash_back` partition
+            :class:`AddAct`, and a
             template renders one arm each with no ``else`` -- so another act
             added later renders nothing rather than the wrong control.
         """
@@ -313,6 +327,16 @@ class AddTab:
             :attr:`records_a_purchase` for why this is a predicate.
         """
         return self.act is AddAct.CARD_CREDIT
+
+    @property
+    def redeems_cash_back(self) -> bool:
+        """Return whether ADD would record a redemption under the Cash back item.
+
+        Returns:
+            Whether :attr:`act` is :attr:`AddAct.REDEMPTION`.  See
+            :attr:`records_a_purchase` for why this is a predicate.
+        """
+        return self.act is AddAct.REDEMPTION
 
 
 @dataclass(frozen=True)

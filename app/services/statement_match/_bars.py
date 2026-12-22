@@ -455,26 +455,53 @@ class CreationBars:
         """
         return merchant_id in self.filed.payments_received
 
-    def unclaimed_money_in(self, merchant_id: "int | None") -> LinePipeline:
-        """Return what money coming in from *merchant_id* is when nobody said.
+    def redeems_cash_back(self, merchant_id: "int | None") -> bool:
+        """Return whether money coming in from this merchant redeems cash back.
+
+        step#1038, ruling#5568: a redemption is a row of the card's one Cash
+        back item, so a line the card's own statement calls cash back is one
+        **before any answer the owner gave is read**, as a payment to the card
+        is (:func:`line_pipeline`).  It is the ONE statement of which lines
+        those are, asked by every reader: the routing, the income door that
+        records one under the item (:func:`~._income.record_income_from_line`),
+        the rule door that refuses an answer for such a merchant
+        (:func:`~._stating.state_rules`) and the control that says why
+        (:class:`~._section.MerchantSummary`).
+
+        **On a card only.**  A source's words say the line is cash back, and
+        only a credit card holds cash back (:mod:`app.card_only_infrastructure`):
+        the same words on another account's import name nothing this app can
+        hold, so such a line is the ordinary deposit it always was.
+
+        The merchant's fact, as :meth:`pays_this_account` is: whether one LINE
+        is a redemption turns on its direction too, which :func:`line_pipeline`
+        asks.
+
+        Args:
+            merchant_id: The line's merchant row, or ``None``, which is never
+                one (:meth:`bar_for`).
+
+        Returns:
+            Whether it is one.
+        """
+        return self.on_a_card and merchant_id in self.filed.cash_back
+
+    @property
+    def unclaimed_money_in(self) -> LinePipeline:
+        """Return what money coming in is when nobody said and it is not cash back.
 
         task#5052, ruling#5048.  **On a bank account it is
         income and on a card it is not.**  A card owes money, so what comes in
-        is a payment (barred before this is reached: :func:`line_pipeline`), a
-        refund, or cash back.  A refund goes back into the envelope the owner
-        names, which is the purchase door's; cash back is a row on the card
-        that lowers what it owes (design
-        ``docs/design/credit_card_from_scratch.md`` 3.7, 3.8), which the income
-        door writes, and only the card's own words can tell it from a refund.
-
-        Args:
-            merchant_id: The line's merchant row, or ``None`` where the source
-                names none, which no source calls cash back.
+        is a payment, a refund, or cash back, and two of those are told apart
+        before this is reached (:func:`line_pipeline`): a payment by its bar,
+        and cash back as a redemption (:meth:`redeems_cash_back`).  What is
+        left is a refund, which goes back into the envelope the owner names:
+        the purchase door's.
 
         Returns:
             The :class:`~._rules.LinePipeline`.
         """
-        if self.on_a_card and merchant_id not in self.filed.cash_back:
+        if self.on_a_card:
             return LinePipeline.PURCHASE
         return LinePipeline.INCOME
 
@@ -739,6 +766,17 @@ def line_pipeline(
     (:func:`~._stating.state_rules`); one stored before the card's words were
     known to mean a payment would otherwise file it as income.
 
+    **Cash back coming in on a card is the INCOME pipeline's whatever was
+    answered** (step#1038, ruling#5568): it is a redemption, which the income
+    door records under the card's Cash back item
+    (:meth:`CreationBars.redeems_cash_back`).  An answer the owner stored
+    before that ruling, an envelope or an income category, would otherwise
+    file it as a refund or as income under that category, and the rewards it
+    redeemed would never leave the card's cash back.  **Money going OUT under
+    a cash-back name is not a redemption**, and it routes as it did before:
+    no real file holds one (none of the 17 cash-back lines in the three real
+    card files goes out, 2026-12-21).
+
     Args:
         amount: The line's own figure, on the bank's convention.
         merchant_id: The line's merchant row, or ``None`` where the source
@@ -752,11 +790,13 @@ def line_pipeline(
     """
     if bars.pays_this_account(merchant_id):
         return LinePipeline.PURCHASE
+    if bars.redeems_cash_back(merchant_id) and is_inflow(amount):
+        return LinePipeline.INCOME
     rule = rules.get(merchant_id)
     return pipeline_for(
         amount=amount,
         answer=rule.answer if rule is not None else None,
-        unclaimed=bars.unclaimed_money_in(merchant_id),
+        unclaimed=bars.unclaimed_money_in,
     )
 
 

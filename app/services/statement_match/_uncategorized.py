@@ -76,6 +76,7 @@ from app import ref_cache
 from app.enums import SettledDayBasisEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account
+from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.account_projection import is_revolving
 from app.services.one_off import OneOffToPlace, place_one_off
@@ -224,11 +225,46 @@ def mint_uncategorized(
             else None
         ),
     )
+    return settled_as_observed(
+        row, posts_on=movement.posts_on,
+        signed_amount=movement.signed_amount, scope=scope,
+    )
+
+
+def settled_as_observed(
+    row: Transaction, *, posts_on: date, signed_amount: Decimal,
+    scope: ReviewScope,
+) -> CandidateRow:
+    """Settle the row a bank line requires on its posting day, and describe it.
+
+    The half of :func:`mint_uncategorized` that does not depend on WHICH row
+    the line requires, shared with the income door's redemption arm
+    (:func:`~._income.record_income_from_line`, step#1038), which places a row
+    of the card's Cash back item instead of minting a one-off.  Each clause is
+    the module docstring's: settled through the app's own verb, never born
+    settled; on the bank's posting day, on the ``observed`` basis; flushed
+    before the candidate is read.
+
+    Does NOT commit.
+
+    Args:
+        row: The placed, flushed, still-Projected row.
+        posts_on: The day the bank posted the money, which the row settles on.
+        signed_amount: The money in the bank's own direction, which the
+            candidate is described by (:class:`MovementToRecord`).
+        scope: The pass, whose calendar describes the row.
+
+    Returns:
+        The row as a :class:`~._subjects.CandidateRow`.
+
+    Raises:
+        RuntimeError: As :func:`mint_uncategorized` states.
+    """
     transaction_service.apply_requested_status(
         row,
         transaction_service.settled_status_id(row),
         settle_day=SettleDay(
-            day=movement.posts_on, basis=SettledDayBasisEnum.OBSERVED,
+            day=posts_on, basis=SettledDayBasisEnum.OBSERVED,
         ),
     )
     # **The settle's UPDATE is FLUSHED before the candidate is read**, and the
@@ -242,9 +278,7 @@ def mint_uncategorized(
     # path querying would have broken every undo on this door, failing closed
     # to *you have edited that row since*.
     db.session.flush()
-    candidate = transaction_candidate(
-        row, scope.calendar, movement.signed_amount,
-    )
+    candidate = transaction_candidate(row, scope.calendar, signed_amount)
     if candidate is None:  # pragma: no cover - defended, not reachable
         # ``transaction_candidate`` answers ``None`` for a row worth nothing or
         # one whose period this calendar does not carry.  Neither can happen
@@ -258,8 +292,8 @@ def mint_uncategorized(
         # two designed refusals -- so it fails the whole request loud and rolls
         # back, which is the right answer for a broken contract.
         raise RuntimeError(
-            f"transaction_candidate refused the uncategorized row {row.id} "
-            f"this door just created and settled; a match cannot record a "
+            f"transaction_candidate refused the row {row.id} this door just "
+            f"placed and settled; a match cannot record a "
             f"member it cannot describe.",
         )
     return candidate

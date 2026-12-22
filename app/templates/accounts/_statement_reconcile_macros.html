@@ -307,10 +307,25 @@ under <strong>{{ add.income_category }}</strong>.
 
   {% elif offer.is_add and card.panel.add.credits_this_card %}
   {# THE SAME ARM ON A CREDIT CARD, worded for what the row is there
-     (ruling#5048): cash back lowers what the card is owed and is not income. #}
+     (ruling#5048): a credit lowers what the card is owed and is not income.
+     Since step#1038 it is a deposit a rule names a category for; cash back
+     is the redemption arm below. #}
   <p class="small mb-2">
     Add records this as a credit on this card, lowering what you owe on it,
     dated <span class="font-mono">{{ card.line.posted_on }}</span>,
+    {{ filed_under(card.panel.add) }}
+  </p>
+  <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add, card.already_held, card.panel.add.separate_from) }}{% endif %}
+
+  {% elif offer.is_add and card.panel.add.redeems_cash_back %}
+  {# CASH BACK ON A CREDIT CARD (step#1038, ruling#5568): the same door,
+     recording a redemption, a row of the card's one Cash back item, so the
+     pane names the item and the category the item files its rows under. #}
+  <p class="small mb-2">
+    Add records this as cash back redeemed under this card's
+    <strong>{{ card.panel.add.cash_back_item }}</strong> item, lowering what you
+    owe on it, dated <span class="font-mono">{{ card.line.posted_on }}</span>,
     {{ filed_under(card.panel.add) }}
   </p>
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">

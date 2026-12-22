@@ -15,6 +15,7 @@ from werkzeug.datastructures import MultiDict
 
 from app.enums import StatementSourceEnum
 from app.models.transaction import Transaction
+from app.services.card_cash_back import held_cash_back_item
 from app.models.transaction_entry import TransactionEntry
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import reconcile_form_fields
@@ -32,6 +33,13 @@ _PAYMENT = "CAPITAL ONE MOBILE PYMT"
 
 #: The words of the ADD pane that offers a deposit as income.
 _INCOME_WORDS = "Add records this as income"
+
+#: The words of the ADD pane that records cash back as a redemption, with its
+#: white space closed up as :func:`_said` closes it.
+_REDEMPTION_WORDS = (
+    "Add records this as cash back redeemed under this card's "
+    "<strong>Cash back</strong> item, lowering what you owe on it,"
+)
 
 
 @pytest.fixture(name="card")
@@ -88,13 +96,17 @@ class TestWhatEachKindOfLineIsOffered:
         assert _INCOME_WORDS not in page
         assert f'name="destination-{line.id}"' not in page
 
-    def test_CASH_BACK_is_a_credit_the_pages_own_bytes_record(
+    def test_CASH_BACK_is_a_redemption_the_pages_own_bytes_record(
         self, auth_client, db, seed_user, card,
     ):
-        """The page is read and posted back as a browser would."""
+        """The page is read and posted back as a browser would.
+
+        A redemption under the card's Cash back item since step#1038
+        (ruling#5568, the owner's word that it changed).
+        """
         line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
         page = _rendered(auth_client, _url(card.id))
-        assert "Add records this as a credit on this card" in _said(page)
+        assert _REDEMPTION_WORDS in _said(page)
         assert _INCOME_WORDS not in page
 
         answered = auth_client.post(
@@ -107,28 +119,61 @@ class TestWhatEachKindOfLineIsOffered:
         assert answered.status_code == 200
         (row,) = db.session.query(Transaction).all()
         assert row.account_id == card.id
+        assert row.template_id == held_cash_back_item(card.id).id
         assert row.status.is_settled
         assert row.category_id is None
 
-    @pytest.mark.parametrize("on_the_card", (True, False))
+    def test_a_REDEMPTION_pane_says_the_items_category_and_never_a_rules(
+        self, auth_client, db, seed_user, card,
+    ):
+        """A rule naming a category for cash back changes neither the pane nor the row.
+
+        step#1038: the row is filed under the Cash back item's own category
+        (none, until the owner gives it one), whatever was answered.
+        """
+        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        no_category = "with <strong>no category</strong> until you give it one."
+        a_rule(
+            seed_user, "CASH BACK", account=card,
+            income_category_id=seed_user["categories"]["Salary"].id,
+        )
+        db.session.commit()
+
+        page = _rendered(auth_client, _url(card.id))
+        said = _said(page)
+        assert (
+            f'{_REDEMPTION_WORDS} dated <span class="font-mono">'
+            f"{line.posted_on}</span>, {no_category}"
+        ) in said
+
+        answered = auth_client.post(
+            _url(card.id),
+            data=MultiDict(
+                reconcile_form_fields(page) + [("ok", str(line.id))],
+            ),
+        )
+
+        assert answered.status_code == 200
+        (row,) = db.session.query(Transaction).all()
+        assert row.template_id == held_cash_back_item(card.id).id
+        assert row.category_id is None
+
     def test_the_pane_says_which_CATEGORY_the_press_files_it_under(
-        self, auth_client, db, seed_user, card, on_the_card,
+        self, auth_client, db, seed_user,
+        card,  # pylint: disable=unused-argument
     ):
         """None until the owner's rule names one, and then that one.
 
-        Cash back on the card and interest on Checking: one door writes both
-        rows, so one sentence says it for both.  Cash back's pane said nothing
-        of its category, and the income pane said *no category* over a rule that
-        names one.
+        Interest on Checking.  The income pane said *no category* over a rule
+        that names one.  Cash back on the card was this case's other arm until
+        step#1038 made it a redemption, filed under its item's category and
+        never a rule's (the case above).
         """
-        account = card if on_the_card else seed_user["account"]
-        name = "CASH BACK" if on_the_card else "Dividend Paid"
+        account = seed_user["account"]
+        name = "Dividend Paid"
         line = _money_in(
             db, seed_user, account, name, "15.00",
-            source=(
-                StatementSourceEnum.CAPITAL_ONE_CARD_OFX if on_the_card
-                else StatementSourceEnum.SECU_CHECKING_CSV
-            ),
+            source=StatementSourceEnum.SECU_CHECKING_CSV,
         )
         no_category = "with <strong>no category</strong> until you give it one."
         assert no_category in _said(_rendered(auth_client, _url(account.id)))
@@ -207,3 +252,24 @@ class TestTheMerchantsListSaysWhy:
         assert income not in payment
         assert "matched to the transfer that paid it" not in store
         assert income in store
+
+
+class TestTheMerchantsPageSaysCashBackTakesOnlyNever:
+    """step#1038: the row says why, and offers no income answer."""
+
+    def test_the_row_says_why_and_offers_no_income_category(
+        self, auth_client, db, seed_user, card,
+    ):
+        """Every other answer would be refused, so none is offered as a choice."""
+        _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        merchant_id = the_merchant_id(seed_user, "CASH BACK", account=card)
+        url = f"/accounts/{card.id}/statements/merchants?edit={merchant_id}"
+
+        page = _rendered(auth_client, url)
+
+        assert (
+            "This card's statement calls this cash back, so each one is "
+            "recorded under the card's Cash back item by itself."
+        ) in _said(page)
+        assert "Money coming IN from this merchant" not in page
+

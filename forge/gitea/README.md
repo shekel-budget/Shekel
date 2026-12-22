@@ -398,8 +398,8 @@ each failure alerting through `notify-failure@`:
   reflink copy of `data/` and starts Gitea again, a few seconds in which a push fails and is retried
   (measured 2026-12-14: Gitea stopped cleanly in 0.2 s and answered 3 s after starting). Then it
   lists every repository's refs in the copy. Each copy is `/opt/docker/backups/gitea/STAMP/`
-  (`gitea.dump`, `data/`, `refs`), the newest three kept, and restic takes them at 02:00 and 02:45,
-  with `secrets/` beside them.
+  (`gitea.dump`, `data/`, `refs`), the newest three kept, and the night's two restic snapshots, from
+  02:00, take them, with `secrets/` beside them.
 - **Weekly on Sundays at 05:30** (`gitea-restore-check.timer`): `restore-check.sh` restores the
   newest copy and the secrets from the off-site repository, and requires the copy to be under 48
   hours old and the secrets to equal the live ones. Then `check-copy.sh` stands a throwaway Gitea
@@ -447,8 +447,7 @@ systemctl list-timers 'gitea-*'
 ```
 
 The units run as root, and run the scripts from this clone, so a script's change needs no install.
-The clone is `josh`'s, as is `/opt/docker/scripts/`, whose scripts the host's other backup units run
-as root: who may change what root runs is step#4360's to decide.
+The clone is `josh`'s: who may change what root runs is step#4360's to decide.
 
 **By hand:** `sudo systemctl start gitea-backup.service` makes a copy now (before an upgrade,
 `backup.sh --leave-stopped` makes it: Upgrades, below);

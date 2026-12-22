@@ -42,7 +42,7 @@ Section 7 of the runbook, whose contents and quick reference are
 | Nginx (JSON) | `docker logs shekel-prod-nginx` | HTTP access logs, upstream errors |
 | PostgreSQL | `docker logs shekel-prod-db` | Database server logs, connection errors |
 | Cloudflared | `journalctl -u cloudflared` | Tunnel connection logs, reconnects |
-| Backups | `journalctl -u restic-snapshot.service`, `journalctl -u restic-offsite.service` | The nightly dump and the local snapshot, then the offsite snapshot (`docs/runbook.md` 1, Schedule). No backup test or integrity check runs on a schedule (step#5284) |
+| Backups | `journalctl -u homelab-dumps.service`, `journalctl -u restic-snapshot.service`, `journalctl -u restic-offsite.service` | The nightly dump, then the local snapshot, then the offsite one (`docs/runbook.md` 1, Schedule). No backup test or integrity check runs on a schedule (step#5284) |
 | Grafana | `docker logs grafana` | Grafana server logs |
 | Promtail | `docker logs promtail` | Log scraper status, discovery errors |
 

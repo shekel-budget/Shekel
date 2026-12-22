@@ -34,9 +34,10 @@ held on 2026-12-21**, which a database built from the chain matched line for
 line that day: every column in its order, the nine CHECKs, the unique key, the
 primary key and the CASCADE foreign key under PostgreSQL's generated names,
 and both timestamps defaulting to ``now()``.  With it comes **its audit
-trigger**: an earlier image's deploy counts at least one audit trigger for
-each table its ``AUDITED_TABLES`` names before it commits
-(``require_audit_triggers``), and that list names this one.  The web login's
+trigger**: an earlier image's deploy refuses to commit unless it counts at
+least as many audit triggers as its ``AUDITED_TABLES`` names
+(``require_audit_triggers``, a total, not one per table), and that list
+names this one, so without the trigger an earlier image counts one short.  The web login's
 grants come from the default privileges of the role that runs this,
 ``shekel_owner`` (``scripts/init_db_role.sql``), as they did when
 ``3e501a622c8f`` made the table.  The rows are not restored: there were none.

@@ -36,7 +36,9 @@ because 12 is a property of the calendar rather than of any owner.
 convention at full precision, and :func:`installment_interest` is that figure
 rounded once, a loan's per-installment charge.  It sits at this leaf for the
 reason the allocation below does: every walk that charges interest must be
-able to reach it.
+able to reach it.  :func:`daily_interest`, one day's interest at a 365th of
+the rate, sits beside it for the same reason (step#1246): a card's charge
+walks a cycle's days through it (:mod:`app.services.card_interest`).
 
 **The two halves of a loan payment's arithmetic BOTH live here, and plan step
 X-au-g-2c-3a is why the second one moved.** A loan payment is one CHARGE
@@ -85,6 +87,12 @@ ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 
 MONTHS_PER_YEAR = Decimal("12")
+
+#: The days a daily rate divides the annual rate by, in a leap year too: a card
+#: agreement states its daily periodic rate as "APR divided by 365".  The
+#: savings account's daily rule divides by 366 across a Feb 29, and is
+#: :mod:`app.services.interest_projection`'s own.
+DAILY_RATE_DAYS = Decimal("365")
 
 
 #: The largest magnitude any of this app's money columns can hold.  Every one
@@ -424,6 +432,37 @@ def installment_interest(
     return round_money(
         accrued_interest(balance, annual_rate, start, end, convention),
     )
+
+
+def daily_interest(balance: Decimal, annual_rate: Decimal) -> Decimal:
+    """Return ONE day's interest on *balance* at a 365th of *annual_rate*, UNROUNDED.
+
+    ``balance * annual_rate / 365``.  A function of one day rather than a
+    member of the convention list :func:`accrued_interest` dispatches on
+    (step#1246's Decision): that list's only stored key is the loan's, whose
+    replay prices a whole installment window on one balance, so a loan naming a
+    daily member would be charged for days it did not owe the money.  A caller
+    whose balance changes day by day walks its days and asks this for each.
+
+    **It multiplies before it divides.**  ``$912.50`` at 39.80% for one day is
+    ``363.175 / 365``, exactly ``0.995``, and rounds to ``$1.00``.  A rate
+    divided first is cut at the context's 28 digits, so the same day comes to
+    ``0.99499...`` and rounds to ``$0.99``.
+
+    Args:
+        balance: The balance held that day.  ``float`` is not supported;
+            construct Decimals from strings.
+        annual_rate: The annual rate as a decimal fraction
+            (``Decimal("0.29")`` for 29%).
+
+    Returns:
+        The day's interest at full Decimal precision, or ``Decimal("0")`` for a
+        non-positive balance or rate: a balance in credit earns the holder
+        nothing.
+    """
+    if balance <= ZERO or annual_rate <= ZERO:
+        return ZERO
+    return balance * annual_rate / DAILY_RATE_DAYS
 
 
 @dataclass(frozen=True)

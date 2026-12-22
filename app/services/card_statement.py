@@ -55,8 +55,8 @@ instant" is the balance at the END of the day before the close -- the seam's
 (:class:`~app.services.balance_at.CashDayFacts`) -- and that is the figure
 :attr:`CycleWindow.valuation_date` names, the same instant ruling **R-CC22**
 prices a payday row at ("the card's balance at the end of the day before its
-day").  The finance charge (design 3.6) will be a row dated at the close and
-so prices the cycle before it, by this same rule.
+day").  A cycle's interest accrues over these same days
+(:func:`app.services.card_interest.cycle_interest`).
 
 **Every day-of-month term is NOMINAL and clamps through the ONE clamp**
 (:func:`app.utils.dates.clamped_day`, ruling `pay_calendar:R-PC79` /

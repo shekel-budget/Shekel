@@ -202,7 +202,7 @@ jobs:
 
   tools:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10  # longest of 58 runs: 4.30 min
+    timeout-minutes: 25  # twice an estimated 11 min with forge/host (run 50980159290, cut at 10)
     steps:
       # ── 1. Check out the repository ──────────────────────────────
       - name: Checkout code

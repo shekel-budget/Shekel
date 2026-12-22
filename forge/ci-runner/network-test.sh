@@ -176,6 +176,9 @@ for port in "${CI_PORTS[@]}"; do
     systemctl is-active --quiet "${RELAY}@${port}.socket" || die "${RELAY}@${port}.socket is not listening"
 done
 systemctl is-active --quiet "${FOLDER_UNIT}" || die "${FRONT_FOLDER} is not mounted: run network.sh apply"
+# The front's nginx, as this host sees it (network.sh, front_owner).
+front_ids="$(front_owner)"
+readonly front_ids
 # The test deletes the taps and jails of its slots when it ends, so it starts
 # only where none is left from anything else.
 for slot in "${PROBER}" "${SIBLING}"; do
@@ -290,7 +293,7 @@ standin_front() {
         left) die "${FRONT_SOCKET} is left with nothing listening on it: start the front, which removes it" ;;
         *) die "${FRONT_SOCKET} cannot be asked: ${state}" ;;
     esac
-    setpriv --reuid="${FRONT_ID}" --regid="${FRONT_ID}" --clear-groups -- python3 -I -c '
+    setpriv --reuid="${front_ids%:*}" --regid="${front_ids#*:}" --clear-groups -- python3 -I -c '
 import os, socketserver, sys
 from http.server import BaseHTTPRequestHandler
 class Answer(BaseHTTPRequestHandler):
@@ -580,7 +583,7 @@ done
 folder_system="$(findmnt -n -o FSTYPE "${FRONT_FOLDER}" || true)"
 folder_owner="$(stat -c '%u:%g %a' "${FRONT_FOLDER}" 2>/dev/null || true)"
 check "the front's folder ${FRONT_FOLDER}: its file system, owner and mode" \
-    "${folder_system} ${folder_owner}" "tmpfs ${FRONT_ID}:${FRONT_ID} 755"
+    "${folder_system} ${folder_owner}" "tmpfs ${front_ids} ${FRONT_FOLDER_MODE}"
 # Its mount's flags, those network.sh asks for that the kernel shows it holds.
 folder_options="$(findmnt -n -o VFS-OPTIONS "${FRONT_FOLDER}" || true)"
 folder_flags=()

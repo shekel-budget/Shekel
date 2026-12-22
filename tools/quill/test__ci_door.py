@@ -203,7 +203,7 @@ DOWN_ANSWERS: dict[str, Callable[[], Reply | Unanswered | OSError]] = {
 def test_the_answers_asked_again_are_the_rulings_three():
     """ruling#4287 names 502, 503 and 504, and the waits 5, 10, 15 and 30 s.  The CI front's
     stop is held to 10 s because the waits last a minute (ruling#5230; the tracker's
-    ``hooks/post_receive.py``, ``FRONT_STOP_SECONDS``, whose tests copy these waits), so a change
+    ``hooks/services.py``, ``FRONT_STOP_SECONDS``, whose tests copy these waits), so a change
     here is weighed against it."""
     assert DOWN == {502, 503, 504} and WAITS == (5, 10, 15, 30)
 

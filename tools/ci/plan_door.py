@@ -48,7 +48,7 @@ sends through it as the landing check does.
   nginx CI's machines ask through too, which refuses them for as long as its stop and start
   take: about 11 s when measured (2026-12-21, step#4997), the stop's grace and then docker's
   remove and start, which nothing bounds.  That stop is held to 10 s because this client asks
-  for a minute (ruling#5230; the tracker's ``hooks/post_receive.py``, ``FRONT_STOP_SECONDS``),
+  for a minute (ruling#5230; the tracker's ``hooks/services.py``, ``FRONT_STOP_SECONDS``),
   so a change to :data:`WAITS` is weighed against it.  A door down for longer ends the run down,
   and the person reruns it.
 

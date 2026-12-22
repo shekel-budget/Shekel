@@ -34,7 +34,7 @@ source "${here}/gitea-job.sh"
 readonly JOB_SECONDS=300
 # What the door's address answers a request with no key, PATH:STATUS: the door's
 # two paths refuse it (shekel-tracker.git, server/ci_door.py), the front answers
-# its own health check (hooks/post_receive.py, FRONT_HEALTH_PATH), where quill's
+# its own health check (hooks/services.py, FRONT_HEALTH_PATH), where quill's
 # own door would answer 200, and nothing of the board's (server/pages.py) or of
 # quill's own door (server/doors.py) is there.
 readonly DOOR_ANSWERS=(

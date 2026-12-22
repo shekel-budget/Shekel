@@ -21,6 +21,8 @@ import subprocess
 
 import pytest
 
+from tests.test_hooks.conftest import git
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HOOK = ROOT / "scripts" / "hooks" / "compaction_trial.py"
 SETTINGS = ROOT / ".claude" / "settings.json"
@@ -38,29 +40,6 @@ AFTER = {"hook_event_name": "SessionStart", "source": "compact",
          "model": "claude-opus-5-6"}
 EVENTS = pytest.mark.parametrize("event", [
     pytest.param(BEFORE, id="PreCompact"), pytest.param(AFTER, id="SessionStart")])
-
-
-def _git(cwd: pathlib.Path, *args: str) -> None:
-    """Run git in *cwd* with no setting of the developer's own in force."""
-    environment = {name: value for name, value in os.environ.items()
-                   if not name.startswith("GIT_")}
-    subprocess.run(
-        ("git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-         "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(cwd), *args),
-        check=True, capture_output=True, text=True, env=environment)
-
-
-@pytest.fixture(name="checkout")
-def _checkout(tmp_path):
-    """Return a function that puts a real checkout on the branch it is given."""
-    _git(tmp_path, "init", "-q", "-b", "dev")
-    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "seed")
-
-    def on(branch: str) -> pathlib.Path:
-        _git(tmp_path, "checkout", "-q", "-B", branch)
-        return tmp_path
-
-    return on
 
 
 def _run(payload: dict | str) -> str:
@@ -141,7 +120,7 @@ class TestEveryOtherSessionHearsNothing:
     def test_a_detached_head(self, checkout, event):
         """A new lane before its claim, and a rebase in progress."""
         cwd = checkout(f"card/{TRIAL[0]}")
-        _git(cwd, "checkout", "-q", "--detach")
+        git(cwd, "checkout", "-q", "--detach")
         assert _run({**event, "cwd": str(cwd)}) == ""
 
     @EVENTS

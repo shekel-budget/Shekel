@@ -12,6 +12,12 @@ for that line:
 * 45%: it starts no new build loop;
 * 65%: it commits what is clean and stops.
 
+A session whose card is on the auto-compaction trial (``compaction_trial.py``,
+step#5938) hears a different table (:func:`notices`): the trial's stop rule at
+its first batch, before any figure is written, then the 65% line alone.  It
+reaches 65% only where no compaction ran, and then nothing else ends its
+context.
+
 **What it reads: the session's own transcript, and nothing else.**  The hook
 input names it (``transcript_path``); the newest file in the transcript's
 directory may be a peer's, so the directory is never listed.  The context a
@@ -79,9 +85,12 @@ from typing import NamedTuple
 # the harness runs this file by its own path.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-# Pylint: wrong-import-position -- the import must follow the sys.path
+# Pylint: wrong-import-position -- these imports must follow the sys.path
 # bootstrap above.
-from scripts.hooks._hooklib import main_session_input  # pylint: disable=wrong-import-position
+# pylint: disable=wrong-import-position
+from scripts.hooks._hooklib import main_session_input
+from scripts.hooks.compaction_trial import STOP_RULE, trial_card
+# pylint: enable=wrong-import-position
 
 #: The event this hook is wired to in ``.claude/settings.json``.  Named once:
 #: its answer carries the name, and the transcript files earlier answers under it.
@@ -98,33 +107,56 @@ _CONTEXT_FIELDS = (
 )
 
 
-class ContextLine(NamedTuple):
-    """One line of context use, and the project's rule once a session passes it."""
+class Notice(NamedTuple):
+    """What a session is told, once, when its context reaches a figure.
 
-    percent: int
+    ``tokens`` is that figure, 0 for a notice due whatever the context holds,
+    which is said before one is known and quotes none.  ``tag`` is the fixed words an announcement
+    carries: an earlier one is recognised by them, so every announcement of a
+    notice holds them exactly.  ``rule`` is what the project asks from there.
+    """
+
+    tokens: int
+    tag: str
     rule: str
 
-    @property
-    def tokens(self) -> int:
-        """The context, in tokens, at which a session has passed this line."""
-        return self.percent * CONTEXT_WINDOW // 100
 
-    @property
-    def tag(self) -> str:
-        """The fixed words that name this line in an announcement.
+def _line(percent: int, rule: str) -> Notice:
+    """Return ruling#1834's notice for a session past *percent* of its context."""
+    return Notice(
+        percent * CONTEXT_WINDOW // 100,
+        f"context passed the {percent}% line",
+        f"The project's rule at this line (ruling#1834): {rule}.",
+    )
 
-        They are what an earlier announcement is recognised by, so every
-        announcement of the line carries them exactly.
-        """
-        return f"context passed the {self.percent}% line"
 
+#: The line where a session stops whatever it is doing: the last of
+#: :data:`LINES`, and the one a trial card's session keeps.
+_LAST_LINE = _line(65, "the session commits what is clean and stops")
 
 #: The lines, lowest first (ruling#1834; card step#1823's spec).
 LINES = (
-    ContextLine(33, "the session finishes the work in flight, then runs /handoff"),
-    ContextLine(45, "the session starts no new build loop"),
-    ContextLine(65, "the session commits what is clean and stops"),
+    _line(33, "the session finishes the work in flight, then runs /handoff"),
+    _line(45, "the session starts no new build loop"),
+    _LAST_LINE,
 )
+
+
+def notices(cwd: object) -> tuple[Notice, ...]:
+    """Return what the session working in *cwd* is told, lowest figure first.
+
+    Args:
+        cwd: The hook input's ``cwd``, whatever JSON value it holds.
+
+    Returns:
+        :data:`LINES`, or on a card of the auto-compaction trial that trial's
+        stop rule, due at any figure, and the last line.
+    """
+    card = trial_card(cwd)
+    if card is None:
+        return LINES
+    trial = Notice(0, "card is on the auto-compaction trial", STOP_RULE.format(card=card))
+    return (trial, _LAST_LINE)
 
 
 def _parse(raw: bytes) -> dict[str, object] | None:
@@ -210,8 +242,8 @@ def newest_context(lines: list[bytes]) -> int | None:
     return None
 
 
-def announced(lines: list[bytes]) -> set[int]:
-    """Return the percent of every line this hook already announced.
+def announced(lines: list[bytes], table: tuple[Notice, ...]) -> set[str]:
+    """Return the tag of every notice in *table* this hook already announced.
 
     Read from the main-thread ``hook_additional_context`` attachments the
     harness filed under :data:`HOOK_EVENT`, the only records it writes for a
@@ -220,12 +252,12 @@ def announced(lines: list[bytes]) -> set[int]:
 
     Args:
         lines: The transcript's lines, oldest first.
+        table: The notices this session is told (:func:`notices`).
 
     Returns:
-        The ``percent`` of each line in :data:`LINES` whose tag an earlier
-        answer carried.
+        The tag of each of them that an earlier answer carried.
     """
-    seen: set[int] = set()
+    seen: set[str] = set()
     for record in _records(lines, b"hook_additional_context"):
         attachment = record.get("attachment")
         if (
@@ -241,12 +273,12 @@ def announced(lines: list[bytes]) -> set[int]:
             continue
         for text in content:
             if isinstance(text, str):
-                seen.update(line.percent for line in LINES if line.tag in text)
+                seen.update(notice.tag for notice in table if notice.tag in text)
     return seen
 
 
-def announcement(tokens: int, due: list[ContextLine]) -> str:
-    """Return the words that tell the session it passed each line in *due*.
+def announcement(tokens: int, due: list[Notice]) -> str:
+    """Return the words that tell the session each notice in *due*.
 
     Written as statements of fact rather than commands: the hooks reference
     warns that text framed as an out-of-band system command can trip the
@@ -254,23 +286,22 @@ def announcement(tokens: int, due: list[ContextLine]) -> str:
     words instead of acting on them.
 
     Args:
-        tokens: The session's context now, in tokens.
-        due: The lines passed and not yet announced, lowest first.
+        tokens: The session's context now, in tokens; 0 when it is not known.
+        due: The notices reached and not yet announced, lowest first.
 
     Returns:
-        One sentence per line, each carrying the line's :attr:`ContextLine.tag`.
+        One line of text per notice, each carrying its tag.
     """
-    figure = f"{tokens:,} of {CONTEXT_WINDOW:,} tokens"
+    figure = f", at {tokens:,} of {CONTEXT_WINDOW:,} tokens"
     return "\n".join(
         f"Context meter (scripts/hooks/context_meter.py): this session's "
-        f"{line.tag}, at {figure}. The project's rule at this line "
-        f"(ruling#1834): {line.rule}."
-        for line in due
+        f"{notice.tag}{figure if notice.tokens else ''}. {notice.rule}"
+        for notice in due
     )
 
 
 def main() -> int:
-    """Announce each line the session has passed and not yet heard of.
+    """Announce each notice the session has reached and not yet heard.
 
     Returns:
         0 on every path: the hook never blocks the session.
@@ -286,11 +317,10 @@ def main() -> int:
             lines = transcript.read().splitlines()
     except (OSError, ValueError):
         return 0
-    tokens = newest_context(lines)
-    if tokens is None:
-        return 0
-    done = announced(since_compaction(lines))
-    due = [line for line in LINES if tokens >= line.tokens and line.percent not in done]
+    tokens = newest_context(lines) or 0
+    table = notices(hook_input.get("cwd"))
+    done = announced(since_compaction(lines), table)
+    due = [notice for notice in table if tokens >= notice.tokens and notice.tag not in done]
     if due:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": HOOK_EVENT,

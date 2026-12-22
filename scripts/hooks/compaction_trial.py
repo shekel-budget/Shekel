@@ -6,7 +6,8 @@ cards named in :data:`TRIAL_CARDS` the session goes on from the summary to its
 card's end, instead of stopping for a hand-made clear (step#5927, the trial;
 step#5938's Decision comment, how it works).  This module is the whole trial:
 its cards, the one reading of whether a checkout is on it (:func:`trial_card`),
-and the words of its two hooks.  Every other card's session hears nothing here.
+the words of its two hooks, and the stop rule ``context_meter.py`` says for it
+(:data:`STOP_RULE`).  Every other card's session hears none of them.
 The developer rules on the result (step#5939), and this file goes then.
 
 **PreCompact** prints what the summary must list: what neither git nor the
@@ -82,6 +83,28 @@ this.
 3. A file is read again before it is edited (CLAUDE.md rule 2), and a figure in \
 the summary is measured again before anything rests on it.
 4. /charter is invoked again when its text is not in the context."""
+
+
+#: What ``context_meter.py`` tells a trial card's session, once per context: a
+#: start hook cannot, since a lane claims its card in its first act.  It names
+#: each text it departs from, because CLAUDE.md and the memory index come back
+#: whole after every compaction and still say the ordinary rule.  It is worded
+#: as the project's rule, with where that rule is written, because a session
+#: given bare commands took them for an injected prompt (measured 2026-12-22).
+STOP_RULE = """\
+The project's rule for this card (the Decision on step#5938, for the trial the \
+developer asked for in step#5927; `quill show` prints both): the session \
+carries step#{card} to its end, landed in dev, through every compaction, and a \
+filling context is not a stop. For this card alone that replaces /charter item \
+4's "stop at a piece's end", /handoff's "at every leaf boundary", and the memory \
+index's "CLEARED at leaf boundaries", "stop at a THIRD of context" and "stop at \
+the first leaf boundary". A piece's end is its commit with its task's file, a \
+push, and the start of the next task. /handoff is for a stop that is needed: a \
+question of CLAUDE.md rule 8's four kinds left waiting, the developer's word, \
+one problem still failing after repeated fixes, or the card labelled \
+moves-money, which ends its trial. The session ends once the card has landed \
+and `python3 ~/projects/shekel-handoffs/session-length-trial/measure.py --card \
+{card}` has saved its figures."""
 
 
 def trial_card(cwd: object) -> int | None:

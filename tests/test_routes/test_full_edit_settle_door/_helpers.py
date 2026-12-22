@@ -6,17 +6,20 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services.cash_ledger import contribution_of, resolve_transaction_amount
+from app.services.cash_ledger import amounts_by_key, contributions_by_key
 from app.utils.dates import display_today
-from tests._ledger_reads import family_movement_ids, linked_key_of, movement_nets_by_key
-from tests._test_helpers import add_entry, amount_basis_for, create_envelope_txn
+from tests._ledger_reads import budgeted_nets_by_period, linked_key_of
+from tests._test_helpers import add_entry, amount_basis_for, create_envelope_txn, priced_alone
 
 
 def _plan_worth(txn):
     """What a REVERTED (Projected) row contributes -- its plan, resolved.
 
-    Asked of :func:`~app.services.cash_ledger.contribution_of` because the row
-    is out of the settled band: the two revert cases of
+    Asked of what the row is WORTH
+    (:func:`~app.services.cash_ledger.contributions_by_key`, the row a set of
+    one since step#4093, ruling#4123: callers price a set;
+    ``contribution_of`` until then) because the row is out of the settled
+    band: the two revert cases of
     ``test_the_dropdown_settle.py``'s ``TestARevertTakesBackWhatTheSettleDerived``
     assert that a row which has been reverted is worth its PLAN again, and
     since plan step X-bx
@@ -25,7 +28,7 @@ def _plan_worth(txn):
     cases assert are unchanged, and so is the rule -- the STATUS decides which
     figure governs, not the columns.
     """
-    return contribution_of(txn, amount_basis_for(txn))
+    return priced_alone(contributions_by_key, txn, amount_basis_for(txn))
 
 
 def _gas_envelope(seed_user, period):
@@ -72,8 +75,10 @@ def _full_edit_save(auth_client, txn, status_id, **overrides):
     **The amount it posts is the one the popover RENDERS, which is the amount
     model's answer and not the raw column** (plan step balance:X-cf).  The
     template's box reads ``budgets[txn.id]`` --
-    :func:`~app.services.cash_ledger.amounts_by_key`, the resolved figure --
-    and a GENERATED row stores no figure of its own, so the column is ``None``
+    :func:`~app.services.cash_ledger.amounts_by_key`, the resolved figure,
+    which this asks of the row alone (a set of one since step#4093,
+    ruling#4123; ``resolve_transaction_amount`` until then) -- and a
+    GENERATED row stores no figure of its own, so the column is ``None``
     there and a payload built from it posts the string ``"None"``, which the
     schema refuses with a 422 before the settle runs.  Every fixture this
     suite settles is generated now, so that is the browser this helper has to
@@ -86,7 +91,7 @@ def _full_edit_save(auth_client, txn, status_id, **overrides):
         "notes": txn.notes or "",
     }
     if not txn.status.is_immutable:
-        rendered = str(resolve_transaction_amount(txn, amount_basis_for(txn)))
+        rendered = str(priced_alone(amounts_by_key, txn, amount_basis_for(txn)))
         payload["estimated_amount"] = rendered
         # **The amount box's companion, carrying what the form RENDERED into
         # it** (ruling R-JR, plan step balance:X-au-h).  The popover posts both,
@@ -110,8 +115,14 @@ def _full_edit_save(auth_client, txn, status_id, **overrides):
 
 
 def _cash_leg(txn_id, account_id):
-    """Return the net the row's movements book on the account's own line."""
+    """Return the net booked on the account's own line in the row's paycheck.
+
+    The row's own money: a case settling two rows budgets them in two paychecks.
+    """
     txn = db.session.get(Transaction, txn_id)
-    return movement_nets_by_key(
-        db.session, family_movement_ids(txn), txn.scenario_id,
-    ).get(linked_key_of(db.session, account_id), Decimal("0.00"))
+    in_its_paycheck = budgeted_nets_by_period(
+        db.session, txn.scenario_id,
+    ).get(txn.pay_period_id, {})
+    return in_its_paycheck.get(
+        linked_key_of(db.session, account_id), Decimal("0.00"),
+    )

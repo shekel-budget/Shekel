@@ -22,6 +22,7 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 
+from app.services.credit_workflow import get_active_payback
 from app.services.row_valuation import settled_figure
 from tests._test_helpers import (
     typed,
@@ -293,7 +294,10 @@ class TestCreditStatusGuard:
     ):
         """PATCH with status_id=CREDIT on tracked transaction returns 400.
 
-        The Credit status conflicts with entry-level credit handling.
+        The Credit status conflicts with entry-level credit handling, and
+        the refusal says so (since task#3057 in the status door's
+        words, ``transaction_service.verify_requested_status``: no row enters
+        Credit, and this one puts each purchase on the card by its CC tick).
         """
         with app.app_context():
             txn = _create_tracked_txn(seed_user, seed_periods)
@@ -305,20 +309,25 @@ class TestCreditStatusGuard:
                 data={"status_id": str(credit_id)},
             )
             assert resp.status_code == 400
-            assert b"Credit status" in resp.data
-            assert b"entry-level credit" in resp.data
+            assert b"tracks its purchases" in resp.data
+            assert b"each purchase goes on the card by its own CC tick" in resp.data
 
             # Transaction status must be unchanged.
             txn = db.session.get(Transaction, txn_id)
             assert txn.status_id != credit_id
 
-    def test_update_allows_credit_status_non_tracked(
+    def test_update_refuses_credit_status_non_tracked(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """PATCH with status_id=CREDIT on non-tracked transaction succeeds.
+        """PATCH with status_id=CREDIT on non-tracked transaction is refused too.
 
-        Legacy credit workflow is unaffected for non-entry-capable
-        transactions.
+        It succeeded until task#3057 -- finding#2133: the Save
+        set the bare Credit status, with no payback and no movement, so the
+        row's money left checking's projection -- and this test, named
+        ``test_update_allows_credit_status_non_tracked``, pinned that.  No row
+        enters Credit now: the Credit button puts a row on the card
+        (ruling#2887, ruling#2888), the refusal points there, and the row is
+        untouched.
         """
         with app.app_context():
             txn = _create_non_tracked_txn(seed_user, seed_periods)
@@ -329,39 +338,37 @@ class TestCreditStatusGuard:
                 f"/transactions/{txn_id}",
                 data={"status_id": str(credit_id)},
             )
-            assert resp.status_code == 200
+            assert resp.status_code == 400
+            assert b"open it and press Credit instead" in resp.data
 
             txn = db.session.get(Transaction, txn_id)
-            assert txn.status_id == credit_id
+            assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+            assert not txn.entries
+            assert get_active_payback(txn_id) is None
 
 
 # ── Post-Paid Entry Mutations ────────────────────────────────────
 
 
 class TestPostPaidEntryMutation:
-    """A Paid row's purchases are closed to RE-PRICING and REMOVAL (X-au-c3).
+    """A Paid row closed from its purchases takes any change to them (ruling#4901).
 
-    **This class asserted the opposite until plan step X-au-c3** -- deleting or
-    re-pricing a purchase on a Paid envelope re-derived its ``actual_amount``
-    from the new entry sum.  That is withdrawn (developer ruling, 2026-08-17):
-    re-deriving moves money in the OPTIMISTIC direction with no human act, and
-    carry-forward has already rolled the envelope's unspent remainder into the
-    next period's row, so shrinking the source's cost counts the same dollars
-    twice.
-
-    **ADDING one is a separate rule since plan step ``bank_import:X-f6a-3b``**
-    (developer ruling, 2026-08-18), and the two are not the same question.
-    Removing a purchase shrinks a recorded cost on nothing but the owner's
-    second thoughts.  Adding one to a row whose figure IS its purchases raises
-    that cost by exactly the figure a bank statement just showed -- the
-    PESSIMISTIC direction, and the whole of what the statement importer does.
-    A row closed at a STORED figure still refuses, because its gross cannot
-    rise and the purchase's own movement would be counted beside the covering
+    What the row recorded IS the sum of its purchases, so an add, a correction
+    and a removal each move it by exactly what the purchase moved.  A row
+    closed at a STORED figure refuses all three, because its gross cannot
+    follow and the purchase's own movement would be counted beside the covering
     movement that already carries the whole close (ruling **R-BAL80**).
 
+    A correction was refused from plan step X-au-c3 until
+    **ruling#4901**, while a carry kept a stored leftover in the next
+    paycheck's row; that leftover is worked out from this record now
+    (**ruling#3973**).
+
     The service-level controls live in
-    ``test_entry_service.TestASettledRowsPurchasesAreClosed`` and
-    ``TestASettledRowMayStillGAINAPurchase``; these grade the same rules on a
+    ``test_entry_service.test_a_settled_rows_purchases
+    .TestASettledRowsPurchasesFollowItsFigure`` and
+    ``test_entry_service.test_a_settled_row_gaining_a_purchase
+    .TestASettledRowMayStillGAINAPurchase``; these grade the same rules on a
     row closed through the real ``mark-done`` route, and assert the second half
     of each -- what the RECORDED figure does.
     """
@@ -402,13 +409,16 @@ class TestPostPaidEntryMutation:
         `$300.00` becomes `$350.00`: the pessimistic direction, and no stored
         figure is overwritten because there is none.
 
-        **It must state the day the bank took it** (developer ruling
-        2026-08-19).  Without that day the amount comes out of the envelope's
-        own leg on the day the row closed instead of booking its own dated
-        cash, which is a movement on a past day with no evidence -- so the
-        undated form stays refused, graded by
-        ``test_entry_service.TestASettledRowMayStillGAINAPurchase
-        .test_an_UNDATED_purchase_is_refused_on_a_closed_row``.
+        **This case's purchase states the day the bank took it.**  The
+        developer's 2026-08-19 ruling refused the undated form, because the
+        envelope's own leg then booked it on the day the row closed, a
+        movement on a past day with no evidence.  Ruling **R-BAL77** (plan
+        step ``balance:X-bi-4a``) lifted that refusal: a plan row books
+        nothing of its own now (ruling **R-BAL80**), so an undated purchase
+        on a closed row is admitted and in flight, graded by
+        ``test_entry_service.test_a_settled_row_gaining_a_purchase
+        .TestASettledRowMayStillGAINAPurchase
+        .test_an_UNDATED_purchase_is_admitted_on_a_closed_row_and_is_in_flight``.
         """
         with app.app_context():
             txn_id, _ = self._paid_envelope_at_300(
@@ -498,27 +508,27 @@ class TestPostPaidEntryMutation:
             assert settled_figure(txn) == Decimal("150.00")
             assert db.session.get(TransactionEntry, entry_ids[0]) is None
 
-    def test_entry_updated_after_paid_is_refused(
+    def test_entry_corrected_after_paid_re_prices_the_record(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Re-pricing a purchase on a Paid row is refused and changes nothing."""
+        """One of two `$150.00` purchases corrected to `$250.00`: `$400.00`."""
         with app.app_context():
             txn_id, entry_ids = self._paid_envelope_at_300(
                 auth_client, seed_user, seed_periods,
             )
 
-            with pytest.raises(ValidationError, match="has settled"):
-                entry_service.update_entry(
-                    entry_id=entry_ids[0],
-                    user_id=seed_user["user"].id,
-                    figure=typed(Decimal("250.00")),
-                )
+            entry_service.update_entry(
+                entry_id=entry_ids[0],
+                user_id=seed_user["user"].id,
+                figure=typed(Decimal("250.00")),
+            )
+            db.session.flush()
 
             txn = db.session.get(Transaction, txn_id)
-            assert settled_figure(txn) == Decimal("300.00")
+            assert settled_figure(txn) == Decimal("400.00")
             assert db.session.get(
                 TransactionEntry, entry_ids[0],
-            ).amount == Decimal("150.00")
+            ).amount == Decimal("250.00")
 
     def test_projected_entry_mutation_does_not_set_actual(
         self, app, auth_client, seed_user, seed_periods,

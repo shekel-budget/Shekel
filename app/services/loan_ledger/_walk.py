@@ -13,41 +13,44 @@ interest accrued on, the way three independent walks could.
 and one :class:`LoanAnchorCorrection` per anchor, in CONTRACT-time order.
 Turning those facts into "what is owed on date D" is the FOLD -- re-key each event
 by the date it becomes VISIBLE (:func:`dated_deltas`, here since plan step E1a
-because BOTH sides consume it), then prefix-sum the paydowns -- and the prefix-sum
+because BOTH sides consumed it), then prefix-sum the paydowns -- and the prefix-sum
 lives in the balance seam (:mod:`app.services.balance_at._fold`) as of plan step
 **D-fold**, not here.  A consumer holding a walk therefore cannot reach a balance
 from a public leaf name, which is why the walk needs no fence (the sampling that
 would turn the dated facts into money is seam-private).
 
-**Two consumers, one walk.**  The posting writer
-(:mod:`app.services.loan_posting_service`) projects this walk into the balanced
-corrections it reconciles onto the general ledger; the seam's read pass folds it
-into a balance at a date.  The walk is the leaf both depend on, which is what
-makes the posted ledger a re-derivable projection of the loan's facts rather
-than a second opinion about them.
+**Two consumers, one walk.**  The worked-out ledger
+(:mod:`app.services.ledger_lines`) projects this walk into the balanced
+corrections it books on the general ledger; the seam's read pass folds it into
+a balance at a date.  The walk is the leaf both depend on, which is what makes
+the ledger's loan lines a re-derivable projection of the loan's facts rather
+than a second opinion about them.  The stored ledger's posting writer
+(``loan_posting_service``) projected it too, until task#3133 deleted
+it.
 
 **Takes no as-of, and reads no clock**: it walks the loan's FACTS and records
 every one of them, whatever their date.  Its output is therefore a function of
 the loan's data ALONE -- which is what makes it re-derivable -- and deciding
 which facts have HAPPENED as of a date belongs to a reader (the seam's fold).  The
-cash ledger's walk
-(:func:`app.services.ledger_lines.walk_account_ledger`) has taken no
-as-of since Step 3; the loan half caught up at step A3 (``4e46a0a8``).
+account walk (:func:`app.services.cash_ledger.walk_cash_ledger`, which
+:func:`app.services.ledger_lines._account_walk.account_corrections` frames) has
+taken no as-of since Step 3; the loan half caught up at step A3 (``4e46a0a8``).
 
 **The same walk carries the loan's PROJECTIONS when the seam appends them**
 (plan step **recurrence:R16-c-1**, ruling **R-R90**): :func:`replay_loan_stream`
-is the pure replay over any :class:`~._replay.LoanEventStream`, and a stream
+is the pure replay over any :class:`~._stream.LoanEventStream`, and a stream
 holding the forward plan's payments behind the recorded facts yields the loan's
 WHOLE timeline from one seed, the origination.  Nothing above changes for the
 posted ledger -- :func:`walk_loan_ledger` builds no projection, so its walk is
 still the facts alone -- and a projection cannot alter a recorded payment's
 split, because the replay never places one ahead of a fact
-(:func:`._replay.projection_boundary`).
+(:func:`._stream.projection_boundary`).
 
 Reads the loan's rows; no writes, no commit.
 """
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -55,17 +58,13 @@ from app.models.loan_params import LoanParams
 from app.services import loan_loaders
 from app.services.loan_loaders import LoanAnchorFact, LoanRecords
 
-from ._calendars import LoanCalendars, build_loan_calendar
-from ._events import confirmed_shadows_through, loan_event_stream
-from ._replay import LoanEventStream, PaymentOutcome, replay_loan_events
+from ._calendars import NO_TERMS_STREAM, LoanCalendars, build_loan_calendar
+from ._events import loan_event_stream
+from ._replay import PaymentOutcome, replay_loan_events
+from ._stream import LoanCashEvent, LoanEventStream, with_contract_charges
 from ._visible import anchor_visible_on
 
 _ZERO_MONEY = Decimal("0.00")
-
-# The stream of a loan carrying no ``LoanParams`` (the N1 guard): no charge, no
-# payment, no reset.  One value, so the ledger's walks and a pass's walk cannot
-# disagree on what an unconfigured loan walks to.
-_NO_TERMS_STREAM = LoanEventStream(charges=(), payments=(), resets=())
 
 
 @dataclass(frozen=True)
@@ -75,12 +74,14 @@ class LoanAnchorCorrection:
     The per-anchor result of the fold's walk (:func:`walk_loan_ledger`).  Every
     anchor a loan carries -- the one opening and any ``user_trueup`` events --
     drives the running balance to the anchor's verified value at the anchor's
-    date, and the walk amortizes forward from there.  The posting writer turns
-    each of these into a balanced correction: the opening anchor's is the loan's
-    OPENING (its ``owed_before`` is zero, so it books ``-original_principal``
-    onto the loan and ``+original_principal`` onto the loan's opening-equity
-    account); a ``user_trueup`` anchor's is the append-only TRUE-UP that
-    reproduces the resolver's balance jump without editing any prior posting.
+    date, and the walk amortizes forward from there.  The ledger turns each of
+    these into a balanced correction
+    (:func:`app.services.ledger_lines.anchor_correction_lines`): the opening
+    anchor's is the loan's OPENING (its ``owed_before`` is zero, so it books
+    ``-original_principal`` onto the loan and ``+original_principal`` onto the
+    loan's opening-equity account); a ``user_trueup`` anchor's is the TRUE-UP,
+    the jump from the walked balance to the verified one, booked on top of every
+    line before it.
 
     The correction's loan-linked leg is ``owed_before - anchor_balance`` (its
     equity leg the negative), so the two sum to zero and the ledger's implied
@@ -119,7 +120,7 @@ class LoanLedgerWalk:
     replayed, whole, and a reader bounds it to a date by each event's
     ``visible_on`` (see :func:`walk_loan_ledger`).  **Since plan step
     recurrence:R16-c-1 the stream may carry the loan's PROJECTIONS behind its
-    recorded facts** (:attr:`~._replay.LoanEventStream.projections`), and this
+    recorded facts** (:attr:`~._stream.LoanEventStream.projections`), and this
     is then the loan's whole timeline -- the posted ledger's walk holds the
     facts alone; the seam's holds facts and plan -- and a reader that wants one
     half takes :attr:`settled_splits` or :attr:`projected_splits`.
@@ -128,17 +129,17 @@ class LoanLedgerWalk:
         payment_splits: One :class:`~._replay.PaymentOutcome` per payment the
             stream carried -- every settled payment, including one whose pay
             period has not yet begun (settlement is the confirming event; the
-            readers' period bound governs display), then every projection --
-            chronological in walk order.
+            readers' period bound governs display), then the projections,
+            through the one that pays the loan off -- chronological in walk
+            order.
         anchor_corrections: One :class:`LoanAnchorCorrection` per anchor the loan
             carries (its opening + every user-trueup), whatever its date,
             chronological.  A reader that shows them applies its own display
             bound.
-        stream: The :class:`~._replay.LoanEventStream` this walk replayed.
-            Carried so a caller holding the walk can replay the SAME events
-            again under a what-if (:func:`replay_loan_stream` with an extra) or
-            append projections to a copy of it, without loading the loan's rows
-            a second time.
+        stream: The :class:`~._stream.LoanEventStream` this walk replayed.
+            Carried so a caller holding the walk can replay a copy of it whose
+            bills pay more (:mod:`._dated_money`) or append projections to
+            one, without loading the loan's rows a second time.
     """
 
     payment_splits: list[PaymentOutcome]
@@ -147,7 +148,7 @@ class LoanLedgerWalk:
 
     @property
     def settled_splits(self) -> list[PaymentOutcome]:
-        """The outcomes of the RECORDED payments -- the posted ledger's half."""
+        """The outcomes of the RECORDED payments -- the ledger's half."""
         return [
             outcome for outcome in self.payment_splits
             if not outcome.is_projected
@@ -155,36 +156,68 @@ class LoanLedgerWalk:
 
     @property
     def projected_splits(self) -> list[PaymentOutcome]:
-        """The outcomes of the payments that have NOT happened -- the plan's half."""
+        """The outcomes of the payments that have NOT happened -- the plan's half.
+
+        They end with the one that pays the loan off (:attr:`payoff`) when the
+        plan clears it, and there is none for a loan its recorded facts have
+        closed: the replay walks no projection on a loan owing nothing
+        (:func:`._replay.replay_loan_events`, finding **REC-539**).
+        """
         return [
             outcome for outcome in self.payment_splits if outcome.is_projected
         ]
 
     @property
-    def is_empty(self) -> bool:
-        """Whether the walk holds no anchor and no payment, so books nothing.
+    def payoff(self) -> PaymentOutcome | None:
+        """The projected payment that pays the loan off, or ``None``.
 
-        The ONE statement of the empty walk, the one a loan with no
-        ``LoanParams`` walks to (the N1 guard): the loan writers return on it
-        before they read what is posted (``loan_posting_service``'s
-        ``reconcile_loan_corrections`` and ``_assert_checked_projection``),
-        the worked-out read asks it of each loan to decide whether the
-        owner's pay calendar is loaded (``ledger_lines.worked_out_lines``),
-        and the loan page's two measured surfaces hide on it
-        (``loan_posting_service``'s ``_configured_loan_walk``).
+        ``None`` for a loan its recorded facts have already closed, which has
+        no payment left to make, and for a plan that never clears the loan;
+        what the loan owes at the read tells the two apart.
         """
-        return not self.anchor_corrections and not self.payment_splits
+        return next(
+            (
+                outcome for outcome in self.payment_splits
+                if outcome.is_projected_payoff
+            ),
+            None,
+        )
+
+    @property
+    def last_settled_charge_date(self) -> date | None:
+        """The latest installment a RECORDED payment faced the charge of, or ``None``.
+
+        The day the loan's escrow history is settled through (plan step
+        recurrence:R16-f, **ruling#3990**, finding **REC-544**).  Each
+        installment's escrow is the one in effect on its own date
+        (:func:`._charges.installment_charge`), and a recorded payment clears
+        only installments charged on or before the one it faced
+        (:attr:`~._replay.PaymentOutcome.charge_date`).  So an escrow version
+        taking effect after this day is read by no recorded payment's split,
+        and one on or before it can be.
+
+        It is the payment's own due date only for a payment due on the loan's
+        contractual day: one due Mar 10 on a loan due the 22nd faced the Feb
+        22 charge.  ``None`` when no recorded payment faced a charge, either
+        because none is recorded or because each was due before the loan's
+        first installment (ruling R-C's early extra).
+        """
+        return max(
+            (
+                outcome.charge_date for outcome in self.settled_splits
+                if outcome.charge_date is not None
+            ),
+            default=None,
+        )
 
 
-def replay_loan_stream(
-    stream: LoanEventStream, extra_per_period: Decimal = _ZERO_MONEY,
-) -> LoanLedgerWalk:
+def replay_loan_stream(stream: LoanEventStream) -> LoanLedgerWalk:
     """Replay a loan's event stream into its walk: every split, every correction.
 
     The ONE walk, pure: it hands *stream* to
     :func:`._replay.replay_loan_events` -- the ONE rule, seeded at zero because a
     loan's first event is always its opening assertion -- and maps each reset's
-    outcome onto the :class:`LoanAnchorCorrection` the posting writer books.  The
+    outcome onto the :class:`LoanAnchorCorrection` the ledger books.  The
     payment outcomes are read as the replay produced them; the per-field copy
     the walk used to make of each (``LoanPaymentSplit``) was a second home for
     the allocation's value and is deleted at plan step recurrence:R16-c-1.
@@ -198,21 +231,17 @@ def replay_loan_stream(
 
     Public since plan step recurrence:R16-c-1, when the seam's forward readers
     stopped running a replay of their own: they take a walk holding the loan's
-    facts AND its projections, and a what-if re-runs this over the same
-    ``walk.stream`` with the extra.
+    facts AND its projections, and a what-if re-runs this over a copy of
+    ``walk.stream`` whose bills pay more (:mod:`._dated_money`).
 
     Args:
-        stream: The loan's :class:`._replay.LoanEventStream`
+        stream: The loan's :class:`._stream.LoanEventStream`
             (:func:`._events.loan_event_stream`, with or without projections).
-        extra_per_period: The hypothetical per-period extra the replay takes;
-            ``0.00`` -- the default -- walks the stream as it stands.
 
     Returns:
         The :class:`LoanLedgerWalk`.
     """
-    replay = replay_loan_events(
-        _ZERO_MONEY, stream, extra_per_period=extra_per_period,
-    )
+    replay = replay_loan_events(_ZERO_MONEY, stream)
     return LoanLedgerWalk(
         payment_splits=replay.payments,
         anchor_corrections=[
@@ -226,28 +255,76 @@ def replay_loan_stream(
     )
 
 
-def load_loan_stream(
+@dataclass(frozen=True)
+class LoanRecordAsOf:
+    """A loan's record parted by the day a read pass reads on.
+
+    Every settled payment of the loan is in exactly one half, because one
+    test decides both (:func:`load_loan_record_as_of`; finding **REC-529**):
+    a fact the pass folds, or a payment still ahead of it, which its forward
+    plan takes (``balance_at._plan.loan_plan``) and folds unless the latest
+    balance the pass has seen already covers it (ruling **R-R72**).
+
+    Attributes:
+        seen: The facts visible by the day, as the stream the pass's walk
+            replays.
+        unseen_payments: The settled payments whose visible day is after it,
+            in the record's own order.  To a read on that day they have not
+            happened, so each is a PLANNED payment of the loan.  An assertion
+            dated after the day is in neither half: it is an observation
+            nobody had made, and a plan holds payments.
+    """
+
+    seen: LoanEventStream
+    unseen_payments: Sequence[LoanCashEvent]
+
+
+def load_loan_record_as_of(
     loan_account_id: int,
     scenario_id: int,
     terms: LoanCalendars,
     *,
     visible_by: date,
-) -> LoanEventStream:
-    """Load a loan's facts visible by a day into its :class:`~._replay.LoanEventStream`.
+) -> LoanRecordAsOf:
+    """Load a loan's record, parted into what a read on a day has seen and what it has not.
 
-    The seam's per-pass walk's load, public since plan step
-    recurrence:R16-c-1 so that walk can take the facts VISIBLE by its
-    ``as_of`` (ruling **R-R91**) and replay them.  It was
-    :func:`walk_loan_ledger`'s load half too, with no bound, until plan task
-    plan#2649 moved the ledger's walk onto the one load of every loan's
+    The seam's per-pass load, public since plan step
+    recurrence:R16-c-1 so the pass's walk can take the facts VISIBLE by its
+    ``as_of`` (ruling **R-R91**) and replay them.
+
+    **Both halves come off ONE test** (plan step recurrence:R16-f, finding
+    **REC-529**).  It returned the visible facts alone, as
+    ``load_loan_stream``, and the plan took the payments still Projected: so
+    a payment settled after the pass's day was in neither, the walk having
+    not seen it and its row being settled, and the pass read the loan as
+    never paid that installment.  The payments the test leaves out are
+    returned beside the facts now, for the plan to fold.
+
+    It was
+    :func:`walk_loan_ledger`'s load half too, with no bound, until
+    task#2649 moved the ledger's walk onto the one load of every loan's
     records (:func:`_ledger_walks`), which takes every fact.  Nothing here
     reads the clock.
 
+    **It parts the pass's one load of the loan's record** (plan step
+    recurrence:R16-f): the record whole
+    (:meth:`._calendars.LoanCalendars.recorded_stream_of`) is what a
+    derive-mode payment's last installment is priced on (ruling#3980),
+    so the pass loads it once and both readers take it, this one parted.
+    The bound is applied to the stream's own events, which carry the very
+    days the load filtered by before: a payment's ``visible_on`` is the
+    :func:`._visible.payment_visible_on` the load read, and an assertion's
+    ``on_date`` is the anchor's date.  The charges are then re-composed
+    through the last event that enters, as the load composed them.  It
+    filtered the rows as it loaded them until that step
+    (``_events.confirmed_shadows_through``, deleted with it).
+
     **The visibility bound, stated once.**  A payment enters iff it is
     visible by *visible_by* -- its SETTLED day, the one clock, or a ``$0.00``
-    close's installment (:func:`._events.confirmed_shadows_through`, the same
-    set the balance readers count as confirmed) -- and an assertion iff its own date
-    has arrived (:func:`._visible.anchor_visible_on`), EXCEPT the opening,
+    close's installment (:func:`._visible.payment_visible_on`, the day the
+    balance readers count it as confirmed from) -- and an assertion iff its
+    own date has arrived (:func:`._visible.anchor_visible_on`), EXCEPT the
+    opening,
     which always enters: a loan's origination assertion is a term of the
     note -- the balance it will owe the day it closes, synthesized from the
     immutable params -- not an observation made on a day, and a loan
@@ -261,21 +338,22 @@ def load_loan_stream(
     answers what the loan looked like on that day rather than what was
     recorded after it (plan step ``recurrence:R7d-h``: the pass decides which
     crossing answers).  The charge calendar is the contract's through the
-    last fact that enters (:func:`._replay.with_contract_charges`, ruling
-    R-R100), so a dropped payment leaves its installment charged and unpaid
-    exactly as a never-recorded one would.  For a pass whose
-    ``as_of`` is on or after every recorded fact the bound drops nothing and
-    this is the ledger's own stream.  Every production pass is one (ruling
+    last fact that enters (:func:`._stream.with_contract_charges`, ruling
+    R-R100), so the FACTS leave a later payment's installment charged and
+    unpaid, or uncharged when it falls past them; the pass's timeline, which
+    plans that payment, charges and pays it.  For a pass whose
+    ``as_of`` is on or after every recorded fact the unseen half is empty and
+    ``seen`` is the ledger's own stream.  Every production pass is one (ruling
     R-EJ refuses a future settle day; the anchor doors bound their date) but
     for a ``$0.00`` close stated before the installment it skips: it stores
     no settle day and enters from that installment (ruling R-R107), so a
-    pass before it does not hold it, and neither does the balance.
+    pass before it holds it as a planned payment of nothing.
 
     **"Every production pass" is a CENSUS, not a construction** (2026-09-30,
     plan step recurrence:R16-c-2's ruling R-R117): this function's one caller
-    is the seam's per-pass walk (``BalanceContext.loan_walk``, bounded by the
-    pass's ``as_of``; :func:`walk_loan_ledger` was the other, with no bound,
-    until plan task plan#2649), and every production pass is built at
+    is the seam's per-pass record (``BalanceContext.loan_record``, parted at
+    the pass's ``as_of``; :func:`walk_loan_ledger` was the other, with no
+    bound, until task#2649), and every production pass is built at
     today.  The census rests on what no code
     enforces: ``BalanceContext.build`` accepts any ``as_of``; the tax report's
     display-timezone today equals the server's only while production pins its
@@ -292,58 +370,53 @@ def load_loan_stream(
     recorded earlier than the start after the start was written, or from a
     row held before those refusals existed.
 
-    **The loan's params and calendar come from the caller's pass**
+    **The loan's params, calendar and record come from the caller's pass**
     (:class:`._calendars.LoanCalendars`, plan step recurrence:R25), so a pass
     that also prices the loan's payments reads the SAME calendar its charges
-    are built from (ruling **R-R105**).
+    are built from (ruling **R-R105**), and the same load of its facts.
 
     Args:
         loan_account_id: The loan account whose facts to load.
         scenario_id: The budget scenario the payments live in.
         terms: The read pass's :class:`._calendars.LoanCalendars`.
-        visible_by: The day the pass reads on: the facts a pass reading on
-            that day has seen enter.
+        visible_by: The day the pass reads on.
 
     Returns:
-        The loan's recorded stream -- EMPTY (no charge, no payment, no reset)
-        when the loan has no :class:`~app.models.loan_params.LoanParams`, the
-        N1 guard; a configured loan always has at least its origination
-        assertion, which is synthesized.
+        The loan's :class:`LoanRecordAsOf` on *visible_by*.  Both halves are
+        EMPTY (no charge, no payment, no reset) when the loan has no
+        :class:`~app.models.loan_params.LoanParams`, the N1 guard; a
+        configured loan has always seen at least its origination assertion,
+        which is synthesized.
     """
-    params = terms.loan_params_of(loan_account_id)
-    if params is None:
+    recorded = terms.recorded_stream_of(loan_account_id, scenario_id)
+    if recorded.calendar is None:
         # Not a configured loan yet (e.g. a payment settled before its
         # LoanParams was created); nothing to walk until it is resolvable.
-        return _NO_TERMS_STREAM
-    # The origination anchor is SYNTHESIZED from the immutable params, so a
-    # configured loan ALWAYS has at least one fact -- the old "no anchor
-    # events" degenerate-fixture guard is structurally unreachable now.
-    anchor_facts = [
-        fact for fact in loan_loaders.load_loan_anchor_facts(params)
-        if fact.is_opening
-        or anchor_visible_on(fact.anchor_date) <= visible_by
-    ]
-
-    # The loan's ONE calendar (ruling R-R100), read before the payments load
-    # because the visibility bound reads it too: a ``$0.00`` close is visible
-    # from the installment it skips (ruling R-BAL139), its interval's on this
-    # calendar (ruling R-R107) -- the installment the replay charges it
-    # against.  Its escrow lines carry their full version history, so each
-    # accrual period's escrow is resolved on the period's own date and a later
-    # escrow change never re-splits a past payment (plan Section 2 / D3).
-    calendar = terms.loan_calendar_of(loan_account_id)
-    # The stream reads each settled payment's LEG: its parent's due date and
-    # pay period (the producer loads the period as its sort key) and its
-    # RECORD, the covering movement the producer's one join attaches (plan
-    # step balance:X-bi-6-4b).  So it states no load: it traverses no pricing
-    # relationship (plan step balance:X-bl-2a), and the shadow's ENTRIES it
-    # loaded while the shadow was the payment are not read.  The name
-    # ``shadows`` is the shadow era's.
-    shadows = confirmed_shadows_through(
-        loan_account_id, scenario_id, visible_by,
-        calendar.origination_date, calendar.payment_day,
+        return LoanRecordAsOf(seen=recorded, unseen_payments=())
+    # A ``$0.00`` close's ``visible_on`` is the installment it skips (ruling
+    # R-BAL139), its interval's on the record's calendar (ruling R-R107),
+    # worked out when the record was mapped.
+    seen: list[LoanCashEvent] = []
+    unseen: list[LoanCashEvent] = []
+    for payment in recorded.payments:
+        (seen if payment.visible_on <= visible_by else unseen).append(payment)
+    # The charges are re-composed through the last event that enters (ruling
+    # R-R100), on the calendar the record was charged on.
+    return LoanRecordAsOf(
+        seen=with_contract_charges(
+            replace(
+                recorded,
+                payments=seen,
+                resets=[
+                    reset for reset in recorded.resets
+                    if reset.is_opening
+                    or anchor_visible_on(reset.on_date) <= visible_by
+                ],
+            ),
+            recorded.calendar,
+        ),
+        unseen_payments=unseen,
     )
-    return loan_event_stream(anchor_facts, shadows, calendar)
 
 
 def walk_loan_ledger(
@@ -377,24 +450,28 @@ def walk_loan_ledger(
       then reset the running balance to the anchor's verified value.  The opening
       anchor is always the first event, so its ``owed_before`` is zero.
 
-    Resetting at EVERY anchor -- rather than seeding from the latest anchor only,
-    as the resolver does -- is what lets a from-origination sum-of-postings
-    reproduce the resolver penny-for-penny on a TRUED-UP loan: the pre-anchor
-    payment corrections cancel against the anchor correction, leaving
-    ``verified - sum(post-anchor principal)`` (the resolver's own value), while
-    the pre-anchor payments' interest still lands in the interest ledger.  On a
-    single-origination-anchor loan the reset is a no-op and the walk equals the
-    from-origination replay.
+    Resetting at EVERY anchor, rather than seeding from the latest anchor only,
+    is what lets the sum of the loan's worked-out lines from origination land on
+    the walk's own balance on a TRUED-UP loan: the pre-anchor payment
+    corrections cancel against the anchor correction, leaving ``verified -
+    sum(post-anchor principal)``, the balance the seam folds from this walk
+    (:func:`app.services.balance_at._fold.fold_from_walk`), while the
+    pre-anchor payments' interest still lands in the interest ledger.  On a
+    single-origination-anchor loan the reset is a no-op and the walk is a plain
+    replay from origination.  *That sum was said to reproduce the resolver's
+    balance, which the resolver stopped carrying at plan step D2a.*
 
     **Takes no as-of, and reads no clock** (see the module docstring).  Each
-    accrual period's rate and escrow are those IN EFFECT ON the period's own date
-    -- its contractual installment (effective-dated, NO inflation, ruling D5's
-    contract time) -- so a later escrow or rate change never re-splits a past
-    payment.  Reads only (no writes, no commit).
+    accrual period's rate and escrow are read from the period's own date -- its
+    contractual installment (effective-dated, NO inflation, ruling D5's contract
+    time): the escrow in effect that day, and the rate period that installment
+    bills, the old one on the day a rate changes (ruling#4832) -- so a
+    later escrow or rate change never re-splits a past payment.  Reads only (no
+    writes, no commit).
 
     A door over :func:`_ledger_walks`, the one assembly
-    :func:`walk_loan_ledgers` runs over every loan an owner holds (plan task
-    plan#2649): its params loaded here, its records in that one load.
+    :func:`walk_loan_ledgers` runs over every loan an owner holds
+    (task#2649): its params loaded here, its records in that one load.
 
     Args:
         loan_account_id: The loan account whose ledger to walk.
@@ -418,8 +495,8 @@ def walk_loan_ledgers(
 ) -> dict[int, LoanLedgerWalk]:
     """Return each loan's ledger walk, every loan's terms and records loaded once.
 
-    :func:`walk_loan_ledger` for many loans (plan task plan#2649, ruling
-    **plan#2623**): the loans' terms are loaded in one statement
+    :func:`walk_loan_ledger` for many loans (task#2649,
+    **ruling#2623**): the loans' terms are loaded in one statement
     (:func:`app.services.loan_loaders.load_loans_params`) and every kind of
     record the walks fold once for all of them
     (:func:`app.services.loan_loaders.load_loan_records`), so the statements
@@ -427,7 +504,7 @@ def walk_loan_ledgers(
     :func:`walk_loan_ledger` answers for its loan, by the same assembly.
 
     **The terms are read by the loans' ids, never off ``Account.loan_params``**
-    (finding plan#2691): a relationship already loaded on an account is not
+    (finding#2691): a relationship already loaded on an account is not
     re-read by a later query, so terms written by their ``account_id`` after
     that load (``routes/loan/params``' setup does) were missed and the loan
     walked to nothing.  Reading them as the one-loan door reads them leaves
@@ -475,7 +552,7 @@ def _ledger_walks(
     )
     return {
         account_id: replay_loan_stream(
-            _NO_TERMS_STREAM if params is None
+            NO_TERMS_STREAM if params is None
             else _ledger_stream(params, records[account_id]),
         )
         for account_id, params in terms.items()
@@ -490,7 +567,7 @@ def _ledger_stream(params: LoanParams, records: LoanRecords) -> LoanEventStream:
         records: Its records (:class:`app.services.loan_loaders.LoanRecords`).
 
     Returns:
-        The loan's recorded :class:`~._replay.LoanEventStream`.
+        The loan's recorded :class:`~._stream.LoanEventStream`.
     """
     return loan_event_stream(
         records.anchor_facts,
@@ -510,10 +587,11 @@ def compute_loan_payment_splits(
     escrow / principal / excess on the reset-aware running balance (see
     :func:`._replay.replay_loan_events` for that arithmetic).  Because
     principal is ``cash - interest - escrow``, an extra or short payment lands in
-    principal automatically -- the cash is the authority, where the resolver's
-    contractual replay discards it and needs an anchor true-up.
+    principal automatically -- the cash is the authority.  *The resolver's
+    contractual replay discarded it, and needed an anchor true-up, until plan
+    step recurrence:R16-e deleted the replay.*
 
-    Unlike the resolver it does NOT stop at payoff: every Step-2 cash entry gets a
+    It does NOT stop at payoff: every settled payment's cash line gets a
     matching correction, with post-payoff cash routed to Refund, so the ledger
     stays complete.  Reads only (no writes, no commit).
 
@@ -540,31 +618,26 @@ def dated_deltas(walk: LoanLedgerWalk) -> list[tuple[date, Decimal]]:
     * an anchor: ``anchor_balance - owed_before`` -- the jump its reset booked;
     * a payment: ``-principal`` -- the debt its cash actually paid down.
 
-    Negated, these are exactly the amounts the posting writer books onto the
-    loan's linked ledger (the debit-positive convention), each at this same
-    visible date (the ``entry_date`` its entry carries).  TWO consumers, ONE
-    derivation -- the reason this lives on the leaf (plan step E1a) rather than
-    in either consumer:
-
-    * the balance seam's fold prefix-sums the deltas and samples a date
-      (:func:`app.services.balance_at._fold.fold_from_walk`);
-    * the posting writer's checked-projection assert compares the posted
-      per-date linked nets against them after every reconcile
-      (:func:`app.services.loan_posting_service.sync_loan_postings`).
-
-    A third statement of "which day does this event count from, and for how
-    much" is exactly how the fold and the posted ledger would drift apart --
-    the divergence the assert exists to catch -- so the assert must not carry
-    its own copy of the rule.
+    Negated, these are exactly the amounts the worked-out ledger books on the
+    loan's own line (the debit-positive convention), each at this same
+    visible date (the ``entry_date`` its line carries).  The balance seam's
+    fold prefix-sums the deltas and samples a date
+    (:func:`app.services.balance_at._fold.fold_from_walk`).  It moved onto the
+    leaf at plan step E1a because the posting writer's checked-projection
+    assert read the same deltas, and two statements of "which day does this
+    event count from, and for how much" is how the fold and the posted ledger
+    would drift apart; task#3093 deleted the assert ahead of the
+    store it graded, so the fold is its one consumer in ``app/``, and it stays
+    here as the walk's statement of its own clock.
 
     **The deltas are computed in EVENT (contract) order and then re-keyed by
     VISIBLE date, and that is deliberate.**  A payment's split depends on the
     balance at its installment, so the walk runs in due-date order
     (:func:`._replay.replay_loan_events`, over
-    :func:`._events.loan_event_stream`); the ledger stores those
+    :func:`._events.loan_event_stream`); the ledger books those
     amounts, and a reader counts whichever are visible.  Under the one clock a
     payment's visible date is its SETTLED date and an anchor's is its own date
-    (:mod:`._visible`) -- the same day each posting carries in ``entry_date``
+    (:mod:`._visible`) -- the same day each line carries in ``entry_date``
     -- so a late-settled payment's principal is shown from the day its cash
     moved, while its split stays fixed to the installment it paid.  A
     PROJECTION's is its effective day (``max(due, as_of + 1d)``, ruling D1),

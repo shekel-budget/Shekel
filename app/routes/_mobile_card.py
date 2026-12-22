@@ -8,7 +8,7 @@ the shared home of both halves of that answer, beside
 ``app/routes/_render_helpers.py`` and on its package-level convention:
 :class:`RenderTarget`, which surface a request asked to be answered on, and
 :func:`render_mobile_card`, the one card renderer for a plan row and a
-transfer side alike (ruling **plan#1983**, "price the parent, draw the
+transfer side alike (**ruling#1983**, "price the parent, draw the
 side").  Until that ruling the transaction routes held the first as a
 private ``_RenderTarget`` and the second as ``_render_mobile_card``, and the
 transfer routes re-spelled each (``_LegRequest`` re-read two of the three
@@ -102,7 +102,7 @@ def render_mobile_card(
     ``pay_calendar:C13-b``; the walk hydrated a whole ``budget.pay_periods``
     row to learn one integer the transaction carries.
 
-    **One renderer for both shapes** (ruling **plan#1983**): every input is
+    **One renderer for both shapes** (**ruling#1983**): every input is
     one call over the item, keyed by its ``cell_key`` and valued by its
     parent (:func:`~app.routes._render_helpers.fragment_amounts`), so a
     side's card is drawn by the code a row's is.  A side tracks no purchases
@@ -126,17 +126,17 @@ def render_mobile_card(
     the next payday after this one" query here would be a second
     implementation of the rule this arc exists to state once.
 
-    **And that owner's cash-flow set, since plan step ``credit_card:CC-5-2``**,
-    for the envelope's add-purchase account picker -- the owner's set with no
-    override, the purchase door's own predicate -- from the SAME walk that
-    resolves the chip's balance line (:func:`fragment_cash_flow`), so the
-    card pays one resolve for its two questions.
+    **And that owner's accounts, since plan step ``credit_card:CC-5-2``**,
+    for the envelope's add-purchase account picker and CC tick -- the
+    owner's, whatever page the card is on, the purchase door's own predicate
+    (``movement_account.owner_accounts``, task#3232) -- beside the
+    chip's balance line, each read once (:func:`fragment_cash_flow`).
 
     Args:
         item: The row or transfer side just acted on, with a row's
             ``entries`` and ``template`` accessible.  A transfer door hands
             the side :func:`~app.services.transfer_legs.leg_of` builds after
-            the act; a card reads no side's record (ruling **plan#2136**).
+            the act; a card reads no side's record (**ruling#2136**).
         card_prefix: The per-tab id namespace the requesting card used
             (``"tp"`` for This Period and the companion view; ``""`` for
             prefix-less direct renders).  Drives the wrapper id so the
@@ -180,7 +180,7 @@ def render_mobile_card(
     # banner-only wrapper that keeps the requesting card's id and says
     # why the action was refused.
     #
-    # **Both shapes take this rule** (ruling plan#1983, decided by the lane
+    # **Both shapes take this rule** (ruling#1983, decided by the lane
     # under R-BAL207 and reported in its pull request).  The transfer twin
     # drew the banner-only wrapper with NO message for a side yielding no
     # row key on any path, so a stale card of a cancelled transfer's side
@@ -197,12 +197,12 @@ def render_mobile_card(
         return render_transaction_cell(item)
     amounts = fragment_amounts(item)
     budgets = amounts.budgets
-    # The owner's cash-flow set, resolved ONCE for the two things this card
-    # draws from it (plan step credit_card:CC-5-2): the balance line its
-    # account chip is decided against, and the add-purchase picker's
-    # accounts -- the OWNER's set with no override, because the purchase
-    # door admits the row's own account plus the owner's members whatever
-    # page the card is on.  Two questions, one walk.
+    # The two account answers this card draws, each read once (plan step
+    # credit_card:CC-5-2; task#3232): the balance line its account
+    # chip is decided against, and the add-purchase picker's accounts -- the
+    # OWNER's, because the purchase door admits the row's own account plus
+    # every account of the owner's that holds cash whatever page the card is
+    # on (ruling#3227).
     cash_flow = fragment_cash_flow(owner_id)
     # The purchase list, drawn for an item that TRACKS PURCHASES and for no
     # other: the builder's own filter (``build_entry_lists_dict`` emits an
@@ -213,7 +213,7 @@ def render_mobile_card(
     # gated with it rather than left to that filter because the builder asks
     # every item it is handed for its purchase controls BEFORE it filters,
     # which reads a row's id -- a side has none -- and costs a bill's card a
-    # payback query whose answer the filter then dropped (ruling plan#1983's
+    # payback query whose answer the filter then dropped (ruling#1983's
     # route fold, which made this one card for both shapes).
     #
     # The paycheck the row is FILED in, DERIVED (pay-calendar plan step
@@ -245,7 +245,7 @@ def render_mobile_card(
     if item.tracks_purchases:
         period = calendar_for(owner_id).require_period(FiledRow.for_row(item))
         entry_lists = build_entry_lists_dict(
-            [item], budgets, {period.period_id: period}, cash_flow.purchases,
+            [item], budgets, {period.period_id: period}, cash_flow.accounts,
             # The SESSION's user decides whether the card's purchase list may
             # name the owner's bank lines, never ``can_edit`` below, which the
             # browser posts back (plan step ``credit_card:CC-5-4a-5``).

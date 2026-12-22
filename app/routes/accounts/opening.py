@@ -7,8 +7,8 @@ that appends the restatement.
 
 **Why it is not in :mod:`app.routes.accounts.crud`.**  That module owns account
 CRUD -- a name, a type, a sort order, an active flag, all plain columns on one
-row -- and this writes an append-only MONEY fact through a service that
-re-bases the posted ledger under the owner's write lock.  It is a third subject
+row -- and this writes an append-only MONEY fact through a service of its own
+(``opening_service``), under the owner's write lock.  It is a third subject
 beside it exactly as :mod:`app.routes.accounts.history` is a third subject
 beside ``detail``'s page and ``anchor``'s write door, and it is split for the
 same reason: a door with its own service, its own schema and its own refusals
@@ -81,7 +81,7 @@ logger = logging.getLogger(__name__)
 #: opening is ``LoanParams.original_principal`` and nothing reads its
 #: ``budget.account_openings`` row while the loan is configured: its books
 #: start on its origination, the answer every reader of a books start asks
-#: ``cash_ledger.books_start`` for (card plan#2436).  So a door here would
+#: ``cash_ledger.books_start`` for (card step#2436).  So a door here would
 #: report success and move no figure -- the twin of
 #: ``_door_meaning.LOAN_ANCHOR_REFUSAL`` one fact over.
 LOAN_OPENING_REFUSAL = (
@@ -383,7 +383,7 @@ def _restatement_failure(account_id: int, message: str) -> ResponseReturnValue:
 
     The ONE rejection path this door has, and it is the flash-and-redirect
     shape every other write on that page uses (``crud.update_account``,
-    ``crud.archive_account``, ``crud.hard_delete_account``) rather than a
+    ``lifecycle.archive_account``, ``lifecycle.hard_delete_account``) rather than a
     designed HTMX fragment: this is a full-page form POST, so the page it
     returns to re-renders the card from the database with the standing figures
     -- which is the correct thing for a refused submission to show, because

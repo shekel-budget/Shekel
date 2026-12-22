@@ -9,7 +9,8 @@ import re
 import pytest
 import yaml
 
-from tests.test_deploy._compose import production_compose_environment, render_production_compose
+from tests.test_deploy._compose import (load_compose, production_compose_environment,
+                                        render_production_compose)
 
 from ._helpers import (
     DOCKER_COMPOSE_PROD,
@@ -53,7 +54,7 @@ class TestProdComposeSecretsBlock:
         plain scalars to the YAML parser; the secrets structure under
         assertion does not depend on them being resolved.
         """
-        return yaml.safe_load(DOCKER_COMPOSE_PROD.read_text(encoding="utf-8"))
+        return load_compose(DOCKER_COMPOSE_PROD)
 
     @pytest.mark.parametrize(
         "secret_name",
@@ -61,6 +62,7 @@ class TestProdComposeSecretsBlock:
             "secret_key",
             "postgres_password",
             "app_role_password",
+            "owner_role_password",
             "totp_encryption_key",
             "valkey_password",
         ],
@@ -87,7 +89,6 @@ class TestProdComposeSecretsBlock:
         "secret_name",
         [
             "secret_key",
-            "postgres_password",
             "app_role_password",
             "totp_encryption_key",
             "valkey_password",
@@ -96,7 +97,11 @@ class TestProdComposeSecretsBlock:
     def test_app_service_grants_access_to_secret(
         self, prod_compose: dict[str, object], secret_name: str,
     ) -> None:
-        """The app service's ``secrets:`` list grants access to every required secret."""
+        """The app service's ``secrets:`` list grants access to each of its own secrets.
+
+        Its own and no other: which secrets each service may NOT be given is
+        ``test_compose_layout.py``'s (ruling#3412, ruling#3413).
+        """
         granted = _service_secret_names(prod_compose, "app")
         assert secret_name in granted, (
             f"app service in deploy/docker-compose.prod.yml does not "
@@ -212,6 +217,7 @@ class TestProdComposeMergedConfig:
             "secret_key",
             "postgres_password",
             "app_role_password",
+            "owner_role_password",
             "totp_encryption_key",
         ):
             expected = f"file: /opt/docker/shekel/secrets/{secret}"
@@ -246,7 +252,6 @@ class TestProdComposeMergedConfig:
         app_secrets = _service_secret_names(merged_doc, "app")
         for secret in (
             "secret_key",
-            "postgres_password",
             "app_role_password",
             "totp_encryption_key",
         ):

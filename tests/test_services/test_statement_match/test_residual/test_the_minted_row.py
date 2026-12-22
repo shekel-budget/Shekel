@@ -3,6 +3,7 @@ sides are rounded before they are compared, it books to Uncategorized, and it is
 match.
 """
 
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
@@ -26,7 +27,7 @@ from app.services.row_valuation import settled_figure
 from app.services.statement_match._sides import MatchSides
 
 from app.services.ledger_lines import linked_key, owner_bucket_key
-from tests._ledger_reads import family_movement_ids, movement_nets_by_key
+from tests._ledger_reads import budgeted_lines
 from tests.test_services.test_statement_match._builders import (
     accepted_acts,
     a_bank_line,
@@ -329,17 +330,19 @@ class TestTheLedgerBooksItToUncategorized:
             residual="0.05",
         )
 
-        row = _minted(seed_user)[0]
-        # The row's FAMILY (plan step X-bi-3b): the minted paycheck settles
-        # covered, its money booked under its movement.
-        assert movement_nets_by_key(
-            db.session, family_movement_ids(row), seed_user["scenario"].id,
-        ) == {
-            linked_key(seed_user["account"]): Decimal("0.05"),
-            owner_bucket_key(
+        # The match settles the salary and the allowance too, so the minted
+        # paycheck's lines are the ones of its five cents: 2573.43 the bank
+        # paid, less 2473.38 + 100.00.
+        assert Counter(
+            (line.key, line.amount)
+            for line in budgeted_lines(db.session, seed_user["scenario"].id)
+            if abs(line.amount) == Decimal("0.05")
+        ) == Counter([
+            (linked_key(seed_user["account"]), Decimal("0.05")),
+            (owner_bucket_key(
                 LedgerAccountKindEnum.FALLBACK, LedgerAccountClassEnum.INCOME,
-            ): Decimal("-0.05"),
-        }
+            ), Decimal("-0.05")),
+        ])
 
 
 class TestTheMintedRowIsAMemberOfTheMatch:
@@ -411,7 +414,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         # movement's.  Compared with ``row.id`` that could never match, so the
         # assertion would hold whether or not the row came back.
         assert not [
-            r for r in review.unmatched_rows if r.transaction_id == row.id
+            r for r in review.held_rows.unexplained if r.transaction_id == row.id
         ]
 
     def test_releasing_the_match_REMOVES_the_row_it_created(
@@ -535,5 +538,5 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         review = statement_match.review_set(a_scope(seed_user))
         # By ROW: the settle day survives the undo, so each is offered as its
         # payment, whose ``row_id`` is the movement's.
-        offered = {row.transaction_id for row in review.unmatched_rows}
+        offered = {row.transaction_id for row in review.held_rows.unexplained}
         assert {salary.id, allowance.id} <= offered

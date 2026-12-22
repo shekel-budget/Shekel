@@ -26,7 +26,8 @@ closed here): ``amount_rule`` reads ``amount_source_id`` and no longer infers
 ownership from ``is_override`` or from having left Projected.  So every derived
 fixture DECLARES its relation, and the three arms that used to be inferences --
 overridden, non-Projected, soft-deleted -- are graded in
-:class:`TestTheDeclarationDecides` as the inversions they became: the flag and
+``test_which_rule_prices_a_row.py``'s :class:`TestTheDeclarationDecides` as
+the inversions they became: the flag and
 the status no longer move the rule in either direction.
 
 **The refusals are why most of this file exists.**  Zero rows on the 2026-08-12
@@ -35,20 +36,24 @@ single one of them fires.  Every guard therefore carries its own control, built
 to reach the arm and shown to raise, per ``docs/plans/verification.md``
 standard 4.
 
-The LOAN_PAYMENT rule is graded ONLY here: ``budget.loan_payment_settings`` is
-empty on production, so the oracle prices ``$0.00`` through it and a seeded loan
-is the only place it runs.
+The LOAN_PAYMENT rule is the one rule the production oracle never reaches, on
+any database: it is the TRANSFER classifier's since ruling **R-BAL10**
+(``transfer_amount_rule``), and ``tests/manual/verify_amount_resolver.py``
+resolves transaction rows alone.  So only seeded loans grade it: here, and in
+the integration tests that price a loan payment's legs through
+``amounts_by_key`` (``tests/test_integration/test_loan_transfer_live_amount/``
+among them).
 
 **No transfer shadow is born since plan step balance:X-bi-6-4d-2**, and
 none can be stored: ``ck_transactions_names_no_transfer`` refused one (ruling
 **R-BAL258**) until plan step balance:X-bi-6-5 dropped the column a shadow
 named its transfer by.  So a case that priced a shadow asks the TRANSFER, or
 prices its legs through ``amounts_by_key`` -- each leg worth
-``resolve_transfer_amount`` on its parent (**R-BAL13**), which is what rule 5
+``_resolve_transfer_amount`` on its parent (**R-BAL13**), which is what rule 5
 answered for the shadow -- with its figures unchanged (ruling **R-BAL167**
 class 1).  Rule 5 itself -- a twin's dispatch to its parent and its refusal of
 an orphan -- was graded on a twin built UNSAVED (class 4), and three cases
 asserted the database refused a planted twin (class 2), until plan step
 balance:X-bi-6-5 deleted the rule, its relation and the column: those six
-cases went with them (ruling plan#1850), and that step's commit names each.
+cases went with them (ruling#1850), and that step's commit names each.
 """

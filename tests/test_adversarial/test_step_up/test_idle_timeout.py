@@ -1,10 +1,10 @@
 """C-10's idle-timeout tests (F-006): load_user accepts a session active within the timeout and
 rejects one past it, the before_request hook refreshes the activity stamp, and that timeout is
-the one idle rule, Flask's cookie age never cutting in first (ruling plan#3926).
+the one idle rule, Flask's cookie age never cutting in first (ruling#3926).
 
 Each test signs the seed owner in through the shared sign-in, on a browser
 the owner trusts (``tests._seed_owner_fixtures.log_in_seed_user``): the owner
-has two-factor (plan#3600), and the session, not the code, is under test.
+has two-factor (task#3600), and the session, not the code, is under test.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -19,7 +19,7 @@ from tests._seed_owner_fixtures import log_in_seed_user
 from tests._session_copies import is_signed_in
 
 #: Past the default 12-hour idle window, and past the 12 hours Flask's
-#: cookie age was until ruling plan#3926.
+#: cookie age was until ruling#3926.
 _THIRTEEN_HOURS = timedelta(hours=13)
 
 #: An idle window longer than thirteen hours, in minutes.
@@ -65,7 +65,7 @@ class TestIdleTimeoutAcceptance:
         """A request immediately after /login is accepted.
 
         ``load_user`` refuses a session with no
-        ``_session_last_activity_at`` (plan#2173), so this passes only
+        ``_session_last_activity_at`` (step#2173), so this passes only
         because the sign-in itself writes the stamp
         (``stamp_login_session``) rather than leaving it to the
         ``before_request`` hook, which runs after ``load_user``.
@@ -198,7 +198,7 @@ class TestIdleTimeoutRejection:
 
 
 class TestTheOneIdleRule:
-    """``IDLE_TIMEOUT_MINUTES`` is the one idle rule (ruling plan#3926).
+    """``IDLE_TIMEOUT_MINUTES`` is the one idle rule (ruling#3926).
 
     Flask refuses a session cookie signed longer ago than
     ``PERMANENT_SESSION_LIFETIME``, permanent or not.  At 12 hours it was a

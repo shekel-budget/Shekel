@@ -26,7 +26,7 @@ direct charge on a Credit Card account).
 
 **A SETTLED ROW's own leg has NO reader since plan step ``balance:X-bi-4a``**
 (rulings **R-BAL77**, **R-BAL80**, **R-BAL81**).  The cash walk and the
-posting writer read a settled row's money as its MOVEMENTS and nothing else,
+ledger read a settled row's money as its MOVEMENTS and nothing else,
 and the statement matcher prices a settled row at what its covering movement
 moves (``status_seam.covered_cash_leg``, ruling **R-BAL81**).  Through
 ``X-bi-3e`` all of them read the row's leg, one rule in one expression --
@@ -59,10 +59,10 @@ shows it, flag or no flag.
 
 **Where ``gross`` comes from is the CALLER'S, and it must be.**  A projected
 row is worth what settling it would book, which is
-``transaction_service.settle_amount`` of its parent -- the row, or a transfer
-leg's transfer (ruling **plan#1983**).  Asking this module to resolve it would
-put the settle verbs' own composition in a second place, and it cannot import
-it without a cycle.
+``transaction_service.settle_amounts_by_key``'s answer for its parent -- the
+row, or a transfer leg's transfer (**ruling#1983**).  Asking this
+module to resolve it would put the settle verbs' own composition in a second
+place, and it cannot import it without a cycle.
 
 Services-boundary discipline: pure per-row reads.  No query, no clock, no Flask
 import, no write.
@@ -119,9 +119,9 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
 
     The ``Sigma(posted debit purchases)`` term ruling **R-FM** adds to the
     confirmed cash effect (plan step X-f3b).  A purchase carrying a recorded
-    bank posting day books its OWN cash leg on its OWN day
-    (``_posting_purchases.emit_purchase_deltas``), so a row's leg priced
-    beside it must leave it out or the same dollars are counted twice.
+    bank posting day books its OWN cash leg on its OWN day (the fold's
+    :func:`~._events.settled_cash_facts`), so a row's leg priced beside it
+    must leave it out or the same dollars are counted twice.
 
     A DEBIT purchase only: a card purchase never touches checking at all, and
     :func:`credit_entry_sum` is the term that removes it.  The two are disjoint
@@ -195,8 +195,12 @@ def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
     converts those lines and deletes the flag, its arm, and the
     ``not is_credit`` clause below, which then partitions nothing.
 
-    **A purchase carrying BOTH is unwritable at both purchase doors**
-    (``entry_service._refusals._reject_flag_beside_another_account``), and
+    **A purchase carrying BOTH is written by no purchase door**: the add door
+    refuses the CC tick beside another "Paid from"
+    (``entry_service._refusals._reject_flag_beside_another_account``), and no
+    door writes the flag on since task#3142 (the edit tick moves
+    the purchase); an old flagged line whose ROW moved accounts carries
+    both (ruling **R-CC36**), and
     this arm still excludes the flag so that :func:`off_statement_sum`'s
     three terms partition the purchases whatever a row holds -- a rule that
     rests on a door alone is one refactor from resting on nothing.
@@ -291,7 +295,7 @@ def cash_leg_of(txn, gross: Decimal) -> Decimal:
     (``+`` income, ``-`` expense) -- behind the same TOTAL contributing gate
     :func:`movement_cash_leg` applies to a movement: a non-contributing row is
     worth ``0.00`` whatever *gross* says.  Its one caller is the statement
-    matcher (``statement_match._settle_price.settle_price``, plan step
+    matcher (``statement_match._settle_price.settle_prices``, plan step
     ``bank_import:X-f6a-2``),
     which must compare a bank line against what the app would move if the
     Projected row it names settled -- and which asks this ONLY of a row that
@@ -343,8 +347,8 @@ def movement_cash_leg(txn: Transaction, entry) -> Decimal:
       states for the parent (ruling **R-FM**).
 
     It does NOT read ``settled_on``: whether a movement has POSTED is a
-    question about the event stream and the ledger (``_events.
-    settled_cash_facts``, ``ledger_lines.purchase_posts``), while the
+    question about the event stream and the ledger, which both load the
+    dated movements alone (``_movement_scope._dated_arms``), while the
     plan holds an UNPOSTED one in flight at the same figure
     (``_events.in_flight_movements``) and the statement matcher prices it at
     what the bank would show for it.  The one figure all three want is this.

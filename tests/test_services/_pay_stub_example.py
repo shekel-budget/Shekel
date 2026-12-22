@@ -27,6 +27,15 @@ no Vision; a one-off "Retro pay" ``$55.00`` (taxable earning); taxes
     net       = 2999.62 - 315.00 - 472.00 - 110.00 = 2102.62
 
 The stub prints that gross and that net, the two totals the door checks.
+
+Its year-to-date column (step#2637) is made up, as if each of the year's
+seven paychecks so far (01-02 to 03-27) had printed this one's figures:
+
+    gross     = 7 x 2999.62 = 20997.34
+    federal   = 7 x  150.00 =  1050.00
+    state     = 7 x  100.00 =   700.00
+    SS        = 7 x  180.00 =  1260.00
+    Medicare  = 7 x   42.00 =   294.00
 """
 
 import dataclasses
@@ -45,6 +54,7 @@ from app.services.pay_stub_service import (
     OneOffFigure,
     PrintedTotals,
     StubFigures,
+    TaxFigure,
 )
 from tests._test_helpers import build_pay_stub_world
 
@@ -52,6 +62,15 @@ TODAY = date(2026, 3, 20)
 PAYDAY = date(2026, 3, 27)
 NET = Decimal("2102.62")
 GROSS = Decimal("2999.62")
+YTD_GROSS = Decimal("20997.34")
+
+#: Each tax's two figures on the 03-27 stub: this paycheck's, and the year's.
+TAXES = {
+    WithholdingKindEnum.FEDERAL_INCOME: (Decimal("150.00"), Decimal("1050.00")),
+    WithholdingKindEnum.STATE_INCOME: (Decimal("100.00"), Decimal("700.00")),
+    WithholdingKindEnum.SOCIAL_SECURITY: (Decimal("180.00"), Decimal("1260.00")),
+    WithholdingKindEnum.MEDICARE: (Decimal("42.00"), Decimal("294.00")),
+}
 
 
 def kind_id(member):
@@ -95,6 +114,7 @@ def example_figures(world, *, payday=PAYDAY, roth="110.00", one_offs=None, base=
     return StubFigures(
         payday=payday,
         base_pay=Decimal(base),
+        ytd_gross=YTD_GROSS,
         line_amounts={
             lines["health"].id: printed("health", "280.00"),
             lines["dental"].id: printed("dental", "35.00"),
@@ -102,10 +122,7 @@ def example_figures(world, *, payday=PAYDAY, roth="110.00", one_offs=None, base=
             lines["phone"].id: printed("phone", "60.00"),
         },
         withholdings={
-            tax_id(WithholdingKindEnum.FEDERAL_INCOME): Decimal("150.00"),
-            tax_id(WithholdingKindEnum.STATE_INCOME): Decimal("100.00"),
-            tax_id(WithholdingKindEnum.SOCIAL_SECURITY): Decimal("180.00"),
-            tax_id(WithholdingKindEnum.MEDICARE): Decimal("42.00"),
+            tax_id(member): TaxFigure(amount, ytd) for member, (amount, ytd) in TAXES.items()
         },
         one_offs=(
             (OneOffFigure("Retro pay", kind_id(PaycheckLineKindEnum.TAXABLE_EARNING),

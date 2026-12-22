@@ -2,12 +2,12 @@
 
 Locks down the contracts documented in ``app/utils/session_helpers.py``:
 
-1. A session is live exactly while its sign-in's record is (rulings
-   plan#3925, plan#3927): :func:`sign_in_is_live` asks the record, signing
+1. A session is live exactly while its sign-in's record is
+   (ruling#3925, ruling#3927): :func:`sign_in_is_live` asks the record, signing
    out deletes this browser's (:func:`end_this_sign_in`), and "Log out all
    other sessions" and Change password delete every other one, keeping this
-   browser's under a new token (:func:`end_every_other_sign_in`, ruling
-   plan#4010).
+   browser's under a new token (:func:`end_every_other_sign_in`,
+   ruling#4010).
 
 2. The two ``stamp_*`` helpers (``stamp_login_session``,
    ``stamp_reauth_session``) write the right SUBSET of lifecycle keys for
@@ -103,7 +103,7 @@ class TestStampReauthSession:
         /reauth and a password change each restart the step-up window, and
         neither is a sign-in: a regression that wrote the token would stand
         for a new sign-in, and one that dropped it would sign the session
-        out.  The session's thirty days are its record's (ruling plan#3069).
+        out.  The session's thirty days are its record's (ruling#3069).
         """
         with app.test_request_context("/") as ctx:
             ctx.session[SESSION_TOKEN_KEY] = _A_TOKEN
@@ -150,7 +150,7 @@ class TestStampHelpersWriteIsoStrings:
                 )
 
 
-#: Ruling plan#3069's thirty days, spelled here as an oracle the model's
+#: ruling#3069's thirty days, spelled here as an oracle the model's
 #: constant cannot move silently.
 _THIRTY_DAYS = timedelta(days=30)
 
@@ -264,7 +264,7 @@ class TestSignInIsLive:
     def test_another_users_session_is_not_live(self, app, seed_user):
         """Asked for any user but the one whose record the token names: ``False``.
 
-        What a remember-me restore onto this session would ask (plan#2173).
+        What a remember-me restore onto this session would ask (step#2173).
         The control is the same session asked for its own user.
         """
         user_id = seed_user["user"].id
@@ -356,8 +356,8 @@ class TestEndEveryOtherSignIn:
         """Read back after the commit: one record, this session's new token's.
 
         Its ``signed_in_at`` is the sign-in's, so its thirty days run on
-        (ruling plan#3069), and the old token names nothing, so a copy of
-        this browser's cookie is refused (ruling plan#4010).
+        (ruling#3069), and the old token names nothing, so a copy of
+        this browser's cookie is refused (ruling#4010).
         """
         user_id = seed_user["user"].id
         signed_in_at = datetime.now(timezone.utc) - timedelta(days=3)

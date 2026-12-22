@@ -6,7 +6,7 @@ law, the W-2's Social Security cap and the marginal-rate chip off
 ``ProfilePaychecks.law``, the same set the primary's paychecks are priced on.
 Before that the report resolved the year itself beside the pricer, and the
 adversarial review of that step measured one single-profile 2026 report at
-two slices of the law and two resolutions of 2026 (plan#3364).  Two calls of
+two slices of the law and two resolutions of 2026 (task#3364).  Two calls of
 one producer for the same inputs in one request is the duplication this
 counts.
 
@@ -53,6 +53,6 @@ class TestThePrimarysLawIsResolvedOnce:
             report = compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
 
         assert report.liability.basis == TaxLawBasis(2026, 2026, 2026, 2026)
-        assert report.withholding.total.gross == Decimal("130000.00")  # 26 x 5,000.00
+        assert report.withholding.total.wages == Decimal("130000.00")  # 26 x 5,000.00
         assert counts["profile_tax_series"] == 1
         assert counts["_configs_from_series"] == 1

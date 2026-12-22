@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from ._salary_and_entries import make_salary_profile
 from ._prices_and_rules import make_line_cadence_rule
+from ._read_passes import transfer_amount
 
 
 def rendered_transfer_amount(xfer) -> str:
@@ -28,19 +29,16 @@ def rendered_transfer_amount(xfer) -> str:
     the authorship rule it was written for -- the shape
     ``feedback_a_route_test_must_post_what_the_template_emits`` names.
 
+    The figure is :func:`~._read_passes.transfer_amount`'s, the one test
+    spelling of what a transfer is priced at, rendered as the form renders it.
+
     Args:
         xfer: The transfer whose form is being simulated.
 
     Returns:
         The rendered figure as the form's string, ready to post.
     """
-    from app.services.cash_ledger import (  # pylint: disable=import-outside-toplevel
-        derived_amount_basis, resolve_transfer_amount,
-    )
-
-    return str(resolve_transfer_amount(
-        xfer, derived_amount_basis(xfer.user_id, xfer.scenario_id),
-    ))
+    return str(transfer_amount(xfer))
 
 
 def amount_basis_for(row):
@@ -52,9 +50,10 @@ def amount_basis_for(row):
     with a ``TypeError``.  Two different "bases" live in this suite and neither may
     answer to the bare word.
 
-    **The single-row form of what a read pass holds** (plan step X-au-j).  Both
-    ``settle_amount`` twins take their basis as a REQUIRED parameter, because
-    their two live callers are PASSES and an optional one would leave the
+    **The single-row form of what a read pass holds** (plan step X-au-j).  The
+    settle composition (``transaction_service.settle_amounts_by_key``) takes
+    its basis as a REQUIRED parameter, because its live callers are PASSES
+    and an optional one would leave the
     expensive shape as what a caller gets by saying nothing -- which is how
     findings **N-295** and **N-309** grew back one tier up after plan step
     X-au-c2b closed the same cost within a call.
@@ -62,8 +61,9 @@ def amount_basis_for(row):
     A test valuing one row is the caller that legitimately holds no pass, so it
     builds one for that row and says so.  Shared here rather than spelled at
     each of the sites that need it, which is this project's DRY rule; it stays
-    EXPLICIT at every call (``settle_amount(txn, amount_basis_for(txn))``), so the
-    derivation being built is still visible where it is paid for.
+    EXPLICIT at every call (``priced_alone(settle_amounts_by_key, txn,
+    amount_basis_for(txn))``), so the derivation being built is still visible
+    where it is paid for.
 
     Args:
         row: The :class:`~app.models.transaction.Transaction` being valued.
@@ -187,8 +187,9 @@ def match_two_lines(db_session, account, owner_id, early, late):
         early: The earlier line's posting day.
         late: The later one's.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep avoidance
-    # as the loan helpers in ``_loans.py``.
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
     import sqlalchemy as _sa
 
     db_session.execute(_sa.text(_A_MATCHED_GROUP), {
@@ -213,16 +214,17 @@ def write_past_the_amount_seam(row, value):
     typo in application code and the wrong one for a control that means to
     write.
 
-    Its callers (read 2026-11-14): in
+    Its callers (read 2026-12-16): in
     ``test_amount_source/test_what_pricing_reads.py``'s
     ``TestTheRulesDoNotReadTheColumnTheyReplace``, the two cases that prove a
     derived answer is invariant under a rival figure (a definition's row
     under its own column, a generated transfer's leg under its parent's) and
     the one that proves the database refuses a declared row carrying one;
-    and the hand-run ``tests/manual/verify_amount_resolver.py``, in its
-    ``_amount_resolver_perturbations.py``.  Each is constructing
-    the shape :class:`~app.models.amount_ownership.AmountOwnership` has no
-    member for, so none of them can go through the seam.
+    and the hand-run ``tests/manual/verify_amount_resolver.py``'s own-column
+    perturbation, ``_apply_own_column`` in
+    ``tests/manual/_amount_resolver_perturbations.py``.  Each is
+    constructing the shape :class:`~app.models.amount_ownership.AmountOwnership`
+    has no member for, so none of them can go through the seam.
 
     Args:
         row: A :class:`~app.models.transaction.Transaction` or
@@ -274,8 +276,9 @@ def make_flat_paycheck_line(profile, name, amount, kind):
     Returns:
         The flushed :class:`~app.models.paycheck_line.PaycheckLine`.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import CalcMethodEnum
     from app.extensions import db
@@ -301,7 +304,7 @@ def build_pay_stub_world(owner):
     (pre-tax, every paycheck), Dental ``$35.00`` (pre-tax, 12 a year: a
     month's first paycheck), Roth IRA ``$100.00`` (post-tax) and Phone
     Allowance ``$60.00`` (taxable earning).  Both of the door's suites
-    (``test_pay_stub_service.py``, ``test_salary_stubs.py``) price their
+    (``test_pay_stub_service.py``, the ``test_salary_stubs`` package) price their
     worked example over it; the owner needs pay periods for the Dental rule.
 
     Args:
@@ -310,8 +313,9 @@ def build_pay_stub_world(owner):
     Returns:
         ``(profile, {"health", "vision", "dental", "roth", "phone": line})``.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
     from app.enums import PaycheckLineKindEnum
     from app.extensions import db
 
@@ -380,6 +384,60 @@ def add_test_pay_stub(profile, payday, base_pay, taxes, lines=()):
     db.session.flush()
     db.session.expire(profile, ["pay_stubs"])
     return stub
+
+
+def record_test_pay_stub_year_to_date(stub, ytd_gross, taxes):
+    """Record a seeded stub's year-to-date column, and flush (step#2637).
+
+    :func:`add_test_pay_stub` writes a stub around the entry door and
+    records no year to date, as a stub saved before migration
+    ``59ed0a8d3ea0`` holds none; the door requires all five on every save
+    (ruling#5249), and a case seeding one it would accept records them with
+    this.  The column's CHECKs see them at the flush.
+
+    Args:
+        stub: A :class:`~app.models.pay_stub.PayStub` from
+            :func:`add_test_pay_stub`.
+        ytd_gross: Its year-to-date gross, as a string.
+        taxes: ``{WithholdingKindEnum member: year-to-date string}``, each a
+            tax the stub records.
+    """
+    # Pylint: ``import-outside-toplevel`` -- as :func:`add_test_pay_stub`.
+    # pylint: disable=import-outside-toplevel
+    from app import ref_cache
+    from app.extensions import db
+
+    rows = {row.withholding_kind_id: row for row in stub.withholdings}
+    stub.ytd_gross = Decimal(ytd_gross)
+    for member, amount in taxes.items():
+        rows[ref_cache.withholding_kind_id(member)].ytd_amount = Decimal(amount)
+    db.session.flush()
+
+
+def empty_pay_stub_year_to_date(stub_id):
+    """Empty one saved stub's five year-to-date figures past the door, and commit.
+
+    A stub saved before migration ``59ed0a8d3ea0`` (step#2637) records none,
+    and the entry door refuses to save one without them (ruling#5249), so
+    this is how a case reaches that state: a stub recorded through the door,
+    then its year-to-date gross and each tax's year to date set to ``NULL``.
+
+    Args:
+        stub_id: The saved :class:`~app.models.pay_stub.PayStub`'s id.
+    """
+    # Pylint: ``import-outside-toplevel`` -- as :func:`add_test_pay_stub`.
+    # pylint: disable=import-outside-toplevel
+    from sqlalchemy import text
+
+    from app.extensions import db
+
+    db.session.execute(text(
+        "UPDATE salary.pay_stubs SET ytd_gross = NULL WHERE id = :id"
+    ), {"id": stub_id})
+    db.session.execute(text(
+        "UPDATE salary.pay_stub_withholdings SET ytd_amount = NULL WHERE pay_stub_id = :id"
+    ), {"id": stub_id})
+    db.session.commit()
 
 
 def _stub_line_amount(entry):

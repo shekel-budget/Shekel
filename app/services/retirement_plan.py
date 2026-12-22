@@ -49,7 +49,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import PayCadence, PeriodWindow
+from app.services.investment_projection import AccountPayrollFeed
+from app.services.pay_calendar import PeriodWindow
 from app.services.projection_inputs import price_payroll_feeds
 from app.services.retirement_dashboard_service import (
     BelievedPayroll,
@@ -268,7 +269,9 @@ class RetirementInputs:
     from these.  So is the current paycheck since plan step salary:S3-f-2a,
     derived per point off the pass's pricer, and so are the payroll feeds
     since salary:S3-f-2b; both vary with the point only through its raise
-    set.  For a profile that funds no account, the FIRST derivation at a set
+    set, and the feeds are built once per set that is not the stored one
+    (:func:`_believed_payroll`).  For a profile that funds no account, the
+    FIRST derivation at a set
     is where that profile's pricer is built, with no query since plan step
     salary:X-at-1 moved the tax law into the code (three tax-series queries
     until then, which the loader issued itself before salary:S3-f-2a), and
@@ -277,12 +280,13 @@ class RetirementInputs:
     **The precise invariant, because "point-independent" is not quite true of
     ``base_ctx`` and an earlier draft of this paragraph claimed it was**
     (adversarial reviews, 2026-08-16): that context carries a
-    ``planned_retirement_date`` and a ``return_rate_override``, both of which
-    :func:`_derive_picture` replaces per point.  Sharing one ``batch`` across
+    ``planned_retirement_date``, a ``return_rate_override`` and a
+    ``payroll_override``, all of which :func:`_derive_picture` replaces per
+    point.  Sharing one ``batch`` across
     plans is therefore safe because of a property of the LOADER, not of the
     context: :func:`~app.services.retirement_projection.load_projection_batch`
-    reads only ``balance_ctx`` and ``accounts`` -- never the horizon, the
-    return override or the employer basis.  (It read two PERIOD fields as well
+    reads only ``balance_ctx`` and ``accounts`` -- never the horizon or an
+    override.  (It read two PERIOD fields as well
     until pay-calendar plan step C2-f2d-3 deleted them from that context; both
     are derived from ``balance_ctx`` now, which this list already named, so the
     property is unchanged and the surface it rests on is smaller.)
@@ -310,22 +314,18 @@ class RetirementInputs:
         base_ctx: The account set and period calendar the projection runs over,
             as a context.  Its three point-dependent fields are placeholders --
             :func:`_derive_picture` replaces all three for every point,
-            including the stored one -- so the employer salary basis is left
-            ``None`` here rather than built and thrown away, which is what an
-            earlier draft did once per render for nothing.
-        batch: The date-independent projection batch (payroll wiring and its
-            stored-set feeds, contributions, params, balances) loaded once from
-            *base_ctx*.  Shared across every point, which is what makes its
-            seed memo a hit rather than a second fold -- the single largest
-            cost this step removes.  Its FEEDS are the one part a point
-            re-derives (:func:`_believed_batch`, plan step salary:S3-f-2b):
-            priced from the same wiring under the point's raise set, on a copy
-            that shares this batch's memo.
+            including the stored one.
+        batch: The plan-independent projection batch (payroll wiring, linkage,
+            per-paycheck figures, params, balances) loaded once from
+            *base_ctx* and shared across every point.
+        payroll_memo: ``{raise_end_years: {account_id: AccountPayrollFeed}}``
+            -- :func:`_believed_payroll`'s store, for the sets a rail probe
+            believed.  Not a field a caller reads, as :attr:`picture_memo`
+            below is not.
         picture_memo: ``{PlanPoint: RetirementPicture}``.  Not a field a caller
             reads: it is :func:`picture_at`'s store, held here because the
             memo's LIFETIME is the render's.  Excluded from ``repr`` and from
-            equality for the reason ``ProjectionBatch.seed_memo`` is: a cache is
-            not part of the value's identity.
+            equality: a cache is not part of the value's identity.
     """
 
     balance_ctx: BalanceContext
@@ -333,6 +333,9 @@ class RetirementInputs:
     base_date: date | None
     base_ctx: RetirementProjectionContext
     batch: ProjectionBatch
+    payroll_memo: (
+        "dict[tuple[tuple[int, int | None], ...], dict[int, AccountPayrollFeed]]"
+    ) = field(default_factory=dict, repr=False, compare=False)
     picture_memo: "dict[PlanPoint, RetirementPicture]" = field(
         default_factory=dict, repr=False, compare=False,
     )
@@ -530,9 +533,8 @@ def load_retirement_inputs(balance_ctx: BalanceContext) -> RetirementInputs:
     base_date = resolve_planned_retirement_date(gap.pensions, gap.settings)
     base_ctx = build_projection_context(
         balance_ctx,
-        # The two point-dependent fields are placeholders: every picture
-        # replaces the horizon and the return override.  (A third, the
-        # employer salary basis, left at plan step salary:S3-e-2.)
+        # Placeholders: every picture replaces the horizon and the return
+        # override, and the payroll override beside them.
         base_date,
         None,
     )
@@ -584,7 +586,7 @@ class RetirementPicture:
             folds over exactly it, so a rebuild that came back a different
             length would solve for a contribution that does not close the gap.
         projections: One dict per retirement / investment account (see
-            :func:`app.services.retirement_projection._project_one_account`).
+            :func:`app.services.retirement_projection._projection_of`).
         pension: The :class:`~app.services.retirement_dashboard_service.PensionSummary`
             at this point -- the summed monthly benefit, the salary-by-year
             series behind it, and the per-pension derivation entries the page
@@ -613,25 +615,6 @@ class RetirementPicture:
             this projection measures it from the same day the projection did.
         """
         return self.inputs.balance_ctx.as_of
-
-    @property
-    def pay_cadence(self) -> PayCadence:
-        """How often the owner is paid going forward: the LATEST era's rhythm.
-
-        Off the gap inputs.  Its reader spreads each account's contribution
-        limit over a year's paychecks for the lever's headroom (where the
-        contribution it is set against is today's paycheck's, priced at
-        today's rhythm -- finding **SAL-571**, ruling **R-SAL72**).  **It no
-        longer turns a paycheck into monthly income**, which is what this
-        docstring said until plan step salary:X-av-2: the gap converts at the
-        rhythm of the paycheck it compares against
-        (:class:`~app.services.retirement_dashboard_service.GapPaycheck`,
-        ruling **R-SAL70**).
-
-        Returns:
-            The owner's :class:`~app.services.pay_calendar.PayCadence`.
-        """
-        return self.inputs.gap.pay_cadence
 
     @property
     def safe_withdrawal_rate(self) -> Decimal:
@@ -732,7 +715,7 @@ def _stored_blend_percent(projections, params_by_account) -> Decimal:
         params = params_by_account.get(proj["account"].id)
         if params is None or params.assumed_annual_return is None:
             continue
-        # INDEXED, not defaulted: ``_project_one_account`` writes
+        # INDEXED, not defaulted: ``_projection_of`` writes
         # ``current_balance`` on EVERY projection dict it returns, so a missing
         # key is a producer defect and fails loud rather than substituting a
         # different account's fact.
@@ -746,41 +729,43 @@ def _stored_blend_percent(projections, params_by_account) -> Decimal:
     return _DEFAULT_RETURN_PCT
 
 
-def _believed_batch(
+def _believed_payroll(
     inputs: RetirementInputs, point: PlanPoint,
-) -> ProjectionBatch:
-    """The render's batch with its payroll feeds priced under *point*'s set.
+) -> dict[int, AccountPayrollFeed]:
+    """Each account's payroll under *point*'s raise set, where a probe moved it.
 
-    The batch is loaded once and is point-independent; what a point changes
-    about it is WHICH raise set the payroll feeds price from (plan step
-    salary:S3-f-2b).  So the wiring the batch carries is priced again here
-    through the pass's pricer under :meth:`PlanPoint.terms_for` -- the
-    resolvers rebuilt, no row re-read -- and the feeds are replaced on a copy.
-    ``dataclasses.replace`` hands the copy the SAME ``seed_memo`` dict, so the
-    forward seed a probe already resolved for an axis is still a hit.
+    The wiring the batch loaded, priced through the pass's pricer under
+    :meth:`PlanPoint.terms_for` with no row re-read (plan step salary:S3-f-2b).
+    The projection hands the feeds to the balance seam as each account's payroll
+    lever (:class:`~app.services.balance_at.ProjectionLevers`), which governs
+    the paychecks after the pass's own: one already paid is the stored plan's
+    at every point.
 
-    **What it costs depends on the set.**  At the stored set the pricers are
-    the ones the loader built (the memo key is the canonical set): zero
-    statements, zero constructions, and the copy's feeds price exactly what
-    ``inputs.batch.feeds`` price -- rebuilt anyway rather than special-cased,
-    because two paths to one feed is the shape this module removes.  At a
-    PROBED set the first pricer for each profile the probe names is built here,
-    and that construction issues no statement -- it loaded the profile's tax
-    series, three statements per profile per distinct set, until plan step
-    salary:X-at-1 moved the law into the code -- measured by
-    ``TestThePointBelievesARaiseSet.test_a_probed_set_is_the_one_legitimate_second_pricer``.
+    **The stored set is no override, and a probed one is priced once** (
+    task#4878).  The seam keeps each account's fold per lever set, and it
+    tells two payroll levers apart by their resolvers, so a set priced again at
+    each date the retire-later search tries would be a new lever set at each of
+    them and fold every account again.  The stored set is the seam's own price
+    of the owner's rows; handing it back as a lever would be a second key for
+    the plan every displayed balance already reads.
 
     Args:
-        inputs: The render's loaded inputs.
-        point: The plan point whose raise set the feeds price under.
+        inputs: The render's loaded inputs, which own the memo.
+        point: The plan point whose raise set to price under.
 
     Returns:
-        A :class:`~app.services.retirement_projection.ProjectionBatch`
-        sharing every field of ``inputs.batch`` but ``feeds``.
+        ``{account_id: AccountPayrollFeed}``, total over the projected accounts
+        at a probed set and empty at the stored one.
     """
-    return replace(inputs.batch, feeds=price_payroll_feeds(
-        inputs.batch.payroll, inputs.balance_ctx.paychecks(), point.terms_for,
-    ))
+    believed = point.raise_end_years
+    if believed == inputs.stored_plan.raise_end_years:
+        return {}
+    if believed not in inputs.payroll_memo:
+        inputs.payroll_memo[believed] = price_payroll_feeds(
+            inputs.batch.payroll, inputs.balance_ctx.paychecks(),
+            point.terms_for,
+        )
+    return inputs.payroll_memo[believed]
 
 
 def picture_at(
@@ -833,7 +818,7 @@ def _derive_picture(
     payroll feeds all read :meth:`PlanPoint.terms_for`, so a probe over one
     raise's end year moves every figure that raise feeds and no figure twice
     -- one belief per picture.  At the stored set every read resolves to the
-    pricer the batch loader built and the pricer's memo answers after the
+    pricer built over the owner's rows and the pricer's memo answers after the
     first; a probed set builds ONE pricer per profile it names, which issues
     no query since plan step salary:X-at-1 (three per distinct set before).
 
@@ -880,11 +865,10 @@ def _derive_picture(
         inputs.base_ctx,
         planned_retirement_date=retirement_date,
         return_rate_override=point.return_rate_override,
+        payroll_override=_believed_payroll(inputs, point),
     )
     axis = resolve_projection_axis(ctx)
-    projections = project_accounts_with_batch(
-        ctx, _believed_batch(inputs, point), axis,
-    )
+    projections = project_accounts_with_batch(ctx, inputs.batch, axis)
     # The paycheck the gap compares against AND the rhythm it is paid at,
     # together (ruling R-SAL70): the current paycheck standing in for the
     # final year's is converted at its own rhythm, not the latest era's.

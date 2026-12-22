@@ -1,10 +1,10 @@
 # Shekel Budget App -- the app image, built from the checkout's Dockerfile
 #
-# The one recipe for building the app image (ruling plan#2752).  The release
+# The one recipe for building the app image (ruling#2752).  The release
 # (docker-publish.yml's build-and-push) pushes what it builds and signs its
 # digest; ci.yml's ``image`` job loads it into the runner's docker and checks
 # what it holds, so a change that breaks the build fails a pull request
-# rather than a release (task plan#2366).  The pinned build action and its
+# rather than a release (task#2366).  The pinned build action and its
 # settings are here once; each caller says only whether the image is pushed
 # or loaded, and its tags and labels.  What each caller's job holds is its
 # own: its runner label, its environment, and the steps before this one.
@@ -13,16 +13,16 @@
 # another way of setting one up, or a ``BUILDX_`` variable in a job's
 # environment, is review's to hold).
 #
-# NO LAYER CACHE, read or written (ruling plan#2471): the image is built
+# NO LAYER CACHE, read or written (ruling#2471): the image is built
 # from the checkout and what it pins and downloads, never from layers
 # another run left (.github/actions/install-lock's header says why).
 #
-# THE RUNNER'S OWN BUILDER (ruling plan#2742): this action sets up no
+# THE RUNNER'S OWN BUILDER (ruling#2742): this action sets up no
 # builder, and neither caller's job does, so the build runs on the runner's
 # Docker Engine and its own BuildKit, and no BuildKit image is pulled.
 #
-# THE PROVENANCE RECORD AT mode=max, asked for by name (rulings plan#2746,
-# plan#2751), so the record rests on neither action's defaults.  Unasked,
+# THE PROVENANCE RECORD AT mode=max, asked for by name (ruling#2746,
+# ruling#2751), so the record rests on neither action's defaults.  Unasked,
 # build-push-action adds a record of its own only when the builder's
 # BuildKit version passes its check, which on the engine's builder wants a
 # ``-moby`` suffix the version buildx reads lacks (@docker/actions-toolkit
@@ -44,6 +44,14 @@
 # provenance in it, as an artifact of the run (the release of 2026-10-29
 # uploaded one, on its container builder; on the engine's builder,
 # unmeasured until this action first runs).
+#
+# A CI JOB MACHINE'S SETTINGS, AS SECRETS (step#4458).  CI's own job machines
+# reach no internet, so the Dockerfile's steps that download mount the
+# machine's settings as optional secrets (the Dockerfile's header says which).
+# A machine names the folder holding them in SHEKEL_CI_BUILD_SECRETS
+# (forge/ci-runner/init.sh), each file the secret of its name, and the first
+# step passes each.  GitHub's runners name none, so none is passed and the
+# build is as it was.
 
 name: Build the app image
 description: The app image from the checkout's Dockerfile, pushed or loaded as its caller says.
@@ -71,6 +79,22 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: The machine's settings for the build's downloads
+      id: settings
+      shell: bash
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        {
+            echo 'files<<SETTINGS_END'
+            if [[ -n ${SHEKEL_CI_BUILD_SECRETS:-} ]]; then
+                for file in "${SHEKEL_CI_BUILD_SECRETS}"/*; do
+                    echo "${file##*/}=${file}"
+                done
+            fi
+            echo 'SETTINGS_END'
+        } >> "${GITHUB_OUTPUT}"
+
     - name: Build the image
       id: build
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -81,3 +105,4 @@ runs:
         tags: ${{ inputs.tags }}
         labels: ${{ inputs.labels }}
         provenance: mode=max
+        secret-files: ${{ steps.settings.outputs.files }}

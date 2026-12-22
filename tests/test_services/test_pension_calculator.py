@@ -49,7 +49,7 @@ class FakeRaise:
                  is_recurring=False, terminal_year=None):
         self.percentage = Decimal(str(percentage)) if percentage else None
         self.flat_amount = Decimal(str(flat_amount)) if flat_amount else None
-        #: The day the raise starts (plan step salary plan#3048).
+        #: The day the raise starts (plan step salary step#3048).
         self.effective_date = effective_date
         self.is_recurring = is_recurring
         #: The last year this raise is believed to happen, ``None`` for
@@ -63,7 +63,7 @@ class FakeRaise:
 #: paycheck before 2026-01-02, so it precedes the first landing of every raise
 #: in this module (the earliest here 2026-01-01).  An entry REPLACES every
 #: forecast raise landing on or before the first day its paycheck pays for
-#: (ruling plan#3091, amending R-SAL59), 2025-11-30 for this one, so an entry
+#: (ruling#3091, amending R-SAL59), 2025-11-30 for this one, so an entry
 #: dated after a raise's landing would hold that raise rather than exercise it.
 _ENTRY_PAYDAY = date(2025, 12, 19)
 
@@ -91,7 +91,7 @@ class FakeProfile:
         self.user_id = user_id
         self.pay_entries = [FakePayEntry(_ENTRY_PAYDAY, Decimal(pay))]
         self.raises = raises
-        #: The job's pay periods end six days before payday (ruling plan#3096),
+        #: The job's pay periods end six days before payday (ruling#3096),
         #: as every profile the suite builds states.
         self.period_end_days_before_payday = 6
 
@@ -416,7 +416,7 @@ class TestTheEndYearOnEachRaise:
     def test_a_year_is_the_pay_in_force_on_december_1_never_a_paycheck(self):
         """5% from Monday 2026-11-30: 2026's salary is 2,100.00 x 26 = 54,600.00.
 
-        Task plan#3100: the pension's yearly salary is the pay in force ON
+        task#3100: the pension's yearly salary is the pay in force ON
         December 1 times the paychecks a year
         (:meth:`~app.services.payroll_basis.PayrollBasis.pay_rate_on`).  The
         paycheck dated nearest it, 12-04, pays 11-15..11-28, every day before

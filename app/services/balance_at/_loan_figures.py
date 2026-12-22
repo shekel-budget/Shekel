@@ -46,11 +46,9 @@ existed only to feed a walk the step deleted.
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from app.enums import InterestAccrualConventionEnum
 from app.models.account import Account
-from app.services import loan_resolver
-from ._context import BalanceContext
 from ._fold import last_closed_on
 from . import _plan_fold
 from ._plan import memoized_plan
@@ -60,6 +58,11 @@ from ._plan import memoized_plan
 # seam's internal graph stays a DAG.
 from ._positions import memoized_payoff
 from ._resolution import ResolvedLoan, resolved_loan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 ZERO_MONEY = Decimal("0.00")
 
@@ -115,12 +118,12 @@ class LoanTerms:
             it", and only this flag separates the two.
         is_arm: Whether the loan is an adjustable-rate mortgage
             (``LoanParams.is_arm``).  Projection detail, not a balance: it tells
-            /debt-strategy to caption its projection as rate-assumption-bound (the
-            strategy holds the CURRENT rate fixed and does not re-apply future ARM
-            adjustments).  It is here so that consumer no longer needs the whole
-            ``ResolvedLoan`` -- it reached for ``resolved_loan(account, ctx).params``
-            to read this ONE boolean, and a route holding a ``ResolvedLoan`` is a
-            route one attribute read away from an unfenced loan balance.
+            /debt-strategy to say that its projection takes the rate changes
+            recorded so far and holds the last of them.  It is here so that
+            consumer no longer needs the whole ``ResolvedLoan`` -- it reached
+            for ``resolved_loan(account, ctx).params`` to read this ONE
+            boolean, and a route holding a ``ResolvedLoan`` is a route one
+            attribute read away from an unfenced loan balance.
         recorded_start: The day the app's record of the loan starts
             (:attr:`~app.services.balance_at._resolution.ResolvedLoan.recorded_start`):
             its ``tracking_start`` assertion's date for a loan imported
@@ -131,13 +134,6 @@ class LoanTerms:
             net-worth trend's gate (ruling **R-R112**) read it here, where
             each read a schedule row's date until plan step
             recurrence:R16-c-2.
-        convention: How the loan's note accrues interest
-            (:class:`~app.enums.InterestAccrualConventionEnum`), through the
-            one reading of the stored id
-            (:func:`app.services.loan_resolver.accrual_convention`, plan step
-            recurrence:R16-d).  A contract fact like the rate beside it:
-            /debt-strategy charges its payoff projection under it, so that
-            page needs no ``ResolvedLoan`` to learn it.
     """
 
     monthly_payment: Decimal
@@ -145,7 +141,6 @@ class LoanTerms:
     is_originated: bool
     is_arm: bool
     recorded_start: date
-    convention: InterestAccrualConventionEnum
 
 
 @dataclass(frozen=True)
@@ -307,7 +302,6 @@ def _terms_from(resolved: ResolvedLoan, as_of: date) -> LoanTerms:
         is_originated=_is_originated(resolved, as_of),
         is_arm=bool(resolved.params.is_arm),
         recorded_start=resolved.recorded_start,
-        convention=loan_resolver.accrual_convention(resolved.params),
     )
 
 
@@ -558,8 +552,8 @@ def _has_own_plan(
     :func:`_has_recorded_payment`), a recurring definition paying into the loan
     (:attr:`~app.services.balance_at._resolution.ResolvedLoan.definitions` --
     the forward plan prices its every occurrence, rows or not, ruling
-    **R-R64**), or a PLANNED payment in the pass's forward plan: a projected
-    payment row, the plan's tier that is not an estimate
+    **R-R64**), or a PLANNED payment in the pass's forward plan: a payment
+    row still to come, the plan's tier that is not an estimate
     (:attr:`~app.services.balance_at._plan_records.PlannedPayment.is_estimated`).
     The plan is read last because the first two cost nothing more.
 

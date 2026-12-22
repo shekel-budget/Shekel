@@ -46,7 +46,6 @@ import pytest
 
 from app.exceptions import ForeignAccountError
 from app.services import balance_at
-from app.services.cash_flow_set import CashFlowSet
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at import _asset_fold
@@ -92,12 +91,15 @@ def foreign_loan(db, seed_second_user, seed_second_periods):
 
 
 class TestEveryPassFunnelRefusesAForeignAccount:
-    """All five per-account derivations a pass holds refuse, from one rule.
+    """Every per-account derivation a pass holds refuses, from one rule.
 
-    The five are the complete set of things a ``BalanceContext`` memoizes under
-    an ``account.id``: the cash fold, the loan walk, the loan resolution, the
-    forward plan and the derived payoff.  Each is asserted separately rather
-    than in a loop, so a failure names WHICH funnel stopped binding.
+    Five are what a ``BalanceContext`` memoizes under an ``account.id``: the
+    cash fold, the loan walk, the loan resolution, the forward plan and the
+    derived payoff.  The sixth is the loan's contract, which the pass holds in
+    the memo its loan pricer shares, keyed by a bare loan id, so its accessor
+    binds the account itself (plan step recurrence:R16-f).  Each is asserted
+    separately rather than in a loop, so a failure names WHICH funnel stopped
+    binding.
     """
 
     def test_the_cash_fold_refuses(
@@ -117,6 +119,27 @@ class TestEveryPassFunnelRefusesAForeignAccount:
         """
         with pytest.raises(ForeignAccountError):
             _pass_for(seed_user).loan_walk(foreign_loan)
+
+    def test_the_loan_contract_refuses(
+        self, db, seed_user, seed_periods, foreign_loan,
+    ):  # pylint: disable=unused-argument
+        """``BalanceContext.loan_contract``: on a cold memo and a warm one.
+
+        The memo behind it answers any loan id, so nothing but the accessor
+        stands between a pass and another owner's terms.  The warm ask is the
+        one a check placed inside the load would miss.
+        """
+        ctx = _pass_for(seed_user)
+        with pytest.raises(ForeignAccountError):
+            ctx.loan_contract(foreign_loan)
+        # Pylint: ``protected-access`` -- warming the shared memo by a bare
+        # loan id, as the pricer does, IS the case.
+        warm = ctx._loan_calendars.contract_of(  # pylint: disable=protected-access
+            foreign_loan.id,
+        )
+        assert warm.params is not None, "precondition: a configured loan"
+        with pytest.raises(ForeignAccountError):
+            ctx.loan_contract(foreign_loan)
 
     def test_the_loan_resolution_refuses(
         self, db, seed_user, seed_periods, foreign_loan,
@@ -302,8 +325,10 @@ class TestThePublicSeamInheritsTheBinding:
     **It does NOT generalise to every seam entry, and the honest scope is the
     point** (adversarial review, 2026-08-26, which refuted a first draft of this
     docstring claiming it did).  An entry that early-outs BEFORE the funnel
-    never reaches the rule: `liability_owed_at_dates` short-circuits on account
-    KIND, `secured_loan_series` binds the loans and not the property account,
+    never reaches the rule: `forward_balances` asks the replay nothing for a
+    non-loan account when no sample date is ahead of the pass
+    (`liability_owed_at_dates` until task#4146),
+    `secured_loan_series` binds the loans and not the property account,
     `investment_growth_since_anchor` and `records_balance_at` return ``None``
     on the classifier gate, and every per-period entry answers an owner with no
     pay periods from an empty window. Those are finding **N-362**, owned by
@@ -373,7 +398,7 @@ class TestThePublicSeamInheritsTheBinding:
         """The grid's whole column set."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
-            balance_at.grid_balance_view(CashFlowSet.single(account), ctx)
+            balance_at.grid_balance_view(account, ctx)
 
     def test_balance_map_refuses(self, db, foreign):
         # pylint: disable=unused-argument

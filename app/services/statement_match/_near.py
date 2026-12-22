@@ -139,7 +139,7 @@ _DECLINED_SENTENCES: "dict[NearRefusal | None, str]" = {
 }
 
 
-def _names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
+def names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
     """Return whether the app's own row NAMES the merchant the bank recorded.
 
     **The corroboration a near miss needs, and it is a REQUIREMENT here rather
@@ -170,6 +170,21 @@ def _names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
     ``POINT OF SALE DEBIT L340 DATE 03-26 HARRIS TEETER`` where the budget says
     ``Groceries``.  Requiring it of the exact tier would throw away 70 correct
     proposals.  It is corroboration for a WEAK claim, not a predicate.
+
+    **PUBLIC since plan step ``bank_import:X-f6b-2`` (ruling
+    **bank_import:R-BI19**), and the second reader is the OPPOSITE kind of
+    question.**  :func:`~._already_held.already_held` asks it at ANY figure
+    of the rows near the line that no accepted match claims, one suggested for
+    another line included -- *does the book already hold a row
+    named for this merchant near this day* -- because a hand-logged purchase
+    or a bill at another amount is exactly the row this tier's figure bound
+    throws away unreported (``TOO_FAR`` is not in :data:`_FIGURE_ADMITTED`),
+    and a standing rule then files the swipe a second time.  That reader is
+    a WITHHOLDING, the conservative direction; this tier's use is a PROPOSAL,
+    the permissive one.  One spelling of the word test serves both because
+    the two cannot then disagree about what "names the merchant" means, and
+    the measurement above still bounds what the word test may be asked to
+    carry on its own.
 
     **It reads the COLUMN, never** :attr:`~._offers.BankLine.merchant_label`.
     Ruling **R-GA(a)** drew exactly that line: the label falls back to the
@@ -258,11 +273,13 @@ def _is_a_near_miss(line: BankLine, row: CandidateRow) -> bool:
       could re-offer one would be a second answer to a question already
       answered;
     * a row whose figure is not correctable
-      (:attr:`~._subjects.CandidateRow.figure_is_correctable`) -- a transfer
-      shadow, an envelope worth its purchases, a payback worth the spend it
-      repays.  Measured live: 2 of the 4 uncorroborated near candidates on the
-      developer's own clone are CC paybacks, refused by the door by name;
-    * the bound, and the merchant (:func:`_names_the_merchant`);
+      (:attr:`~._subjects.CandidateRow.figure_is_correctable`) -- a payback
+      worth the spend it repays, or one side of a transfer another account's
+      statement has already shown (a side nobody's statement has shown is
+      offered since step#5047, the door writing the bank's figure to the
+      transfer).  Measured live: 2 of the 4 uncorroborated near candidates on
+      the developer's own clone are CC paybacks, refused by the door by name;
+    * the bound, and the merchant (:func:`names_the_merchant`);
     * the day window (:func:`~._pairing.within_window`), which is the pair
       legality test the exact tier already uses -- INCLUDING the purchase
       floor, so a near miss cannot offer a pairing ``update_entry`` refuses.
@@ -333,7 +350,7 @@ def _refusal_for(
         return NearRefusal.TOO_FAR
     if not within_window(row, line):
         return NearRefusal.OUTSIDE_THE_WINDOW
-    if not _names_the_merchant(line, row):
+    if not names_the_merchant(line, row):
         return NearRefusal.NO_MERCHANT
     return None
 

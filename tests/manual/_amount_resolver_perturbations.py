@@ -1,16 +1,14 @@
-"""The seven perturbations ``verify_amount_resolver.py`` grades the amount resolver by.
+"""The seven perturbations ``verify_amount_resolver.py``'s pass 2 applies.
 
-Each moves one kind of SOURCE a row's rule names and states what every row's
-answer must then be, read off the row's declaration and stored columns, never
-off the resolver: the unit every money perturbation is built from, what each
-one applies and what each one expects, and the table the script walks.  Why
-each exists, and what each has been shown to catch, is that script's module
-docstring.
+Each moves one kind of SOURCE a row's amount rule names and states what every
+row's answer must then be: an ``_apply_*`` function mutates the source rows in
+the session, which the harness never flushes and rolls back, and an
+``_expect_*`` function reads the answer off the row's pass-1 record, never off
+the resolver.  ``_PERTURBATIONS`` pairs them.
 
-Split out of ``verify_amount_resolver.py`` (1,425 lines) when plan#4193 edited
-it (ruling plan#3544), a pure move: every name kept its leading underscore and
-its docstring.  It is imported by that script alone, after its path bootstrap has
-put the repository root on ``sys.path``.
+Split out of ``verify_amount_resolver.py`` when that script passed 1,000 lines
+(task#3835; ruling#3544).  Every name kept its leading underscore and its
+docstring; the argument for each arm is that script's module docstring.
 """
 
 from collections.abc import Callable
@@ -32,6 +30,7 @@ from app.services.cash_ledger import AmountRule
 from app.services.amount_ownership import state_own_amount
 from tests._test_helpers import write_past_the_amount_seam
 
+
 # The unit every money perturbation is built from.  It is SCALED by the source
 # row's own id at each use, so two instances of one source kind can never move
 # a row by the same amount -- see the block above the perturbations.
@@ -41,7 +40,7 @@ from tests._test_helpers import write_past_the_amount_seam
 # perturbation were ever flushed.  That is no longer true and the claim is
 # deleted rather than tensed: :func:`_rival_for` writes BELOW a row's answer on
 # half the rows deliberately, and the safety property is that nothing here is
-# flushed at all, which is the only one this file has ever relied on.*
+# flushed at all, which is the only one this harness has ever relied on.*
 _NUDGE = Decimal("1000.00")
 
 # The flat annual raise the period-partitioned salary control lands.  A year's
@@ -136,8 +135,9 @@ def _apply_own_column(records):
 
     An OWN row is re-priced through the sanctioned act; a DERIVED row's column
     is EMPTY and its rival is written past the mapping -- the only way to
-    construct a state ``amount_ownership`` has no member for.  See the module
-    docstring for why ``state_own_amount`` cannot be used there.
+    construct a state ``amount_ownership`` has no member for.  See
+    ``verify_amount_resolver.py``'s module docstring for why
+    ``state_own_amount`` cannot be used there.
 
     **The write is VERIFIED to have landed, and that is what makes the derived
     half self-evidencing.**  The OWN half is graded positively -- those rows
@@ -145,8 +145,8 @@ def _apply_own_column(records):
     only negatively, so a ``write_past_the_amount_seam`` that stopped reaching
     the mapped column would report every derived row as held and exit 0: N-445's
     outcome through a new door.  The suite proves that helper reaches the real
-    column (``test_amount_source.test_what_pricing_reads``'s
-    ``test_a_declared_row_cannot_carry_a_rival_figure_at_all`` flushes one and
+    column (``test_a_declared_row_cannot_carry_a_rival_figure_at_all``, in
+    ``test_amount_source/test_what_pricing_reads.py``, flushes one and
     catches the ``IntegrityError``), but that is out of band from the run whose
     report quotes the number.
 
@@ -234,8 +234,8 @@ def _apply_newest_transaction_version(_records):
     resolves to it and must move; a row below it resolves to an earlier version
     and must hold to the cent.  Both sides of that partition are columns
     (``template_amount_versions.effective_date``, ``transactions.due_date``),
-    read in pass 1 by :func:`_superseded` -- so the expectation is a single date
-    comparison rather than a second implementation of
+    read in pass 1 by ``verify_amount_resolver.py``'s :func:`_superseded` -- so the
+    expectation is a single date comparison rather than a second implementation of
     ``template_amount_service.amount_as_of``'s supersession walk, which is the
     hand-rolled-replay shape this project refuses.
 
@@ -246,7 +246,8 @@ def _apply_newest_transaction_version(_records):
         The one version per template this mutated.
     """
     # ``amount_versions`` is the ONE spelling of a template's version ORDER,
-    # and it is the one :func:`_resolves_to_newest_version` reads too -- a
+    # and it is the one ``verify_amount_resolver.py``'s
+    # :func:`_resolves_to_newest_version` reads too -- a
     # second max() here would be two orderings held in step by hand, in the
     # file whose whole subject is that shape (CLAUDE.md rule 14).
     latest = list({
@@ -291,8 +292,11 @@ def _apply_parent_figure(_records):
     """Nudge the figure of every transfer that OWNS its amount.
 
     Scaled by the TRANSFER's own id, so a shadow priced from the wrong parent
-    moves by the wrong amount.  Takes the records it does not read, so every
-    perturbation applies through ONE signature.
+    moved by the wrong amount until plan step balance:X-bi-6-5 deleted amount
+    rule 5 (the shadows went at X-bi-6-4d-2).  No transaction row reads a
+    transfer now, so every row must hold (:func:`_expect_parent_figure`).
+    Takes the records it does not read, so every perturbation applies through
+    ONE signature.
 
     Returns:
         The transfers this mutated.
@@ -305,7 +309,7 @@ def _apply_parent_figure(_records):
     ):
         # A transfer that owns its amount and carries none is
         # ``ck_transfers_amount_ownership`` broken: there is nothing here to
-        # move (``resolve_transfer_amount`` -> ``_own_figure`` refuses it).
+        # move (``_resolve_transfer_amount`` -> ``_own_figure`` refuses it).
         if xfer.amount is None:
             continue
         state_own_amount(xfer, xfer.amount + _NUDGE * xfer.id)
@@ -374,7 +378,8 @@ def _control_raise_month(records):
     degenerate to *every row* or *no row* on a clone whose calendar sits
     elsewhere, which is an arm that grades nothing wearing a passing report.
 
-    Called by :func:`_apply_salary_raise` and by the stamping in :func:`main`;
+    Called by :func:`_apply_salary_raise` and by the stamping in
+    ``verify_amount_resolver.py``'s :func:`main`;
     ONE function called twice rather than two derivations of one date.
 
     Args:
@@ -480,8 +485,9 @@ def _expect_newest_transaction_version(rec, before):
     A TEMPLATE row follows it exactly when the latest version is the one in
     effect on the row's own due date; a row pricing from an EARLIER version
     must hold to the cent, which is the half that grades supersession.  The
-    partition is :func:`_resolves_to_newest_version`, which is deliberately not
-    the negation of :func:`_superseded` -- see there.
+    partition is ``verify_amount_resolver.py``'s :func:`_resolves_to_newest_version`,
+    which is deliberately not the negation of :func:`_superseded` -- see
+    there.
     """
     if (
         rec["rule"] == AmountRule.TEMPLATE.value
@@ -495,7 +501,7 @@ def _expect_transfer_series(_rec, before):
     """The answer every row must give once transfer series move: its own.
 
     No transaction row reads a transfer since plan step balance:X-bi-6-5
-    deleted amount rule 5 (its shadows went at X-bi-6-4d-2), so every row
+    deleted the TRANSFER amount rule (its shadows went at X-bi-6-4d-2), so every row
     holds and the arm is a negative control in the holding direction alone.
     """
     return before

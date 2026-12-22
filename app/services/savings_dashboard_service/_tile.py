@@ -144,12 +144,11 @@ def first_tile_day_owing_at_most(
 
     * **A configured loan** is valued on the day, so its day is the VISIBLE
       date of the first projected installment that leaves the balance at or
-      under the target -- :func:`app.services.balance_at.first_installment_at_most`
-      over the loan page's own forward walk
+      under the target, on the loan page's own forward walk
       (:func:`app.services.balance_at.loan_installments`), the date the fold
       the tile reads moves the balance on.  The loan page's payoff is the SAME
-      installment at ``$0.00`` read on its DUE date
-      (:func:`app.services.balance_at.installments_payoff`); the two dates
+      installment at ``$0.00``, the walk's last, read on its DUE date
+      (:func:`app.services.balance_at.loan_payoff_date`); the two dates
       differ only for an overdue installment still projected, which the fold
       moves to the day after the pass's (ruling D1) -- so a ``$0.00`` goal
       names that day, where the payoff chip names the contract's month.
@@ -172,10 +171,14 @@ def first_tile_day_owing_at_most(
         ``None`` when nothing the owner has planned gets it there.
     """
     if is_loan:
-        installment = balance_at.first_installment_at_most(
-            balance_at.loan_installments(account, ctx), owed_at_most,
+        return next(
+            (
+                installment.visible_on
+                for installment in balance_at.loan_installments(account, ctx)
+                if installment.balance_after <= owed_at_most
+            ),
+            None,
         )
-        return None if installment is None else installment.visible_on
     if balances is None:
         balances = balance_at.balance_map(account, ctx)
     for period in ctx.reported_periods():

@@ -10,9 +10,9 @@ advance the table's identity sequence, so the sequence still offers id 1 while
 the table already holds it.  Nothing exercises that until a value is ADDED to
 the enum: ``ref_seeds.seed_reference_data`` then emits an id-less INSERT, asks
 the sequence for an id, gets one that exists, and fails on the primary key --
-mid-deploy, inside entrypoint step 3's one transaction since ruling R-BAL122,
-so the release rolls back and the previous image is re-pinned (before it, at
-entrypoint step 4, with the migrations of step 3 already committed).
+mid-deploy, inside ``scripts/deploy.sh`` step 3's one transaction since ruling
+R-BAL122, so the release rolls back and the previous image is re-pinned (before
+it, in a step of its own, with the migrations already committed).
 
 **Why the gate is over EVERY ref sequence, discovered by query.**  Five tables
 were in that state before ``c7f3a9d1e864``, but naming them here would make
@@ -445,7 +445,7 @@ class TestEveryRefSequenceCanHandOutAFreshId:
             assert offenders == [], (
                 "these ref sequences would hand out an id the table already "
                 "holds, so the next id-less INSERT (ref_seeds adding a "
-                "missing row, inside entrypoint step 3) fails on the primary "
+                "missing row, inside scripts/deploy.sh step 3) fails on the primary "
                 "key mid-deploy: "
                 + "; ".join(
                     f"ref.{t} offers id {n} but holds id {m}"

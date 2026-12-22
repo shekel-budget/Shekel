@@ -9,8 +9,11 @@ and ``recurrence:R-F12``.
 derivation and proved it byte-identical against production's 61 paydays before
 anything read it; C2-a built the value and proved it the same way.  The cutover
 leaves then move one consumer package each.  **C2-d took the first**: both
-anchor-correction posting writers file every ledger entry's ``pay_period_id``
-through :meth:`PayCalendar.filing_period`.  **C2-b2 took the second**: the
+anchor-correction posting writers filed every ledger entry's ``pay_period_id``
+through :meth:`PayCalendar.filing_period`, until task#3133 deleted
+them; a reader windowing the worked-out ledger by paycheck files each
+correction through it (``ledger_lines.LedgerLine.filed_period_id``,
+finding#2875).  **C2-b2 took the second**: the
 recurrence engine resolves, walks and places against this value, and the
 ``PeriodCalendar`` it used -- which COPIED each period's stored end and ordinal
 -- was deleted with the fences it carried.  **C2-c took the third**: the balance
@@ -19,7 +22,7 @@ seam's thirteen per-period entries stopped TAKING a period list and now read
 ``_cash_periods._PeriodSpans`` -- a fourth index over the STORED spans.
 **TWO readers of the stored columns survived INSIDE that seam and an earlier
 draft of this paragraph claimed none did** (adversarial review, 2026-08-13):
-``balance_at/_cash_fold._cash_plan`` clamps a projected row against
+``balance_at/_cash_plan._cash_plan`` clamps a projected row against
 ``txn.pay_period``'s span -- it still does, and it is named in the pay-calendar
 plan's section 3 as ``C4``'s -- and ``balance_at/_asset_contributions`` walked
 ``pay_period_service.get_all_periods``, whose ORDER is the stored ordinal and
@@ -79,7 +82,8 @@ Reaching for an INCLUSIVE search to mean "the next one" answers with the SAME
 period, and two of the callers write the answer into
 ``transactions.pay_period_id`` -- so the wrong pick files a credit-card payback
 in the paycheck it is paying back.  The 2x2 is above the table for that reason,
-and ``test_pay_calendar_value.TestPeriodStartingAfter`` pins all four corners.
+and ``test_pay_calendar_value.test_which_period_holds_a_day.TestPeriodStartingAfter``
+pins all four corners.
 
 **The filing rule was ruled a second QUESTION, not a compensator** (developer,
 2026-08-10).  ``loan_ledger`` answers it today with a three-branch chain across
@@ -89,11 +93,13 @@ periods -- contiguous, gapped, two-hole, single-period, one-day and long-tail
 -- that chain is exactly *"the latest period starting on or before the day,
 else the earliest"*, which is
 :meth:`PayCalendar.period_starting_on_or_before` clamped onto the saved set.
-The gapped shapes live in that probe and not in this value's tests, because a
-hole is unconstructible here: the periods tile.  So the rule is DERIVED from a
-search rather than being a fourth scan, and the search itself is the missing
-mirror of :meth:`PayCalendar.period_starting_on_or_after`, which the recurrence
-arc's calendar already carried.
+A hole is unconstructible here, because the periods tile, so the gapped shapes
+are not a calendar's: they lived in that probe until plan step C2-d built them
+by hand as period rows, in ``TestTheFilingRuleEqualsTheChainItDeletes``
+(``test_pay_calendar_value/test_which_period_holds_a_day.py``).  So the rule is
+DERIVED from a search rather than being a fourth scan, and the search itself is
+the missing mirror of :meth:`PayCalendar.period_starting_on_or_after`, which
+the recurrence arc's calendar already carried.
 
 **Why the filing rule cannot simply be deleted: plan step ``C7`` RULED that
 ``journal_entries.pay_period_id`` STAYS** (ruling **R-PC53**, which holds the
@@ -102,7 +108,11 @@ that the column has TWO halves and ledger row **P18**'s premise -- that it
 merely materialises ``entry_date`` -- fits neither as stated: a source-linked
 entry COPIES its source row's own period, and an anchor correction DERIVES its
 period through this method (ruling **balance:R-EA**).  A DROP would have
-deleted this method, so it stays.
+deleted this method, so it stayed.  *No writer stamped that column after
+task#3133, and X-ew's third leaf (step#2915) dropped its table; the method
+stays because the reader that windows the worked-out ledger by paycheck files
+each line through it* (:meth:`app.services.ledger_lines.LedgerLine
+.filed_period_id`, finding#2875).
 
 **A WINDOW is a VIEW, and the type is what makes that structural** (ledger row
 **P14**).  A period's end is its successor's payday, so deriving a calendar from
@@ -461,7 +471,7 @@ class PayCalendar:
         consumer improvised and the improvisations disagreed: the modelled
         replay's accrual tier keeps running while its contribution tier stops
         (``+$2,501.92`` and ``+$5,427.07`` at six months out, ledger rows
-        **N-82** / **P7**), and ``growth_engine`` invents its own axis at a
+        **N-82** / **P7**), and the growth engine invented its own axis at a
         hardcoded 14-day cadence (row **P20**).
 
         A projected period carries ``period_id = None`` -- the marker C1 built
@@ -505,8 +515,10 @@ class PayCalendar:
         **A different question from containment, ruled so 2026-08-10**, because
         it may never answer ``None``: every per-period reader in this app must
         be able to place every recorded entry, so this rule is TOTAL and CLAMPS
-        rather than answering nothing.  ``journal_entries.pay_period_id`` being
-        ``NOT NULL`` EXPRESSES that requirement rather than causing it.  The
+        rather than answering nothing.  The stored ledger's
+        ``journal_entries.pay_period_id`` being ``NOT NULL`` expressed that
+        requirement rather than causing it, until step#2915 dropped
+        the table.  The
         causation was stated the other way round here until plan step ``C7``,
         which is how ledger row **P18** came to read a reader requirement as a
         storage artifact (ruling **R-PC53**).
@@ -535,12 +547,13 @@ class PayCalendar:
         no stored ordinal can disagree with its own dates.
 
         The proofs, each saying what it covers:
-        ``tests/test_services/test_pay_calendar_value.py`` grades this method
-        against a transcription of the chain over every shape a
-        :class:`PayCalendar` can HOLD, and separately over stored-style period
-        lists a calendar cannot express -- gapped, two-hole, overlapping, and
-        the index-order counterexample -- because derived periods TILE and so
-        cannot produce a hole to test with.  *A second proof,
+        ``tests/test_services/test_pay_calendar_value/test_which_period_holds_a_day.py``
+        grades this method against a transcription of the chain over every
+        MATERIALISED shape a :class:`PayCalendar` can HOLD (the chain read saved
+        rows, so it has no answer over an unsaved candidate), and separately over
+        stored-style period lists a calendar cannot express -- gapped, two-hole,
+        overlapping, and the index-order counterexample -- because derived
+        periods TILE and so cannot produce a hole to test with.  *A second proof,
         ``tests/manual/verify_filing_cutover.py``, was named here until plan
         step ``C7``; plan step ``C4-c`` had DELETED it, so the pointer named
         nothing.*
@@ -594,8 +607,9 @@ class PayCalendar:
             raise PayCalendarError(
                 f"user {self.user_id} has no materialised pay period, so a "
                 f"record dated {day.isoformat()} has no paycheck to file "
-                f"under.  journal_entries.pay_period_id is NOT NULL and this "
-                f"calendar holds {len(self.periods)} payday(s), none of them "
+                f"under.  A reader windowing the ledger by paycheck files every "
+                f"line in one, and this calendar holds {len(self.periods)} "
+                f"payday(s), none of them "
                 f"saved, so there is no id to point at -- a broken invariant "
                 f"rather than an input this can clamp."
             )

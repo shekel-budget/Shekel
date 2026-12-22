@@ -310,19 +310,21 @@ def append_only_guard_lifted(db_session, table):
     UPDATE, every DELETE and (since X-f3c-2d) every TRUNCATE on the three
     account-history tables, whoever asks --
     which is what makes the rule true, and which also means it SHADOWS the
-    controls it sits on top of.  Three of those still matter and would
+    controls it sits on top of.  Two of those still matter and would
     otherwise go ungraded:
 
     * ``fk_transactions_reconciled_by``'s ``ON DELETE RESTRICT``, which refuses
       to un-clear a line by removing the statement it names (ruling **R-FL**);
     * ``ck_books_open_before_movements``' UPDATE and DELETE arms, which exist
       precisely for "a raw ``UPDATE`` moving the governing row's ``opened_on``
-      forward, and a raw ``DELETE`` of the governing row" (plan step X-f3c-2b);
-    * the posted-only reversal branch of ``account_posting_service``, defensive
-      against a history row that vanished from under its journal entry.
+      forward, and a raw ``DELETE`` of the governing row" (plan step X-f3c-2b).
+
+    (A third was the stored ledger's posted-only reversal branch, defensive
+    against a history row that vanished from under its journal entry; its case
+    went with the writer's suite at task#3079.)
 
     A control nobody can reach is a control nobody can trust, and deleting
-    those three because a newer guard happens to stand in front of them would
+    those two because a newer guard happens to stand in front of them would
     trade a measured refusal for an argument.  So a case that grades one lifts
     the outer guard for exactly its own statement and says so.
 
@@ -417,11 +419,6 @@ def account_never_asserted(
     read.  They are defensive arms for an impossible state, and a fixture that
     could not build one would leave every one of them ungraded.
 
-    **It PAIRS the ledger account**, because that pairing is not part of what
-    the fixture is withholding: a posted-ledger reader asked about an account
-    with no chart row raises for a different reason, and a case meaning "no
-    assertion" would then be graded by the wrong refusal.
-
     Args:
         seed_user: The ``seed_user`` fixture dict, for the owner.
         db_session: The test ``db.session``.
@@ -445,7 +442,6 @@ def account_never_asserted(
     from app.models.account import Account
     from app.models.account_opening import AccountOpening
     from app.models.ref import AccountType
-    from app.services import ledger_account_service
     from app.utils.dates import display_today
 
     account_type = (
@@ -467,7 +463,6 @@ def account_never_asserted(
                 AccountOpeningSourceEnum.USER_DECLARED,
             ),
         ))
-    ledger_account_service.create_ledger_account_for_account(account)
     db_session.flush()
     return account
 
@@ -551,7 +546,6 @@ def open_books_before_the_first_assertion(
     from app.models.pay_period import PayPeriod
     from app.models.transaction import Transaction
     from app.models.transaction_entry import TransactionEntry
-    from app.services import account_posting_service
 
     db_session.flush()
     earliest_assertion = (
@@ -592,20 +586,10 @@ def open_books_before_the_first_assertion(
     opened_on = min(min(candidates) - _real_timedelta(days=1), standing)
     if opened_on == standing:
         return opened_on
+    # The stored ledger's account corrections were re-synced onto the moved
+    # books here until task#3132; the worked-out ledger reads the
+    # restated opening row itself.
     restate_account_opening(db_session, account, opened_on)
-    # **The posted ledger follows the books** (plan step X-f3c-2b).
-    # ``create_account`` has already booked the ``account_opening`` journal
-    # entry keyed on the day it asserted, so a restatement afterwards leaves
-    # that entry on a day the books no longer open -- the stale-key-plus-
-    # reversal shape ``build_seed_user``'s own comment warns about
-    # (``tests/_seed_owner_fixtures.py``).
-    # The reconcile is idempotent and self-healing, and re-running it is what
-    # PRODUCTION does after the same restatement (the deploy's
-    # ``backfill_all_account_anchor_postings``), so the fixture takes the same
-    # path rather than a shortcut.
-    account_posting_service.sync_account_anchor_postings_all_scenarios(
-        account.id,
-    )
     return opened_on
 
 

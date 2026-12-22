@@ -169,7 +169,7 @@ class TestProdConfig:
         was already in place pre-C-02 but is asserted here so a future
         refactor cannot silently drop one of the four settings without
         breaking this test.  F-017's REMEMBER_COOKIE_* flags went with
-        "Remember me" at plan#2173 (ruling plan#2406): the app issues
+        "Remember me" at step#2173 (ruling#2406): the app issues
         no remember-me cookie for them to harden.
 
         These are class-level attributes, not instance attributes, so
@@ -203,7 +203,7 @@ class TestProdConfig:
 
 
 class TestCreateAppBuildsTheConfiguration:
-    """``create_app`` builds its configuration, so ProdConfig's refusals run (finding plan#2652).
+    """``create_app`` builds its configuration, so ProdConfig's refusals run (finding#2652).
 
     It once handed ``from_object`` the class itself, which copies attributes
     and instantiates nothing, so no boot ran ``ProdConfig.__init__``: measured

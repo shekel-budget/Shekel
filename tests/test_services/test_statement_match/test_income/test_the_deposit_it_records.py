@@ -21,7 +21,7 @@ from app.services import statement_match
 from app.services.statement_match import review_set
 
 from app.services.ledger_lines import linked_key, owner_bucket_key
-from tests._ledger_reads import family_movement_ids, ledger_net, movement_nets_by_key
+from tests._ledger_reads import budgeted_nets_by_key, ledger_net
 from tests.test_services.test_statement_match._builders import a_later_period, a_scope
 from tests._test_helpers import (
     last_covered_day,
@@ -182,7 +182,7 @@ class TestItMovesTheMoney:
         """
         line = _a_deposit(seed_user, amount="0.15")
 
-        recorded = _record(seed_user, line)
+        _record(seed_user, line)
 
         # **Named by KEY.**  This owner holds more than one chart account beside
         # the bucket, the checking ASSET and its opening EQUITY among them, and
@@ -191,10 +191,7 @@ class TestItMovesTheMoney:
         # booked under its covering movement.  Debit-positive: the CHECKING
         # ASSET gains 0.15 and Uncategorized Income is credited the same.  Two
         # lines and no others.
-        assert movement_nets_by_key(
-            db.session, family_movement_ids(recorded.transaction_id),
-            seed_user["scenario"].id,
-        ) == {
+        assert budgeted_nets_by_key(db.session, seed_user["scenario"].id) == {
             linked_key(seed_user["account"]): Decimal("0.15"),
             owner_bucket_key(
                 LedgerAccountKindEnum.FALLBACK, LedgerAccountClassEnum.INCOME,
@@ -265,15 +262,15 @@ class TestTheLineStopsBeingUnexplained:
         review screen could move this number for an inflow.
         """
         line = _a_deposit(seed_user)
-        opens = a_scope(seed_user).calendar.opening_bound()
+        calendar = a_scope(seed_user).calendar
         before = statement_match.awaiting_review_count(
-            seed_user["user"].id, seed_user["account"].id, opens,
+            seed_user["account"].id, calendar,
         )
 
         _record(seed_user, line)
 
         after = statement_match.awaiting_review_count(
-            seed_user["user"].id, seed_user["account"].id, opens,
+            seed_user["account"].id, calendar,
         )
         assert (before, after) == (1, 0)
 

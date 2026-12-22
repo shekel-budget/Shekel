@@ -57,8 +57,9 @@ transaction_table_args = (
     db.Index("idx_transactions_template", "template_id"),
     db.Index("idx_transactions_credit_payback", "credit_payback_for_id"),
     # At most one *active* CC Payback row per source transaction.
-    # Backstops the serialisation of ``credit_workflow.mark_as_credit``
-    # and ``entry_credit_workflow.sync_entry_payback`` -- the request's
+    # Backstops the serialisation of ``entry_credit_workflow
+    # .sync_entry_payback`` (and of the row-level Credit press, which wrote a
+    # payback until task#2929 put the row on the card) -- the request's
     # owner write lock since plan step ``balance:X-bn``, C-19's row lock
     # before it -- so a writer that holds no request fails loudly with an
     # IntegrityError on this index instead of silently doubling the
@@ -96,7 +97,7 @@ transaction_table_args = (
     # the "one row per template per paycheck" rule this table has always
     # had.  A row that answers NO occurrence therefore keeps the OLD key,
     # and that split is the same rule
-    # ``_recurrence_common.OccurrenceClaims`` applies in Python: identity is
+    # ``_occurrence_claims.OccurrenceClaims`` applies in Python: identity is
     # the occurrence where it is known, and the paycheck where it is not.
     # Letting an undated row claim nothing was measured at 41 phantom
     # transfers / $20,500 at the unarchive door.
@@ -249,7 +250,8 @@ transaction_table_args = (
     # ``template_id`` on an existing row, so nothing can reach the state.
     # The transaction PATCH is refused a step earlier by
     # ``routes/transactions/_gates._reject_generated_due_date_edit``, which
-    # also refuses MOVING the date -- something no CHECK can say -- and
+    # also refuses MOVING the date, but on a row a move left it on a card
+    # (ruling#2991) -- something no CHECK can say -- and
     # renders a designed 400; this is that door's backstop for a writer that
     # is not the application, and the storage-tier statement of the
     # ``due_date IS NULL`` arm ``c8f3a5d2e714``'s strand guard had to ask.
@@ -270,25 +272,22 @@ transaction_table_args = (
         "version_id > 0",
         name="ck_transactions_version_id_positive",
     ),
-    # The SUPERKEY the statement matcher's creations table names to prove a
-    # row an act minted is on the statement's account
-    # (``fk_statement_match_creations_transaction_account``; the member
-    # table's twin, ``fk_statement_match_members_transaction_account``, went
-    # with its column at plan step ``credit_card:CC-5-4a-2``, a member naming
-    # a movement since).  It constrains
-    # nothing -- ``id`` is already the primary key, so this key can reject no
-    # row -- and exists only because PostgreSQL requires a UNIQUE over
-    # exactly the referenced columns before a composite foreign key may
-    # target them.  Added at plan step X-f3a-1 for
-    # ``fk_transaction_entries_parent_account``, which held a movement's
-    # account equal to its parent's until plan step ``credit_card:CC-5-1``
-    # dropped that key (ruling **R-BAL76**); the creations key keeps it.
-    db.UniqueConstraint("id", "account_id", name="uq_transactions_id_account"),
     # The SUPERKEY ``transaction_entries`` names to prove a movement's OWNER
     # is its parent row's (``fk_transaction_entries_owner_transaction``, plan
-    # step ``credit_card:CC-5-1``, ruling **R-BAL76**) -- the same
-    # construction, for the same reason, as ``uq_accounts_id_user`` and
-    # ``uq_pay_periods_id_user``, which this table's own owner keys target.
+    # step ``credit_card:CC-5-1``, ruling **R-BAL76**), and the statement
+    # matcher's creations table to prove a row an act minted is the act's
+    # owner's (``fk_statement_match_creations_transaction_owner``,
+    # task#5051).  It constrains nothing -- ``id`` is already the primary key,
+    # so this key can reject no row -- and exists only because PostgreSQL
+    # requires a UNIQUE over exactly the referenced columns before a composite
+    # foreign key may target them: the construction ``uq_accounts_id_user`` and
+    # ``uq_pay_periods_id_user`` use, which this table's own owner keys target.
+    #
+    # **Its account twin, ``uq_transactions_id_account``, is gone with its last
+    # key.**  Three held another table's account equal to this row's, and each
+    # was dropped when an envelope and its money came to sit on two accounts: a
+    # movement's (``credit_card:CC-5-1``), a match member's
+    # (``credit_card:CC-5-4a-2``) and a creation's (task#5051).
     db.UniqueConstraint("id", "user_id", name="uq_transactions_id_user"),
     # WHICH STATEMENT showed this line, as a COMPOSITE key over the account
     # (ruling **R-FL**, plan step X-f3a-1).  A single-column
@@ -356,6 +355,68 @@ transaction_table_args = (
     db.CheckConstraint(
         "reconciled_by_id IS NULL OR settled_on IS NOT NULL",
         name="ck_transactions_cleared_needs_settle_day",
+    ),
+    # **A CARRY LANDS IN A ROW OF THE SAME OWNER, DEFINITION AND SCENARIO**
+    # (task#3985 under plan step ``balance:X-ax``, ruling#3973).  The
+    # superkey constrains nothing (``id`` is the primary key) and exists
+    # because PostgreSQL requires a UNIQUE over exactly the referenced columns,
+    # ``uq_transactions_id_user``'s construction.  The owner is named in the
+    # key because ``template_id`` is a plain key: a shared definition does not
+    # imply a shared owner in the schema.  ``ON DELETE RESTRICT``: a row holding
+    # carried money does not vanish from under its source; a door that deletes
+    # one releases its incoming links first
+    # (``carry_link.release_carries_into``), and this refuses a writer that does
+    # not.  Migration ``0ec92ce1634b`` carries the whole argument.
+    db.UniqueConstraint(
+        "id", "user_id", "template_id", "scenario_id",
+        name="uq_transactions_id_user_template_scenario",
+    ),
+    db.ForeignKeyConstraint(
+        ["rolled_into_id", "user_id", "template_id", "scenario_id"],
+        ["budget.transactions.id", "budget.transactions.user_id",
+         "budget.transactions.template_id", "budget.transactions.scenario_id"],
+        name="fk_transactions_rolled_into",
+        ondelete="RESTRICT",
+    ),
+    # The key above BINDS only on a row that names a definition: ``MATCH
+    # SIMPLE`` skips a composite key whenever any of its columns is NULL, and
+    # ``template_id`` is the one nullable column among the four.  Without this,
+    # a row with no definition (a CC payback) could name another owner's row,
+    # or no row, and the key would never look.
+    db.CheckConstraint(
+        "rolled_into_id IS NULL OR template_id IS NOT NULL",
+        name="ck_transactions_carry_names_a_definition",
+    ),
+    # A carry is the settle's own act -- the source settles at what it spent
+    # and rolls the rest forward -- so the link has the settle assertion's
+    # lifetime, the twin of ``ck_transactions_cleared_needs_settle_day``: the
+    # revert that releases the day releases the link in the same write
+    # (``status_seam.apply_status_change``, ruling#3977).
+    db.CheckConstraint(
+        "rolled_into_id IS NULL OR settled_on IS NOT NULL",
+        name="ck_transactions_carry_needs_settle_day",
+    ),
+    # The composite key admits a self-link (a row agrees with itself on owner,
+    # definition and scenario), and a row carried into itself would count its
+    # own unspent budget twice.
+    db.CheckConstraint(
+        "rolled_into_id <> id",
+        name="ck_transactions_carry_not_into_itself",
+    ),
+    # A deleted envelope carries nothing: its budget left the plan with it, so
+    # the delete clears its link (``transaction_service.delete_transaction``),
+    # and no door restores a settled row.  So a link always names money a live
+    # envelope carried, and every reader of one asks no second question.
+    db.CheckConstraint(
+        "rolled_into_id IS NULL OR NOT is_deleted",
+        name="ck_transactions_carry_not_from_a_deleted_row",
+    ),
+    # "Which sources rolled into this row" is the carried amount's read, and
+    # the key's own delete check runs it too; a foreign key indexes only the
+    # REFERENCED side.  Partial, because nearly every row carries no link.
+    db.Index(
+        "idx_transactions_rolled_into", "rolled_into_id",
+        postgresql_where=db.text("rolled_into_id IS NOT NULL"),
     ),
     {"schema": "budget"},
 )

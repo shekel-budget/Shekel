@@ -31,21 +31,15 @@ Services boundary: this module owns the HTTP-shaped concerns and delegates
 every read to :mod:`app.services.bank_agreement`.
 """
 
-from datetime import date
-
-from flask import abort, render_template, request
-from marshmallow import ValidationError
+from flask import render_template
 from flask_login import current_user
 
+from app.routes.accounts._asked_day import requested_day
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
-from app.routes.accounts.statements import EVIDENCE_COPY
-from app.schemas.validation.statements import AgreementDaySchema
-from app.services import balance_at, bank_agreement
+from app.routes.accounts._statement_receipt import EVIDENCE_COPY
+from app.services import balance_at, bank_agreement, liability_sign
 from app.utils.auth_helpers import require_owner
-
-#: One schema instance, constructed at import like every sibling's.
-_day_schema = AgreementDaySchema()
 
 
 @accounts_bp.route("/accounts/<int:account_id>/statements/agreement")
@@ -74,6 +68,7 @@ def statement_agreement(account_id):
         account=account,
         agreement=agreement,
         evidence_copy=EVIDENCE_COPY,
+        owes=liability_sign.asks_owed(account.account_type),
     )
 
 
@@ -90,13 +85,12 @@ def statement_agreement_day(account_id):
     Returns:
         The rendered fragment, or a 404 for an account that is not the
         caller's, is a kind with no statement, or a ``day`` that is not a day.
-        **A malformed day is a 404 rather than a rendered apology**: nothing
-        composes this URL by hand, so a value that does not parse is a
-        tampered or stale request rather than a user mid-edit -- the opposite
-        of the difference preview's box, which a human is typing into.
+        **A malformed day is a 404 rather than a rendered apology**
+        (:func:`~._asked_day.requested_day`) -- the opposite of the
+        difference preview's box, which a human is typing into.
     """
     account = load_cash_account_or_404(account_id)
-    day = _requested_day()
+    day = requested_day()
     return render_template(
         "accounts/_statement_agreement_day.html",
         account=account,
@@ -104,27 +98,3 @@ def statement_agreement_day(account_id):
             account, balance_at.BalanceContext.build(current_user.id), day,
         ),
     )
-
-
-def _requested_day() -> date:
-    """Return the ``day`` query argument, or abort 404.
-
-    Returns:
-        The civil day the caller asked about.
-
-    Raises:
-        NotFound: When ``day`` is missing or does not parse.  Raised through
-            the schema's own rules rather than a second date parser here, so
-            the fragment and any future writer read a day by one set of rules.
-
-    **Loaded ONCE.** Marshmallow's ``validate`` IS a ``load`` that swallows the
-    error, so validating and then loading deserialises the whole payload twice
-    per request -- the redundant-derivation shape, found by adversarial review
-    2026-08-24. Catching :class:`~marshmallow.ValidationError` is a SPECIFIC
-    exception and not the broad ``except`` CLAUDE.md rule 1 forbids.
-    """
-    try:
-        return _day_schema.load(dict(request.args))["day"]
-    except ValidationError:
-        # ``abort`` raises ``NotFound``; nothing falls through.
-        return abort(404)

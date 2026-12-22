@@ -2,7 +2,7 @@
 
 :func:`~app.services.stub_pay_offer.offer` under ruling R-SAL61 and the three
 rulings asked at this step: no button on a paycheck a raise starts inside
-(plan#3959), a Fix on a payday that already holds a pay amount (plan#3962),
+(ruling#3959), a Fix on a payday that already holds a pay amount (ruling#3962),
 and otherwise a Record the Record door would take.  :func:`~app.services
 .pay_list_service.reach_of` is graded here too, as the paychecks each offer
 says it moves.
@@ -194,7 +194,7 @@ class TestARecord:
 
 
 class TestAFix:
-    """A payday an amount already starts on offers a Fix of it (ruling plan#3962)."""
+    """A payday an amount already starts on offers a Fix of it (ruling#3962)."""
 
     def test_the_first_amounts_payday_offers_to_fix_it(
         self, app, seed_user, seed_periods,
@@ -246,7 +246,7 @@ _RAISE_DAY = date(2026, 3, 11)
 
 
 class TestARaiseInside:
-    """A paycheck a raise starts inside offers no button (ruling plan#3959)."""
+    """A paycheck a raise starts inside offers no button (ruling#3959)."""
 
     def test_it_says_why_and_names_a_paycheck_not_paid_yet_without_a_link(
         self, app, seed_user, seed_periods,

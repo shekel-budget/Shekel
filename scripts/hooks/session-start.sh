@@ -31,7 +31,7 @@
 # notice board the coordinator wrote, went with the planning registries at the
 # tracker switch: ruling `balance:R-BAL347`.)
 #
-# **IT SAYS WHETHER A RELEASE IS DUE** (ruling plan#4305): `RELEASE DUE` while
+# **IT SAYS WHETHER A RELEASE IS DUE** (ruling#4305): `RELEASE DUE` while
 # dev and main pin different versions, the line `quill next` printed until the
 # plan moved to the plan tracker, whose `next` prints none (the tracker's
 # ruling Q21 A).  Its words and its fetch are tools/quill/release_due.py's: one

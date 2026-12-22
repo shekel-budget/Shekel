@@ -1,16 +1,15 @@
-"""The chart of accounts, worked out from the records (ruling plan#2518).
+"""The chart of accounts, worked out from the records (ruling#2518).
 
 Every ledger line is booked on a chart account: a real account's own line, a
 budget category in a class, one of an account's correction counters, one of a
 loan's four components, or one of the owner's buckets.  Until balance:X-ew that
 chart was STORED (``budget.ledger_accounts``): a row minted the first time
 something posted to it, its class stamped and its name snapshotted at that
-moment.  Ruling plan#2518 (developer, 2026-11-01) works it out instead, so a
+moment.  ruling#2518 (developer, 2026-11-01) works it out instead, so a
 line names what it is booked on with a :class:`ChartKey` -- its kind, its class
 and the record behind it -- and no row of any table is created to name it.
 
-**This module is the ONE home of the chart's rules**, and the stored chart's
-writer reads them from here for as long as the store lives:
+**This module is the ONE home of the chart's rules**:
 
 * **the class**, applied once, when a key is built: a real account's own line by
   its type's category (:func:`linked_ledger_class`); a category line by its
@@ -20,32 +19,32 @@ writer reads them from here for as long as the store lives:
 * **the label** (:func:`chart_label`), from the LIVE record
   :func:`chart_record_type` names: the account's or category's name today,
   the canonical bucket labels, and the ``"<account> -- <component>"`` form
-  the stored counter and loan rows snapshot.  The ruling's answer is
+  the stored counter and loan rows snapshotted.  The ruling's answer is
   "Statements show current names": a rename relabels past lines, where a
   stored snapshot kept the name it was minted with.
 * **which counter an account's correction books on** (ruling **R-FO**,
   :func:`anchor_correction_counter_kind`): the opening on equity, a true-up on
   what its difference WAS by the account's projection kind.  It was
-  ``ledger_account_service``'s until plan task plan#2526 moved it beside the
+  ``ledger_account_service``'s until task#2526 moved it beside the
   correction rules that read it (:mod:`._account_anchors`).
 
-``ledger_account_service`` stamps each stored row's class and snapshots its
-name from these rules, so the row the writer stores and the key worked out here
-cannot part.  X-ew's third leaf (plan#2516) deletes that writer and the table;
-this module is what is left of the chart.
+``ledger_account_service`` stamped each stored row's class and snapshotted its
+name from these rules, so the row the writer stored and the key worked out here
+could not part, until task#3133 deleted that writer.  X-ew's third
+leaf (step#2516) deletes the table; this module is what is left of the chart.
 
 **A key is built through its constructor, never by hand.**  The constructors
 are where the class rule runs and where a kind is refused a class or a record
-it cannot carry -- the guards the stored resolvers held, and whose refusals
-they raise unchanged.  The one place a key is spelled from columns directly is
-the proof's mapping of a STORED row onto its key (plan#2527), which must read
+it cannot carry -- the guards the stored chart's resolvers held until
+task#3133 deleted them, with the same refusals.  The one place a key is
+spelled from columns directly is the proof's mapping of a STORED row onto its
+key (task#2527), which must read
 the row as it stands rather than re-derive it.
 
-**No key names an ``orphan``.**  That kind is a stored row's state after its
-budget category was deleted (the ``category_id`` SET NULL), and app code never
-writes it.  Worked out from the records, the deleted category's rows read
-``category_id`` NULL, so their lines book on the owner's Uncategorized bucket
--- which is where today's writer re-books them at the next resync too.
+**A deleted category leaves no line of its own.**  Its rows read
+``category_id`` NULL (the key's SET NULL), so their lines book on the owner's
+Uncategorized bucket.  The stored chart kept the deleted category's line as an
+``orphan`` row, a kind that went with its tables (task#4783).
 
 Pure: reads the records it is handed and the cached reference ids, writes
 nothing, and queries nothing.
@@ -121,25 +120,16 @@ _CATEGORY_CLASSES = frozenset(
     if kind is LedgerAccountKindEnum.FALLBACK
 )
 
-# The two families of kinds whose record is an ACCOUNT and that are not its own
-# line: an account's correction counters and a loan's components.  Public
-# because the stored chart's writer files the two under different columns
-# (``account_id`` against ``loan_account_id``) and resolves each family's row
-# through its own resolver; derived from the tables above so the sets and the
-# classes cannot part.
-ACCOUNT_COUNTER_KINDS = frozenset(_ACCOUNT_COUNTER_KINDS)
-LOAN_KINDS = frozenset(_LOAN_KINDS)
-
 # WHAT a TRUE-UP's difference MEANS, by the account's projection kind (ruling
 # **R-FO**).  Total over the four NON-loan kinds
 # ``app.services.account_projection.classify_account`` can return;
 # ``AMORTIZING`` is deliberately absent, because a loan's corrections are the
-# loan rules' (:mod:`._loan_anchors`), and the account walk refuses a loan
-# (:func:`._account_walk.walk_account_ledger`).  A missing key is a
-# loud refusal rather than a default, so ADDING a projection kind fails here
-# instead of quietly booking the new kind's return to equity --
-# ``TestTrueUpCounterKindIsTotal`` is what turns that into a test failure
-# rather than a production surprise.
+# loan rules' (:mod:`._loan_anchors`), and the worked-out read walks a loan
+# there rather than through the account walk (:func:`._worked_out._is_loan`).
+# A missing key is a loud refusal rather than a default, so ADDING a
+# projection kind fails here instead of quietly booking the new kind's return
+# to equity -- ``TestTrueUpCounterKindIsTotal`` is what turns that into a test
+# failure rather than a production surprise.
 #
 # ``PLAIN`` stays on equity on purpose and it is the only arm that is not
 # final: classifying an ordinary cash account's unexplained difference
@@ -196,19 +186,20 @@ def linked_ledger_class(category_id: int) -> LedgerAccountClassEnum:
     books, only borrowed money is a liability.  It compares the category
     INTEGER id against the cached Liability id, never a ``name`` string.
 
-    It was ``ledger_account_service.ledger_class_id_for_category`` until plan
-    task plan#2523 moved it here, returning the member rather than its id.
-    Public because the account-type guards
-    (:mod:`app.utils.account_validation`) apply the SAME rule to a PROPOSED
-    category, to decide whether a type change would flip an account's class.
-    The Step-2 backfill migration spelled this mapping in SQL.  The question
-    it asks is also asked by
+    It was ``ledger_account_service.ledger_class_id_for_category`` until
+    task#2523 moved it here, returning the member rather than its id.
+    The account-type guards (:mod:`app.utils.account_validation`) applied the
+    SAME rule to a PROPOSED category, to tell when a type change left the
+    stored chart's linked row to re-class, until task#3076 deleted
+    that upkeep with the stored ledger's syncs; :func:`linked_key` is its
+    caller now.  The Step-2 backfill migration spelled this mapping in SQL.
+    The question it asks is also asked by
     :func:`app.services.account_category.is_liability_category`, which is
-    finding N-122 (plan#1333), owned by plan step X-ab (plan#1047).
+    finding N-122 (finding#1333), owned by plan step X-ab (step#1047).
 
     Args:
-        category_id: The ``ref.account_categories`` id of an account type's
-            category (current or proposed).
+        category_id: The ``ref.account_categories`` id of an account's type's
+            category.
 
     Returns:
         :attr:`LedgerAccountClassEnum.LIABILITY` or ``.ASSET``.
@@ -225,7 +216,7 @@ def ledger_class_of(txn) -> LedgerAccountClassEnum:
     Expense class.  A movement's line is its PARENT's (ruling R-BAL35), so the
     caller passes the plan row.  ``transaction_type_id`` is immutable, so the
     class is stable across the row's life.  It lived in
-    ``app.services._posting_write`` until plan task plan#2523 moved it beside
+    ``app.services._posting_write`` until task#2523 moved it beside
     the rest of the class rule.
 
     Args:
@@ -392,7 +383,7 @@ def anchor_correction_counter_kind(
     for an ``INTEREST`` account, an unrealized change in value for an ``INVESTMENT`` or
     ``APPRECIATING`` one, the equity opening for a ``PLAIN`` one.
 
-    **A re-type re-reads every past true-up** (ruling plan#2880): the kind is the
+    **A re-type re-reads every past true-up** (ruling#2880): the kind is the
     one the account has when the ledger is read, so a HYSA re-typed to Credit Card
     moves its true-ups from interest income to its opening on every past
     statement.  A re-type means "it was always this type"; a real change of type
@@ -411,9 +402,10 @@ def anchor_correction_counter_kind(
     Args:
         projection_kind: The account's
             :class:`~app.services.account_projection.AccountProjectionKind`.
-        is_opening: Whether this correction books the account's EARLIEST
-            assertion (``CashAnchorFact.is_opening``) rather than a later
-            true-up.
+        is_opening: Whether this correction books the account's stored
+            OPENING EQUITY
+            (:attr:`~._account_walk.AccountAnchorCorrection.opens_the_books`)
+            rather than a balance assertion.
 
     Returns:
         The :class:`~app.enums.LedgerAccountKindEnum` member the counter leg
@@ -448,7 +440,7 @@ def chart_record_type(key: ChartKey) -> type[Account] | type[Category] | None:
     and a loan's components (a loan is an account); a :class:`Category` for
     a category line; none for an owner bucket.  :func:`chart_label` holds
     its caller to it, and a reader that loads the records to label its lines
-    asks it which table to load each key's record from (plan task plan#2771),
+    asks it which table to load each key's record from (task#2771),
     so the two cannot part.
 
     Args:
@@ -475,7 +467,7 @@ def chart_label(key: ChartKey, record: Account | Category | None) -> str:
     A real account's own line reads the account's name; a category line the
     category's ``"Group: Item"``; a bucket its canonical label; a counter or
     loan line ``"<account name> -- <component>"``.  Every name is today's
-    (ruling plan#2518): where a stored row snapshotted its name when minted,
+    (ruling#2518): where a stored row snapshotted its name when minted,
     the label here follows a rename.  It is not clipped: the stored ``name``
     column's 100-character limit is the store's, and this label has no column.
 

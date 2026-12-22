@@ -110,6 +110,7 @@ from app.services import balance_at, bank_agreement
 from app.services.category_service import list_active_categories
 from app.services.statement_match import (
     REGISTER_LIMIT,
+    FormEcho,
     MatchAsk,
     MatchReach,
     ReviewScope,
@@ -118,7 +119,9 @@ from app.services.statement_match import (
     apply_reviewed,
     opened_match,
     reconcile_page,
+    refused_adds,
     refused_match,
+    refused_transfers,
     review_set,
     rules_worth_offering,
     unskip_line,
@@ -230,10 +233,17 @@ class ReconcilePass:
             submission**, which is what makes a rule for a refused creation
             unconstructible rather than merely avoided.  Empty for a pass that
             filed no spending.
+        refused_adds: The ADDs it refused, as they were submitted
+            (:func:`~app.services.statement_match.refused_adds`), whose cards
+            the answer draws open again.
+        refused_transfers: The TRANSFERs it refused, likewise
+            (:func:`~app.services.statement_match.refused_transfers`).
     """
 
     batch: object
     offers: tuple
+    refused_adds: tuple
+    refused_transfers: tuple
 
 
 @dataclass(frozen=True)
@@ -299,9 +309,11 @@ def _reconcile_context(account, scope, tab, answer: _Answer, opened) -> dict:
     show_all = asked_for_everything()
     page = reconcile_page(
         scope,
-        # **The route builds the balance pass**, which is the rule every read
-        # pass in this project is held to: only a route builds a
-        # ``BalanceContext``, and ``bank_agreement`` needs one.
+        # **The route builds the balance pass**, which is the rule a read pass
+        # is held to: a route builds a ``BalanceContext``, or a writer for
+        # itself, and ``bank_agreement`` needs one.  It is not the pass the
+        # scope was built from, because a scope keeps what it read and not the
+        # pass, so this render opens two.
         bank_agreement.bank_agreement(
             account, balance_at.BalanceContext.build(scope.owner_id),
         ),
@@ -313,10 +325,19 @@ def _reconcile_context(account, scope, tab, answer: _Answer, opened) -> dict:
         # read it and the template never asks.  *It said "only the two settled
         # tabs" until that ruling.*
         None if show_all else REGISTER_LIMIT,
-        # **WHICH card renders its rows in the document, and what it holds**
-        # (plan steps ``bank_import:X-gi-1`` and ``X-gi-2a``, rulings
-        # **R-KA**, **R-BI1** and **R-BI3**).
-        opened=opened,
+        # What this request's form holds for the cards: the open one, and every
+        # ADD and TRANSFER the pass refused, which comes back as its owner left
+        # it.
+        echo=FormEcho(
+            opened=opened,
+            refused_adds=(
+                () if answer.outcome is None else answer.outcome.refused_adds
+            ),
+            refused_transfers=(
+                () if answer.outcome is None
+                else answer.outcome.refused_transfers
+            ),
+        ),
     )
     return {
         "account": account,
@@ -437,7 +458,11 @@ def statement_reconcile(account_id):
     return render_template(
         "accounts/statement_reconcile.html",
         **_reconcile_context(
-            account, ReviewScope.build(current_user.id, account_id), tab,
+            account,
+            ReviewScope.build(
+                balance_at.BalanceContext.build(current_user.id), account_id,
+            ),
+            tab,
             _Answer(), opened,
         ),
     )
@@ -483,7 +508,9 @@ def apply_statement_reconcile(account_id):
     # rule ``BalanceContext`` is held to -- and this one serves three
     # purposes: the door applies against it, either failure arm renders from
     # it, and the receipt's offer reads its destinations off it.
-    scope = ReviewScope.build(current_user.id, account_id)
+    scope = ReviewScope.build(
+        balance_at.BalanceContext.build(current_user.id), account_id,
+    )
 
     payload, silent = reconcile_payload(request.form)
     # **The open card is read from THIS body, before the door** (plan step
@@ -529,9 +556,12 @@ def apply_statement_reconcile(account_id):
             The :class:`ReconcilePass` -- what landed, and what that earns the
             right to ask about.
         """
-        outcome = apply_reviewed(submitted_batch(submitted), scope)
+        batch = submitted_batch(submitted)
+        outcome = apply_reviewed(batch, scope)
         return ReconcilePass(
             batch=outcome,
+            refused_adds=refused_adds(batch, outcome),
+            refused_transfers=refused_transfers(batch, outcome),
             # **From what the door APPLIED, which is the whole of
             # ``bank_import:R-IB``.**  ``AppliedItem.line_ids`` is documented
             # as a correlation key for exactly this: saying WHICH submitted
@@ -607,7 +637,7 @@ def _rule_door_accepts(scope: ReviewScope) -> RuleDoorAccepts:
     Returns:
         The :class:`~app.services.statement_match.RuleDoorAccepts`.
     """
-    view = RuleView.build(scope.owner_id, scope.account_id)
+    view = RuleView.build(scope.accounts)
     return RuleDoorAccepts(
         template_ids=frozenset(view.template_names),
         category_ids=frozenset(view.active_categories),
@@ -665,7 +695,9 @@ def state_reconcile_merchant_rules(account_id):
     # calendar, the candidates or their prices, and ``review_set`` re-reads the
     # rules themselves.  That is a closed argument over one table rather than
     # an enumeration over an open set of writers.
-    scope = ReviewScope.build(current_user.id, account_id)
+    scope = ReviewScope.build(
+        balance_at.BalanceContext.build(current_user.id), account_id,
+    )
     # **This door's form is the receipt's offer and carries no card**, so an
     # ``?open=`` on it is priced from the proposal, as the GET is.
     render = _answering(account, tab, None, opened_ask(asked_to_open()))
@@ -719,7 +751,9 @@ def statement_reconcile_match(account_id, line_id):
         it.
     """
     account = load_cash_account_or_404(account_id)
-    scope = ReviewScope.build(current_user.id, account_id)
+    scope = ReviewScope.build(
+        balance_at.BalanceContext.build(current_user.id), account_id,
+    )
     review = review_set(scope)
 
     # **The line is found in the PASS rather than queried for**, so a

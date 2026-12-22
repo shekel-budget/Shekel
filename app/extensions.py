@@ -6,7 +6,7 @@ Flask app inside the create_app() factory.  This avoids circular
 imports: models can import `db` from here without importing the app.
 The rate limiter is the one extension built elsewhere, in
 `app.rate_limits`: what its limits count against reads a service, and a
-service imports this module (ruling plan#3147).
+service imports this module (ruling#3147).
 """
 
 from flask_login import LoginManager

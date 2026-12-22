@@ -286,10 +286,10 @@ def touches_settled_band(row: Transaction | Transfer, new_status_id: int) -> boo
     none.  The transfer seam's arm returns before its first read on such a
     move (``status_seam._side.sync_side_records``), the transfer's status
     writer loads the two sides' records only for a move this answers True
-    for (``transfer_service._status.apply_status_to_all_three``, ruling
-    **plan#2136**: a record is fetched only where something reads it), and
+    for (``transfer_service._status.apply_status_to_all_three``,
+    **ruling#2136**: a record is fetched only where something reads it), and
     a row's seam calls its covering arm only for such a move
-    (``status_seam._seam.apply_status_change``, plan#2139), so the three
+    (``status_seam._seam.apply_status_change``, task#2139), so the three
     ask this one predicate rather than each spelling it.
     Polymorphic over both status-bearing models for the reason
     :func:`enters_settled_band` states.
@@ -332,6 +332,32 @@ def reverts_to_projected(row: Transaction | Transfer, new_status_id: int) -> boo
     return (
         new_status_id == ref_cache.status_id(StatusEnum.PROJECTED)
         and not is_projected(row)
+    )
+
+
+def enters_credit(row: Transaction, new_status_id: int) -> bool:
+    """Return whether moving *row* to *new_status_id* puts it IN the Credit status.
+
+    **The move no row makes any more** (task#3057,
+    finding#2133): a Credit press settles a row as Paid with its movement on the
+    card (ruling#2887, ruling#2888), so the stored status is the old rows'
+    alone and the state machine admits no edge into it.  Asked by the popover's
+    status door to say so in words when a Save posts Credit for a row not in
+    it (``transaction_service._status_rules.verify_requested_status``), where the
+    state machine's own refusal would only name the two statuses.  An old
+    Credit row asked for Credit again is the identity move, not this one.
+
+    Args:
+        row: The :class:`~app.models.transaction.Transaction`, read for its
+            CURRENT ``status_id``.  A transfer has no Credit at all.
+        new_status_id: The status a door is asking for.
+
+    Returns:
+        True when *new_status_id* is Credit and *row* is not in it.
+    """
+    return (
+        new_status_id == ref_cache.status_id(StatusEnum.CREDIT)
+        and not is_credit(row)
     )
 
 
@@ -494,7 +520,7 @@ def is_balance_contributing(txn: Transaction | Transfer) -> bool:
 
     **It takes a ``Transaction`` OR a ``Transfer``**, as :func:`is_projected`
     does: ``row_valuation.fixed_contribution`` asks it of a plan item's
-    PARENT (ruling **plan#1983**), which is a transfer for a transfer leg,
+    PARENT (**ruling#1983**), which is a transfer for a transfer leg,
     and both tables carry ``is_deleted`` and a ``status`` into
     ``ref.statuses``.
 
@@ -541,10 +567,10 @@ def is_projected(row: Transaction | Transfer) -> bool:
     generality :func:`is_projected_clause` has always had one tier down: both
     tables carry a ``status_id`` into ``ref.statuses``, and "is this row still
     Projected" is one question with one answer. It was annotated
-    Transaction-only until plan step X-au-b needed it for a transfer
-    (:func:`app.services.cash_ledger.resolve_transfer_amount`), where the only
-    alternative was a second spelling of this comparison -- the drift this
-    module exists to prevent.
+    Transaction-only until plan step X-au-b needed it for a transfer (in
+    ``cash_ledger.resolve_transfer_amount`` then, private to the amount model
+    since step#4093), where the only alternative was a second
+    spelling of this comparison -- the drift this module exists to prevent.
 
     Args:
         row: a ``Transaction`` or ``Transfer`` with ``status_id`` populated.
@@ -622,12 +648,11 @@ def is_done(txn: Transaction) -> bool:
     ``entry_service``'s actual-recompute hook. Pure status equality, does
     not consider ``is_deleted``.
 
-    **It has NO caller in ``app/`` as of plan step X-ap**, which merged that
-    hook with its posting-reconcile sibling onto the settled BAND -- the two
-    halves of one act were grading the same row differently (finding
-    **N-229**). Reported for plan step **X-e**, whose subject is exactly the
-    callerless public helper, rather than deleted inside a step scoped to the
-    settle doors.
+    It had no caller in ``app/`` from plan step X-ap, which merged that hook
+    with its posting-reconcile sibling onto the settled BAND (finding
+    **N-229**), until task#3054: ``status_seam.settled_on_a_card``
+    asks it, because a row on the card is stored Paid exactly, and a refund
+    Received onto the card is not Credit.
 
     Note on the name: ``StatusEnum.DONE`` is the enum member; the
     ref-table row carries display name "Paid" and ``is_settled=True``.

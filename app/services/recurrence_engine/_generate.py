@@ -21,8 +21,9 @@ import logging
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services._recurrence_common import occurrences_to_write
+from app.services._occurrence_claims import occurrences_to_write
 from app.services._template_rows import row_selector_for
+from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._pass import create_for_unclaimed_occurrences
 from app.services.recurrence_engine._amounts import _derive_row_fields
 from app.services.recurrence_engine._plan import resolve_generation_plan
@@ -72,6 +73,8 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     # (``recurrence_engine._pass.create_for_unclaimed_occurrences``); what a row IS
     # is this engine's, and that split is the whole of it since plan step
     # balance:X-au-d.
+    dating = RowDating.of(template, comes_on=schedule.comes_on)
+
     def _new_row(period, occurrence):
         """Build and stage one generated transaction for *occurrence*.
 
@@ -91,7 +94,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         """
         txn = Transaction(
             **_derive_row_fields(
-                template, plan.rule, occurrence, period,
+                template, dating.of_an_added_row(occurrence, period),
             )._asdict(),
             # The OWNER sits here beside the other four rather than inside
             # ``DerivedRowFields`` (plan step ``pay_calendar:C13-a``), for the
@@ -134,14 +137,14 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
     generation without mutating.  Carry-forward's classifier routes a
     leftover on it (``carry_forward_service._context._classify_leftover_target``:
     a target paycheck the engine would fill takes ``GENERATE``), and its
-    preview names the figure the row it bumps will start at, which is its
-    definition's price on the row's OWN due date (amount rule 3) and which
-    only the row's derivation states (plan step X-bp, plan#2700).  So the
+    preview names what the row the leftover rolls into is worth on its own, its
+    definition's price on the row's OWN due date (amount rule 3), which
+    only the row's derivation states (plan step X-bp, task#2700).  So the
     answer is the engine's own :class:`~._amounts.DerivedRowFields`, built by
     the producer the write path builds them with, for the occurrences the
     write path would write, in the order it writes them.  It was widened
     from ``can_generate_in_period``, whether the engine would create any
-    row, which plan#2735 deleted once nothing in the app asked it.
+    row, which task#2735 deleted once nothing in the app asked it.
 
     The decision applies the same gates as ``generate_for_template``, and
     ``()`` is any of them skipping:
@@ -188,7 +191,7 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
 
     **The schedule is threaded in rather than built here**, and that is a
     cost decision the carry-forward path forces.  The mirror runs ONCE PER
-    ENVELOPE ROW being rolled forward (``_classify_leftover_target``), and
+    ENVELOPE DEFINITION being rolled forward (``_classify_leftover_target``), and
     building a schedule per call would derive the owner's pay calendar --
     two queries -- plus one full forward occurrence walk, per row.  That is
     the redundant-producer shape ``period_population`` documents avoiding
@@ -224,9 +227,11 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
     plan = _plan_in_period(template, period_id, scenario_id, schedule)
     if plan is None or not plan.placements:
         return ()
+    dating = RowDating.of(template, comes_on=schedule.comes_on)
     return tuple(
         _derive_row_fields(
-            template, plan.rule, placement.occurrence, placement.period,
+            template,
+            dating.of_an_added_row(placement.occurrence, placement.period),
         )
         for placement in occurrences_to_write(
             row_selector_for(template, scenario_id), plan.placements,

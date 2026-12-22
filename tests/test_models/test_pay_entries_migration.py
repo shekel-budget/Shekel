@@ -51,11 +51,11 @@ from tests._test_helpers import (
 
 _MIGRATION = "70680a4a7405_a_salary_is_a_dated_pay_list.py"
 #: The later revision that replaced the raise's year and month with a start
-#: date (plan step salary plan#3048).  The revision under test reads the pair
+#: date (plan step salary step#3048).  The revision under test reads the pair
 #: in raw SQL, so its cases run with this one stepped back (:func:`_pair_shape`).
 _DATED_RAISES = "6740ce13e174_a_raise_states_the_date_it_starts.py"
-#: The later revision that gave the database the at-least-one-entry rule (task
-#: plan#3167).  The revision under test met no such rule, and its downgrade
+#: The later revision that gave the database the at-least-one-entry rule
+#: (task#3167).  The revision under test met no such rule, and its downgrade
 #: refuses a profile with no entry, a state the rule makes unstorable, so its
 #: cases run with this one stepped back (:func:`_without_the_pay_entry_rule`).
 _PAY_ENTRY_RULE = "c3a7e5d91f42_a_salary_profile_holds_a_pay_entry.py"

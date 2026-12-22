@@ -71,7 +71,7 @@ class TestDockerPublishWorkflowSignsImage:
         """A step installs cosign by sigstore/cosign-installer pinned by commit, and
         installs the installer's own default cosign.
 
-        The installer's pinned commit is cosign's one home (ruling plan#2442): its
+        The installer's pinned commit is cosign's one home (ruling#2442): its
         default cosign is the binary it checks against the sha256 the action holds at
         that commit, so an update of the installer's line moves cosign with it and an
         upstream release cannot change what signs without a change here.  A
@@ -96,7 +96,7 @@ class TestDockerPublishWorkflowSignsImage:
         )
         assert "cosign-release" not in (installer_step.get("with") or {}), (
             "sigstore/cosign-installer is given a cosign-release; the installer's "
-            "pinned commit is cosign's one home (ruling plan#2442), and an update "
+            "pinned commit is cosign's one home (ruling#2442), and an update "
             "of the installer's line would leave this one behind."
         )
 
@@ -225,9 +225,9 @@ class TestTheReleaseReadsTheBuiltImagesDigest:
     """The release's step 7 (``.claude/skills/release/SKILL.md``) reads the digest of the image
     the release built from the build's log, by a ``sed`` program, and hands it to the dry run
     and the deploy.  The image build's digest step prints the line that program reads, so the
-    two are held together here: plan#4390 changed the line to the image's full reference and
+    two are held together here: task#4390 changed the line to the image's full reference and
     left the program reading the old one, so the release carrying it would have read no digest
-    after its merge into ``main`` (the adversarial review, plan#4363).
+    after its merge into ``main`` (the adversarial review, task#4363).
     """
 
     #: Step 7's ``sed`` program, on the line that appends ``DIGEST`` to the run's values.
@@ -262,7 +262,7 @@ class TestTheReleaseReadsTheBuiltImagesDigest:
 
 class TestTheDeployNamesTheRepositoryOnce:
     """``deploy/shekel-deploy.sh`` names the repository on one line, and the address it pulls
-    from and the one identity it accepts are built from it (ruling D12, plan#4384 point 2).
+    from and the one identity it accepts are built from it (ruling D12, ruling#4384 point 2).
 
     The image-build workflow derives where it publishes from the repository it runs in, so
     it follows a move of the code by itself; the deploy, which names the repository, does
@@ -289,7 +289,7 @@ class TestTheDeployNamesTheRepositoryOnce:
             f"moves where a release's image is pulled from and the one signer the deploy "
             f"accepts, so before a release deploys, the image must exist at the new address, "
             f"pull with no credential and carry the identity built from the new name "
-            f"(plan#4384 point 6)."
+            f"(ruling#4384 point 6)."
         )
 
     def test_no_other_line_of_the_deploy_names_it(self) -> None:
@@ -310,20 +310,19 @@ class TestTheDeployNamesTheRepositoryOnce:
 
 #: The files outside the deploy that spell where Shekel's image or code is, each on a line a
 #: reader copies or follows (a pull, a download, a clone, a link).  The census is a grep of the
-#: tracked tree for :data:`SPELLING` on 2026-12-14 (plan#4391), less what spells no place anyone
+#: tracked tree for :data:`SPELLING` on 2026-12-14 (task#4391), less what spells no place anyone
 #: is sent: what governs nothing (``historical/``), a dated record of a measurement
 #: (``docs/audits/``), and the tools' recorded answers and test inputs (``tools/``).  The
 #: image-build workflow and ``docs/runbook.md`` are not in it: they derive the address or name
-#: none.  ``docs/runbook/2_deployment.md`` joined with plan#4352's host steps (plan#4392), which
+#: none.  ``docs/runbook/2_deployment.md`` joined with step#4352's host steps (task#4392), which
 #: take the old address from the running container rather than spell it.
 SPELLING_FILES = (
     "README.md",
     "docker-compose.yml",
     ".env.example",
-    "entrypoint.sh",
+    "scripts/deploy.sh",
     "observability.md",
     "deploy/README.md",
-    "docs/runbook/2_deployment.md",
     "docs/runbook/4_security_operations.md",
 )
 
@@ -338,7 +337,7 @@ SPELLING = re.compile(
 
 class TestEveryOtherSpellingIsTheDeploysName:
     """Each file outside the deploy that tells a reader where Shekel's image or code is spells
-    the repository the deploy names (ruling D12, plan#4352 item 3): the package as the address
+    the repository the deploy names (ruling D12, step#4352 item 3): the package as the address
     the deploy pulls from, lowercase as docker accepts it, and the repository as the name whole,
     in its case, which a clone's directory takes.
 

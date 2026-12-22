@@ -5,7 +5,6 @@ Tracks checking and savings accounts with anchor balance history
 for the true-up workflow.
 """
 
-from app.enums import StatementBalanceEvidenceEnum
 from app.extensions import db
 from app.models.append_only import (
     AppendOnlyViolation,
@@ -54,7 +53,7 @@ class Account(
         # the primary key, so this key can reject no row -- and exists only
         # because PostgreSQL requires a UNIQUE over exactly the referenced
         # columns before a composite foreign key may target them.  The same
-        # construction, for the same reason, as ``uq_transactions_id_account``.
+        # construction, for the same reason, as ``uq_transactions_id_user``.
         db.UniqueConstraint("id", "user_id", name="uq_accounts_id_user"),
         db.CheckConstraint(
             "version_id > 0",
@@ -137,7 +136,7 @@ class Account(
     # what lets an account be deleted at all** (plan step X-f3c-2c).  An
     # assertion is append-only, so the ORM may not delete one -- and this
     # collection's ``cascade="all, delete-orphan"`` made
-    # ``routes/accounts/crud.hard_delete_account`` do exactly that: it loaded
+    # ``routes/accounts/lifecycle.hard_delete_account`` do exactly that: it loaded
     # every assertion and emitted a DELETE per row on the way to deleting the
     # account, which
     # :func:`app.models.append_only.install_append_only_guards` refuses.
@@ -183,30 +182,6 @@ class Account(
         return f"<Account {self.name} ({self.id})>"
 
 
-def _owner_declared_evidence_id() -> int:
-    """Return the evidence a level the OWNER declared is held with.
-
-    The column default for :attr:`AccountAnchorHistory.evidence_id`, and the
-    whole of what an owner-typed figure can claim: ``uncorroborated`` --
-    "nothing confirms it; the figure is taken at face value" -- which the enum
-    defines as exactly what a first import is (plan step ``balance:X-bj-1``,
-    developer ruling 2026-09-16).  The import door sets a bank row's evidence
-    explicitly from what it solved; every other writer of this table is an
-    owner declaring a balance and takes this.
-
-    A callable rather than a literal because the id is a ``ref`` row's, read
-    through the cache and never frozen into the schema.  Imported inside the
-    call because ``ref_cache`` imports this module.
-    """
-    # Pylint: ``import-outside-toplevel`` (1/0) -- a real import cycle, not a
-    # cost dodge; ``app/models/transaction.py`` takes the same shape.
-    from app import ref_cache  # pylint: disable=import-outside-toplevel
-
-    return ref_cache.statement_balance_evidence_id(
-        StatementBalanceEvidenceEnum.UNCORROBORATED,
-    )
-
-
 class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     """THE LEVEL RELATION: every observation that an account held a balance on a day.
 
@@ -214,12 +189,14 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     plan step ``balance:X-bj-1`` (ruling R-JN; the forks ruled 2026-09-16).**
     A row says *account A held $B at the close of day D*, and who observed it
     is :attr:`statement_import_id`: a bank STATEMENT (the import that stated
-    the figure and solved its day) or, when that column is NULL, the OWNER,
+    the figure and placed it on its day) or, when that column is NULL, the OWNER,
     who read their bank and typed it.  The two were held in unrelated places
     -- this table, and two columns on ``budget.statement_imports`` -- with no
-    rule saying which governed, which was finding **N-314**; one relation with
-    a declared evidence rank (:attr:`evidence_id`) closes that structurally,
-    because there is no "which authority wins" branch left to write.
+    rule saying which governed, which was finding **N-314**; one relation
+    closes that structurally, because there is no "which authority wins" branch
+    left to write.  How firmly a bank level is held is not here: it turns on
+    which other levels stand, so it is worked out from them each time it is
+    asked (**ruling#5086**, :mod:`app.services.statement_import._evidence`).
 
     **The source is the import key's nullability, and there is deliberately no
     typed ``source_id``.**  The key is not a proxy for the fact, it IS the
@@ -248,10 +225,12 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
 
     **A release is an APPENDED row in ``budget.anchor_releases``, never an
     edit here** (:class:`~app.models.anchor_release.AnchorRelease`).  A bank
-    level is solved from the lines recorded at or before its day, so a later
-    import recording such a line, or a delete removing one, withdraws it; the
-    withdrawal names the level and its cause.  A level STANDS when no release
-    names it.
+    level whose file does not state its day is solved from the lines recorded
+    over the days that were imported when it was worked out, so a later import
+    recording a line on one of those days, or a delete removing one from them,
+    withdraws it; the withdrawal names the level and its cause.  One whose file
+    does state its day rests on no line, so nothing withdraws it
+    (**ruling#5117**).  A level STANDS when no release names it.
 
     **What reads which rows, until the flip.**  The cash fold still RESETS at
     the owner's levels and at nothing else (``X-f3c-5`` deletes that reset),
@@ -284,8 +263,8 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     record of what the bank said: a schedule reset wiped all 78 of the
     developer's production assertions and wrote 9 fabricated replacements.  The
     column was also a CACHE of a derivation rather than a fact -- both posting
-    reconciles derive a correction's period from ``observed_on`` and
-    ``account_posting_service._anchors`` refuses this column BY NAME -- and it
+    reconciles derived a correction's period from ``observed_on`` and
+    ``account_posting_service._anchors`` refused this column BY NAME -- and it
     was already WRONG on 2 of those 78 rows, whose stored period does not
     contain their own ``observed_on`` (finding N-168).  A reader wanting the
     period an assertion books in derives it from the day, which is ruling
@@ -334,7 +313,7 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     :func:`app.services.cash_ledger.cash_anchor_facts` marks the OPENING
     positionally (``is_opening = index == 0`` over
     ``(observed_on, created_at, id)``) and
-    ``account_posting_service._anchors`` maps that to the typed
+    ``account_posting_service._anchors`` mapped that to the typed
     ``account_opening`` / ``account_trueup`` posting kinds, so a back-dated
     assertion could make the label and the flag name different rows.  What the
     column held is not lost: this table is in
@@ -478,30 +457,6 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     # it, because this table refuses one.
     recorded_on = db.Column(
         db.Date, nullable=False, default=display_today,
-    )
-    # How firmly this level is held: the WEAKEST LINK in the chain behind the
-    # figure, over ``ref.statement_balance_evidence``
-    # (:class:`~app.enums.StatementBalanceEvidenceEnum`).  NOT NULL: every
-    # observation carries its evidence (ruling R-IS).  The import door sets a
-    # bank row's from what it solved (``file_chain`` from the file's own
-    # chain, ``corroborated`` from agreement with a recorded statement,
-    # ``uncorroborated`` from nothing); an owner's row takes the default,
-    # which is the bottom rung -- see :func:`_owner_declared_evidence_id`.
-    # The rank is READ by the bank walk alone (``fold_bank_balances`` chooses
-    # the strongest standing bank level per run) and shown by the badge; no
-    # cash reader consults it.
-    evidence_id = db.Column(
-        db.Integer,
-        # Named, so a database built by ``create_all`` (``init_database``'s
-        # fresh path) and one built by the migration chain carry the same
-        # constraint name and the migration's downgrade can drop it on either.
-        db.ForeignKey(
-            "ref.statement_balance_evidence.id",
-            name="fk_account_anchor_history_evidence",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-        default=_owner_declared_evidence_id,
     )
     # The statement that observed this level, or NULL for a level the owner
     # declared -- the source, stated once (see the class docstring for why it

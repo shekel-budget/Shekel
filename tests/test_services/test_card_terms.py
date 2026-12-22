@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the card's terms as a dated series (``app.services.card_terms``)
 
-Plan#2331, developer ruling **plan#2333**: a card's terms are versions, each
+step#2331, developer **ruling#2333**: a card's terms are versions, each
 in force from its ``effective_date`` until the next one's, so a change governs
 from its day: every statement that closes before that day, and every reward on
 a day before it, stands.  Where that boundary falls is graded in
@@ -9,7 +9,7 @@ a day before it, stands.  Where that boundary falls is graded in
 earliest version flat backwards, which is why a version dated before the
 earliest is the one exception.  What is pinned:
 
-* the done-when of plan#2331, on plan#2333's own example saved through
+* the done-when of step#2331, on ruling#2333's own example saved through
   :func:`~app.services.card_terms.set_terms`: the statement a Feb 10 purchase
   is on -- its window, due date and minimum -- and the cash back rate the
   purchase reads are the same before and after the Mar 1 version is saved,
@@ -23,8 +23,8 @@ earliest is the one exception.  What is pinned:
   version in place (one row, its id kept, every term rewritten, a blank
   nullable term cleared, ``updated_at`` moved) -- the second write graded,
   because a producer right on the first write can be wrong on the repeat;
-* the remove (:func:`~app.services.card_terms.remove_terms`, developer ruling
-  **plan#2587**): the removed version's days re-derive from the version the
+* the remove (:func:`~app.services.card_terms.remove_terms`, developer
+  **ruling#2587**): the removed version's days re-derive from the version the
   walk then names, graded on the ruling's own example (a cut to 1.0% mistyped
   Jan 1 for Mar 1, then removed and saved again) and on the earliest version
   removed, whose days the next one then governs; the card's only version is
@@ -56,7 +56,7 @@ from app.services.card_terms import (
 )
 from tests._test_helpers import create_account_of_type
 
-#: The terms through February: plan#2333's worked example.
+#: The terms through February: ruling#2333's worked example.
 _FEBRUARY = {
     "statement_close_day": 20,
     "payment_due_day": 15,
@@ -79,7 +79,7 @@ _MARCH = {
     "credit_limit": None,
 }
 
-#: The examples' purchase (rulings plan#2333 and plan#2587): $600.00 on Feb 10.
+#: The examples' purchase (ruling#2333 and ruling#2587): $600.00 on Feb 10.
 _FEB_10 = date(2026, 2, 10)
 _PURCHASE = Decimal("600.00")
 
@@ -99,7 +99,7 @@ def _set(account, effective_date, terms):
 
 
 class TestADateChangeLeavesThePastStanding:
-    """Plan#2331's done-when, on plan#2333's example, through saved versions."""
+    """step#2331's done-when, on ruling#2333's example, through saved versions."""
 
     @staticmethod
     def _what_feb_10_reads(account):
@@ -270,7 +270,7 @@ def _version_on(account, effective_date):
 
 def _remove(account, row_id):
     """Remove *row_id* from *account* and commit, as the door does."""
-    removed = remove_terms(account.id, row_id)
+    removed = remove_terms(load_card_term_versions(account.id), row_id)
     db.session.commit()
     db.session.expire_all()
     return removed
@@ -282,7 +282,7 @@ class TestTheRemove:
     def test_the_rulings_mistyped_date_removed_and_saved_again(self, app, seed_user):
         """The cut to 1.0% typed Jan 1 for Mar 1: removed, Feb 10 reads 1.5% again.
 
-        Ruling plan#2587's example.  The card's 1.5% terms date from Dec 1,
+        ruling#2587's example.  The card's 1.5% terms date from Dec 1,
         2025; the cut to 1.0% was saved dated Jan 1 instead of Mar 1, so the
         Feb 10 purchase read 1.0%: $600.00 x 0.0100 = $6.00.  Removing the
         Jan 1 version gives its days back to Dec 1's: $600.00 x 0.0150 =
@@ -346,7 +346,7 @@ class TestTheRemove:
             only = _version_on(account, date(2026, 1, 1))
 
             with pytest.raises(CardTermsRemovalRefused) as refused:
-                remove_terms(account.id, only)
+                remove_terms(load_card_term_versions(account.id), only)
             db.session.rollback()
 
             assert refused.value.effective_date == date(2026, 1, 1)
@@ -378,7 +378,7 @@ class TestTheRemove:
 
             assert _remove(account, january) is True
             with pytest.raises(CardTermsRemovalRefused):
-                remove_terms(account.id, march)
+                remove_terms(load_card_term_versions(account.id), march)
             db.session.rollback()
 
             db.session.expire_all()

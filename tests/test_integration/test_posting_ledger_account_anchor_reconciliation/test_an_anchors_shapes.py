@@ -1,30 +1,30 @@
-"""The shapes an anchor takes: pre-anchor absorption, a same-day merge, a negatively anchored
+"""The shapes an anchor takes: pre-anchor absorption, two same-day true-ups, a negatively anchored
 liability, a zero delta, and a back-dated true-up that re-bases the ledger.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
-from app.enums import LedgerAccountKindEnum, PostingSourceEnum
+from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
-from app.services import account_posting_service, anchor_service, cash_ledger, posting_service
+from app.services import anchor_service, cash_ledger
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.utils.dates import display_today
 from app.services.ledger_lines import account_counter_key, linked_key
 from tests._ledger_reads import (
     account_net,
     ledger_net,
-    source_lines,
-    source_net,
+    lines_net,
+    opening_lines,
+    scenario_lines,
     trial_balance,
-)
-from tests._stored_ledger import (
-    entries_violating_balance,
-    ledger_account_of_kind,
+    trueup_lines,
+    unbudgeted_lines,
 )
 from tests._test_helpers import (
     create_account_of_type,
@@ -56,12 +56,12 @@ class TestPreAnchorAbsorption:
         """A 2024-dated spend is inside the 2026 opening.
 
         A $200.00 expense settled on the 2024 bootstrap period's start day --
-        BEFORE the account's origination assertion (server-now, 2026).  The C6
-        self-heal at the settle re-derives the opening: its delta becomes
+        BEFORE the account's origination assertion (server-now, 2026).  The
+        origination assertion absorbs it: its corrections total
         500 - (-200) = +700.00, so the linked ledger stays exactly on the 500.00
         anchor and NO source rides on top.
 
-          linked = 700 (opening) - 200 = 500.00 = latest anchor 500 + 0
+          linked = 700 (opening + true-up) - 200 = 500.00 = latest anchor 500 + 0
 
         **The row reached that day through a FALLBACK until plan step X-f1** --
         it carried no ``paid_at`` and every reader substituted its pay period's
@@ -96,10 +96,9 @@ class TestPreAnchorAbsorption:
             # which conflated capital brought on with a correction to it -- and
             # that conflation is why a BACK-DATED assertion could re-elect the
             # whole figure.*
-            assert source_net(
+            assert lines_net(opening_lines(
                 db.session, linked_key(savings), scenario_id,
-                PostingSourceEnum.ACCOUNT_OPENING,
-            ) == Decimal("500.00")
+            )) == Decimal("500.00")
             # Nothing rides on top: the spend is pre-assertion.
             latest_asserted_day, _latest = _latest_assertion(savings.id)
             assert _independent_post_assertion_source_effect(
@@ -109,27 +108,27 @@ class TestPreAnchorAbsorption:
 
 
 # ---------------------------------------------------------------------------
-# 5. Same-day true-ups merge to one correction landing on the later value
+# 5. Same-day true-ups book a correction each, landing on the later value
 # ---------------------------------------------------------------------------
 
 
-class TestSameDayAnchorMerge:
-    """Two same-UTC-day true-ups merge to one entry on the later value."""
+class TestTwoSameDayTrueUps:
+    """Two same-UTC-day true-ups book a line each, landing on the later value."""
 
     @pytest.mark.server_clock
     def test_two_same_day_trueups_reconcile(self, app, db, seed_user):
-        """$600 then $550 on one future UTC day merge to a single +50.00 entry.
+        """$600 then $550 on one future UTC day book +100.00 and -50.00.
 
         Both assertions sit on one future UTC day (06:00 and 07:00, no midnight
-        crossing) on a $500.00-anchored Savings, with no settled sources.  Their
-        deltas +100.00 and -50.00 share the (true-up, day) reconcile key and
-        merge to ONE +50.00 entry; the ledger lands on the LATER value 550.00
+        crossing) on a $500.00-anchored Savings, with no settled sources.  Each
+        books its own jump, 600.00 - 500.00 = +100.00 and 550.00 - 600.00 =
+        -50.00 (ruling#4779); the ledger lands on the LATER value 550.00
         (== the latest anchor, no post-assertion sources).
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             savings = create_account_of_type(
-                seed_user, db.session, "Savings", "Merge Savings",
+                seed_user, db.session, "Savings", "Twice Trued Savings",
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
@@ -139,19 +138,16 @@ class TestSameDayAnchorMerge:
 
             _assert_balance_at(savings, "600.00", day)
             _assert_balance_at(savings, "550.00", day + timedelta(hours=1))
-            account_posting_service.sync_account_anchor_postings_all_scenarios(
-                savings.id,
-            )
             db.session.commit()
 
             assert account_net(
                 _db.session, savings.id, scenario_id,
             ) == Decimal("550.00")
-            # Exactly ONE true-up line survives the same-day merge.
-            assert len(source_lines(
-                db.session, linked_key(savings), scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP,
-            )) == 1
+            assert [
+                line.amount for line in trueup_lines(
+                    db.session, linked_key(savings), scenario_id,
+                )
+            ] == [Decimal("100.00"), Decimal("-50.00")]
             _assert_account_anchors_reconcile(scenario_id)
 
 
@@ -214,9 +210,8 @@ class TestZeroDeltaBooksNothing:
     ):
         """A fresh $0.00 Savings posts no entry, no twin, and the sweep still ties.
 
-        The opening delta is $0, so the reconcile books nothing: no correction
-        entry and no ``anchor_equity`` ledger row (the account stays
-        hard-deletable, Guard 5 never engaging).  The absolute invariant is
+        The opening delta is $0, so the read books nothing: no correction line
+        and no ``anchor_equity`` line.  The absolute invariant is
         0.00 == latest anchor 0.00 + 0, so the production-wide sweep reconciles
         it alongside the seeded Checking.
         """
@@ -231,9 +226,15 @@ class TestZeroDeltaBooksNothing:
             assert account_net(
                 _db.session, zero.id, scenario_id,
             ) == Decimal("0.00")
-            assert ledger_account_of_kind(
-                db.session, zero.id, LedgerAccountKindEnum.ANCHOR_EQUITY,
-            ) is None
+            # 0.00 asserted - 0.00 booked = a $0.00 delta, and the read holds
+            # no $0.00 line, so the equity twin's key holds none at all.
+            equity_key = account_counter_key(
+                LedgerAccountKindEnum.ANCHOR_EQUITY, zero.id,
+            )
+            assert [
+                line for line in scenario_lines(db.session, scenario_id)
+                if line.key == equity_key
+            ] == []
             _assert_account_anchors_reconcile(scenario_id)
 
 
@@ -248,20 +249,23 @@ class TestBackDatedTrueUpReBasesTheLedger:
     Plan step X-f1c4c made that reachable for the first time: every cash true-up
     stamped ``display_today()`` before it, so an assertion could only ever be
     appended at or after every existing one.  Inserting one BETWEEN two others
-    is therefore a new input shape for
-    ``account_posting_service.sync_account_anchor_postings_all_scenarios`` --
-    an already-posted correction has to be ADJUSTED rather than posted fresh,
-    and the entry's source kind can flip.
+    is therefore a new input shape for the account's corrections
+    (``ledger_lines``' account anchors): the correction after it re-bases, and
+    a correction's source kind can flip.  (For the stored ledger's reconcile,
+    ``account_posting_service``, it meant ADJUSTING an already-posted
+    correction rather than posting one fresh, until task#3133.)
 
     **Three independent reviews of that step all found the posted ledger
     ungraded for it**, and one demonstrated the gap by removing the re-sync
     entirely: all eleven of the step's own new tests still passed, because
-    ``cash_balance_at`` does not read ``account_postings``.  These two cases
-    close that hole, using this file's independent oracles rather than the
-    service's own helpers.
+    ``cash_balance_at`` did not read ``account_postings``.  These two cases
+    closed that hole; since step#2914 they grade the ledger worked out from
+    the records for the same input, using this file's independent oracles
+    rather than the service's own helpers.
 
     Both go through ``anchor_service.apply_anchor_true_up`` -- the production
-    door, with its lock, its duplicate rule and its re-sync -- not the
+    door, with its lock and its duplicate rule (and its re-sync, until
+    task#3076) -- not the
     deterministic ``_assert_balance_at`` stand-in the older classes use, because
     the door is what the step changed.
     """
@@ -314,14 +318,8 @@ class TestBackDatedTrueUpReBasesTheLedger:
             assert account_net(
                 _db.session, savings.id, scenario_id,
             ) == Decimal("900.00")
-            # ...and through the seam's own reader, which resolves the ledger
-            # row first, so a shared lookup bug cannot satisfy both.
-            assert posting_service.account_posting_total(
-                savings.id, scenario_id,
-            ) == Decimal("900.00")
-            # Ledger-wide self-checks: nothing was double-posted or stranded.
+            # Ledger-wide self-check: nothing was double-booked or stranded.
             assert trial_balance(_db.session) == Decimal("0.00")
-            assert entries_violating_balance() == []
             _assert_account_anchors_reconcile(scenario_id)
 
     def test_back_dating_below_the_opening_re_designates_it_and_reconciles(
@@ -396,32 +394,22 @@ class TestBackDatedTrueUpReBasesTheLedger:
                 _db.session, savings.id, scenario_id,
             ) == Decimal("1000.00")
             assert trial_balance(_db.session) == Decimal("0.00")
-            assert entries_violating_balance() == []
             _assert_account_anchors_reconcile(scenario_id)
 
-            # The source KIND flipped with the flag, graded on the read's
-            # opening line per day.  The store's reconcile reversed the old
-            # opening entry, and a reversal keeps the source kind it reverses, so
-            # there only a SUM per day could say they cancelled.  The read holds
-            # no reversal: which day holds a line is the whole answer.
-            opening_by_day = {
-                line.entry_date: line.amount
-                for line in source_lines(
-                    db.session, linked_key(savings), scenario_id,
-                    PostingSourceEnum.ACCOUNT_OPENING,
-                )
-            }
             # The OPENING stays where the books opened, carrying the stored
-            # opening equity ($1,000.00); the back-dated day gets no opening
-            # entry at all.  Nothing is reversed, because nothing was
-            # re-designated.
-            assert opening_by_day.get(opening_day) == Decimal("1000.00")
-            assert opening_by_day.get(earlier) is None
-            # The two assertions book TRUE-UPS that net to zero: the back-dated
-            # $250.00 corrects the books DOWN by $750.00 and the original
-            # $1,000.00 assertion corrects them back UP by $750.00.  Their sum
-            # is what keeps the account on $1,000.00.
-            assert source_net(
-                db.session, linked_key(savings), scenario_id,
-                PostingSourceEnum.ACCOUNT_TRUEUP,
-            ) == Decimal("0.00")
+            # opening equity ($1,000.00): the back-dated day gets no opening
+            # line, because nothing was re-designated.  The two assertions book
+            # TRUE-UPS that net to zero: the back-dated $250.00 corrects the
+            # books DOWN by $750.00 and the original $1,000.00 assertion corrects
+            # them back UP by $750.00.  The opening and the second share a day
+            # and are told apart by amount.
+            assert Counter(
+                (line.entry_date, line.amount)
+                for line in unbudgeted_lines(
+                    db.session, linked_key(savings), scenario_id,
+                )
+            ) == Counter([
+                (opening_day, Decimal("1000.00")),
+                (earlier, Decimal("-750.00")),
+                (opening_day, Decimal("750.00")),
+            ])

@@ -23,10 +23,10 @@ re-asks the same question anyway.  :func:`repays_tracked_purchases` decides
 which repair a withdrawn box should name.  The fifth,
 :func:`reject_unsettleable`, is the settle doors' shared guard -- the one
 refusal here that RAISES rather than returning its sentence, because no screen
-asks it.  Those two are asked of a PARENT, a row or a transfer, since ruling
-**plan#1983**'s settle fold: what a settle books is one question about a
-parent (:func:`~._settle.settle_amount`), so its branch predicate and its
-guard are too.
+asks it.  Those two are asked of a PARENT, a row or a transfer, since
+**ruling#1983**'s settle fold: what a settle books is one question about a
+parent (:func:`~._settle.settle_amounts_by_key`), so its branch predicate
+and its guard are too.
 
 Boundary discipline (``CLAUDE.md`` Architecture): ORM rows in, a bool or a
 raise out; no Flask import, no writes.  **Two arms READ.**  Since plan step
@@ -57,10 +57,10 @@ def settles_from_entries(parent: PlanParent) -> bool:
     it and NONE of them is this module (they were two of three until plan step
     X-au-j moved this function out of :mod:`._settle`).
     :func:`~._settle.settle_transaction` picks its branch on it;
-    :func:`~._settle.settle_amount` values the row on it; and the reconcile
-    panel decides whether to render an editable amount on it, which is ruling
-    **R-FF**: a tick is correctable exactly when the verb takes its MANUAL
-    branch.
+    :func:`~._settle.settle_amounts_by_key` values the row on it; and the
+    reconcile panel decides whether to render an editable amount on it, which
+    is ruling **R-FF**: a tick is correctable exactly when the verb takes its
+    MANUAL branch.
 
     Writing the predicate at each of those three sites is the shape this arc
     exists to remove, and the failure it produces here is specific: a panel
@@ -98,9 +98,10 @@ def settles_from_entries(parent: PlanParent) -> bool:
     reader rather than hand-rolled here).  ``tracks_purchases`` is the ONE
     accessor for a ROW's kind (rulings **R-JQ**, **R-BAL85**).
 
-    **Asked of a parent, a row or a transfer** (ruling **plan#1983**): what a
-    settle books is one question about a parent (:func:`~._settle.settle_amount`),
-    and a transfer answers it as a row does, through its ``purchases``, which
+    **Asked of a parent, a row or a transfer** (**ruling#1983**): what a
+    settle books is one question about a parent
+    (:func:`~._settle.settle_amounts_by_key`), and a transfer answers it as a
+    row does, through its ``purchases``, which
     are none (``Transfer.purchases``: a side's movement is a record, never a
     purchase).  So a transfer never takes this branch, and no caller tells the
     two tables apart to ask it.
@@ -200,7 +201,7 @@ def deletion_refusal(
     """Return why *txn* may not be deleted on its own, or ``None``.
 
     **A REFUSAL that returns its own sentence**, the shape
-    ``entry_service.removal_refusal`` already has one table over and for the
+    ``entry_service.closed_purchases_refusal`` has one table over and for the
     same reason: two readers ask it and one of them is a SCREEN.  The full-edit
     card renders the delete control exactly when this is ``None`` and prints
     this sentence when it is not, and the route re-asks it as the
@@ -244,7 +245,7 @@ def deletion_refusal(
     would take with it** (plan step ``balance:X-bi-7b``, ruling **R-BAL23**).
     A one-off is a rule-less definition plus its placed row, and the
     definition goes with its LAST row (**R-BAL27**: with no row it defines
-    nothing) -- but ``fk_merchant_rules_template_account`` is ``ON DELETE
+    nothing) -- but ``fk_merchant_rules_template_owner`` is ``ON DELETE
     CASCADE``, so where a standing merchant rule files a merchant's bank
     spending into that definition, the bare delete would take an owner's
     stated answer with it under a dialog that named only the row.  The same
@@ -306,10 +307,10 @@ def reject_unsettleable(parent: PlanParent) -> None:
     :mod:`._settle` rather than beside it: :func:`~._settle.settle_transaction`,
     which would otherwise have settled one of a transfer's twin rows silently
     while transfers had them;
-    :func:`~._settle.settle_amount`, which would otherwise price one off the
-    loan-payment seam and hand a caller a figure that module refuses to book;
-    and :func:`~._settle.settle_from_entries`, which
-    asked BOTH questions in its own words and so gave the transfer rule a
+    :func:`~._settle.settle_amounts_by_key`, which would otherwise price one
+    off the loan-payment seam and hand a caller a figure that module refuses
+    to book; and :func:`~._envelope_close.settle_from_entries`, which asked BOTH
+    questions in its own words and so gave the transfer rule a
     second, shorter spelling.  A verb owns its own preconditions; three verbs
     owning the same two own them once.
 
@@ -350,8 +351,8 @@ def reject_unsettleable(parent: PlanParent) -> None:
     read is guarded the same way, so a call refused here writes none of a
     caller's staged state.
 
-    **A TRANSFER is refused by the same rule and in the same words** (ruling
-    **plan#1983**): a deleted parent takes no money, whichever table it is
+    **A TRANSFER is refused by the same rule and in the same words**
+    (**ruling#1983**): a deleted parent takes no money, whichever table it is
     in.  ``transfer_service._settle`` held a twin, ``_reject_unsettleable``,
     until that ruling's settle fold, which named the transfer by its id --
     the one thing ruling **R-CC98** says a user is never shown.  The seam's

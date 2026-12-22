@@ -5,7 +5,7 @@ income statement (:func:`compute_income_statement`, pay-period AND calendar
 month/year windows) and a balance sheet (:func:`compute_balance_sheet`, as-of a
 date, with a trial-balance tie-out).  The ledger they read is the one worked
 out from the records (:func:`app.services.ledger_lines.worked_out_lines`,
-balance:X-ew's second leaf, plan task plan#2771), never the stored journal.
+balance:X-ew's second leaf, task#2771), never the stored journal.
 
 ## Package layout
 
@@ -25,10 +25,10 @@ Whole bookings in, never lone legs (C-1: a line's legs share its paycheck and
 its day); pay-period windows take the lines filed in that paycheck (C-2);
 calendar windows and as-of dates take the lines by their civil day, the
 owner's (C-3); no residue to drop, a worked-out ledger holding none;
-presentation by natural balance via ``ref_cache.ledger_class_is_debit_normal``,
+presentation by natural balance via ``LedgerAccountClassEnum.is_debit_normal``,
 no ``-abs`` normalization (C-4); retained earnings and accumulated change in
 value derived, never booked (C-5).  Sections by each chart key's class and
-labels from its live record (ruling plan#2518).  See :mod:`._attribution` for
+labels from its live record (ruling#2518).  See :mod:`._attribution` for
 the full rule.
 
 ## Balance-seam posture
@@ -48,8 +48,9 @@ a new public function here answering balance-at-T would rate 10.00/10 with
 every gate silent, exactly the N-28 shape the completeness registry closes for
 the other ingredient packages.  Scoping it is its own step.
 
-Reads only, Flask-isolated: plain ids in, frozen reports out; no writes, no
-commit.
+Reads only, Flask-isolated: the route's read pass in, frozen reports out
+(task#4583: a card's books are the fold that pass memoizes, and each
+statement stops at its day, ruling#4580); no writes, no commit.
 """
 
 from ._balance_sheet import compute_balance_sheet

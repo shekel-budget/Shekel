@@ -209,7 +209,7 @@ class TestALoanPaymentsOpeningBoundIsDerived:
     both and the sibling class above was passing on a fixture that is not
     shaped like production.  These cases use the same fixture -- it satisfies
     both predicates -- and the three-arm test of the predicate itself is in
-    ``tests/test_services/test_loan_recurrence_sync.py``.
+    ``tests/test_services/test_loan_recurrence_sync/test_the_bound_never_written.py``.
     """
 
     def test_the_control_renders_disabled_on_a_loan_payment(

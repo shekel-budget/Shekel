@@ -1,12 +1,15 @@
 """Which files a run reads: the stack's own pin and never an exported one, the repository's own
-copy of the script, and the running-check it finds beside its checkout.
+copy of the script, the running-check it finds beside its checkout, and the migrate service it
+names as the compose file does.
 """
 
 from __future__ import annotations
 
+import re
 import shutil
 
 from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import service
 
 from ._helpers import _DEPLOY_LIB, _DEPLOY_SCRIPT, _OLD, _NEW, _said, _NO_MIGRATIONS
 
@@ -41,7 +44,7 @@ class TestTheScriptIsInTheRepository:
     It lived only on the host, so it sat outside every linter in the polyglot
     gate and nobody could review it -- which is why F-8 survived unnoticed.
     Kept from the retired source-level file; everything else that file
-    asserted is now observed behaviourally above.
+    asserted is now observed behaviourally by this package's other parts.
     """
 
     def test_the_canonical_copy_is_present_and_executable(self):
@@ -119,7 +122,7 @@ class TestTheRunningCheckIsReadFromTheScriptsCheckout:
     ):
         """The running-check beside it but not its functions: it refuses the same way.
 
-        Ruling plan#3544 moved the run's helpers (all but three the script
+        ruling#3544 moved the run's helpers (all but three the script
         keeps) into ``deploy/_shekel_deploy_lib.sh``, which the script loads from beside
         itself as it loads the running-check, and refuses without.
         """
@@ -155,3 +158,24 @@ class TestTheRunningCheckIsReadFromTheScriptsCheckout:
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
+
+
+class TestTheMigrateServiceIsTheComposeFiles:
+    """Card step#2166: the migrate service, as the script names it, is ``docker-compose.yml``'s.
+
+    The script stops the migrate container by name, saves its log, and asks
+    each image for the entrypoint that service runs.  Each default is
+    a second spelling of a fact the compose file states, so it is held to it.
+    """
+
+    def test_the_container_and_the_entrypoint_are_the_compose_file_s(self):
+        """``MIGRATE_CONTAINER`` and ``MIGRATE_ENTRYPOINT`` default to the service's own."""
+        defaults = dict(re.findall(
+            r'^(MIGRATE_CONTAINER|MIGRATE_ENTRYPOINT)="\$\{SHEKEL_\w+:-([^}]+)\}"$',
+            _DEPLOY_SCRIPT.read_text(encoding="utf-8"), re.MULTILINE,
+        ))
+        migrate = service("migrate")
+        assert defaults == {
+            "MIGRATE_CONTAINER": migrate["container_name"],
+            "MIGRATE_ENTRYPOINT": migrate["entrypoint"][0],
+        }, defaults

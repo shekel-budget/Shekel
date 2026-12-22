@@ -15,11 +15,20 @@ statement states rather than leaves to the reader.
 
 **Two window paths, one honesty rule** (:mod:`._attribution` states the
 reader contract over lines).  A ``"pay_period"`` window takes the lines filed
-in that paycheck (reader-contract C-2): a movement's in its parent's, a
-correction's by its day.  A ``"month"`` / ``"year"`` window takes the lines by
-their civil day (C-3), so an early-settled movement appears in its actual
-paid month even when its parent's paycheck sits elsewhere -- both are honest
-answers to different questions.
+in that paycheck (reader-contract C-2): a movement's in its parent's, a loan
+payment split's in its payment's, an opening's or true-up's by its day on the
+caller's calendar
+(:meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`), the one
+reader that asks a calendar of the ledger (finding#2875).  A
+``"month"`` / ``"year"`` window takes the lines by their civil day (C-3), so
+an early-settled movement appears in its actual paid month even when its
+parent's paycheck sits elsewhere -- both are honest answers to different
+questions.
+
+**Every window stops at today** (ruling#4580): a window, by paycheck or by
+day, takes only the lines dated on or before the read pass's day, so a card's
+bill dated after today is in no statement until its day comes
+(:func:`._attribution.read_statement_ledger`).
 
 Transfers never appear on either path: both a transfer's legs land on linked
 Asset/Liability accounts and the owner's Transfers in transit, outside the
@@ -31,6 +40,7 @@ from decimal import Decimal
 
 from app.enums import LedgerAccountClassEnum
 from app.services import spending_analysis
+from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import ChartKey, LedgerLine
 from app.services.pay_calendar import PayCalendar
 
@@ -51,9 +61,9 @@ _REPORTED_CLASSES = frozenset({
 
 
 def compute_income_statement(
-    user_id: int, calendar: PayCalendar, window: StatementWindow,
+    ctx: BalanceContext, window: StatementWindow,
 ) -> IncomeStatementReport:
-    """Return the confirmed-ledger income statement for a user over a window.
+    """Return the confirmed-ledger income statement for the pass's owner over a window.
 
     Income (revenue) and Expense (cost) lines from the baseline scenario's
     worked-out ledger, each natural-signed (positive = revenue / cost) and
@@ -61,15 +71,24 @@ def compute_income_statement(
     BELOW that line, the Unrealized section and ``comprehensive_income =
     net_income + unrealized.total`` (ruling **R-FO**).
 
-    **The window's PERIOD comes from the caller's calendar** (plan step
-    C2-f3a), which is a REQUIRED parameter for the reason the contribution
-    tier's is (ruling **R-PC19**, "How the CONTRIBUTION tier learns its
-    periods"): the route that calls this already derives one for its own
-    ``<select>``, so resolving a second here made the heading and the option
-    the reader picked it from two reads of one table on one render.  **The
-    read files its corrections on that same calendar** (plan task
-    plan#2771), so the render derives the owner's schedule once
-    (``tests/test_arch/test_one_read_pass_per_render/``).
+    **The window takes only what has happened by the pass's day**
+    (ruling#4580, task#4583): a card's bill on the Visa dated Dec 20 is in
+    December's statement read on Dec 21 and not in the one read on Dec 15,
+    whichever window holds it, a paycheck, a month or a year
+    (:func:`._attribution.read_statement_ledger`).
+
+    **The window's PERIOD comes from the pass's calendar** (plan step
+    C2-f3a), which the route that calls this reads for its own ``<select>``
+    too (ruling **R-PC19**), so the heading and the option the reader picked
+    it from are one read.  **A ``"pay_period"`` window files its corrections
+    on that same calendar** (:func:`_window_test`; the read filed them on it,
+    as task#2771 built, until finding#2875 moved the filing
+    here), and a card's fold places its plan on it, so the render derives the
+    owner's schedule once (``tests/test_arch/test_one_read_pass_per_render/``).
+    **Another owner's calendar cannot reach it**: the pass derives its own
+    owner's (:meth:`~app.services.balance_at.BalanceContext.calendar`).  The
+    calendar was an argument beside the owner's id until task#4583, and
+    this refused a pairing of the two.
 
     **And it closed a hole the route had to guard.**  This was
     ``db.session.get(PayPeriod, window.period_id)`` -- UNSCOPED, so a foreign
@@ -83,11 +102,9 @@ def compute_income_statement(
     a refusal -- but the leak no longer depends on it being there.
 
     Args:
-        user_id: The owner whose statement to compute.
-        calendar: That owner's
-            :class:`~app.services.pay_calendar.PayCalendar`, derived once by
-            the caller: it labels a ``"pay_period"`` window, and the read
-            files each correction on it.
+        ctx: The read pass the route built on the owner's civil day: its
+            owner, its calendar (which labels a ``"pay_period"`` window and
+            files each correction in it) and the day the statement stops at.
         window: The :class:`StatementWindow` selector (a ``"pay_period"`` window
             takes the lines filed in its paycheck; a ``"month"`` / ``"year"``
             window takes them by their civil day).
@@ -98,18 +115,19 @@ def compute_income_statement(
     Raises:
         ValueError: If the window is an invalid type or omits a field its type
             requires (via
-            :func:`app.services.spending_analysis.validate_window`); or if
-            *calendar* is another owner's (from the read).
+            :func:`app.services.spending_analysis.validate_window`).
         BaselineMissingError: The owner has no baseline scenario.  It used to
             report an all-zero income statement, which reads as "you earned
             and spent nothing this period" rather than "this ledger cannot be
             read".
-        PayCalendarError: A correction has no paycheck on *calendar* to file
-            in (from the read).
+        PayCalendarError: A ``"pay_period"`` window, and a correction with no
+            paycheck on the pass's calendar to file in (from
+            :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`).
     """
     spending_analysis.validate_window(
         window.window_type, window.period_id, window.month, window.year,
     )
+    calendar = ctx.calendar()
     period = (
         calendar.period_by_id(window.period_id)
         if window.window_type == "pay_period" else None
@@ -117,8 +135,8 @@ def compute_income_statement(
     window_label = spending_analysis.window_label(
         window.window_type, window.month, window.year, period,
     )
-    ledger = read_statement_ledger(user_id, lambda: calendar)
-    in_window = _window_test(window)
+    ledger = read_statement_ledger(ctx)
+    in_window = _window_test(window, calendar)
     nets = nets_by_key(
         line for line in ledger.lines
         if in_window(line) and line.key.ledger_class in _REPORTED_CLASSES
@@ -126,22 +144,27 @@ def compute_income_statement(
     return _income_statement_from_nets(nets, ledger.labels, window_label)
 
 
-def _window_test(window: StatementWindow) -> Callable[[LedgerLine], bool]:
+def _window_test(
+    window: StatementWindow, calendar: PayCalendar,
+) -> Callable[[LedgerLine], bool]:
     """Return whether a line falls in *window*, by the reader contract.
 
-    A ``"pay_period"`` window takes the lines filed in its paycheck (C-2); a
-    ``"month"`` / ``"year"`` window the lines whose civil day falls in its
-    inclusive bounds (C-3).  Either takes a booking whole, its legs sharing
-    their paycheck and their day.
+    A ``"pay_period"`` window takes the lines filed in its paycheck (C-2,
+    :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id` on
+    *calendar*); a ``"month"`` / ``"year"`` window the lines whose civil day
+    falls in its inclusive bounds (C-3), asking no calendar.  Either takes a
+    booking whole, its legs sharing their paycheck and their day.
 
     Args:
         window: The validated :class:`StatementWindow`.
+        calendar: The owner's pay calendar, which files each opening and
+            true-up of a ``"pay_period"`` window by its day.
 
     Returns:
         A predicate over :class:`~app.services.ledger_lines.LedgerLine`.
     """
     if window.window_type == "pay_period":
-        return lambda line: line.pay_period_id == window.period_id
+        return lambda line: line.filed_period_id(calendar) == window.period_id
     first_day, last_day = spending_analysis.calendar_window_bounds(
         window.window_type, window.year, window.month,
     )

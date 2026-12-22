@@ -1,8 +1,8 @@
-"""The month card past the last saved paycheck (plan step C9, task plan#3945; ledger row N-394).
+"""The month card past the last saved paycheck (plan step C9, task#3945; ledger row N-394).
 
 Past the owner's last saved paycheck no row exists, so until this task the card
-listed nothing there and counted no payday, while its balance line (task
-plan#3941) moved by every estimated occurrence.  Each estimated occurrence now
+listed nothing there and counted no payday, while its balance line
+(task#3941) moved by every estimated occurrence.  Each estimated occurrence now
 sits on the card where its row would, from the same list the balance folds, so
 a projected month's entries, totals and balance reconcile.
 
@@ -120,7 +120,7 @@ class TestAProjectedMonthListsWhatItsBalanceFolds:
         """May 2026 straddles the horizon: its saved paycheck has no row and no estimate.
 
         The saved paycheck 05-08 holds no row, and an estimate fills only a
-        paycheck past the last saved one (ruling plan#3932), so 05-08 and
+        paycheck past the last saved one (ruling#3932), so 05-08 and
         the 05-01 rent list nothing.  The projected paycheck 05-22 lists the
         $2,000.00 paycheck and the $200.00 transfer.  Both paydays are
         marked: the card holds 05-08's rows, here none, and 05-22's estimates.
@@ -179,7 +179,13 @@ class TestTheSetsMembersPastTheHorizon:
         once, from checking's side, the balance line's (ruling R-CC23): an
         expense "Transfer to Rewards Card" on 06-05 and 06-19.  The card's own
         income side of it is not drawn.  The phone bill lives on the card and
-        is listed on 06-10.
+        is listed on 06-10, with the card's chip.
+
+        The month's expenses are checking's: 2 x $100.00 = $200.00.  The phone
+        bill's $50.00 is left out, because the payment out of checking is what
+        moves checking's money (ruling#3526).  An estimate follows that
+        ruling as the row it would become does (task#4534), so the
+        month reads one total before and after its paychecks are saved.
         """
         with app.app_context():
             card = create_account_of_type(
@@ -204,7 +210,9 @@ class TestTheSetsMembersPastTheHorizon:
                 10: [("Phone", Decimal("50.00"), False)],
                 19: [("Transfer to Rewards Card", Decimal("100.00"), False)],
             }
-            assert june.total_expenses == Decimal("250.00")
+            [bill] = june.day_entries[10]
+            assert [account.id for account in bill.other_accounts] == [card.id]
+            assert june.total_expenses == Decimal("200.00")
 
 
 class TestAnEstimateIsBadgedAsItsRowWouldBe:

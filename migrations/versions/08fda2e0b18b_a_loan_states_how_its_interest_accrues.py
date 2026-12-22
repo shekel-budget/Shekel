@@ -4,7 +4,7 @@ Revision ID: 08fda2e0b18b
 Revises: 5f2c46a35a79
 Create Date: 2026-11-10
 
-Plan step **recurrence:R16-d**, card plan#1245 (finding **D52**)::
+Plan step **recurrence:R16-d**, card step#1245 (finding **D52**)::
 
     ref.interest_accrual_conventions               NEW, seeded (one row)
     budget.loan_params.interest_accrual_convention_id
@@ -18,17 +18,17 @@ the US fixed-rate mortgage's convention, hardcoded in
 a key into a list of conventions the one interest producer prices a window
 under.
 
-**The list has ONE row, ``monthly_1_12``** (developer ruling plan#3354): a
+**The list has ONE row, ``monthly_1_12``** (developer ruling#3354): a
 member joins with the first thing that uses it, so no loan can name a
 convention the app cannot honour, and no guard is needed to refuse one.
 ``daily_actual_365`` arrives with the card's finance charge
-(``credit_card:CC-3i``) or a loan's daily accrual (plan#3355); the savings
-account's compounding rules join at plan#3356 (ruling plan#3348).
+(``credit_card:CC-3i``) or a loan's daily accrual (step#3355); the savings
+account's compounding rules join at step#3356 (ruling#3348).
 
 **No figure moves.**  Every existing loan is backfilled to ``monthly_1_12``,
 the formula every walk already applies, so each loan's interest is what it
 was to the cent.  Which convention each loan's note actually states is the
-owner's to set when a second member exists (ruling plan#3345); the backfill
+owner's to set when a second member exists (ruling#3345); the backfill
 does not guess.
 
 **NOT NULL in three steps** (the database rule for a populated table): the

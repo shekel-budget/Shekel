@@ -217,8 +217,8 @@
                    regression tests assert against. #}
                 <li><h6 class="dropdown-header">{{ nav_name }}</h6></li>
                 <li><hr class="dropdown-divider"></li>
-                {# Every user's own Security page, whatever their role (ruling
-                   plan#3435): it is not Settings, which is the owner's. #}
+                {# Every user's own Security page, whatever their role
+                   (ruling#3435): it is not Settings, which is the owner's. #}
                 <li>
                   <a class="dropdown-item" href="{{ url_for('auth.security') }}">
                     <i class="bi bi-shield-lock"></i> Security
@@ -286,10 +286,10 @@
 
   {# --- Past the two-factor hold? ---
      A user without two-factor is held at its setup (app/login_gate.py,
-     plan#3452), so setting it up is the one thing they can do there, and a
+     step#3452), so setting it up is the one thing they can do there, and a
      banner's link or button would lead back to setup.  The banners that ask
      the user to act read this one answer: the security event's
-     (plan#3862) and the welcome checklist (plan#3777).  Asked here, where
+     (task#3862) and the welcome checklist (task#3777).  Asked here, where
      the banners draw, so a fragment that never draws the layout asks
      nothing (ruling balance:R-BAL117), and through the property the gate
      reads, never a second spelling of it. #}
@@ -320,7 +320,7 @@
   {%- endif %}
 
   {# --- Welcome Banner (Onboarding) ---
-     Not on the held setup page (plan#3777; the hold's answer above): each
+     Not on the held setup page (task#3777; the hold's answer above): each
      step's link would lead back there. #}
   {% if past_the_hold and onboarding is defined and not onboarding.complete %}
   <div id="welcome-banner" class="container-fluid mt-2">
@@ -408,7 +408,10 @@
 
   <!-- App JS -->
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/grid_keyboard.js') }}"></script>
   <script src="{{ url_for('static', filename='js/grid_edit.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/pay_period_caption.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/balance_question.js') }}"></script>
   <script src="{{ url_for('static', filename='js/command_palette.js') }}"></script>
   <script src="{{ url_for('static', filename='js/mobile_grid.js') }}"></script>
   <script src="{{ url_for('static', filename='js/progress_bar.js') }}"></script>

@@ -40,7 +40,6 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import (
     balance_at,
-    loan_loaders,
     pay_period_write,
     template_amount_service,
     transfer_recurrence,
@@ -50,13 +49,11 @@ from app.services.balance_at import BalanceContext
 from app.services.balance_at._loan_stream import loan_timeline
 from app.services.balance_at._plan import (
     _PAYOFF_EXTENSION_MONTHS,
-    _extension_dates,
+    _window_end,
     loan_plan,
 )
-from app.services.balance_at._resolution import (
-    contractual_schedule_from_origination,
-)
 from app.services.generation_schedule import GenerationSchedule
+from app.services.installment_calendar import installment_dates
 from app.services.liability_sign import owed
 from app.services.loan_ledger import (
     LoanCashEvent,
@@ -67,6 +64,7 @@ from app.services.recurrence import compute_due_date
 from app.services.settle_day import SettleDay
 from tests._test_helpers import (
     bind_rule_to_loan,
+    capture_sql_statements,
     create_loan_account,
     create_settled_transfer,
     create_transfer,
@@ -210,6 +208,41 @@ class TestEveryDefinitionIsSummed:
         assert by_due[date(2026, 6, 1)] == [_LEVEL, Decimal("500.00")]
         assert balance_at.loan_payoff_date(account, ctx) == date(2026, 6, 1)
 
+    def test_every_definitions_claims_are_read_in_one_statement(
+        self, seed_user,
+    ):
+        """One read of the loan's transfers for one definition, and one for three.
+
+        Which occurrences a written transfer already answers is asked for all
+        of the loan's definitions at once (ruling#4624).  Asked one at a
+        time, three definitions would read ``budget.transfers`` by definition
+        three times.  The plan holds every definition's 2026-05-01 payment
+        either way, so the one read answered for all three.
+        """
+        account, ctx = _loan(seed_user)
+        _definition(seed_user, account, _LEVEL, name="Payment")
+
+        def claim_reads_and_may_first(ctx):
+            plan, statements = capture_sql_statements(
+                lambda: loan_plan(account, ctx),
+            )
+            return (
+                sum("definition_id" in statement for statement, _ in statements),
+                [
+                    payment.cash for payment in _estimated(plan)
+                    if payment.due_date == date(2026, 5, 1)
+                ],
+            )
+
+        assert claim_reads_and_may_first(ctx) == (1, [_LEVEL])
+
+        _definition(seed_user, account, Decimal("500.00"), name="Sweep")
+        _definition(seed_user, account, Decimal("25.00"), name="Round up")
+        ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
+        assert claim_reads_and_may_first(ctx) == (
+            1, [_LEVEL, Decimal("500.00"), Decimal("25.00")],
+        )
+
     def test_a_definition_on_its_own_cadence_emits_its_own_occurrences(
         self, seed_user,
     ):
@@ -344,12 +377,12 @@ class TestAnOccurrenceNoRowAnswers:
         occurrence ON the origination date included.  The walk drops each
         occurrence whose row would land on or before the books of an account
         it moves money in (rulings R-PC85, R-PC86), and a set-up loan's books
-        open on its origination (ruling plan#3954).  The plan also drops every
+        open on its origination (ruling#3954).  The plan also drops every
         payment at or before the loan's LATEST assertion, of which the
         origination is the first (ruling R-R72, the one post-anchor predicate
         :func:`~app.services.rate_period_engine.due_after_anchor` the door's
         refusal is spelled through too).  So this case passes with that
-        second drop deleted (measured at plan#4235), and the drop is graded
+        second drop deleted (measured at task#4235), and the drop is graded
         at a later assertion, by ``TestTheLatestAssertionIsTheBoundary``.
 
         **The schedule is opened BEFORE the loan so that the boundary is
@@ -364,7 +397,7 @@ class TestAnOccurrenceNoRowAnswers:
         precede the schedule, which is the other boundary and not this one.
         """
         # Opened before the loan exists: a set-up loan's books open on its
-        # origination (ruling plan#3954), and no calendar may open at or
+        # origination (ruling#3954), and no calendar may open at or
         # before an account's books (ruling balance:R-HG).
         rebuild_calendar(seed_user["user"].id, date(2025, 12, 5), 16, 14)
         account, ctx = _loan(seed_user)
@@ -594,7 +627,7 @@ class TestTheChargeCalendarIsTheContracts:
             if p.covers(date(2026, 5, 20))
         )
         create_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             db.session.get(PayPeriod, may.period_id),
             amount=Decimal("2000.00"), due_date=date(2026, 5, 20),
         )
@@ -628,19 +661,22 @@ class TestTheChargeCalendarIsTheContracts:
         recurrence:R16-c-2 a stream is charged through its OWN last event,
         whatever lies there (:func:`~app.services.loan_ledger.with_contract_charges`,
         ruling **R-R100**), one installment a month, and the sixty-month
-        extension is the payment tiers' window alone
-        (``_plan._extension_dates``).
+        extension is a recurring payment's window alone (``_plan._window_end``,
+        sixty installments past the contract's last: 2031-07-01).  The
+        window's installments are read off the loan's own rule here; they
+        were the from-origination schedule's rows and the sixty dates listed
+        past its last until plan step recurrence:R16-f deleted that schedule.
         """
         account, ctx = _loan(seed_user)
-        contractual = contractual_schedule_from_origination(
-            account.loan_params, loan_loaders.load_rate_changes(account.id),
-        )
         calendar = loan_plan(account, ctx).calendar
 
-        extension = _extension_dates(contractual, calendar)
-        assert len(extension) == _PAYOFF_EXTENSION_MONTHS
-        assert extension[0] == date(2026, 8, 1)
-        bounded = [row.payment_date for row in contractual] + extension
+        assert _window_end(calendar) == date(2031, 7, 1)
+        bounded = installment_dates(
+            calendar.origination_date, calendar.payment_day,
+            _window_end(calendar),
+        )
+        assert len(bounded) == _TERM + _PAYOFF_EXTENSION_MONTHS
+        assert bounded[_TERM] == date(2026, 8, 1)
 
         # A payment on the 10th faces the installment its interval opens on,
         # dated on the contract's day (the 1st): the charges end in the
@@ -699,7 +735,7 @@ class TestTheChargeCalendarIsTheContracts:
             amount=_LEVEL, settled_on=date(2026, 4, 1), due_date=date(2026, 4, 1),
         )
         create_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             db.session.get(
                 PayPeriod, calendar.span_containing(date(2026, 4, 10)).period_id,
             ),
@@ -727,10 +763,8 @@ class TestTheChargeCalendarIsTheContracts:
         assert (extra.interest, extra.escrow, extra.principal) == (
             Decimal("0.00"), Decimal("0.00"), Decimal("300.00"),
         )
-        contractual = contractual_schedule_from_origination(
-            account.loan_params, loan_loaders.load_rate_changes(account.id),
-        )
-        forward = [r.payment_date for r in contractual if r.payment_date >= _AS_OF]
+        # The contract's installments from the read on: 05-01, 06-01, 07-01.
+        forward = [date(2026, 5, 1), date(2026, 6, 1), date(2026, 7, 1)]
         ahead = [on_date for on_date in charged if on_date >= _AS_OF]
         assert ahead[:len(forward)] == forward
         # ...and past the contract the extension is charged too, monthly.

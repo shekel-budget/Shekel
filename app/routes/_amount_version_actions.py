@@ -37,6 +37,7 @@ from app.routes._commit_helpers import (
 from app.routes._redirect_target import RedirectTarget
 from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import is_card_payment_definition
 from app.services.obligations_aggregator import todays_price
 
 
@@ -129,7 +130,7 @@ class _WorkedOutWords:
 
     Attributes:
         source: The line the edit form shows in place of the Amount box,
-            naming what works the amount out (ruling plan#2694).
+            naming what works the amount out (ruling#2694).
         refusal: The flash for an edit that types an amount anyway.
     """
 
@@ -137,10 +138,22 @@ class _WorkedOutWords:
     refusal: str
 
 
+#: The words for a card's worked-out payment, the one transfer template that
+#: does not own its amount and does not follow a loan.
+_CARD_WORKS_IT_OUT = _WorkedOutWords(
+    source="Your card works out this payment from what it owes.",
+    refusal=(
+        "Your card works out this payment from what it owes, so its amount "
+        "cannot be typed here. To pay a different amount once, type over that "
+        "payment on the grid."
+    ),
+)
+
 #: The words for each kind of worked-out definition, keyed by its model.  A
 #: transaction template that does not own its amount is a salary profile's; a
-#: transfer template that does not is a loan payment in derive mode
-#: (``template_amount_service.owns_its_amount``).
+#: transfer template that does not is a loan payment in derive mode, or a
+#: card's payment (:func:`_worked_out_words`;
+#: ``template_amount_service.owns_its_amount``).
 _WORKED_OUT_WORDS: dict[type, _WorkedOutWords] = {
     TransactionTemplate: _WorkedOutWords(
         source="Your salary profile works out this amount.",
@@ -159,12 +172,26 @@ _WORKED_OUT_WORDS: dict[type, _WorkedOutWords] = {
 }
 
 
+def _worked_out_words(template) -> _WorkedOutWords:
+    """Return what the app says about *template*'s worked-out amount.
+
+    Args:
+        template: A definition that does not own its amount.
+
+    Returns:
+        Its :class:`_WorkedOutWords`.
+    """
+    if is_card_payment_definition(template):
+        return _CARD_WORKS_IT_OUT
+    return _WORKED_OUT_WORDS[type(template)]
+
+
 @dataclass(frozen=True)
 class EditFormAmount:
     """What a recurring definition's edit form shows for its amount.
 
     The ONE decision behind both edit forms' Amount row (plan step X-bp,
-    ruling plan#2694, fixing finding plan#2689): a definition that owns its
+    ruling#2694, fixing finding#2689): a definition that owns its
     price shows the Amount box, and one whose amount is worked out shows a
     line naming where it comes from, with no box.  The box was shown for
     both until then, prefilled for a worked-out one from its stored copy --
@@ -205,12 +232,12 @@ def edit_form_amount(
     on any other day, a box the owner leaves alone restates a price nobody
     stated.  It was read on the read pass's day (``BalanceContext.build``'s
     default, the process clock's ``date.today()``) from plan step X-bp's
-    task plan#2698 until plan#2732: where the process day ran ahead of the
-    owner's (CI at UTC, a process without the ``TZ`` pin), a price
+    task#2698 until task#2732: where the process day ran ahead of the
+    owner's (CI at UTC+14, a process without the ``TZ`` pin), a price
     scheduled for the owner's tomorrow prefilled the box, and a plain
     rename restated it as of the owner's today, repricing today's rows.
     The worked-out line keeps the read pass, because its figure is the
-    Recurring page's (ruling plan#2693), priced by the same pass.
+    Recurring page's (ruling#2693), priced by the same pass.
 
     Args:
         template: The owner-checked transaction or transfer template.
@@ -232,8 +259,9 @@ def edit_form_amount(
             worked_out_by=None,
         )
     return EditFormAmount(
-        today=todays_price(template, ctx).amount,
-        worked_out_by=_WORKED_OUT_WORDS[type(template)].source,
+        # A set of one: the form prices the definition it edits (task#4236).
+        today=todays_price([template], ctx)[template].amount,
+        worked_out_by=_worked_out_words(template).source,
     )
 
 
@@ -262,7 +290,7 @@ def refuse_a_typed_worked_out_amount(
     """
     if "amount" not in data or template_amount_service.owns_its_amount(template):
         return None
-    flash(_WORKED_OUT_WORDS[type(template)].refusal, "danger")
+    flash(_worked_out_words(template).refusal, "danger")
     return back.to_response()
 
 

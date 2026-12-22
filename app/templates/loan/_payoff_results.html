@@ -9,6 +9,8 @@
    previous preview when it swaps in without the carrier). #}
 {% if error %}
 <div class="alert alert-warning mb-0">{{ error }}</div>
+{% elif mode == "nothing_projected" %}
+<div class="alert alert-warning mb-0">{% include "loan/_nothing_projected.html" %}</div>
 {% elif mode == "extra_payment" %}
 {# The seam's fold, twice (plan step R7d-g-3): the plan as it stands and
    with the lever's extra on top.  A fold that never reaches zero has no

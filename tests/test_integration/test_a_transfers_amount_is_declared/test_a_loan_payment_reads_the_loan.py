@@ -50,7 +50,7 @@ class TestALoanPaymentsLegsReadTheLoan:
         because the cutover declared both shadow rows, and a version declaring
         only the checking side would have left the loan-side income leg
         answering the parent.  Since plan step balance:X-bi-6-4d-2 both legs
-        resolve through ONE ``resolve_transfer_amount`` call on one transfer,
+        resolve through ONE ``_resolve_transfer_amount`` call on one transfer,
         so the two cannot differ: ``len(priced) == 2`` checks that the two
         legs' keys are distinct, not that two answers agree.
 

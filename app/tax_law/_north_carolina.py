@@ -1,4 +1,4 @@
-"""North Carolina's statutory deduction tables, which the statute does not index by year.
+"""North Carolina's figures no year indexes: its deductions, and how its employers withhold.
 
 The standard deduction by filing status (N.C.G.S. 105-153.5(a)(1)) and the
 per-child deduction tiers (N.C.G.S. 105-153.5(a1), NCDOR D-401 Child Deduction
@@ -7,7 +7,7 @@ rather than restating them; the year states only what does change, the flat
 rate (N.C.G.S. 105-153.7(a)).  A future year whose statute amends either table
 gets its own table beside these, and the years before it keep reading these.
 
-**Graded 2026-11-10** (step plan#3207): no session law through S.L. 2026-62,
+**Graded 2026-11-10** (step#3207): no session law through S.L. 2026-62,
 the latest ncleg.gov had posted, amends N.C.G.S. 105-153.5(a)(1) or (a1), and
 the 2025 Form D-401 instructions print these same tables, band edges included.
 Each year that reads them and has no D-401 instructions yet names the step that
@@ -18,12 +18,30 @@ statute's zero for "a person who is not eligible for a standard deduction
 under section 63 of the Code" is not modelled; for a separate filer that is
 IRC sec. 63(c)(6)(A), "where either spouse itemizes deductions" (the D-401's
 "If spouse claims itemized deductions", $0).
+
+**An employer withholds on NC-30, not on the return** (ruling#5239,
+step#2682): NCDOR's "Income Tax Withholding Tables and Instructions for
+Employers", printed for each tax year.  :data:`WITHHOLDING` holds what it adds
+to and changes from the return's figures, read 2026-12-21 in the 2025, 2026
+and 2027 booklets, which differ in the rate alone:
+
+* the year's income tax rate plus 0.1%: 4.35%, 4.09% and 3.59%.  2026's and
+  2027's say "plus 0.1%" in words; 2025's prints the 4.35% alone;
+* one $12,750 deduction for a "Single Person, Married Person, or Surviving
+  Spouse", so a joint filer's withholding does not take the return's $25,500,
+  and the return's $19,125 for a head of household;
+* $2,500 a year for each allowance on the employee's Form NC-4;
+* an employee who gives no NC-4 withheld "as if the employee is single with no
+  withholding allowances" (Section 13).
+
+A booklet that changes any of the four gets its own figures beside these, as a
+statute that amends a table does.
 """
 
 from decimal import Decimal
 
 from app.enums import FilingStatusEnum, TaxTypeEnum
-from app.tax_law._types import ChildDeductionTier, StateYearLaw
+from app.tax_law._types import ChildDeductionTier, StateWithholding, StateYearLaw
 
 STANDARD_DEDUCTION = {
     FilingStatusEnum.SINGLE: Decimal("12750.00"),
@@ -68,12 +86,20 @@ CHILD_DEDUCTION_TIERS = {
     ),
 }
 
+WITHHOLDING = StateWithholding(
+    rate_addition=Decimal("0.0010"),
+    standard_deduction={FilingStatusEnum.MARRIED_JOINTLY: Decimal("12750.00")},
+    allowance=Decimal("2500.00"),
+    no_certificate_status=FilingStatusEnum.SINGLE,
+)
+
 
 def state_year(flat_rate: str) -> StateYearLaw:
     """Return North Carolina's law for a year taxed at *flat_rate*.
 
     The one place a year's North Carolina entry is assembled: the year states
-    its rate, and the statutory tables above supply the rest.
+    its rate, and the statutory tables and NC-30's figures above supply the
+    rest.
 
     Args:
         flat_rate: The year's flat rate as a decimal string, exactly as
@@ -87,4 +113,5 @@ def state_year(flat_rate: str) -> StateYearLaw:
         flat_rate=Decimal(flat_rate),
         standard_deduction=STANDARD_DEDUCTION,
         child_deduction_tiers=CHILD_DEDUCTION_TIERS,
+        withholding=WITHHOLDING,
     )

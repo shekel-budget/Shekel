@@ -7,8 +7,8 @@ balance drops by exactly the principal portion of that payment.  Escrow
 and interest portions never reduce principal (E-01 split invariant).
 Projected transfers never reduce principal.
 
-**The balance graded is the ``balance_at`` seam's since plan task
-plan#3393** (ruling plan#3383), the producer every loan screen reads.  It
+**The balance graded is the ``balance_at`` seam's since
+task#3393** (ruling#3383), the producer every loan screen reads.  It
 was the loan resolver's ``current_balance`` when this was written, and
 the old anchor replay that field stood on after plan step D2a deleted
 it; that replay goes with walk 3.  The hand-computed figures are
@@ -22,8 +22,8 @@ the transfer moves to a settled status and its loan side's payment record
 is dated (the income shadow carried both until plan step
 ``balance:X-bi-6-4d-2``), ``loan_payment_service.get_payment_history``
 lists it as a confirmed ``PaymentRecord``, ``load_loan_context`` prepares
-it for the engine (the payment list those two names were, until plan task
-plan#3388 deleted it), and :func:`loan_resolver.resolve_loan` reduces
+it for the engine (the payment list those two names were, until
+task#3388 deleted it), and :func:`loan_resolver.resolve_loan` reduces
 ``current_balance`` by the principal portion only.
 
 Test IDs map to the Commit 14 plan in
@@ -41,7 +41,7 @@ expectations follow the Symptom #3 worked example in
 (adjusted to a $1,798.65 contractual P&I so the same arithmetic ties
 into the C13-5 fixed-rate replay test).
 
-A real defect would surface here as either (a) the resolver balance
+A real defect would surface here as either (a) the seam's balance
 not dropping, or (b) the drop including the escrow / interest
 portions.  Either case is a Commit-14-scope production fix per the
 plan's "Note for this commit" (CLAUDE.md rule 4) -- not a
@@ -93,10 +93,9 @@ from app.models.amount_ownership import AmountOwnership
 #
 # All test scenarios use a single fixed-rate mortgage to keep the
 # arithmetic transparent.  The contractual P&I value matches the
-# C13-5 resolver unit test in
-# ``tests/test_services/test_loan_resolver.py`` so the integration
-# layer's hand-computed cumulative reduction ties out byte-for-byte
-# with the resolver-level lock.
+# resolver's unit tests in ``tests/test_services/test_loan_resolver/``
+# so the integration layer's hand-computed cumulative reduction ties out
+# byte-for-byte with the resolver-level lock.
 #
 # Loan: $300,000 fixed-rate, 6% annual, 360 months, origination
 # 2026-01-01, payment_day=1.
@@ -178,11 +177,11 @@ def _create_mortgage(
 
     Routes through the shared :func:`create_loan_account` factory (Mortgage
     account via ``account_service.create_account``, the matching
-    :class:`LoanParams`, the origination :class:`RateHistory` / anchor the
-    resolver requires, and the loan's GENESIS POSTING LEDGER -- opened in the
-    same transaction, exactly as ``app/routes/loan/params.py`` does on every
-    production loan write).  The old hand-rolled block here omitted the ledger,
-    so its loans exercised the no-ledger fallback production never takes.
+    :class:`LoanParams` and the origination :class:`RateHistory` / anchor the
+    resolver requires, written as ``app/routes/loan/params.py`` writes them on
+    every production loan write).  *The factory also opened the loan's genesis
+    postings in the stored ledger until task#3132; the hand-rolled
+    block it replaced did not, so its loans ran on a no-ledger fallback.*
 
     Args:
         seed_user: The ``seed_user`` fixture dict (supplies owner + scenario).
@@ -230,7 +229,7 @@ def _create_piti_transfer(  # pylint: disable=too-many-arguments,too-many-positi
     row since plan step ``balance:X-bi-6-4d-2`` (ruling **R-BAL258**), where
     the door also wrote the two shadows Transfer Invariant 1 named.  Status
     is Projected; the caller settles via the live ``mark_done`` route when
-    it wants the resolver to count the payment as confirmed.
+    it wants the balance seam to count the payment as settled.
     """
     projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
     xfer = transfer_service.create_transfer(
@@ -270,8 +269,8 @@ def _seam_balance(account_id: int, as_of: date) -> Decimal:
     The producer every loan screen reads (the seam's fold over the loan's
     recorded events), read through ``positions`` exactly as
     :func:`test_the_seam_counts_a_payment_from_the_day_the_money_moved` reads
-    it.  These tests read the old anchor replay's balance instead until plan
-    task plan#3393 (ruling plan#3383): the field they were written for,
+    it.  These tests read the old anchor replay's balance instead until
+    task#3393 (ruling#3383): the field they were written for,
     ``LoanState.current_balance``, was deleted at plan step D2a, and the
     replay behind it goes with walk 3.  The hand-computed figures are
     unchanged; only the producer graded against them moved.
@@ -335,7 +334,7 @@ class TestLoanPrincipalSettles:
     def test_settled_transfer_reduces_principal(  # C14-1
         self, app, auth_client, seed_user, seed_periods, db,
     ):
-        """C14-1: One settled PITI transfer drops the resolved principal by
+        """C14-1: One settled PITI transfer drops the loan's balance by
         exactly the hand-computed principal portion.
 
         Setup: fresh $300k / 6% / 360mo fixed-rate mortgage with the
@@ -349,7 +348,7 @@ class TestLoanPrincipalSettles:
         both shadows were asserted until ruling R-BAL167 class 1, plan step
         balance:X-bi-6-4d-2), and the loan's record holds it as a settled
         payment (the loan-payment feed picked it up as a confirmed
-        ``PaymentRecord`` until plan task plan#3388 deleted the feed).
+        ``PaymentRecord`` until task#3388 deleted the feed).
 
         Hand-computed expectation:
 
@@ -560,7 +559,7 @@ class TestLoanPrincipalSettles:
     def test_multiple_settlements_cumulative(  # C14-4
         self, app, auth_client, seed_user, seed_periods, db,
     ):
-        """C14-4: Three settled transfers reduce the resolved principal by
+        """C14-4: Three settled transfers reduce the loan's balance by
         the sum of their principal portions.
 
         Setup: same $300k fixed-rate loan; three PITI transfers in
@@ -680,7 +679,7 @@ def test_resolved_balance_stable_across_future_as_of(  # noqa: D401
 
         balance = _seam_balance(mortgage.id, as_of)
         assert balance == BALANCE_AFTER_1, (
-            f"Resolver drifted for as_of={as_of}: expected "
+            f"The seam's balance drifted for as_of={as_of}: expected "
             f"{BALANCE_AFTER_1}, got {balance}."
         )
 
@@ -696,8 +695,8 @@ def test_the_seam_counts_a_payment_from_the_day_the_money_moved(
     producer every screen actually reads -- counts the principal from that day,
     never from the pay period months earlier.  It was named
     ``test_the_replay_and_the_balance_seam_agree_on_what_has_happened`` and also
-    graded the old anchor replay against the seam until plan task plan#3393
-    deleted that replay's suite assembly (ruling plan#3383); the seam's own
+    graded the old anchor replay against the seam until task#3393
+    deleted that replay's suite assembly (ruling#3383); the seam's own
     hand-computed figures stay.
 
     Parametrised across the seam itself: the day BEFORE the money moved (no

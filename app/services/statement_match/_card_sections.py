@@ -28,33 +28,44 @@ and the registers arrive already derived.
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from ._came_back import FormEcho
 from ._cards import (
     ActCard,
     CardSection,
     LineCard,
     Section,
     SkipCard,
-    answered_never_card,
+    add_shut_card,
     creatable_card,
     inflow_card,
     proposal_card,
 )
+from ._creations import IncomeCreation, PurchaseCreation
 from ._sentence import for_accepted, for_skip
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Mapping
+
     from ._reads import ReviewSet
+    from ._transfer_ends import CameBackTransfer
+
+#: No TRANSFER came back: the pass a page draws when nothing was pressed.
+_NONE_CAME_BACK: "Mapping[int, CameBackTransfer]" = MappingProxyType({})
 
 
 def to_explain_sections(
     review: "ReviewSet",
+    echo: FormEcho = FormEcho(),
+    came_back: "Mapping[int, CameBackTransfer]" = _NONE_CAME_BACK,
 ) -> "tuple[CardSection, ...]":
     """Return the inbox, grouped by what suggested each card's verb.
 
     Ruling **bank_import:R-HP**.  **The four source lists are DISJOINT and
     that is what lets them be concatenated**: ``creatable``,
-    ``recordable_inflows`` and ``answered_never`` are all subsets of
+    ``recordable_inflows`` and ``add_shut`` are all subsets of
     ``unmatched``, which :func:`~._reads._unexplained` has already taken every
     proposal's line out of, and :func:`~._leftovers._creatable_lines` puts each
     barred line in exactly one of its two lists -- so no line can appear on two
@@ -62,13 +73,21 @@ def to_explain_sections(
 
     **``parked`` is absent** (**R-HQ**): a line a source files as paying an
     account the owner holds is a holding state on its own tab, never inbox
-    work.  **``answered_never`` is PRESENT** (**R-JH**), and the two used to be
+    work.  **``add_shut`` is PRESENT** (**R-JH**), and the two used to be
     one list: a standing *never a purchase* answer shuts the ADD door and
     claims nothing about what the line is, so such a line is still work and
-    still has MATCH.
+    still has MATCH.  So does a payment to this card, which is matched to the
+    transfer that made it (ruling#5048).
 
     Args:
         review: The pass.
+        echo: What the request's form holds (:class:`~._came_back.FormEcho`),
+            of which this reads the refused ADDs: each is drawn again as it was
+            left, where its line still has that ADD to go back to.
+        came_back: The refused TRANSFERs, each as its pane is drawn again, by
+            line (:func:`~._transfer.transfers_came_back`, task#5524).  The
+            page asks them, since what they ask reads the database and no
+            card builder does.
 
     Returns:
         One :class:`CardSection` per :class:`Section` that has a card, in the
@@ -76,14 +95,23 @@ def to_explain_sections(
     """
     cards = (
         [proposal_card(review, one) for one in review.proposals]
-        + [creatable_card(review, one) for one in review.creatable]
         + [
-            inflow_card(review, one)
+            creatable_card(
+                review, one, echo.refused_for(PurchaseCreation, one),
+                came_back.get(one.line.line_id),
+            )
+            for one in review.creatable
+        ]
+        + [
+            inflow_card(
+                review, one, echo.refused_for(IncomeCreation, one),
+                came_back.get(one.line.line_id),
+            )
             for one in review.recordable_inflows
         ]
         + [
-            answered_never_card(review, one)
-            for one in review.answered_never
+            add_shut_card(review, one, came_back.get(one.line.line_id))
+            for one in review.add_shut
         ]
     )
     sections = []

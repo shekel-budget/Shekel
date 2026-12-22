@@ -1,0 +1,12 @@
+# homelab-apply's sources (sources.py): each repository it installs from, the branches it takes a
+# commit from, and the packages each branch may install.  The package homelab-apply installs this
+# file beside the program, so an apply is governed by the file of the homelab-apply installed,
+# never by the one in the commit it applies; a change to it reaches the machine as any other does,
+# shown in an apply's diff.
+
+[shekel]
+url = "https://github.com/shekel-budget/Shekel.git"
+
+[shekel.branches.dev]
+rule = "reachable from branch"
+packages = ["homelab-apply"]

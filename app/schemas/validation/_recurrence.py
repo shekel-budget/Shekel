@@ -742,8 +742,8 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
     # first occurrence past the horizon generates NOTHING, silently.
     starts_on = fields.Date(validate=_EFFECTIVE_DATE_RANGE)
 
-    # How ``starts_on`` is READ (plan step recurrence:R8-c, rulings plan#2668
-    # and plan#2670): by its day of the month, as the day it MEANS when its
+    # How ``starts_on`` is READ (plan step recurrence:R8-c, ruling#2668
+    # and ruling#2670): by its day of the month, as the day it MEANS when its
     # own month was too short to hold it (ruling R-R3; 29-31, the domain
     # ``ck_recurrence_rules_nominal_day`` bounds), or by its weekday -- "the
     # third Tuesday", "the last Friday".  ONE field for what was
@@ -812,15 +812,15 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
           month produces.  ``starts_on=2026-04-15&repeats_on=30`` is the
           shape: 30 is in the domain, April 15 was never clamped.
         * **A weekday reading** (plan step recurrence:R8-c) -- the date must
-          be one the reading can read (no fifth from the start, ruling
-          plan#2670; the last such weekday from the end), on a unit measured
+          be one the reading can read (no fifth from the start,
+          ruling#2670; the last such weekday from the end), on a unit measured
           in months.
 
         Both are asked through
         :func:`~app.services.recurrence.month_reading_choices`, built on the
         producers the control is enabled from and the write door refuses
         against, and answered with every choice the date DOES allow, in the
-        control's own words (ruling plan#2909).
+        control's own words (ruling#2909).
 
         Skipped unless the submission states all three.  A form that names no
         cadence authors no rule; one that omits ``starts_on`` leaves the stored

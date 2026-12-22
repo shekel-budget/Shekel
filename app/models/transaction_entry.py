@@ -181,11 +181,11 @@ class TransactionEntry(
     (the entries less this mark) rather than ``entries`` (ruling
     **R-BAL68**); the family readers below are the ones that keep the
     whole collection.  Every family reader of this table -- the fold, the
-    posting writer, the statement matcher's pricing -- is kind-blind and
+    ledger's movement rule, the statement matcher's pricing -- is kind-blind and
     sums by ruling **R-FM**'s identity over POSTED movements, so a covered
     bill's own leg nets to zero and its dated movement carries the money,
-    and an un-dated one carries nothing; the posting writer branches only on
-    the COUNTER leg, booking a transfer shadow's movement against the owner's
+    and an un-dated one carries nothing; the movement rule branches only on
+    the COUNTER leg, booking a transfer leg's movement against the owner's
     Transfers-in-transit account rather than a category (ruling **R-BAL45**'s
     shape C, built at plan step ``balance:X-bi-6-3``).
     The bill / envelope distinction is the plan item's KIND, kept on its
@@ -255,7 +255,7 @@ class TransactionEntry(
         # exists only because PostgreSQL requires a UNIQUE over exactly the
         # referenced columns before a composite foreign key may target them.
         # The same construction, for the same reason, as
-        # ``uq_transactions_id_account``.
+        # ``uq_transactions_id_user``.
         db.UniqueConstraint(
             "id", "account_id", name="uq_transaction_entries_id_account",
         ),
@@ -513,10 +513,11 @@ class TransactionEntry(
     income_transfer_id = db.Column(db.Integer, nullable=True)
     # The account this movement's money moved THROUGH -- its OWN fact since
     # plan step ``credit_card:CC-5-1`` (rulings **R-BAL75**, **R-BAL76**), read
-    # on this account by the fold (``cash_ledger._movement_scope._on_account``),
-    # the posted ledger (``ledger_lines.purchase_target``) and the anchor
-    # self-heal (which reads it off the legs posted on this account's linked
-    # row, plan task plan#2613), whatever account its parent row names.
+    # on this account by the fold (``cash_ledger._movement_scope._on_account``)
+    # and the worked-out ledger (``ledger_lines.purchase_target``), whatever
+    # account its parent row names.  (The stored ledger's anchor self-heal read
+    # it off the legs posted on this account's linked row from
+    # task#2613 until task#3133 deleted it.)
     # ``ON DELETE RESTRICT``, as ``transactions.account_id`` is: a record of
     # money that moved through an account does not vanish with
     # the account (ruling **R-CC32**), and this single-column key is the
@@ -661,11 +662,31 @@ class TransactionEntry(
     # joins to 17).  Its readers are the transfer endpoint move, which
     # assigns it, and the grid's account chip and the entry list's account
     # name (plan step ``credit_card:CC-5-2``), which read ``.name`` only for
-    # a movement off its row's account -- an identity-map hit for a member
-    # of the owner's cash-flow set, which the page's resolver has loaded
-    # (measured: a card swipe adds no statement to the grid render), and
-    # one load per distinct account per render otherwise.
+    # a movement off its row's account -- an identity-map hit for an active
+    # cash account or card of the owner's, which the page's
+    # ``movement_account.owner_accounts`` read has loaded (measured: a card
+    # swipe adds no statement to the grid render), and one load per
+    # distinct account per render otherwise.
     account = db.relationship("Account", foreign_keys=[account_id])
+    # The bank-line act naming this movement, as its member, or ``None``: at
+    # most one (``uq_statement_match_members_entry``).  The member's own
+    # ``entry`` reversed, joined on the same composite key so the account is
+    # in the JOIN, and ``viewonly`` for that relationship's reason: the
+    # match's writer states the member's columns.  Its reader is the undo of
+    # a transfer the Transfer button made (``statement_match._made_transfers
+    # ._other_side_act``, ruling#5259), which asks whether the transfer's
+    # other side is still matched; the act's loader brings it with the act.
+    match_member = db.relationship(
+        "StatementMatchMember",
+        primaryjoin=(
+            "and_(TransactionEntry.id"
+            " == foreign(StatementMatchMember.transaction_entry_id),"
+            " TransactionEntry.account_id"
+            " == foreign(StatementMatchMember.account_id))"
+        ),
+        uselist=False,
+        viewonly=True,
+    )
     user = db.relationship("User", lazy="joined")
     credit_payback = db.relationship(
         "Transaction", foreign_keys=[credit_payback_id],

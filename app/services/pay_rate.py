@@ -1,6 +1,6 @@
 """What the job pays on a day and on a payday, as values: a pay rate and a paycheck's base pay.
 
-Moved out of :mod:`app.services.payroll_basis` unchanged (task plan#3169), so
+Moved out of :mod:`app.services.payroll_basis` unchanged (task#3169), so
 the basis stays under the 1,000-line ceiling (ruling **R-IR**) as the raise
 doors' producer joins it.  :meth:`~app.services.payroll_basis.PayrollBasis
 .pay_rate_on` returns a :class:`PayRate` and :meth:`~app.services
@@ -19,11 +19,11 @@ from app.services.pay_calendar import PayCadence
 class PayRate:
     """What the job pays a paycheck on one DAY, at the rhythm in force that day.
 
-    Task plan#3100: the stub's Rate/Salary.  :meth:`PayrollBasis.pay_rate_on`
+    task#3100: the stub's Rate/Salary.  :meth:`PayrollBasis.pay_rate_on`
     returns it for any day, and a paycheck's own rate is the one in force on
     the last day it pays for (:attr:`BasePay.rate`).  Every yearly figure
     reads a rate, never a paycheck's base times the count: a paycheck whose
-    pay period straddles a raise pays part of it (ruling **plan#3089**), and
+    pay period straddles a raise pays part of it (**ruling#3089**), and
     that paycheck times 26 is no one's salary.
 
     **The yearly figure is a property of the other two, never a third field**
@@ -61,8 +61,8 @@ class BasePay:
 
     Plan step **salary:X-av-2** (ruling **R-SAL66**; ledger row **SAL-569**),
     the stored fact's since plan step **salary:X-av-3a** (ruling
-    **R-SAL59**), and two figures since task plan#3100 (ruling
-    **plan#3089**).  The value :meth:`PayrollBasis.base_pay_on` returns, so
+    **R-SAL59**), and two figures since task#3100
+    (**ruling#3089**).  The value :meth:`PayrollBasis.base_pay_on` returns, so
     the paycheck engine reads a payday's salary figures from ONE read: the
     base every paycheck prices from, the rate its yearly figure is, and the
     count Pub 15-T annualises the paycheck's wages by.

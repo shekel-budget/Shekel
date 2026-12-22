@@ -45,10 +45,10 @@ Key differences from transaction recurrence:
   - EVERY write goes through ``transfer_service`` -- create, update and delete
     alike -- as ``CLAUDE.md`` (Architecture) requires of every write of a
     transfer: a write anywhere else skips its refusals and the copies it keeps
-    in step, the posted ledger's among them.  That is also why the maintain pass
-    sends only the fields that actually DIFFER: the update door reconciles the
-    posting ledger and emits an audit row per call, so a pass that changes
-    nothing must call it for nothing.
+    in step (the posted ledger's among them until task#3075).  That is
+    also why the maintain pass sends only the fields that actually DIFFER: the
+    update door bumps the row's lock counter and emits an audit row per call,
+    so a pass that changes nothing must call it for nothing.
 """
 
 import logging
@@ -62,14 +62,10 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.transfer import Transfer
 from app.services.amount_ownership import derived_ownership
 from app.services.balance_at import BalanceContext
-from app.services.definition_unarchive import restored_by_use
-from app.services._recurrence_common import (
-    PlacedRow,
-    classify_unruled_work,
-    log_resource_access_denied,
-)
+from app.services._recurrence_common import log_resource_access_denied
+from app.services._recurrence_maintain import PlacedRow, classify_unruled_work
 from app.services._template_rows import row_selector_for
-from app.services.recurrence import compute_due_date
+from app.services.card_row_dates import RowDates, RowDating
 from app.services.recurrence_engine import (
     ConflictReporting,
     MaintainActs,
@@ -82,6 +78,7 @@ from app.services.recurrence_engine import (
     resolve_generation_plan,
 )
 from app.services import transfer_legs, transfer_service
+from app.services.use_the_template import restored_by_use
 from app.utils.log_events import (
     BUSINESS,
     EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
@@ -109,7 +106,7 @@ class DerivedTransferFields(NamedTuple):
     here is written on a NEW transfer and kept current on an EXISTING one from
     the same edit.
 
-    **All six fields are writable through ONE door, and two of them were not
+    **Every field is writable through ONE door, and two of them were not
     until plan step R10-b.**  ``update_transfer`` accepted amount, name,
     category and due date; the two ACCOUNTS it could not express, so a
     definition's account change reached its generated rows only by deleting and
@@ -172,7 +169,14 @@ class DerivedTransferFields(NamedTuple):
             (:func:`_derive_unruled_fields`), which is a date too, because
             ``ck_transfers_template_row_needs_due_date`` refuses a linked
             transfer without one.  It was ``date | None`` until plan step
-            **X-bv-2** bound that CHECK (ruling **R-BAL17**).
+            **X-bv-2** bound that CHECK (ruling **R-BAL17**).  **Into a card
+            it is no earlier than *on_card_from*** (**ruling#4836**).
+        on_card_from: The day the transfer came onto the card it pays, or
+            ``None`` into any other account
+            (:class:`~app.services.card_row_dates.RowDating`).
+        first_due_on: The day the repeat that WROTE the transfer gave it, or ``None``
+            for one no repeat wrote (**ruling#5109**); handed back unchanged to a
+            transfer that exists.
     """
 
     from_account_id: int
@@ -181,38 +185,32 @@ class DerivedTransferFields(NamedTuple):
     category_id: int | None
     amount_ownership: AmountOwnership
     due_date: date
+    on_card_from: date | None
+    first_due_on: date | None
 
 
-def _derive_row_fields(
-    template, rule, occurrence, period,
-) -> DerivedTransferFields:
-    """Resolve what *template* derives on the transfer answering *occurrence*.
+def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
+    """Resolve what *template* derives on the transfer dated *dates*.
 
-    The single producer of :class:`DerivedTransferFields`, so the create path
-    and the maintain path cannot disagree about what a generated transfer's
-    definition says.
+    The single producer of :class:`DerivedTransferFields`, for a definition with a
+    rule and without one, so the create path and the maintain path cannot disagree
+    about what a generated transfer's definition says.
 
-    **It takes no salary profile and no calendar**, which is the whole of what
-    it does not share with ``recurrence_engine._amounts._derive_row_fields``: a
-    transfer moves a stated figure between two of the owner's own accounts, so
-    nothing here is priced from a paycheck.
+    **It takes no salary profile and no calendar**: a transfer moves a stated figure
+    between two of the owner's own accounts, so nothing here is priced from a
+    paycheck.  **The dates are handed in** (task#4810), as they are to the
+    transaction twin and for its reason: on a card they turn on the day the row came
+    onto it, which the pass settles
+    (:class:`~app.services.card_row_dates.RowDating`).
 
     Args:
         template: The
             :class:`~app.models.transfer_template.TransferTemplate` being
             generated from.
-        rule: The template's recurrence rule, already confirmed present by
-            :func:`~app.services.recurrence_engine.resolve_generation_plan`
-            (``GenerationPlan.rule``).
-        occurrence: The date the rule names for this row, straight off its
-            ``PlannedOccurrence`` -- what the row is dated FROM since plan
-            step R5-a (plan ledger row **D18**).
-        period: The :class:`~app.services.pay_calendar.DerivedPeriod` this row
-            lives in, straight off the same ``PlannedOccurrence``.
+        dates: The row's :class:`~app.services.card_row_dates.RowDates`.
 
     Returns:
-        The :class:`DerivedTransferFields` for this (template, occurrence)
-        pair.
+        The :class:`DerivedTransferFields` this definition says about such a row.
     """
     return DerivedTransferFields(
         from_account_id=template.from_account_id,
@@ -220,35 +218,32 @@ def _derive_row_fields(
         name=template.name,
         category_id=template.category_id,
         amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
-        due_date=compute_due_date(rule, occurrence, period),
+        due_date=dates.due_date,
+        on_card_from=dates.on_card_from,
+        first_due_on=dates.first_due_on,
     )
 
 
 def _derive_unruled_fields(template, xfer) -> DerivedTransferFields:
     """What a RULE-LESS template's definition says about the transfer it made.
 
-    FIVE of the six columns.  A template with no recurrence places no
-    occurrence, so it states no DUE DATE and the row keeps its own -- which is
-    expressed by deriving that field FROM the row rather than by carrying a
-    shorter tuple, so there is still exactly one statement of what a generated
-    transfer's definition says.
+    A template with no recurrence places no occurrence, so it states no DUE DATE and
+    the row keeps its own.  **Except onto a card** (task#4810): a transfer the
+    edit sends to one comes on today, so a date already past moves to today
+    (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`), as a bill's
+    row does.
 
     Args:
         template: The rule-less
             :class:`~app.models.transfer_template.TransferTemplate`.
-        xfer: The transfer it materialised, which supplies the one field the
+        xfer: The transfer it materialised, which supplies the date the
             definition does not state.
 
     Returns:
         The :class:`DerivedTransferFields` this definition says about *xfer*.
     """
-    return DerivedTransferFields(
-        from_account_id=template.from_account_id,
-        to_account_id=template.to_account_id,
-        name=template.name,
-        category_id=template.category_id,
-        amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
-        due_date=xfer.due_date,
+    return _derive_row_fields(
+        template, RowDating.of(template).of_a_row_put_here(xfer),
     )
 
 
@@ -265,7 +260,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     was created UNDATED**: it answered no occurrence (``occurs_on`` was
     ``None``), and an undated row is retained rather than retired.  Plan step
     ``balance:X-ci-1`` (ruling **R-BAL94**) creates it answering the occurrence
-    its ``due_date`` names (the chosen paycheck's start), and a date MOVE since
+    its ``due_date`` names (``one_off.due_date_for``'s), and a date MOVE since
     then gives an older one its occurrence too
     (``transfer_service.update_transfer``), so that second route now covers
     only rows still undated (one-time transfers born before X-ci-1 and a
@@ -273,7 +268,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     row is protected by every door that regenerates a definition declining
     one that has no rule: the edit route's gate, which regenerates only when
     the definition has a rule or had one before the edit
-    (:func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`;
+    (:func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`;
     the edit that clears a cadence sweeps once, and no later edit does), and
     the unarchive door's and the loan-start sync's own ``template.recurs``
     checks (``routes/transfers/lifecycle.unarchive_transfer_template``,
@@ -291,7 +286,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     re-created in the opposite direction.  Both paths ask
     :func:`_rows_holding_owner_records` and
     :func:`_rows_the_definition_reattributes` now, and the decision itself is
-    ``_recurrence_common.classify_unruled_work`` since plan step
+    ``_recurrence_maintain.classify_unruled_work`` since plan step
     ``balance:X-bi-7a``, shared with the transaction twin.
 
     **And only the fields that DIFFER are sent**, for the reason
@@ -299,7 +294,7 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     ``to_account_id`` on every edit re-grades ruling **R-C** against the
     destination loan's origination, so a rename would start failing on a
     legacy pre-origination row that
-    :func:`._loan_posting._reject_installment_move_before_loan` deliberately
+    ``transfer_service._validation._reject_installment_move_before_loan`` deliberately
     leaves editable in every other respect.
 
     Args:
@@ -377,6 +372,8 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     # (``recurrence_engine._pass.create_for_unclaimed_occurrences``); what a row IS
     # is this engine's, and that split is the whole of it since plan step
     # balance:X-au-d.
+    dating = RowDating.of(template, comes_on=schedule.comes_on)
+
     def _new_row(period, occurrence):
         """Build one generated transfer for *occurrence*.
 
@@ -405,7 +402,9 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
             The created :class:`~app.models.transfer.Transfer`.
         """
         return _create_from_definition(
-            _derive_row_fields(template, plan.rule, occurrence, period),
+            _derive_row_fields(
+                template, dating.of_an_added_row(occurrence, period),
+            ),
             template, PlacedRow(period.period_id, occurrence),
             scenario_id, plan.projected_id,
         )
@@ -438,13 +437,15 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
 
       1. the rule names the period and an auto-generated transfer is there --
          the fields that DIFFER from :class:`DerivedTransferFields` are applied
-         through ``transfer_service.update_transfer``, which reconciles the
-         ledger;
+         through ``transfer_service.update_transfer``, the one door every write
+         of a transfer goes through;
       2. the rule names the period and nothing is there -- a transfer is
          created, exactly as :func:`generate_for_template` would;
       3. the rule NO LONGER names the period -- the transfer is removed through
          ``transfer_service.delete_transfer`` if it carries nothing, and
-         RETAINED as a conflict if the owner has records against it;
+         RETAINED as a conflict if the owner has records against it; one left
+         over from a paycheck that ended before *effective_from* is updated as
+         the first kind is (**ruling#4960**);
       4. the transfer answers NO occurrence at all (``occurs_on`` is NULL) --
          it is left exactly as found and RETAINED as a conflict (finding
          **REC-516**).  This engine is where that matters most: its retire arm
@@ -484,9 +485,10 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
 
     **Only the fields that actually differ are sent, and the pass is silent when
     none do.**  ``update_transfer`` is a heavier door than an ORM assignment: it
-    reconciles the posting ledger, re-derives a loan's genesis when either
-    endpoint is one, bumps the pair's optimistic-lock counter and emits an audit
-    row.  On the two live loan-payment templates the old sweep spent 1.58 s and
+    bumps the pair's optimistic-lock counter and emits an audit row (and, until
+    task#3075, reconciled the posting ledger and re-derived a loan's
+    genesis when either endpoint was one).  On the two live loan-payment
+    templates the old sweep spent 1.58 s and
     1.14 s doing that work twice per row -- once to reverse the deleted payment
     and once to post its replacement -- for an edit that moved no figure at all.
 
@@ -523,9 +525,9 @@ def preview_regeneration_for_template(
     The pass's own decision, read and not applied
     (:func:`~app.services.recurrence_engine.preview_regeneration`): the
     transfers it would bring into line, with the fields it would send
-    ``transfer_service.update_transfer`` for each, and those it would
-    delete.  Read by the edit door's stranded-row refusal before the save
-    regenerates (plan step ``pay_calendar:C18-a``).
+    ``transfer_service.update_transfer`` for each, those it would delete,
+    and those it would hold back for their owner.  Who reads it:
+    :class:`~app.services.recurrence_engine.RegenerationPreview`.
 
     Args:
         template: The edited TransferTemplate.
@@ -624,7 +626,7 @@ def _rows_the_definition_reattributes(existing, template) -> "set[int]":
     """Return the ids of transfers whose ENDPOINTS this template has moved.
 
     The transfer half of what
-    :func:`_recurrence_common.classify_maintain_work` needs and cannot ask for
+    :func:`_recurrence_maintain.classify_maintain_work` needs and cannot ask for
     itself.  A transaction has ONE account; a transfer has two, and each side's
     record is filed against its own -- so "the definition moved where this
     row's records are filed" is a question about the PAIR.
@@ -669,7 +671,7 @@ def _create_from_definition(
         fields: The :class:`DerivedTransferFields` for this (template, period)
             pair.
         template: The TransferTemplate the row is linked to.
-        placed: The :class:`~app.services._recurrence_common.PlacedRow` -- which
+        placed: The :class:`~app.services._recurrence_maintain.PlacedRow` -- which
             paycheck funds this row and which occurrence it answers.  It is ONE
             argument rather than two so neither call site can pair a period with
             another period's occurrence, and so this door stays inside pylint's
@@ -701,8 +703,9 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     The only writer in this engine's maintain path, and every one of its three
     arms goes through ``transfer_service``, which ``CLAUDE.md`` (Architecture)
     sends every write of a transfer through: a maintain pass that assigned to a
-    transfer's columns would skip its refusals and the copies it keeps in step,
-    the posted ledger's among them.  That is the difference from the
+    transfer's columns would skip its refusals and the copies it keeps in step
+    (the posted ledger's among them until task#3075).  That is the
+    difference from the
     transaction twin's applier, which assigns fields itself.
 
     **One field's derived value can disagree with what the CREATE path stored,
@@ -716,9 +719,10 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     what would make it structural.
 
     **The update arm sends the fields that DIFFER, and skips a row entirely when
-    none do.**  ``update_transfer`` reconciles the posting ledger, re-derives a
-    loan's genesis when an endpoint is one, moves the pair's optimistic-lock
-    counter and emits an audit row, so calling it for a row already equal to its
+    none do.**  ``update_transfer`` moves the pair's optimistic-lock counter and
+    emits an audit row (and reconciled the posting ledger and re-derived a
+    loan's genesis, until task#3075), so calling it for a row already
+    equal to its
     definition is not a cheap no-op -- it is all of that work, per row, for
     nothing.  On a production clone every one of the 99 sweepable rows across
     the four live templates came back with zero fields differing.
@@ -736,11 +740,11 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     a pass can change.
 
     Args:
-        work: The :class:`~app.services._recurrence_common.MaintainWork` from
-            :func:`~app.services._recurrence_common.classify_maintain_work`.
-        derived: ``{pay_period_id: DerivedTransferFields}`` for every period the
-            rule names -- the single statement of what a generated transfer's
-            definition says, consumed identically by the update and the create.
+        work: The :class:`~app.services._recurrence_maintain.MaintainWork` from
+            :func:`~app.services._recurrence_maintain.classify_maintain_work`.
+        derived: The pass's :class:`DerivedTransferFields`, kept rows' and
+            added ones' (``recurrence_engine._pass.DerivedRows``) -- the single
+            statement of what a generated transfer's definition says.
         template: The TransferTemplate being maintained; supplies the owner
             every service call is checked against, and the link every created
             row carries.
@@ -757,7 +761,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     for xfer in work.update:
         changed = {
             field: value
-            for field, value in derived[xfer.occurs_on]._asdict().items()
+            for field, value in derived.kept[xfer.id]._asdict().items()
             if getattr(xfer, field) != value
         }
         if not changed:
@@ -774,21 +778,23 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     created = [
         _create_from_definition(
-            derived[create.occurs_on], template, create,
+            derived.added[create.occurs_on], template, create,
             scenario_id, projected_id,
         )
         for create in work.create_in
     ]
 
     # **This is the ONLY path here that deletes**, and it is reached only when
-    # the rule stopped naming the row's OCCURRENCE (plan step R17) AND the
-    # transfer carries nothing
+    # the rule stopped naming the row's OCCURRENCE (plan step R17) in a paycheck
+    # this pass could write into (ruling#4960) AND the transfer carries nothing
     # of the owner's.  Routed through the canonical hard-delete path (Transfer
-    # Invariant 4): ``delete_transfer`` reverses any posted cash effect while
-    # the rows still exist to link against, re-syncs a loan the payment left
-    # (its split links no row, ruling **R-BAL102**) and emits
-    # ``EVT_TRANSFER_HARD_DELETED`` per deletion; its orphan self-check went
-    # with the twins at plan step ``balance:X-bi-6-4d-2``.  See audit B6-03 / LOW-02.
+    # Invariant 4): ``delete_transfer`` takes both sides' records off the
+    # books before the transfer goes and emits ``EVT_TRANSFER_HARD_DELETED``
+    # per deletion.  It also reversed their posted cash effect until
+    # task#3097, and re-synced a loan the payment left (its split linking no
+    # row, ruling **R-BAL102**) until task#3075; its orphan
+    # self-check went with the twins at plan step ``balance:X-bi-6-4d-2``.
+    # See audit B6-03 / LOW-02.
     for xfer in work.retire:
         transfer_service.delete_transfer(xfer.id, template.user_id, soft=False)
 
@@ -826,8 +832,12 @@ _RESOLVED = ConflictReporting(
 
 def resolve_conflicts(
     transfer_ids: Sequence[int], action: str, ctx: BalanceContext,
+    effective_from: date | None = None,
 ) -> str | None:
-    """Resolve override/delete conflicts after a regeneration.
+    """Resolve the rows a regeneration would hold back, by the owner's answers.
+
+    Run BEFORE the edit's regeneration, which then takes each row as the answer
+    leaves it (finding#2849), as the transaction twin is.
 
     Routes all mutations through the transfer service, which every write
     of a transfer goes through (``CLAUDE.md``, Architecture).  Soft-deleted
@@ -848,10 +858,13 @@ def resolve_conflicts(
         ctx:          The edit's read pass; its ``user_id`` is the
                       requesting owner's, and transfers it does not own
                       are skipped.
+        effective_from: The bound of the pass that follows, which says whether
+                      a row a move left on a card keeps its hold
+                      (:func:`~app.services.use_the_template.restored_by_use`).
 
     Returns:
         The sentence naming the picked transfers left deleted
-        (:attr:`~app.services.definition_unarchive.UseRestore.notice`), or
+        (:attr:`~app.services.use_the_template.UseRestore.notice`), or
         ``None`` when none is -- always ``None`` for "keep".
 
     **It took a ``new_amount`` until plan step X-au-f** (ruling **R-JD**), and
@@ -865,7 +878,7 @@ def resolve_conflicts(
     **It takes the edit's READ PASS rather than an owner id**, as its twin
     does and for the same reason: which deleted rows come back is asked of
     the books, the rule and the calendar the save leaves
-    (:func:`~app.services.definition_unarchive.restored_by_use`, the ONE rule
+    (:func:`~app.services.use_the_template.restored_by_use`, the ONE rule
     both engines ask), and the owner is that pass's.
     """
     if action == "keep":
@@ -906,7 +919,7 @@ def resolve_conflicts(
         # transfer the answer holds is left exactly as found, and so is one
         # that names no definition (ledger row **N-440**, which this resolver
         # lacked until the guard moved into the rule).
-        use = restored_by_use(picked, ctx)
+        use = restored_by_use(picked, ctx, effective_from)
         for xfer in use.handed_back:
             # Soft-deleted transfers must be restored before they can
             # be updated.  restore_transfer sets is_deleted=False on the
@@ -921,9 +934,10 @@ def resolve_conflicts(
             # and both legs read the transfer.  ``is_override=False`` rides
             # with it still, because the flag means *this row is the OWNER's,
             # not the rule's* (plan step X-au-h) and this act clears exactly
-            # that -- it no longer says anything about the amount.
+            # that -- it no longer says anything about the amount.  A transfer a move
+            # left into a card keeps it (ruling#2991, ``use.keep_their_hold``).
             transfer_service.update_transfer(
-                xfer.id, ctx.user_id, is_override=False,
+                xfer.id, ctx.user_id, is_override=xfer.id in use.keep_their_hold,
                 amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
             )
 

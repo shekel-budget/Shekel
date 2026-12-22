@@ -12,7 +12,7 @@ pay periods, so its figures are zero, and that one seeds 2026's
 state, renders.
 
 Its own module, written while ``test_analytics.py`` was past the 1,000-line
-ceiling (ruling R-IR); that module is the ``test_analytics/`` package since plan#3573.
+ceiling (ruling R-IR); that module is the ``test_analytics/`` package since task#3573.
 """
 
 import re
@@ -135,7 +135,7 @@ class TestTheRulesLine:
 
         Federal and FICA resolve on 2027, the state on 2026, so the parts
         differ and the line names each.  No part is 2028's, so the note says
-        the app lacks 2028's rules, never "all of" them (plan#3363).  The
+        the app lacks 2028's rules, never "all of" them (task#3363).  The
         tab's default year, today's, reaches this from 1 January of a year
         whose law has not shipped while the newest year lacks the state.  A
         made-up South Carolina profile, so a literal "NC" at the state's place

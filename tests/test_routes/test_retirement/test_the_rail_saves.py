@@ -16,6 +16,7 @@ from app.utils.dates import display_today
 from tests._csrf_tokens import without_csrf_tokens
 from tests._test_helpers import freeze_today, make_recurring_raise
 from tests._seed_owner_fixtures import log_in_seed_user
+from tests.test_routes._notices import LEFT_IN_PLACE
 
 from ._helpers import (
     _create_salary_profile,
@@ -550,7 +551,9 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         assert self._stored(db, raise_id)[0] == effective + 2
         with auth_client.session_transaction() as sess:
             flashes = sess.get("_flashes", [])
-        assert any("1 upcoming instance kept the value" in text for _, text in flashes)
+        assert any(
+            f"1 upcoming instance was {LEFT_IN_PLACE}." in text for _, text in flashes
+        )
 
     def test_the_saved_raises_own_profile_is_regenerated_and_no_other(
         self, auth_client, seed_user, db, seed_periods_today, monkeypatch,

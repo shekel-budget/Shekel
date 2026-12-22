@@ -282,7 +282,7 @@ def compute_debt_summary(balance_ctx: BalanceContext) -> DebtSummary | None:
             refuses that owner.
     """
     core = _load_dashboard_core_data(balance_ctx)
-    params = _load_account_params(core.accounts)
+    params = _load_account_params(core.accounts, core.balance_ctx)
     if not any(acct.id in params.loan_params_map for acct in core.accounts):
         # No loans: the summary is ``None`` (a user whose only liability is a
         # card has no payoff caption to qualify and no principal to progress),
@@ -355,7 +355,7 @@ def compute_goal_progress(balance_ctx: BalanceContext) -> list[GoalProgress]:
     if not active_goals:
         return []
 
-    params = _load_account_params(core.accounts)
+    params = _load_account_params(core.accounts, core.balance_ctx)
     goal_account_ids = {goal.account_id for goal in active_goals}
     goal_accounts = [
         acct for acct in core.accounts if acct.id in goal_account_ids
@@ -439,7 +439,7 @@ def compute_account_balance_cell(
     if acct is None:
         return None
 
-    params = _load_account_params([acct])
+    params = _load_account_params([acct], balance_ctx)
     ctx = _build_projection_context(core, params)
     # Route through the shared projection (which batch-builds the seam maps)
     # restricted to the one account, so the Cancel revert restores the exact
@@ -545,9 +545,8 @@ def _compute_net_worth_section(
     ones it wants back out by id); the per-category composition split reads each
     account's band off the category the projection itself carries, the same
     field the grid grouping buckets by (plan step X-z7, ruling R-CT), so a
-    trend band and its grid group cannot disagree.  The Horizon range reuses
-    the /retirement engine, so it re-projects the retirement / investment
-    accounts -- the accepted cost of the single-engine invariant.
+    trend band and its grid group cannot disagree.  The Horizon range reads the
+    same seam forward, past the owner's saved schedule.
 
     Degrades gracefully with no current period: the today figures still come
     from ``account_data``, the series is empty (``current_index`` 0), the
@@ -773,7 +772,7 @@ def compute_dashboard_data(balance_ctx: BalanceContext):
     calendar = core.balance_ctx.calendar()
 
     # ── Load account-type-specific parameters ───────────────────
-    params = _load_account_params(core.accounts)
+    params = _load_account_params(core.accounts, core.balance_ctx)
 
     # ── Compute per-account projections ─────────────────────────
     ctx = _build_projection_context(core, params)

@@ -25,7 +25,7 @@ is the check-then-act that has no atomic reading at all.
 **It is CHUNKED, and the ceiling is libpq's rather than this app's.**  One
 INSERT binds two parameters per name against a wire protocol limit of 65,535,
 so "one statement" is only safe while the caller's own bound is small enough --
-and ``_secu_csv.MAX_LINES`` is 20,000, which is 40,000 parameters and 1.6x of
+and ``_payload.MAX_LINES`` is 20,000, which is 40,000 parameters and 1.6x of
 headroom on a statement whose failure mode is an unhandled 500 on upload.  What
 actually keeps a real file under it today is ``MAX_CONTENT_LENGTH``, a bound in
 a different module that nothing ties to this one.  :data:`_PER_STATEMENT` makes
@@ -33,9 +33,13 @@ the budget local and stated instead of inherited, so a third column here or a
 raise to either of those ceilings costs one more round trip rather than an
 error.  Found by adversarial security review 2026-08-25.
 
+**A row is forgotten here too, and only here** (:func:`forget_merchants`):
+the doors that remove lines delete the merchants their removal leaves
+unnamed and unanswered.
+
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, plain
-data out, no Flask import, no clock read.  It INSERTS and does NOT commit --
-the caller owns the unit of work.
+data out, no Flask import, no clock read.  It INSERTS and DELETES and does NOT
+commit -- the caller owns the unit of work.
 """
 
 from __future__ import annotations
@@ -96,3 +100,69 @@ def resolve_merchants(
         .all()
     )
     return dict(rows)
+
+
+def forget_merchants(account_id: int, merchant_ids: "list[int]") -> int:
+    """Delete the merchants a removal has left nothing with a reason to remember.
+
+    Plan step ``bank_import:X-gd-1``, on an adversarial security review of
+    2026-08-25.  A merchant is created by an import and is deliberately NOT
+    removed with the lines that named it: a stated answer must stay readable
+    and restatable after its lines are gone, which is the property that retired
+    ``statable_merchants``' second derivation.  **That reason is about
+    ANSWERED merchants, and only those.**  A merchant with no surviving line
+    AND no stated answer preserves nothing -- ``merchant_section`` does not
+    render it, no rule is keyed on it, and nothing else can reach it.
+
+    **Without this the table has no ceiling at all**, which is precisely the
+    hazard ``_stating._refuse_unknown_merchants`` was written for and which
+    moved one table over when the rule's key became a foreign key: an owner
+    uploading a file naming N unseen merchants and then deleting the import
+    reclaims the lines and keeps the merchants, permanently, once per upload.
+    The identity reclamation beside it
+    (:func:`~._identity.forget_identity_if_last`) makes the same trade for the
+    same reason.
+
+    **The two doors that remove lines both call it, and neither decides here**
+    (step#1241): :func:`~._undo.delete_import` with
+    :func:`~._reads.orphan_merchants_by_import`'s list for its import, and
+    :func:`~._line_removal.remove_line` with
+    :func:`~._reads.orphan_merchants_by_line`'s for its line -- each read
+    before the rows go, from the ONE read its confirmation previews with
+    (plan step ``bank_import:X-gr``, finding **BI-490**).  It swept the table
+    for *whatever is orphaned now* until that step, which a confirmation
+    could preview only by a second derivation agreeing with it under an
+    invariant.  What separates the two evaluations is the window between the
+    page's GET and the door's POST, and it fails CLOSED: a sighting recorded
+    or a rule stated for a listed merchant in that window makes this DELETE
+    raise under the two ``NO ACTION`` foreign keys, and the whole removal
+    rolls back -- where the sweep would have succeeded with a count the
+    confirmation never showed.  The door's database-error arm is meant to say
+    "nothing was changed" then, and answers 500 until step#5329.
+    It runs AFTER the sightings are gone, because a sighting names its
+    merchant under ``fk_statement_line_sightings_merchant_account`` (ruling
+    **R-BI16**) and would refuse the delete while it stood.  It lived in
+    :mod:`._undo` as that door's own helper until step#1241 gave it a second
+    caller.
+
+    Args:
+        account_id: The account the merchants belong to.  The ids are this
+            account's by construction -- the read groups this account's
+            sightings and a sighting's merchant is held to its account -- so
+            the filter is the scope every destructive statement here carries
+            rather than a control a case could fire.
+        merchant_ids: The merchants to delete, from the read.
+
+    Returns:
+        How many were removed, for the receipt.
+    """
+    if not merchant_ids:
+        return 0
+    return (
+        db.session.query(Merchant)
+        .filter(
+            Merchant.account_id == account_id,
+            Merchant.id.in_(merchant_ids),
+        )
+        .delete(synchronize_session=False)
+    )

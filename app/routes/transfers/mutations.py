@@ -8,7 +8,9 @@ module deliberately -- their service-update + commit + stale/cell response code
 is near-identical parallel code; co-locating it keeps that intentional
 parallelism intra-file (R0801 is cross-file only) rather than re-surfacing the
 duplication the monolith hid.  Every URL and endpoint name is preserved
-verbatim from the pre-split ``app/routes/transfers.py``.
+verbatim from the pre-split ``app/routes/transfers.py``.  Three of the edit
+door's refusals are :mod:`._gates`'s (task#3699), which names the ones that
+stay here.
 """
 
 import logging
@@ -25,7 +27,6 @@ from app.models.category import Category
 from app.models.account import Account
 from app.models.scenario import Scenario
 from app.models.transfer import Transfer
-from app.models.ref import Status
 from app import ref_cache
 from app.enums import StatusEnum
 from app.services import (
@@ -35,7 +36,6 @@ from app.services import (
     transfer_service,
 )
 from app.services.match_press import MARK_PAID, NOTHING_SHOWN, Press
-from app.services.state_machine import finalised_edit_rejection
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.db_errors import is_unique_violation
@@ -50,6 +50,11 @@ from app.routes._render_helpers import render_transfer_cell, transfer_side_boxes
 from app.routes._shown_lines import Posted, read_posted
 from app.utils.rendered_figure import as_rendered_field
 from app.routes.transfers._bp import transfers_bp
+from app.routes.transfers._gates import (
+    _reject_a_typed_amount_of_nothing,
+    _reject_finalised_transfer_edit,
+    _reject_generated_due_date_edit,
+)
 from app.routes.transfers._helpers import (
     _error_transfer_response,
     _get_owned_transfer,
@@ -70,143 +75,6 @@ logger = logging.getLogger(__name__)
 # ``migrations/versions/<C-22 revision>.py``; renaming the index
 # requires a coordinated edit across all three sites.
 _TRANSFER_ADHOC_UNIQUE_INDEX = "uq_transfers_adhoc_dedupe"
-
-# The BUDGET DECISIONS the finalised-row edit lock (#26) protects: the
-# amount, the category, the period and the due date.  Names match
-# :class:`TransferUpdateSchema` (the route's loaded ``data`` dict).
-#
-# **The OBSERVED FACTS are deliberately absent** (developer ruling,
-# 2026-08-17): each side's day the bank moved the money (``settled_on_from`` /
-# ``settled_on_to`` since plan step balance:X-bi-6-4c-3), and
-# ``settled_amount``, what it took.  A lock protects a decision from being
-# rewritten; an observation gets corrected when the statement disagrees, and
-# neither correction requires reverting the transfer.  That matters beyond
-# convenience for the figure: revert-then-re-settle was the only path, and a
-# revert RETAINS the recorded figure, so the re-settle silently re-booked the
-# old number over the re-planned one.
-#
-# ``name`` / ``notes`` stay editable; the ``status_id`` transition is guarded
-# by the service's :func:`verify_transition` call.
-_LOCKED_EDIT_FIELDS = frozenset({
-    "amount", "category_id", "pay_period_id", "due_date",
-})
-
-
-def _reject_generated_due_date_edit(xfer, data):
-    """Refuse a due-date edit a transfer's shape does not admit.
-
-    **The transfer twin of ``routes/transactions/_gates
-    ._reject_generated_due_date_edit``, and it arrived with the cutover that
-    made it load-bearing** (finding **BAL-476**, plan step X-au-f).  A
-    generated transfer's due date is its DEFINITION's: it is a member of
-    ``transfer_recurrence.DerivedTransferFields``, computed from the rule and
-    the period and rewritten by the maintain splat on every regeneration -- so
-    an edit here never survived a later template save even before that step.
-    What X-au-f added is that the same date now resolves the transfer's PRICE
-    through amount rule 3, so the field has gone from an edit that did not last
-    to one that can leave a row no rule is able to price.
-
-    **The transaction side MEASURED what that costs**, and the measurement is
-    the reason this exists rather than a symmetry argument: ``_gates`` records
-    one dateless derived row taking out the grid, the dashboard and the
-    companion on a production clone, because ``AmountUnresolvable`` has no
-    handler on those paths.  A transfer reaches nine render sites through
-    ``_render_helpers.render_transfer_cell`` with the same absence of handlers.
-
-    **Three shapes get three answers, keyed on ``recurs`` and ``is_placed``
-    since plan step ``balance:X-ci-1``** -- the twin's three arms.  It read
-    ``Transfer.due_date_is_its_definitions``, a property that spelled
-    ``transfer_template_id IS NOT NULL`` and lived on the row because the
-    transfer had a SECOND edit door; leaf ``balance:X-bi-6-1`` deleted that
-    door, and the link read as *generated* is what this leaf deletes
-    (finding **BAL-493**'s family).  A transfer a RULE generated: the FIELD
-    is refused, keyed on PRESENCE rather than emptiness exactly as its twin
-    is, because moving the date re-prices the transfer against a different
-    point in its definition's series, silently, and the next regeneration
-    puts it back.  A ONE-TIME transfer -- a rule-less definition's placed
-    transfer, or a cleared cadence's survivor: the date is the OWNER's to
-    state (ruling **R-BAL93**: due on its placed paycheck's start unless the
-    owner says otherwise, re-placed by a period move), no cadence derives it
-    and no pass rewrites it, so MOVING it is allowed and the price follows
-    the date (amount rule 3 reads the definition's series as of the new
-    day); CLEARING it is not, because that same rule needs the day, which
-    ``ck_transfers_template_row_needs_due_date`` says in storage -- this arm
-    exists so the owner reads *why* rather than the generic invalid-reference
-    sentence a constraint hit renders.  The form renders the input
-    ``required`` for such a transfer, so this is the crafted-request and
-    stale-form backstop.  An AD-HOC transfer (no definition, the shape
-    ``X-ci-3`` deletes): untouched, clearable, as the developer ratified for
-    its door.
-
-    **A DERIVE-mode loan payment would survive a cleared date**, and it is
-    refused here anyway.  Rule 4's derive arm dates its installment through
-    ``loan_loaders.installment_for``, which is TOTAL: it falls back to the pay
-    period's start.  Carving that class out would make the gate's predicate
-    depend on a template's settings row, so the SAME act would be refused or
-    accepted depending on a mode the operator cannot see from this form -- and
-    the fallback is documented as correct only while the payment's period still
-    contains its due date, so accepting the edit would move which installment
-    the payment satisfies and with it the POSTED loan balance.
-
-    Args:
-        xfer: The Transfer being edited.
-        data: The schema-loaded PATCH payload.
-
-    Returns:
-        A designed 400 response tuple, or ``None`` when the edit may proceed.
-    """
-    if "due_date" not in data:
-        return None
-    if xfer.recurs:
-        return _error_transfer_response(
-            xfer.id,
-            "This instance's due date comes from its recurring transfer, which "
-            "is also what prices it. Change the due day on the recurring "
-            "transfer to move every instance, or type an amount here to make "
-            "this one's figure its own.",
-        )
-    if xfer.is_placed and data["due_date"] is None:
-        return _error_transfer_response(
-            xfer.id,
-            "This transfer's due date can be moved but not cleared: its price "
-            "is resolved on that day.",
-        )
-    return None
-
-
-def _reject_finalised_transfer_edit(xfer, data):
-    """Reject locked-field edits on a finalised (is_immutable) transfer.
-
-    The transfer-side counterpart of the transaction lock (#26),
-    enforced at this user edit boundary rather than inside
-    ``transfer_service.update_transfer`` so the recurrence
-    conflict-resolution and carry-forward paths -- which legitimately
-    update finalised-aware transfers -- are unaffected.  Defers the
-    status policy and the message to
-    :func:`finalised_edit_rejection`.
-
-    Args:
-        xfer: The owned Transfer being edited.
-        data: The loaded :class:`TransferUpdateSchema` payload.
-
-    Returns:
-        A designed 400 error-fragment response when a locked field is
-        edited on a finalised transfer not being reverted to a mutable
-        status, or ``None`` when the edit may proceed.
-    """
-    if not _LOCKED_EDIT_FIELDS & data.keys():
-        return None
-    new_status = (
-        db.session.get(Status, data["status_id"])
-        if "status_id" in data else None
-    )
-    message = finalised_edit_rejection(
-        db.session.get(Status, xfer.status_id), new_status,
-        context="transfer",
-    )
-    if message is None:
-        return None
-    return _error_transfer_response(xfer.id, message)
 
 
 @transfers_bp.route("/transfers/instance/<int:xfer_id>", methods=["PATCH"])
@@ -282,7 +150,7 @@ def update_transfer(xfer_id):
     # ``pay_calendar:C13-b``, developer 2026-09-03).  This loop carried it,
     # duplicating ``transfer_service._ownership._get_owned_period``, which
     # ``update_transfer`` reaches whenever ``pay_period_id`` is submitted (its
-    # trigger, ``_loan_posting._POSTING_RELEVANT_INSTALLMENT_FIELDS``, names
+    # trigger, ``_validation._INSTALLMENT_RELEVANT_FIELDS``, names
     # the period with the due date and the to-account) and whose ``NotFoundError``
     # this route already turns into the identical ``"Not found", 404``.  The
     # duplicate was F-043's deliberate defence in depth, written when the two
@@ -351,8 +219,12 @@ def update_transfer(xfer_id):
     # Ruling **R-JR**: the form posts the figure it RENDERED, and authorship is
     # that comparison rather than one against the database.  See
     # :mod:`app.routes._authored_figure` for why the payload carries it and why
-    # a figure with no companion counts as authored.
+    # a figure with no companion is refused.
     amount_authored = figure_was_authored(data, "amount")
+    # A typed amount asks whether the card's typed balance already includes the
+    # payment (ruling#5127): this says the page could answer, and did not.
+    if amount_authored:
+        data.setdefault("balance_answer", None)
     # The companion is popped HERE because it is not a field: ``update_transfer``
     # silently ignores unknown kwargs, so leaving it in the bag would let a key
     # this door is responsible for vanish without anyone noticing.
@@ -367,20 +239,28 @@ def update_transfer(xfer_id):
     # next reader concludes it is not needed.  The gates grade what was
     # SUBMITTED; the service is handed what was MEANT.
     data.pop(as_rendered_field("amount"), None)
+    # A card's payoff row takes no flag from a move: the service door cancels
+    # it where it is and drops the flag with the paycheck (ruling#4910).
     if recurs and (amount_authored or period_changed):
         data["is_override"] = True
 
-    # The settle-day grading, the finalised-row edit lock (#26) and the service
-    # call share ONE error exit so none of them pushes the handler past pylint's
-    # too-many-returns threshold.  ``or`` preserves precedence: a settle day the
-    # schedule cannot hold is reported before the lock speaks, because the day
-    # is not one of the fields the lock protects.
+    # The typed figure's bound, the settle-day grading, the finalised-row edit
+    # lock (#26) and the service call share ONE error exit so none of them
+    # pushes the handler past pylint's too-many-returns threshold.  ``or``
+    # preserves precedence: a typed $0.00 is the chain's first refusal
+    # (task#3699; while the schema held the bound it was refused even ahead of
+    # the stale-form and category checks above, so a stale form now hears its
+    # 409 first); a settle day the schedule cannot hold is reported before the
+    # lock speaks, because the day is not one of the fields the lock protects.
     # The Actual box's figure is graded by the SERVICE, not here: the rule is
     # echo-aware and the comparison needs the pair's own record, which only the
     # service has loaded.  A route-tier version read the STATUS alone and so
     # discarded a figure the user had just retyped (2026-08-18).
     error_response = (
-        _grade_submitted_side_days(xfer, data)
+        _reject_a_typed_amount_of_nothing(
+            xfer, data, amount_authored=amount_authored,
+        )
+        or _grade_submitted_side_days(xfer, data)
         or _reject_finalised_transfer_edit(xfer, data)
         # AFTER the finalised lock, and the order is stated rather than
         # incidental: ``due_date`` IS one of ``_LOCKED_EDIT_FIELDS``, so a
@@ -600,8 +480,11 @@ def mark_done(xfer_id):
         #
         # NO explicit settle day, and its absence is finding N-178's fix.
         # The day is still recorded -- with none stated, both sides borrow the
-        # user's today (ruling **R-BAL142**; F-048 / C-22's requirement, met
-        # by ``transfer_service`` rather than by this call site).
+        # service's fallback day, the user's today or a payment repeating on a
+        # card's due dates its due date, and a card's side keeps the payment's
+        # own date (rulings **R-BAL142**, ruling#2889 and ruling#4906; F-048 /
+        # C-22's requirement, met by ``transfer_service`` rather than by this
+        # call site).
         # Passing one HERE defeated that: the explicit-day branch wrote both
         # shadows verbatim AFTER the seam had preserved, and ``done -> done``
         # is a legal transition this route does not gate -- so a replayed or

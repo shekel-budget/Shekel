@@ -63,8 +63,8 @@ _FIXTURE_PROFILE_STEPS = (
 # pass.  Kept beside _FIXTURE_PROFILE_STEPS so future edits stay in
 # sync.  Phase 3b replaced ``setup_truncate_main`` /
 # ``setup_seed_ref`` / ``setup_commit_after_seed`` with
-# ``setup_drop_db`` + ``setup_clone_template``.  plan#2954 (ruling
-# plan#3870) moved the drop to the test's teardown, so ``teardown``
+# ``setup_drop_db`` + ``setup_clone_template``.  step#2954
+# (ruling#3870) moved the drop to the test's teardown, so ``teardown``
 # now times the release AND the drop, and ``setup_drop_db`` went
 # with the setup ``setup_rollback`` and engine release, which
 # guarded that drop; a fixture setup total read against the

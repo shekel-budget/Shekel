@@ -43,7 +43,7 @@ deferred S3-with-Object-Lock option in the C-15 architectural decision notes.
 The stack was built to the plan in `observability.md` (2026-05-06). The configuration as it runs is
 `/opt/docker/monitoring/docker-compose.yml` and `/opt/docker/monitoring/alloy/config/config.alloy`
 on the host, which have moved on since: each public app has its own edge bridge, and cloudflared has
-`edge-tunnel` (plan#2181). This runbook section assumes Phase 0 -- 5 of that plan are complete.
+`edge-tunnel` (step#2181). This runbook section assumes Phase 0 -- 5 of that plan are complete.
 
 ### 5.1 Checking Application Logs
 
@@ -63,8 +63,8 @@ docker logs shekel-prod-db --tail 20
 # View cloudflared tunnel logs.
 journalctl -u cloudflared --no-pager -n 20
 
-# View backup cron logs.
-tail -50 /var/log/shekel_backup.log
+# View the nightly dump and local snapshot's log (docs/runbook.md 1, Schedule).
+journalctl -u restic-snapshot.service --no-pager -n 50
 ```
 
 **Flask log format (JSON, RFC3339Nano timestamps):** Each line is a single JSON object with these
@@ -177,7 +177,7 @@ zero outside test windows) and is the earliest queryable signal of a credential-
 that the per-route 5-per-15min ceiling is otherwise silently absorbing. Pair the rule with Grafana
 contact-point delivery (email or webhook) per the operator's preference.
 
-### 5.5 Health Checks
+### 5.6 Health Checks
 
 The `/health` endpoint returns the application and database status:
 

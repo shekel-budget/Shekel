@@ -11,7 +11,7 @@ rows (:func:`_drive_visibility`, the week unit's own arm in
 (:func:`_drive_end_bound`).  The module docstring of
 ``verify_recurrence_form.py`` says why a browser grades them.
 
-Split out of that script when it passed 1,000 lines (plan#2680).
+Split out of that script when it passed 1,000 lines (task#2680).
 """
 from urllib.parse import parse_qs, urlsplit
 
@@ -147,7 +147,7 @@ def _drive_nominal_day(page, kind: str, url: str) -> None:
 
     **Plan step recurrence:R8-c changed what this drive can say about the
     ROW.**  The control became one ``<select>`` (``repeats_on``) offering the
-    weekday readings beside the day (rulings plan#2668, plan#2670), and every
+    weekday readings beside the day (ruling#2668, ruling#2670), and every
     month or year date has one -- the 1st-28th counted from the month's
     start, the last seven days from its end -- so the row is shown for every
     date on those units and posts the same day of the month (``""``) where no

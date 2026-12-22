@@ -39,24 +39,25 @@ R-G), so they are the seam fold's tier, exactly as the loan plan's PLANNED tier
 lives in ``balance_at._plan`` and not in ``loan_ledger``.
 
 **Two consumers, one walk** (ruling R-H).  The seam's read pass folds it into a
-balance at a date, and since plan task plan#2525 the posting writer books the
-same facts' assertion corrections onto the general ledger:
-:func:`app.services.ledger_lines.walk_account_ledger` frames the
+balance at a date, and the worked-out ledger books the same facts' assertion
+corrections as its lines:
+:func:`app.services.ledger_lines._account_walk.account_corrections` frames the
 read fold's own replay over this walk
 (:func:`app.services.balance_at.assertion_corrections`, published at the seam's
-door because W9910 forbids the writer importing ``balance_at._assertions`` and
-its ``balance_before`` is a balance-at-T this package may not hold).  Until
-then they were two independent statements of what happened to an account --
-the writer's replayed its own STORED postings -- and their disagreement IS the
-defect Phase X exists to close (findings cash D1-D4).  One walk closes it by
+door because W9910 forbids ``ledger_lines`` importing ``balance_at._assertions``
+and its ``balance_before`` is a balance-at-T this package may not hold).  Until
+task#2525 they were two independent statements of what happened to
+an account -- the stored ledger's writer replayed its own STORED postings --
+and their disagreement IS the defect Phase X exists to close (findings cash
+D1-D4).  One walk closes it by
 construction rather than by a test holding two implementations in step.
 
-**Three differences from the account POSTING walk were named here, and plan
-task plan#2525 closed two.**  (1) That walk read back its own postings where
-this one reads SOURCE rows; the writer reads this walk now, the direction the
+**Three differences from the account POSTING walk were named here, and
+task#2525 closed two.**  (1) That walk read back its own postings where
+this one reads SOURCE rows; the ledger reads this walk now, the direction the
 whole arc turns on -- the posted ledger is a projection of the facts, not a
 second opinion about them (plan Section 1, root cause 2).
-(2) It does not refuse an amortizing account.  That refusal is a WRITE concern
+(2) It does not refuse an amortizing account.  That refusal is a LEDGER concern
 (which correction family a loan's anchors book into), not a property of a fact
 stream, and the cash-flow seam view deliberately consults no kind -- its balance
 must reconcile with the transaction rows rendered beside it, whatever the
@@ -66,18 +67,21 @@ and the analytics resolver (``resolve_analytics_cash_flow_set``;
 ``resolve_analytics_account`` until plan step CC-4-3) since plan step X-a1,
 which closed the calendar door finding N-38 measured open (the Van Loan
 rendered at ``$531.94`` against ``$15,663.59`` owed).  So this walk stays total
-and kind-blind, the writer keeps
-the guard it needs, and no screen reaches a cash-basis loan balance through
-either.  (3) It sees no RESIDUE.  The posting walk read a second source bucket
+and kind-blind, the worked-out read keeps a loan out of the account framing by
+its own dispatch (``ledger_lines._worked_out._is_loan``; the writer's account
+door refused one until task#3155), and no screen reaches a cash-basis
+loan balance through either.  (3) It sees no RESIDUE.  The posting walk read a second source bucket
 beside the movement-linked one -- entries whose movement link
 (``transaction_entry_id``) was SET-NULLed by a hard
 delete -- precisely so its running total "stays equal to the live linked total
 even if the reverse-before-delete discipline is ever violated".  A source-row
 walk cannot see a posting whose source row is gone, by construction, so moving
-the writer onto this walk at plan task plan#2525 decided it: a residue that does
-not net to zero is now a LOUD difference between the stored ledger and the
-records, which the parity proof of plan step plan#2513 names, rather than one
-the corrections silently absorb.  Measured on production 2026-11-01: four
+the writer onto this walk at task#2525 decided it: a residue that did
+not net to zero became a LOUD difference between the stored ledger and the
+records, which the parity proof of step#2513 named until
+task#3080 deleted it, rather than one the corrections silently absorbed.  The
+worked-out ledger reads the records alone, so it holds no residue to carry.
+Measured on production 2026-11-01: four
 ``purchase`` residue entries (two reversal pairs), netting ``$0.00`` per ledger
 account and per (paycheck, day).
 
@@ -251,7 +255,7 @@ def walk_cash_ledger(account_id: int, scenario_id: int) -> CashLedgerWalk:
             Assertions are per-ACCOUNT (``AccountAnchorHistory`` carries no
             scenario), so the same assertions accompany every scenario's own
             rows -- the same split
-            :func:`app.services.ledger_lines.walk_account_ledger`
+            :func:`app.services.ledger_lines._account_walk.account_corrections`
             documents.
 
     Returns:
@@ -283,8 +287,8 @@ def _walk_of(
 
     The ONE assembly of a :class:`CashLedgerWalk`, for the account door
     (:func:`walk_cash_ledger`) and the owner's (:func:`owner_cash_records`),
-    so the two hand a fold the same walk for the same account (ruling
-    **plan#2623**).  An account carrying no assertion walks no source: both
+    so the two hand a fold the same walk for the same account
+    (**ruling#2623**).  An account carrying no assertion walks no source: both
     lists are empty, as :func:`walk_cash_ledger` documents, and this is the
     one place that says so -- both doors load the sources and hand them
     here, so neither states the rule as a load it skips (an account with no
@@ -313,15 +317,16 @@ class OwnerCashRecords:
     each beside its parent, and every walked account's
     :class:`CashLedgerWalk` built from those same movements, so a reader
     that books a movement's lines and walks its account reads the movement
-    once (ruling **plan#2623**).
+    once (**ruling#2623**).
 
     Attributes:
         movements: Every dated movement the owner holds in the scenario with
             its parent -- its plan row, or the
             :class:`~app.services.transfer_legs.TransferLeg` whose record it
             is -- ascending by movement id.  The transfer arm states no
-            contributing gate in SQL (:func:`._movement_scope._dated_arms`),
-            so a reader that books lines asks each parent's.
+            contributing gate in SQL (:func:`._movement_scope._dated_arms`);
+            :func:`~._cash_leg.movement_cash_leg`, which values each for the
+            reader that books its lines, asks the parent's.
         walks: ``{account id: its CashLedgerWalk}``, one per account asked
             for, each equal to :func:`walk_cash_ledger`'s for that account
             (each account is the owner's, which :func:`owner_cash_records`
@@ -337,7 +342,7 @@ def owner_cash_records(
 ) -> OwnerCashRecords:
     """Return one owner's dated movements and the walks of *accounts*.
 
-    The worked-out read's cash load (ruling **plan#2623**): each fact kind a
+    The worked-out read's cash load (**ruling#2623**): each fact kind a
     walk folds is loaded ONCE for the owner -- the movements in two
     statements (:func:`._movement_scope._dated_arms` over the owner's scope),
     the openings in one and the assertions in one -- and each account's
@@ -423,25 +428,27 @@ def dated_deltas(walk: CashLedgerWalk) -> list[tuple[date, Decimal]]:
     CHECK (plan step X-f3c) merges nothing, and this list is the whole recorded
     tier.
 
-    **These are the amounts the posting writer books onto the account's LINKED
-    ledger, in the same sign -- NOT their negatives.**  The loan twin says
+    **These are the amounts the ledger books on the account's own LINKED
+    line, in the same sign -- NOT their negatives.**  The loan twin says
     "negated" and is right to, because a loan walk tracks OWED against a
     credit-normal liability ledger; cash does not.
     :func:`app.services.cash_ledger.movement_cash_leg` is debit-positive, so
     these steps ARE the linked ledger's movements in one convention, for assets
-    and liabilities alike.  Verified against the writer:
+    and liabilities alike.  Verified against the ledger's rule:
     ``ledger_lines.purchase_target`` books ``movement_cash_leg(txn,
     entry)`` -- this module's :attr:`~._events.CashSourceFact.delta` -- onto
     the linked ledger.
     The NEGATIVES are the counter legs (the category ledger, the anchor-equity
-    account).  Getting this backwards is not a cosmetic error: plan step X-d
-    wires the writer onto this walk, and a sign flip there still balances every
-    entry -- so the trial balance closes and only the balance sheet is upside
-    down.
+    account).  Getting this backwards is not a cosmetic error: a consumer that
+    books these (the posting writer did from plan step X-d until
+    task#3133) still balances every entry under a sign flip -- so the trial
+    balance closes and only the balance sheet is upside down.
 
-    That equality is why the re-key lives on the LEAF: two consumers, one
-    derivation.  A third statement of "which day does this event count from, and
-    for how much" is precisely how the fold and the posted ledger drift apart
+    That equality is why the re-key lives on the LEAF: it had two consumers,
+    the fold and the posting writer (until task#3133), and one
+    derivation.  A third statement of
+    "which day does this event count from, and for how much" is precisely how
+    the fold and the posted ledger drift apart
     (plan step E1a's finding, on the loan side).
 
     **This list carries no source dated at or before the account's opening, and

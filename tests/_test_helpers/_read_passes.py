@@ -1,9 +1,11 @@
-"""Read passes: the current pay period, a read pass over paydays or an account's owner, call
-counters, a planted pricing basis, and what a test reads off the pay calendar.
+"""Read passes: the current pay period, a read pass over paydays or an account's owner, a
+statement's reconcile offers off a fresh one, call counters, a planted pricing basis, and what a
+test reads off the pay calendar.
 """
 
 from contextlib import contextmanager
 
+from ._prices_and_rules import priced_alone
 from ._users_and_eras import eras_of
 
 
@@ -197,6 +199,29 @@ def read_pass(account, scenario, as_of):
     )
 
 
+def outstanding_set_of(statement):
+    """Return the reconcile panel's offers for *statement*, off a fresh read pass.
+
+    What the panel's route does (``routes.accounts.reconcile``), for the owner
+    the statement's calendar names, so a test holds no pass across its writes.
+
+    Args:
+        statement: The :class:`~app.services.reconcile_service.Statement`.
+
+    Returns:
+        The :class:`~app.services.reconcile_service.OutstandingSet`.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from app.services import reconcile_service
+    from app.services.balance_at import BalanceContext
+
+    return reconcile_service.outstanding_set(
+        statement, BalanceContext.build(statement.owner_id),
+    )
+
+
 @contextmanager
 def counting_calls(*targets):
     """Count calls to each ``(module path, attribute name)`` in *targets*.
@@ -247,6 +272,38 @@ def counting_calls(*targets):
     finally:
         for module, name, real in restore:
             setattr(module, name, real)
+
+
+@contextmanager
+def recording_folds():
+    """Record every modelled fold the balance seam resolves while the block runs.
+
+    The instrument for "did this pass fold the account again" (task#4878),
+    which a bare count cannot answer: a fold resolved again to a LATER day is
+    the memo growing, and one resolved again to a day already covered is the
+    memo missing.  Patched on ``_asset_fold``, whose ``modelled_fold`` is the
+    one ``app/`` caller of ``resolve``.
+
+    Yields:
+        A list of ``(account id, levers, last day)``, one entry per fold, in
+        the order they were resolved.
+    """
+    # Pylint: ``import-outside-toplevel`` -- as the counters around this one:
+    # the helpers package is imported before the app is configured.
+    # pylint: disable=import-outside-toplevel
+    import importlib
+    from unittest.mock import patch
+
+    door = importlib.import_module("app.services.balance_at._asset_fold")
+    folds = []
+    real = door.resolve
+
+    def recording(account, cash, horizon_end, inputs):
+        folds.append((account.id, inputs.levers, horizon_end))
+        return real(account, cash, horizon_end, inputs)
+
+    with patch.object(door, "resolve", recording):
+        yield folds
 
 
 @contextmanager
@@ -397,7 +454,7 @@ def planted_basis(*rows, overrides=None):
         rows: The rows this basis will price.  A basis was built OVER a row set
             until plan step X-au-c2b, and every call site named its rows; they
             are kept because the first row still decides one thing -- the
-            SCENARIO the basis declares.  ``resolve_transaction_amount`` refuses
+            SCENARIO the basis declares.  ``_resolve_transaction_amount`` refuses
             a row from another scenario, so a double that named the wrong one
             would grade that refusal instead of the rule under test.
         overrides: ``{(template_id, pay_period_id): Decimal}`` live figures to
@@ -436,7 +493,10 @@ def transfer_amount(xfer):
     a case having to know which it holds.
 
     A FRESH basis per call: a case that edits a transfer and re-reads must see
-    the new figure, and a basis memoizes for the length of a read pass.
+    the new figure, and a basis memoizes for the length of a read pass.  It is
+    asked of ``cash_ledger.amounts_by_key`` with the transfer alone
+    (``priced_alone``), since pricing one row is the amount model's own
+    (ruling#4123).
 
     Args:
         xfer: The transfer to price.
@@ -451,10 +511,11 @@ def transfer_amount(xfer):
     # Pylint: ``import-outside-toplevel`` -- this module imports no app
     # symbols at top level (its collection-time-safety convention).
     # pylint: disable=import-outside-toplevel
-    from app.services.cash_ledger import derived_amount_basis, resolve_transfer_amount
+    from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 
-    return resolve_transfer_amount(
-        xfer, derived_amount_basis(xfer.user_id, xfer.scenario_id),
+    return priced_alone(
+        amounts_by_key, xfer,
+        derived_amount_basis(xfer.user_id, xfer.scenario_id),
     )
 
 

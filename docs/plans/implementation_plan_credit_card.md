@@ -30,14 +30,18 @@ are `R-CC9`-`R-CC12`.
 
 ## Context
 
-Shekel's "Credit" status is a spreadsheet-era placeholder: marking an expense Credit flips it to a
-balance-excluded status (contributes $0 to its period forever, never settles, never posts to the
-ledger) and auto-creates a phantom "CC Payback" Projected expense in `period_index + 1`
-(`app/services/credit_workflow.py`). The developer pays those bills with a real credit card that has
-interest, due dates, minimum payments, and flat-rate cash back.
+Shekel's "Credit" status began as a spreadsheet-era placeholder: marking an expense Credit flipped
+it to a balance-excluded status (contributing $0 to its period forever, never settling, never
+posting to the ledger) and auto-created a phantom "CC Payback" Projected expense in
+`period_index + 1` (`app/services/credit_workflow.py`). The developer pays those bills with a real
+credit card that has interest, due dates, minimum payments, and flat-rate cash back. Credit stays as
+the way he says a purchase went on the card (ruling#2888): since `CC-6`'s task#2929 the press puts
+the row's payment on the card from the row's own date and writes no payback, and the card's payoff
+row pays it (`app/services/transaction_service/_credit.py`). The rows the old press gave a payback
+keep it until `CC-7`'s re-plan (step#1034).
 
-The current model is financially wrong in five ways: the debt exists nowhere (net worth overstated
-by the outstanding card balance); spending attribution is destroyed (the source never posts; the
+The placeholder was financially wrong in five ways: the debt exists nowhere (net worth overstated by
+the outstanding card balance); spending attribution is destroyed (the source never posts; the
 payback posts under a generic category in the wrong period); cash back is manual; the payback lands
 in `period_index + 1` while real cash leaves on the statement due date (up to ~6 weeks later); and
 interest/grace is unrepresentable.
@@ -71,8 +75,8 @@ refuted is its section 8.
 - **`CC-1`'s band and `CC-7`'s cutover are live-render gates**: on the dev clone, before landing,
   render the grid on the card, the savings cockpit, obligations, the net-worth trend and the balance
   sheet. Every moved number is individually explained and signed off.
-- **End-to-end acceptance on the dev clone**, one walk: create card + params -> settle a projected
-  bill with the card as tender (a movement on the card) -> statement closes -> the payment row
-  prices from the fold -> settle the payment -> grace holds (interest `$0.00`) -> force an
-  underpayment -> the notice, and the finance-charge row once `CC-3i` / `CC-8` ship -> rewards
-  accrue -> a redemption row -> the next payment shrinks.
+- **End-to-end acceptance on the dev clone**, one walk: create card + params -> put a projected bill
+  on the card, by Credit or by naming the card as the bill's account (ruling#2888, ruling#2926) ->
+  statement closes -> the payoff row prices from the fold -> settle the payment -> grace holds
+  (interest `$0.00`) -> force an underpayment -> the notice, and the finance-charge row once `CC-3i`
+  / `CC-8` ship -> rewards accrue -> a redemption row -> the next payment shrinks.

@@ -1,11 +1,11 @@
 """The sources of the daily image scan's database (:mod:`tools.update.scan`, its paragraph on its
-sources; ruling plan#4064): a scan is refused unless its database names Debian's records, NVD's,
+sources; ruling#4064): a scan is refused unless its database names Debian's records, NVD's,
 GitHub's advisories and CISA's list of CVEs known to be exploited, each captured no longer
 before the scan than the age Grype was run allowing its database, read back from the scan's own
 record of how Grype ran.  Each case is the recorded scan (``recorded/scan.json``, Grype v0.121.2
 on dev's image 2026-11-13) with its descriptor's instants or age changed; Grype writes the
 scan's instant in Go's RFC 3339 to the nanosecond, trailing zeros dropped, and each capture's to
-the second (read 2026-11-14 at v0.121.2)."""
+the second (read 2026-12-16 at v0.122.1)."""
 from __future__ import annotations
 
 import json
@@ -18,7 +18,7 @@ from tools.update import scan
 
 #: The trimmed copy of a real scan.
 RECORDED = Path(__file__).resolve().parent / "recorded" / "scan.json"
-#: The four sources the scan relies on, by the provider Grype names each (ruling plan#4064).
+#: The four sources the scan relies on, by the provider Grype names each (ruling#4064).
 _RELIED_ON = ("debian", "nvd", "github", "kev")
 #: The age the recorded scan's Grype was run allowing its database: 120 hours, in nanoseconds
 #: (5 * 24 * 3600 s = 432,000 s, * 10**9).
@@ -80,7 +80,7 @@ def test_a_scan_whose_database_names_no_source_it_relies_on_is_refused(name):
 
 def test_every_source_missing_is_named_and_kev_as_its_refusal_said():
     """Each missing source is named in one refusal, CISA's list's in the words its own
-    refusal says (plan#3830)."""
+    refusal says (task#3830)."""
     found = _described()
     for name in ("debian", "kev"):
         del found["descriptor"]["db"]["providers"][name]

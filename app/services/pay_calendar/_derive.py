@@ -28,7 +28,8 @@ second side and the harness that took it is gone**; the proof it was is in
 migration ``b7a41e2c9d63``'s docstring, measured on production itself.  What
 holds this function to its values now is
 ``tests/oracles/pay_calendar_derivation.py``'s hand-computed sweep, driven by
-``tests/test_services/test_pay_calendar_derivation.py``.
+the ``test_the_irregular_shapes_and_re_derivation`` part of the
+``tests/test_services/test_pay_calendar_derivation/`` package.
 
 **Pure, and that is load-bearing.**  No session, no Flask, no clock: the
 derivation is a function of two values, so the sweep drives it over a
@@ -156,16 +157,13 @@ class DerivedPeriod:
         The fact is already carried: :attr:`period_id` is ``None`` exactly
         for a period :func:`~._views.axis_window` built from
         :func:`~._views.projected_paychecks`, which opens at ``horizon + 1``
-        and stamps no row id because there is no row.  The consumer that
-        must know -- :func:`~app.services.investment_projection
-        .build_contribution_timeline`, which adds an account's average
-        recurring transfer only where the schedule has not reached -- used
-        to be HANDED that boundary as a ``saved_through`` date read off a
-        calendar that had to be the one the axis came from, a pairing an AST
-        census fenced.  Asking the period deletes the parameter, the wiring
-        and the census.  **A NAMED accessor and not a raw ``period_id``
-        read**, because pay-calendar plan step C2-f2c deliberately stopped
-        that consumer knowing how a period spells its primary key.
+        and stamps no row id because there is no row.  A consumer that must
+        know used to be HANDED that boundary as a ``saved_through`` date read
+        off a calendar that had to be the one the axis came from, a pairing an
+        AST census fenced.  Asking the period deletes the parameter, the
+        wiring and the census.  **A NAMED accessor and not a raw
+        ``period_id`` read**, so a consumer need not know how a period spells
+        its primary key (pay-calendar plan step C2-f2c).
 
         Returns:
             ``True`` for a projection past the saved schedule, ``False`` for
@@ -234,12 +232,15 @@ class DerivedPeriod:
     def attribution_day(self, preferred: "date | None") -> date:
         """Return the day an item filed in THIS period is budgeted to.
 
-        The single BUDGET-attribution rule, shared by the calendar's day-cell
-        grouping (``calendar_service._get_display_day``), the balance-at seam's
-        PLANNED tier (``balance_at._cash_fold._cash_plan``) and the reconcile
-        panel's offer bound (``reconcile_service._rows.attributed_on``), so no
-        two of them can come to disagree about which day an item is BUDGETED
-        to.  An item lands on *preferred* -- its ``due_date`` -- falling back
+        The single BUDGET-attribution rule for an item placed by its paycheck,
+        shared by the balance-at seam's PLANNED tier and the calendar's day
+        cells (both through ``balance_at._cash_plan.counted_day``) and the
+        reconcile panel's offer bound (``reconcile_service._rows.attributed_on``),
+        so no two of them can come to disagree about which day such an item is
+        BUDGETED to.  **An item a card counts from its own date is not placed
+        here** (ruling#2926): its own date can fall outside its paycheck,
+        and ``counted_day`` answers it instead (task#2959).  An item
+        lands on *preferred* -- its ``due_date`` -- falling back
         to this period's :attr:`start_date` when it has none; the result is
         then clamped into ``[start_date, end_date]``.
 
@@ -283,8 +284,8 @@ class DerivedPeriod:
         invisibly because nobody re-checks a premise -- so the leaf that
         relocated it re-took it rather than copying it forward.  That
         divergence is finding **N-58**, it is an open fork rather than a
-        settled rule, and ``calendar_service._get_display_day`` states it at
-        the site.  What survives is the budget attribution itself, which is
+        settled rule, and ``calendar_items._drawn_days`` states it at the
+        site.  What survives is the budget attribution itself, which is
         what every reader asks this for.
 
         Args:

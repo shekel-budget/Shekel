@@ -32,7 +32,7 @@ you are rate limited may result in the banning of your integration" (both REST
 and GraphQL pages, read 2026-10-09).  GitHub's pages do not say whether a request
 refused for a rate limit was performed; they say to retry it, and quill does.
 
-**A READ that GitHub cut off is re-sent; a WRITE never is** (ruling plan#1816).  GitHub
+**A READ that GitHub cut off is re-sent; a WRITE never is** (ruling#1816).  GitHub
 ends a request it cannot answer in about ten seconds with a 502 or a 504 (measured on the
 tracker 2026-10-26: the open-cards listing, cut off at 10.6 and 11.1 s), and answers 503
 when it cannot serve one.  A read (:func:`_is_read`) so answered is re-sent up to
@@ -52,11 +52,11 @@ a stop costs a re-run, and every quill command finishes what a stopped run left.
 request but a DELETE, and a GraphQL answer holding no ``data`` object are each a
 :class:`GitHubError` naming the request, never a value a caller takes a field from (two runs
 on 2026-10-26 ended in an ``AttributeError`` instead of quill's ``failed:`` line,
-plan#1812).  Refused to a WRITE, it says GitHub answered the write, so the tracker is read
+finding#1812).  Refused to a WRITE, it says GitHub answered the write, so the tracker is read
 back before the command runs again.  A card's connection -- its labels, its field values,
 its links -- answered null or cut short is a :class:`TrackerError` (:func:`counted`).
 
-**A failure names the read it cut short** (plan#1809 item 3): each read quill's commands, CI's
+**A failure names the read it cut short** (step#1809 item 3): each read quill's commands, CI's
 landing check and the release tool make runs inside :func:`reading`, which notes what it was
 reading, the page or the batch, on the error that ends it, and every printer of a failure
 prints it as :func:`_exits.described` writes it, one line.  (``setup_tracker``, the
@@ -110,10 +110,10 @@ WAIT_BUDGET_SECONDS = 3600
 #: secondary rate limit", "API rate limit exceeded").
 _RATE_LIMIT_WORDS = re.compile(r"rate limit", re.IGNORECASE)
 #: GitHub's answers to a request it cut off at its time limit (502, 504) or could not
-#: serve (503): the ones a READ is re-sent after (ruling plan#1816).
+#: serve (503): the ones a READ is re-sent after (ruling#1816).
 CUT_OFF = frozenset({502, 503, 504})
 #: How many times one READ GitHub cut off is re-sent before quill stops: Josh's picked
-#: text, "re-sent up to 3 times, waiting longer each time" (plan#1816).
+#: text, "re-sent up to 3 times, waiting longer each time" (ruling#1816).
 CUT_OFF_RETRIES = 3
 #: The first wait before a cut-off read is re-sent, doubled for each further one (2, 4
 #: and 8 s).  A cut-off is GitHub's limit on that one request's time, not a refusal to be
@@ -335,7 +335,7 @@ class GitHub:
         """One REST call; the decoded JSON body, or None for an empty one to a DELETE
         (GitHub's 204 No Content) or to GraphQL, whose answer :func:`_data` refuses for
         holding no data object.  Every other request quill sends, a GET, POST or PATCH, is
-        answered a JSON body, and its caller reads it (plan#1812: a create answered empty
+        answered a JSON body, and its caller reads it (finding#1812: a create answered empty
         reached ``.get`` as None).
 
         Raises:

@@ -46,9 +46,9 @@ def _revert(txn):
 
     ``transaction_service.apply_requested_status`` is what every revert of a
     transaction reaches (the popover's PATCH and the cancel route; the
-    matcher never reverts) -- the seam plus the family reconcile that
-    reverses the survivor's legs.  The seam alone is driven where the claim
-    is the seam's (:class:`TestTheBareSeamUnDatesAndKeeps`).
+    matcher never reverts) -- the seam (and, until task#3097, the
+    family reconcile that reversed the survivor's legs).  The seam alone is
+    driven where the claim is the seam's (:class:`TestTheBareSeamUnDatesAndKeeps`).
     """
     transaction_service.apply_requested_status(
         txn, ref_cache.status_id(StatusEnum.PROJECTED),
@@ -110,7 +110,7 @@ def _legs_of(xfer):
     They were the transfer's two shadow rows, by TYPE, until plan step
     balance:X-bi-6-4d-2 stopped keeping a shadow's status and day (ruling
     R-BAL167 class 4).  A leg reads its record live off the transfer's list
-    since ruling plan#1984 and can no longer be handed one, so the
+    since ruling#1984 and can no longer be handed one, so the
     independent read (:func:`_side_record`) is asserted against it here
     rather than handed to it.
     """

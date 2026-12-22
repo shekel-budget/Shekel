@@ -159,7 +159,7 @@ class TestAccountLockoutBehaviour:
         refuses the try -- so an attacker observing response timing cannot
         distinguish "locked + right" from "locked + wrong" and cannot use a
         captured-but-then-locked window to confirm a guessed password
-        (ruling plan#3110; :class:`TestALockedAttemptPaysTheCheck` spies the
+        (ruling#3110; :class:`TestALockedAttemptPaysTheCheck` spies the
         check, and ``tests/test_routes/test_strangers_sign_in.py`` the
         statements).  Verified here by feeding a known-correct password and
         confirming AuthError.
@@ -220,7 +220,7 @@ class TestAccountLockoutBehaviour:
             result = stranger_signs_in("test@shekel.local", "testpass")
             assert result.id == user_id
 
-            # A correct password alone clears nothing (ruling plan#3007): the
+            # A correct password alone clears nothing (ruling#3007): the
             # run-out window stays, blocking nothing, until every check has
             # passed.  The clear itself is pinned at a finished sign-in in
             # tests/test_routes/test_every_guess_counts.py.
@@ -229,7 +229,7 @@ class TestAccountLockoutBehaviour:
     def test_a_correct_password_alone_does_not_clear_the_count(
         self, app, db, seed_user,
     ):
-        """A correct password leaves the count where it was (ruling plan#3007).
+        """A correct password leaves the count where it was (ruling#3007).
 
         For an account with a second factor this is only the first check.
         Clearing here would let someone holding the password but not the
@@ -270,8 +270,8 @@ class TestAccountLockoutBehaviour:
     ):
         """The checks read 3, a stranger's wrong guess then counts 4: nothing deleted or committed.
 
-        A stranger's guess takes no owner lock (ruling plan#3110), so one can
-        be judged between a sign-in's checks and its clear (plan#3120).
+        A stranger's guess takes no owner lock (ruling#3110), so one can
+        be judged between a sign-in's checks and its clear (task#3120).
         """
         user_id = seed_user["user"].id
         with app.app_context():
@@ -416,10 +416,10 @@ def _lock(count: int) -> datetime:
 class TestAKnownBrowser:
     """The account's lock and count are the strangers'; a known browser has its own.
 
-    Plan#2772: a browser that finished a sign-in in the last thirty days is not
+    step#2772: a browser that finished a sign-in in the last thirty days is not
     stopped by the lock strangers' wrong passwords put on the account, and its
-    own wrong passwords count on its record, never on the account (ruling
-    plan#2996).
+    own wrong passwords count on its record, never on the account
+    (ruling#2996).
     """
 
     def test_it_passes_the_lock_with_the_right_password(self, app, db, seed_user):
@@ -514,14 +514,14 @@ def _hashes_checked(email: str, password: str) -> list[str]:
 
 
 class TestALockedAttemptPaysTheCheck:
-    """Every refusal at ``/login`` pays one password check (rulings plan#2999, plan#3110).
+    """Every refusal at ``/login`` pays one password check (ruling#2999, ruling#3110).
 
     A locked account used to skip it while an address with no account paid it,
     so ten wrong passwords and a faster reply told a stranger the address is a
     real account that has just locked.  An address with no account checks the
     dummy hash.  A real account checks its own, locked or not: the lock is
-    judged after the check, by the one statement every try sends (ruling
-    plan#3110), so the reply cannot depend on whether the password was right.
+    judged after the check, by the one statement every try sends
+    (ruling#3110), so the reply cannot depend on whether the password was right.
     """
 
     def test_an_address_with_no_account_checks_the_dummy(self, app, db, seed_user):

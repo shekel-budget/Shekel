@@ -21,7 +21,7 @@ forced -- a merchant is a row now, and a row cannot be resolved for a file that
 is about to be refused -- and the older claim is what it restores.
 
 **The DECISION is another module's** (:mod:`._plan`, plan step
-``balance:X-bk-2``, plan#1192): every refusal, the pairing of each line
+``balance:X-bk-2``, step#1192): every refusal, the pairing of each line
 against what its source already sighted, and the balance's resolution,
 returned as a :class:`~._plan.StatementPlan` before anything is staged -- the
 order the opening paragraph states, made a module boundary.  This one
@@ -55,10 +55,9 @@ frozen dataclass out, no ``flask`` / ``request`` / ``session`` /
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
-from app import ref_cache
 from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
@@ -69,11 +68,18 @@ from app.models.statement_import import (
     StatementLineSighting,
 )
 
-from ._anchor import ImportedBalance, release_anchors_from
+from ._anchor import (
+    DayFinding,
+    ImportedBalance,
+    LineChange,
+    release_anchors_from,
+)
+from ._balance import bank_record
 from ._identity import record_identity
 from ._line import KeyedLine, StatementLine
 from ._merchants import resolve_merchants
 from ._plan import _Reconciled, plan_statement
+from ._stated_day import disagreement_on_record
 
 
 @dataclass(frozen=True)
@@ -96,10 +102,13 @@ class ImportOutcome:
             (``StatementImport.declared_start``).
         declared_end: The last.
         balance: What the file claimed the account held and what this import
-            made of it, or ``None`` when the file states no balance.  The same
-            value the row stores, so the receipt and the page say one thing.
-        anchors_released: Other imports whose placed balance rested on days
-            this import's fresh lines reach, and which
+            made of it, or ``None`` when the file states no balance.  Its
+            evidence is read back off the record AFTER the import's lines and
+            releases are in it, which is the read the statements page makes, so
+            the receipt and the page say one thing.
+        anchors_released: Other imports whose placed balance was worked out
+            over a day this import adds a line on
+            (:class:`~._anchor.LineChange`), and which
             :func:`~._anchor.release_anchors_from` therefore released.  **On
             the receipt since plan step ``bank_import:X-gr``** (finding
             **BI-488**): the door counted them and dropped the count, so an
@@ -200,7 +209,7 @@ def _source_id_of(
     """Return the row that records *line*'s id as this source's name for a line.
 
     THE one place a stated id becomes a
-    :class:`~app.models.line_source_id.LineSourceId` (plan step plan#2232),
+    :class:`~app.models.line_source_id.LineSourceId` (step#2232),
     for a fresh line and a held one alike, so the two halves of a pass
     cannot record an id differently.  The caller has decided the id is NEW
     to this source (:attr:`~._plan._Reconciled.ids_held`); one it already
@@ -235,7 +244,7 @@ def _stage_lines(
     pass rather than one per line.  The line takes what every source agrees
     on and nothing else; the merchant the file names goes onto the sighting
     (ruling **R-BI16**), and the source's own id for the line onto the key
-    (plan step plan#2232).  **Every id a fresh line carries is new to its
+    (step#2232).  **Every id a fresh line carries is new to its
     source**: step 1 of ``_plan._pair_group`` pairs every id the source
     holds to the line it is held on, so no held id reaches this half.
 
@@ -285,8 +294,8 @@ def _write_records(
     **Every line the file states gains this import's sighting** (ruling
     **R-BI10**): the held half records what this source said about a line
     the app already holds, the fresh half records the line and what was said.
-    **And every id the source does not yet hold gains its key row** (plan
-    step plan#2232): a held line paired by wording or by count records the
+    **And every id the source does not yet hold gains its key row** (
+    step#2232): a held line paired by wording or by count records the
     id the file states for it, and one paired by its id records nothing new.
 
     **It runs after the last refusal**, which is what the module's opening
@@ -327,6 +336,47 @@ def _write_records(
         db.session.expire(recorded, BankStatementLine.READS_OVER_SIGHTINGS)
 
 
+def _as_recorded(
+    account_id: int, import_id: int, balance: "ImportedBalance | None",
+) -> "ImportedBalance | None":
+    """Return *balance* as the record holds it now the import is in it.
+
+    Read after everything the import writes, because the import itself changes
+    the answer: its lines can withdraw the very balance it was checked against,
+    and its own balance can confirm an earlier one (:mod:`._evidence`).
+
+    Args:
+        account_id: The account imported into, everything flushed.
+        import_id: The import.
+        balance: What the plan made of the file's balance.
+
+    Returns:
+        *balance*, with how firmly it is held where the import placed one -- its
+        own level always stands here, since an import never releases it with its
+        own lines (:class:`~._anchor.LineChange`).  One placed on the day its
+        file states also says which balance it disagrees with, which nothing
+        asked before it was placed (**ruling#5117**); one placed nowhere for
+        disagreeing says whether that balance still stands.
+    """
+    if balance is None:
+        return None
+    record = bank_record(account_id)
+    if balance.finding is DayFinding.STATED:
+        return replace(
+            balance, evidence=record.evidence[import_id],
+            disagreement=disagreement_on_record(record, import_id),
+        )
+    if balance.is_anchored:
+        return replace(balance, evidence=record.evidence[import_id])
+    if balance.disagreement is None:
+        return balance
+    return replace(balance, disagreement=replace(
+        balance.disagreement,
+        # One entry for every balance that stands.
+        still_stands=balance.disagreement.recorded.import_id in record.evidence,
+    ))
+
+
 def record_statement(
     account_id: int,
     user_id: int,
@@ -359,8 +409,12 @@ def record_statement(
         The :class:`ImportOutcome`.
 
     Raises:
-        StatementParseError: The file is not the shape the adapter reads, or
-            states one of its own ids twice.
+        StatementAccountKindMismatch: The source exports a card's statement
+            and the account is not a card, or a bank account's and it is a
+            debt.
+        StatementParseError: The file is not the shape the adapter reads,
+            states one of its own ids twice, or holds a line outside the days
+            it declares.
         StatementIntegrityError: The file's running balances do not follow
             from its own lines.
         StatementBalanceUnexplained: The file states a balance that no day it
@@ -406,41 +460,33 @@ def record_statement(
     _write_records(account_id, statement_import.id, source_id, reconciled)
     # **What the import made of the claim is a LEVEL** (plan step
     # ``balance:X-bj-1``, ruling **R-IS**): the day the figure is the balance
-    # for and how firmly it is held, as a row in the same relation the
-    # owner's true-ups occupy, naming this import.  Its amount is the claim
-    # -- the key ``fk_anchor_history_statement_import_claim`` would refuse
-    # anything else -- and its evidence is what the solve above worked out.
-    # Written after the lines because it is a conclusion drawn from them,
-    # and inside the declared window by ``budget.level_lies_within_file``.
+    # for, as a row in the same relation the owner's true-ups occupy, naming
+    # this import.  Its amount is the claim -- the key
+    # ``fk_anchor_history_statement_import_claim`` would refuse anything else.
+    # Inside the declared window by ``budget.level_lies_within_file``.
     if balance is not None and balance.is_anchored:
         db.session.add(AccountAnchorHistory(
             account_id=account_id,
             anchor_balance=balance.stated,
             observed_on=balance.effective_on,
-            evidence_id=ref_cache.statement_balance_evidence_id(
-                balance.evidence,
-            ),
             statement_import_id=statement_import.id,
         ))
-    # **Every anchor these fresh lines undercut is RELEASED**, and it happens
-    # after the staging so the earliest fresh day is known.  An anchor solved
-    # before a line at or before its own day was recorded was solved without
-    # that line, and an adversarial review reproduced one storing a day two
-    # days early under a *corroborated* badge because of it.  This import's
+    # **Every anchor these fresh lines undercut is RELEASED.**  An anchor
+    # worked out over a day before this line was recorded on it was
+    # solved without that line, and an adversarial review reproduced one
+    # storing a day two days early under a *corroborated* badge because of it.
+    # EVERY fresh day is passed, not the earliest alone: a long export may add
+    # one line before the stretch and another inside it.  This import's
     # OWN anchor is not among them: it was solved against its own complete
     # line list, so it accounts for every line staged here.  **The count is
     # KEPT** (plan step ``bank_import:X-gr``, finding **BI-488**): it is what
     # tells the receipt that this file took a checked balance away from an
     # earlier import, which until then the owner learned only from the imports
     # table's badge.
-    anchors_released = (
-        release_anchors_from(
-            account_id,
-            min(keyed.line.posted_on for keyed in reconciled.fresh),
-            statement_import.id,
-        )
-        if reconciled.fresh else 0
-    )
+    anchors_released = release_anchors_from(account_id, LineChange(
+        days=tuple({keyed.line.posted_on for keyed in reconciled.fresh}),
+        import_id=statement_import.id,
+    ))
     db.session.flush()
 
     # The receipt's two counts come from the aggregate every other surface
@@ -456,6 +502,6 @@ def record_statement(
         recorded_count=0 if counted is None else counted.first,
         declared_start=parsed.declared_start,
         declared_end=parsed.declared_end,
-        balance=balance,
+        balance=_as_recorded(account_id, statement_import.id, balance),
         anchors_released=anchors_released,
     )

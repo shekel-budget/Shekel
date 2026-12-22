@@ -52,12 +52,14 @@ and the plan says so in as many words: that floor is a rule about ASSERTIONS
 window and seeds contribution history -- and applying it here would make an
 account's books unopenable before the owner's calendar begins.  Which is the
 common case for a real account: the bank opened it years before Shekel knew
-about it.  The opening's journal entry needs no period of its own either;
-:meth:`app.services.pay_calendar.PayCalendar.filing_period` CLAMPS a
-pre-calendar day onto the earliest period rather than refusing it.
+about it.  The opening's ledger line needs no period of its own either: a
+reader windowing the ledger by paycheck files it through
+:meth:`app.services.pay_calendar.PayCalendar.filing_period`
+(finding#2875), which CLAMPS a pre-calendar day onto the earliest period rather
+than refusing it.
 
 **The planned-row rule (ruling R-PC88) is asked by the loan setup door too**
-(:func:`reject_loan_start_stranding_planned_rows`, card plan#2436): a loan's
+(:func:`reject_loan_start_stranding_planned_rows`, card step#2436): a loan's
 terms move its account's books start to its origination, so setting one up
 moves a books start as a restatement does, and the one walk answers both in
 each door's own words.
@@ -82,7 +84,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.account_opening import AccountOpening
-from app.services import account_posting_service, cash_ledger, planned_rows_books
+from app.services import cash_ledger, planned_rows_books
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceGenerationError, RecurrenceResolutionError
 from app.utils.dates import display_today
@@ -103,7 +105,7 @@ class AmortizingAccountOpeningError(ValueError):
     falls through to it for an amortizing account with no
     :class:`~app.models.loan_params.LoanParams` -- and **nothing reads it while
     the loan is configured**: its balance starts from its terms, and its books
-    start on its origination (card plan#2436, ruling **plan#3954**), the
+    start on its origination (card step#2436, **ruling#3954**), the
     answer every reader of a books start asks the one producer for
     (:func:`app.services.cash_ledger.books_start`;
     ``budget.account_books_opened_on`` in SQL).  A door that wrote there would
@@ -142,8 +144,9 @@ class OpeningRestatementOutcome(enum.Enum):
 
     Members:
         COMMITTED: A new :class:`~app.models.account_opening.AccountOpening`
-            row was appended, the account's posted anchor corrections were
-            re-based onto it, and the commit succeeded.
+            row was appended and the commit succeeded.  (The account's posted
+            anchor corrections were re-based onto it too, until
+            task#3076 deleted the stored ledger's re-sync.)
         UNCHANGED: The submission matched the opening that already GOVERNS, so
             nothing was written and the session was rolled back.
     """
@@ -373,9 +376,9 @@ def reject_loan_start_stranding_planned_rows(
 ) -> None:
     """Refuse setting up a loan as starting where a still-projected recurring row is stranded.
 
-    **Ruling R-PC88 at the loan setup door** (card plan#2436, the adversarial
+    **Ruling R-PC88 at the loan setup door** (card step#2436, the adversarial
     review's M1).  Setting up a loan's terms moves its account's books start
-    to the loan's origination (ruling **plan#3954**,
+    to the loan's origination (**ruling#3954**,
     :func:`app.services.cash_ledger.books_start`), so an origination LATER
     than the account's opening record is the same act a restatement onto that
     day is: a still-Projected recurring row on or before it would answer an
@@ -388,7 +391,7 @@ def reject_loan_start_stranding_planned_rows(
     **Its remedy is not the restatement's.**  Marking such a row paid would
     record money moving on or before the loan's start, which the setup door
     refuses in turn (:func:`app.services.cash_ledger.reject_loan_start_on_or_after_records`,
-    ruling **plan#4040**), so the owner is offered the two acts that clear
+    **ruling#4040**), so the owner is offered the two acts that clear
     it: cancelling the item, or an origination date before the day the
     refusal names, the earliest stranded row's, which then holds every row.
 
@@ -576,13 +579,12 @@ def stage_account_opening(
 def apply_opening_restatement(
     *, account: Account, opening: BooksOpening,
 ) -> OpeningRestatementOutcome:
-    """Restate what *account*'s books opened with, re-base its postings, commit.
+    """Restate what *account*'s books opened with, and commit.
 
     The owner-facing door (plan step **X-f3c-2b-2a**): bounds the day, appends
-    the restatement through :func:`stage_account_opening`, re-bases the
-    account's posted anchor corrections onto it, and commits.  Returns an
-    :class:`OpeningRestatementOutcome` the caller translates into its rendered
-    response.
+    the restatement through :func:`stage_account_opening`, and commits.
+    Returns an :class:`OpeningRestatementOutcome` the caller translates into
+    its rendered response.
 
     **The provenance is ``user_declared`` and this door cannot say otherwise.**
     Only the X-f3c-2a migration writes ``migration_derived``, and it is frozen
@@ -590,17 +592,20 @@ def apply_opening_restatement(
     can tell a guess from an observation.  A door that let an owner mark their
     own figure "derived" would erase the distinction the column exists for.
 
-    **The posting re-sync is not optional and it moves more than the amount.**
-    ``budget.account_openings`` is read by BOTH the balance fold and the posted
-    ledger (ruling **R-GX**): ``ledger_lines.walk_account_ledger``
-    books the ``account_opening`` journal entry dated on ``opened_on`` and
-    seeds every later correction's ``ledger_before`` from the equity.  Moving
-    either therefore re-keys that entry -- ``(source kind, pay period, entry
-    date)`` -- and changes the delta of every true-up after it.  The reconcile
-    walks the UNION of the target and posted keys
-    (:func:`app.services._posting_reconcile.emit_correction_deltas`), so the
-    old-dated entry is reversed to zero and the new one posted in the same
-    transaction; nothing is orphaned and nothing needs a backfill.
+    **A restatement moves more than the amount.**  ``budget.account_openings``
+    is read by BOTH the balance fold and the worked-out ledger (ruling
+    **R-GX**): ``ledger_lines._account_walk.account_corrections`` books the
+    ``account_opening`` correction dated on ``opened_on`` and seeds every
+    later correction's ``ledger_before`` from the equity, so moving either
+    re-keys that correction -- ``(source kind, None, entry date)``, an opening
+    being budgeted in no paycheck (finding#2875) -- and changes the
+    delta of every true-up after it.  The worked-out ledger reads the new row
+    as it stands, so nothing is left to re-sync.  *Until task#3076
+    this door re-synced the stored ledger here, which walked the UNION of the
+    target and posted keys
+    (``app.services._posting_reconcile.emit_correction_deltas``) to
+    reverse the old-dated entry to zero and post the new one in the same
+    transaction.*
 
     **Restating the opening ALONE does not settle the account's books, and the
     step that ships this door measured why.**  The account's later assertions
@@ -671,7 +676,7 @@ def apply_opening_restatement(
         source=AccountOpeningSourceEnum.USER_DECLARED,
     ):
         # Ruling R-EQ: the submission IS the governing opening, so there is
-        # nothing to append and nothing for the reconcile to move.  Roll back
+        # nothing to append.  Roll back
         # rather than returning on an open transaction -- the transaction holds
         # the owner's write lock (taken before it read any of the owner's data,
         # plan step ``balance:X-bn``), and only a commit or a rollback releases
@@ -687,13 +692,9 @@ def apply_opening_restatement(
         )
         return OpeningRestatementOutcome.UNCHANGED
 
-    # EVERY scenario, because a books opening is per-ACCOUNT and scenario-free
-    # (ruling **R-GX**, defect 2 of four): the quantity is what existed before
-    # tracking began, and money that existed before tracking began cannot be a
-    # function of a what-if.  The fresh row autoflushes into the walk's first
-    # query, so the reconcile re-keys the opening entry in this transaction.
-    account_posting_service.sync_account_anchor_postings_all_scenarios(
-        account.id,
-    )
+    # The commit flushes the staged row.  The stored ledger's re-sync of every
+    # scenario stood here until task#3076: a books opening is
+    # per-ACCOUNT and scenario-free (ruling **R-GX**), and the worked-out
+    # ledger reads it in whichever scenario it is asked for.
     db.session.commit()
     return OpeningRestatementOutcome.COMMITTED

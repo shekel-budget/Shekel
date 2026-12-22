@@ -8,22 +8,23 @@ fact.*
 
 The leaf's :func:`app.services.loan_ledger.walk_loan_ledger` replays a loan's
 anchors and settled payments into per-payment splits and per-anchor corrections in
-CONTRACT-time order -- FACTS, which both the posting writer and the seam need.
+CONTRACT-time order -- FACTS, which both the ledger and the seam need.
 Turning those facts into "what is owed on date D" is what this module does, and it
 does it the way the whole arc turns on (Section 3):
 
 * re-key each event by the date it became VISIBLE
   (:func:`app.services.loan_ledger.dated_deltas` -- on the LEAF since plan step
-  E1a, because the posting writer's checked-projection assert consumes the same
-  re-key and two copies of the one clock is how the fold and the ledger would
-  drift), then
+  E1a, because the posting writer's checked-projection assert consumed the same
+  re-key until task#3093 and two copies of the one clock is how the
+  fold and the ledger would drift), then
 * prefix-sum the paydowns and read each requested date off the running total
   (:func:`sample_cumulative`) -- ``0.00`` for a date before any event, the honest
   fold of an empty prefix.
 
 **Why the fold is in the seam and the walk is not.**  Because it lives here, a
 consumer that legitimately holds a :class:`~app.services.loan_ledger.LoanLedgerWalk`
-(the writer, the read pass) cannot reach a balance from a public leaf name -- the
+(the worked-out ledger, the read pass; the posting writer too, until
+task#3133) cannot reach a balance from a public leaf name -- the
 only code that turns a walk into money is seam-private.  That is what lets the walk
 shed its fence entry (a walk one call from a balance had to be fenced; a walk that is
 not, does not).  It WAS the balance-side twin of a forward fold
@@ -151,7 +152,7 @@ def fold_from_walk(
 
     Re-keys each event by its visible-on date (the leaf's
     :func:`app.services.loan_ledger.dated_deltas` -- the ONE statement of the
-    clock, shared with the posting writer's checked-projection assert),
+    clock),
     prefix-sums the deltas, and reads each requested date off the cumulative --
     ``0.00`` for a date before any event (the empty prefix's honest fold).
     Identical output to :func:`fold_loan_balances` for the same walk, so
@@ -175,7 +176,7 @@ def last_closed_on(walk: LoanLedgerWalk, as_of: date) -> date | None:
     """Return the date *walk*'s loan LAST became closed at or before *as_of*.
 
     The BACKWARD zero-crossing, and the half
-    :func:`~app.services.balance_at._plan_fold.timeline_payoff_date` structurally
+    :func:`~app.services.balance_at.loan_payoff_date` structurally
     cannot answer: that one reads the PROJECTED outcomes forward of the read,
     so a loan already at zero has no crossing left ahead of it and returns
     ``None`` --
@@ -259,11 +260,11 @@ def fold_loan_balances(
     and calls :func:`fold_from_walk` directly; this entry is the standalone form for
     a caller (B2's oracle) that holds no context.
 
-    **It reads the loan's SOURCE rows and never the postings table.**  That is the
-    whole point: the posted ledger is a PROJECTION of this fold, so an answer
-    derived independently of it is what can prove the projection faithful.  Where
-    the two disagree, the ledger is a stale cache -- a detectable, repairable
-    inconsistency -- rather than the outage a missing posting is today.
+    **It reads the loan's SOURCE rows and never the postings table.**  That was the
+    whole point while the ledger was stored: the posted ledger was a PROJECTION of
+    this fold, so an answer derived independently of it could prove the projection
+    faithful, and where the two disagreed the ledger was a stale cache.  The
+    worked-out ledger projects the same walk when it is read (task#3133).
 
     **TOTAL over every DATE and every ACCOUNT.**  There is no date it refuses and
     no account it refuses: asked about a date before any event -- or about an
@@ -291,8 +292,8 @@ def fold_loan_balances(
 
     **N-11 (a raw transaction typed onto a loan) is closed by construction (BG,
     ruling R-E), not a live gap.**  A raw settled transaction typed directly onto a
-    loan account would post onto the loan's linked ledger where the sum-of-postings
-    readers count it, while the fold -- whose payment set is transfer legs
+    loan account would book onto the loan's own ledger line where the ledger
+    counts it, while the fold -- whose payment set is transfer legs
     only (:func:`~app.services.loan_loaders.settled_income_legs`) -- would not
     see it, so the two would disagree by that transaction's amount ($300.00
     measured).  Ruling R-E FORBIDS that write at every source (the two

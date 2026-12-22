@@ -10,15 +10,14 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.ref import Status, TransactionType
 from app.models.transaction_entry import TransactionEntry
 from app.services import transfer_service
-from app.services.cash_ledger import resolve_transaction_amount
 from tests._test_helpers import (
-    amount_basis_for,
     create_account_of_type,
     default_settle_day,
     figure_source_columns,
     make_cadence_rule,
     make_expense_template,
     one_off_row_of,
+    resolved_amount,
     settle_day_columns,
     cover_bare_settled_row,
 )
@@ -182,12 +181,45 @@ def _plan_of(txn):
     A row of a definition stores no figure (plan step X-au-e), so "the
     target's estimate is untouched" is a question to the resolver, not to the
     ``estimated_amount`` column -- which reads ``None`` before AND after any
-    change to the definition's price.  A row a carry-forward bumped owns its
-    figure from then on and the column is that figure; the cases that assert
-    a bump read it there directly, because ownership is part of what they
-    assert.
+    change to the definition's price.  A row a carry-forward landed in is worth
+    its own amount plus what each linked source did not spend (plan step
+    balance:X-ax, ruling#3973), which is stored nowhere, so this is the
+    only place its total can be read; :func:`_assert_rolled_into` asserts that
+    and who the money came from together.  Until that step the carry wrote the
+    total on the row and the cases read the column.
+
+    Asked of the amounts door with the row a set of one
+    (:func:`resolved_amount`) since step#4093 (ruling#4123:
+    callers price a set); it asked the one-row resolver until then.
     """
-    return resolve_transaction_amount(txn, amount_basis_for(txn))
+    return resolved_amount(txn)
+
+
+def _assert_rolled_into(target, total, *sources, own=None):
+    """Assert *target* is worth *total*, and that *sources* are why.
+
+    The state a carry leaves (plan step balance:X-ax, ruling#3973), whole:
+    the total the owner is shown, the figure the target holds of its OWN, and
+    the link from each source.  The three are asserted together because a total
+    alone cannot tell the link from the fold it replaced.
+
+    Args:
+        target: The row the carry landed in.
+        total: What it must be worth, carried money included (a string).
+        sources: Every row that must be linked into it, and no other may be.
+        own: ``None`` for a topped-up or generated target, which still takes
+            its definition's price: no figure stored, no override flag.  A
+            string for a row the carry CREATED, which holds that figure as its
+            own and carries the flag.
+    """
+    assert _plan_of(target) == Decimal(total)
+    assert {row.id for row in target.carried_from} == {row.id for row in sources}
+    if own is None:
+        assert target.estimated_amount is None
+        assert target.is_override is False
+    else:
+        assert target.estimated_amount == Decimal(own)
+        assert target.is_override is True
 
 
 def _add_entry(txn, seed_user, amount, *, description="Test purchase",

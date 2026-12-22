@@ -1,4 +1,4 @@
-"""The comparison of the migrated schema with the models' build (finding plan#1858).
+"""The comparison of the migrated schema with the models' build (finding#1858).
 
 ``scripts/schema_parity.py`` is what ``scripts/build_test_template.py`` refuses a template by.
 Each case here alters the MIGRATED schema of its own clone, inside the test's transaction, the way

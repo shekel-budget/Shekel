@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING
 from app.models.user import UserSettings
 from app.services import balance_at, cash_ledger
 from app.services.entry_service import compute_remaining
+from app.services.grid_view_service import draws_blank, other_accounts
+from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem, cell_key
 from app.utils.money import round_money
 from app.utils.period_projections import SIX_MONTHS
@@ -231,10 +233,12 @@ def compute_pulse_section(
     # round trip -- and splitting it in memory avoids a second identical
     # load on the ``balanceChanged`` refresh path.  The items are the
     # paycheck's across the owner's cash-flow set (ruling R-CC16, plan step
-    # CC-4-3) where the hero, the chart and the trough above are the balance
-    # account's alone: a bill on the card is still a bill this paycheck owes.
-    # Since leaf X-bi-6-1b they are the set's own ROWS and the expense LEGS
-    # of its transfers, read off the parents (the loader's docstring).
+    # CC-4-3): the set's own ROWS and the expense LEGS of its transfers, read
+    # off the parents (the loader's docstring).  The due-soon list draws them
+    # all; the still-due totals count only the balance account's, as the
+    # hero, the chart and the trough above are (ruling#3524,
+    # task#3528), so a bill on the card is counted once, by the card's
+    # payment out of checking.
     period_ids = [current_period.period_id]
     if next_period is not None:
         period_ids.append(next_period.period_id)
@@ -251,8 +255,8 @@ def compute_pulse_section(
     # salary half indeed answers nothing, but the legs are priced off their
     # parents (a loan payment's through rule 4), so the LOAN half is asked
     # and resolves its config map.  Each map is ONE call over every item,
-    # keyed by ``cell_key`` and valued by the item's parent (ruling
-    # plan#1983) -- an ``int`` and a tuple cannot collide, so one dict serves
+    # keyed by ``cell_key`` and valued by the item's parent
+    # (ruling#1983) -- an ``int`` and a tuple cannot collide, so one dict serves
     # both shapes (``routes/grid/_items.build_amount_maps``).
     contributions = cash_ledger.contributions_by_key(
         unpaid, balance_ctx.amounts(),
@@ -263,9 +267,7 @@ def compute_pulse_section(
     # status-dependent -- so a contribution cannot stand in for it.
     budgets = cash_ledger.amounts_by_key(unpaid, balance_ctx.amounts())
 
-    due_soon = _due_soon(
-        unpaid, contributions, budgets, current_period, balance_ctx.as_of,
-    )
+    due_soon = _due_soon(unpaid, contributions, budgets, current_period, section)
 
     return {
         # The key is present BY CONSTRUCTION since pay-calendar plan step
@@ -294,7 +296,8 @@ def compute_pulse_section(
             forward_periods, end_balances, current_period,
         ),
         "still_due": _still_due(
-            unpaid, contributions, budgets, current_period, next_period,
+            [item for item in unpaid if section.cash_flow.other_member(item) is None],
+            contributions, budgets, current_period, next_period,
         ),
         "street": _street(current_period, balance_ctx.as_of),
         "due_soon": due_soon,
@@ -680,20 +683,29 @@ def _still_due(
         negative that would understate the total (its overspend already
         left the as-of-today balance).
       * A transfer's EXPENSE LEG IS included (B4b): a still-due total is
-        an obligation figure -- what the paycheck still owes across the
-        owner's cash-flow set (plan step CC-4-3), a card's bill included --
-        and the loader carries each transfer in as the leg on the side its
-        money leaves (leaf X-bi-6-1b; it was the transfer-out shadow row).
+        an obligation figure -- what the paycheck still owes out of the
+        balance account -- and the loader carries each transfer in as the
+        leg on the side its money leaves (leaf X-bi-6-1b; it was the
+        transfer-out shadow row).
+      * Only the balance account's items count (ruling#3524,
+        task#3528): the caller hands in the items
+        :meth:`~app.services.cash_flow_set.CashFlowSet.other_member` answers
+        ``None`` for.  A bill on the card is paid off by the card's payment
+        out of checking, a leg this total counts, so adding the bill too
+        counted one purchase twice: ``$800`` on the card Jan 3 read ``$800``
+        still due in the Jan 2 paycheck and ``$800`` in Jan 16's, where
+        ``$0`` and ``$800`` leave checking.  It was the whole set's from plan
+        step CC-4-3 until that task.
 
     Each period's total is summed in full ``Decimal`` precision and
     rounded once at the boundary with :func:`round_money`.
 
     Args:
-        rows: The current+next periods' unpaid expense items -- rows and
-            expense legs -- from the shared :func:`_query_unpaid_expense_rows`
-            load (made once by :func:`compute_pulse_section` and shared with
-            :func:`_due_soon`); each item is bucketed by its
-            ``pay_period_id``.
+        rows: The current+next periods' unpaid expense items on the balance
+            account -- rows and expense legs -- of the shared
+            :func:`_query_unpaid_expense_rows` load (made once by
+            :func:`compute_pulse_section` and shared with :func:`_due_soon`);
+            each item is bucketed by its ``pay_period_id``.
         contributions: ``{cell_key: Decimal}`` over exactly those items,
             from the caller's one :func:`~app.services.cash_ledger
             .contributions_by_key` call, and
@@ -833,13 +845,13 @@ def _due_soon(
     contributions: dict,
     budgets: dict,
     current_period: "DerivedPeriod",
-    as_of: date,
+    section: DashboardSection,
 ) -> list[dict]:
     """Build the current period's due-soon rows (the street / mobile list).
 
     Reuses the shared row query and the shared :func:`txn_to_bill_dict`
     bill builder (the same dicts the live bills card renders), then adds
-    two fields each row needs for the street band and its mobile
+    three fields each row needs for the street band and its mobile
     fallback:
 
       * ``day_offset`` -- ``(due_date - current_period.start_date).days``
@@ -848,10 +860,20 @@ def _due_soon(
         an undated row.
       * ``undated`` -- ``True`` when the row has no ``due_date`` (it lands
         on the "anytime this period" shelf, not a day position).
+      * ``other_accounts`` -- the NAMES of the accounts the item's money is on
+        other than the balance account, each drawn as an account chip: the one
+        rule the grid's and the calendar's chips follow
+        (:func:`~app.services.grid_view_service.other_accounts`).  A bill ON
+        another member is listed but not in the still-due totals
+        (ruling#3524, :meth:`~app.services.cash_flow_set.CashFlowSet.other_member`);
+        an envelope on this one with purchases on the card is in both.
 
     Only the current period's unpaid rows are returned (the audit's
     Tier-2 scope: overdue + rest of current period; prior-period unpaid
-    rows stay out of scope, as they are for the live bills card).  Rows
+    rows stay out of scope, as they are for the live bills card), without a
+    card's payment that has nothing to pay (ruling#5174: a list of what
+    is due holds nothing due at ``$0.00``;
+    :func:`~app.services.grid_view_service.draws_blank`).  Rows
     are sorted by ``due_date`` ascending (undated rows last, by name) so
     the list reads chronologically.
 
@@ -871,23 +893,34 @@ def _due_soon(
             same way -- the E-21 base an entry-tracked bill's amount cell and
             its progress fields both answer on.
         current_period: The period containing the pass's day.
-        as_of: The read pass's pinned day, which each bill's
-            ``days_until_due`` counts from.  It was a ``date.today()`` of this
-            function's own until pay-calendar plan step C2-f2e -- a third clock
-            on one render, beside the street marker's and the hero staleness
-            count's -- so a bill could read "due today" under a street band
-            that had already moved to tomorrow.
+        section: The render's :class:`~._section.DashboardSection`: its cash-flow
+            set names the account each bill is on, and its read pass's pinned
+            day is what each bill's ``days_until_due`` counts from.  That day
+            was a ``date.today()`` of this function's own until pay-calendar
+            plan step C2-f2e -- a third clock on one render, beside the street
+            marker's and the hero staleness count's -- so a bill could read
+            "due today" under a street band that had already moved to
+            tomorrow.
 
     Returns:
         A list of bill dicts (see :func:`txn_to_bill_dict`) each carrying
         the extra ``day_offset`` and ``undated`` keys.
     """
     due_soon: list[dict] = []
+    retained = retained_amounts_by_key(rows)
     for txn in rows:
         if txn.pay_period_id != current_period.period_id:
             continue
         key = cell_key(txn)
-        bill = txn_to_bill_dict(txn, as_of, contributions[key], budgets[key])
+        if draws_blank(txn, contributions[key], retained[key]):
+            continue
+        bill = txn_to_bill_dict(
+            txn, section.balance_ctx.as_of, contributions[key], budgets[key],
+        )
+        bill["other_accounts"] = tuple(
+            account.name
+            for account in other_accounts(txn, section.cash_flow.balance)
+        )
         if txn.due_date is not None:
             bill["day_offset"] = (txn.due_date - current_period.start_date).days
             bill["undated"] = False

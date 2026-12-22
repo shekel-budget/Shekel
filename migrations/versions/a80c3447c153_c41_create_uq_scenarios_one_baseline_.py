@@ -400,8 +400,8 @@ def downgrade():
     rather than continuing past a half-reverted step.  The revision it
     stamps is :data:`down_revision` itself rather than a literal, so it
     cannot name a parent this revision no longer has: migration
-    ``b6d41f0a9c27``'s literal did, after a merge re-pointed it (finding
-    plan#1902).
+    ``b6d41f0a9c27``'s literal did, after a merge re-pointed it
+    (finding#1902).
 
     Review: solo developer, 2026-05-11 (audit 2026-04-15, C-41 / F-069).
     """

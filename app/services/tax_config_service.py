@@ -66,7 +66,7 @@ class FederalTaxRules:
 
     The law states the standard deduction and the bracket ladder per filing
     status (:class:`app.tax_law.FederalRules`) and the per-child credits once
-    for every filer (:class:`app.tax_law.FederalCredits`, ruling plan#3340); a
+    for every filer (:class:`app.tax_law.FederalCredits`, ruling#3340); a
     profile files under one status, so this is that status's rules with the
     year's credits beside them -- the tax RETURN's figures
     :func:`app.services.tax_calculator.calculate_annual_federal_liability`
@@ -98,7 +98,7 @@ class FederalTaxRules:
 
     @property
     def withholding_rules(self) -> "FederalTaxRules":
-        """Return the rules federal WITHHOLDING prices on (ruling plan#3213).
+        """Return the rules federal WITHHOLDING prices on (ruling#3213).
 
         The ONE producer of them:
         :func:`app.services.tax_calculator.calculate_federal_withholding`
@@ -134,17 +134,49 @@ class FederalTaxRules:
 
 
 @dataclass(frozen=True)
+class StateWithholdingRules:
+    """What an employer withholds one state's tax on, for ONE filing status in one year.
+
+    The withholding half of :class:`StateTaxRules`, sliced by
+    :func:`_state_rules` from the law's own two producers
+    (:attr:`app.tax_law.StateYearLaw.withholding_rate` and
+    :meth:`~app.tax_law.StateYearLaw.withholding_deduction`), so nothing below
+    the resolver asks where a withholding figure differs from the return's
+    (ruling#5239, step#2682).
+
+    Attributes:
+        rate: The withholding rate, a fraction (North Carolina's 2026
+            ``0.0409``, its 3.99% plus 0.1%).
+        standard_deduction: The yearly deduction for the profile's filing
+            status.
+        allowance: The yearly pay each allowance on the employee's
+            certificate takes out.
+        no_certificate_deduction: The yearly deduction when the employer holds
+            no certificate, which names no filing status of the employee's
+            (ruling#5241): North Carolina's is a single filer's.
+    """
+
+    rate: Decimal
+    standard_deduction: Decimal
+    allowance: Decimal
+    no_certificate_deduction: Decimal
+
+
+@dataclass(frozen=True)
 class StateTaxRules:
     """One state's law for one tax year as it applies to ONE filing status.
 
     The law states a state's rate once per year and its deductions per filing
     status (:class:`app.tax_law.StateYearLaw`); a profile files under one
     status, so this is that status's slice with the rate beside it -- the
-    attributes :func:`app.services.tax_calculator.calculate_state_tax` reads,
-    plus the child-deduction tiers the annual liability resolves.
+    attributes :func:`app.services.tax_calculator.calculate_annual_state_liability`
+    reads, plus the child-deduction tiers the annual liability resolves.
+    Those are the tax RETURN's; what an employer withholds on is
+    ``withholding``, which
+    :func:`~app.services.tax_calculator.calculate_state_withholding` reads.
 
     ``tax_type`` is the law's own :class:`~app.enums.TaxTypeEnum` member, which
-    the calculator compares (ruling plan#3211).  Until plan step salary:X-at-2
+    the calculator compares (ruling#3211).  Until plan step salary:X-at-2
     it was the member's ``ref.tax_types`` id, because a stored row named its
     type by a key onto that table; the law is code, so the table was a second
     spelling of the enum, and X-at-2 deleted it.
@@ -156,6 +188,8 @@ class StateTaxRules:
         standard_deduction: This filing status's state standard deduction.
         child_deduction_tiers: This filing status's per-child deduction tiers,
             lowest AGI first; empty for a state with none.
+        withholding: This filing status's :class:`StateWithholdingRules`, or
+            ``None`` for a state with no income tax.
     """
 
     state_code: str
@@ -163,6 +197,7 @@ class StateTaxRules:
     flat_rate: Decimal | None
     standard_deduction: Decimal
     child_deduction_tiers: tuple[ChildDeductionTier, ...]
+    withholding: StateWithholdingRules | None = None
 
 
 @dataclass(frozen=True)
@@ -354,7 +389,7 @@ def _federal_rules(
     """Slice one year of the law's federal rules to one filing status.
 
     The status's standard deduction and ladder, with the year's per-child
-    credits beside them (ruling plan#3340): the ONE place the two meet, so
+    credits beside them (ruling#3340): the ONE place the two meet, so
     every surface pricing a profile reads the same credits for every status.
 
     Args:
@@ -388,15 +423,62 @@ def _state_rules(
         status: The profile's :class:`~app.enums.FilingStatusEnum` member.
 
     Returns:
-        The status's :class:`StateTaxRules`.
+        The status's :class:`StateTaxRules`, the return's figures with the
+        withholding ones beside them.
     """
+    stated = state_year.withholding
     return StateTaxRules(
         state_code=state_code,
         tax_type=state_year.tax_type,
         flat_rate=state_year.flat_rate,
         standard_deduction=state_year.standard_deduction[status],
         child_deduction_tiers=state_year.child_deduction_tiers[status],
+        withholding=None if stated is None else StateWithholdingRules(
+            rate=state_year.withholding_rate,
+            standard_deduction=state_year.withholding_deduction(status),
+            allowance=stated.allowance,
+            no_certificate_deduction=state_year.withholding_deduction(
+                stated.no_certificate_status,
+            ),
+        ),
     )
+
+
+def no_certificate_status(
+    state_code: str, tax_year: int,
+) -> FilingStatusEnum | None:
+    """Return the filing status a state's employers withhold under with no certificate on file.
+
+    **What a blank allowances box on the salary form means** (ruling#5241,
+    step#2682), read from the law so the form says what the paycheck prices
+    (task#5409): a paycheck with no certificate takes this status's
+    deduction and no allowances (:func:`_state_rules`'s
+    ``no_certificate_deduction``), the Settings tax page lists the status for
+    each year, and the form names it.  The form typed "single" beside the
+    law until task#5409, a second spelling of the rule that a booklet
+    changing it would have left behind.
+
+    The year's law is the one :func:`resolve_tax_year` picks among the years
+    listing the state, the law a paycheck of *tax_year* is priced on.
+
+    Args:
+        state_code: The two-letter state.
+        tax_year: The year the answer is for.
+
+    Returns:
+        The status, or ``None`` where the law states no withholding for the
+        state that year: a state with no income tax, or one no year lists.
+    """
+    _, state_year = _pick(
+        {
+            year.tax_year: year.states[state_code]
+            for year in tax_law.LAW.years_listing(state_code)
+        },
+        tax_year,
+    )
+    if state_year is None or state_year.withholding is None:
+        return None
+    return state_year.withholding.no_certificate_status
 
 
 def resolve_tax_year(tax_year: int, configured: tuple[int, ...]) -> int | None:

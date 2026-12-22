@@ -20,6 +20,17 @@
 {%- if value < 0 -%}-${{ fmt.format(-value) }}{%- else -%}${{ fmt.format(value) }}{%- endif -%}
 {%- endmacro -%}
 
+{%- macro limit_note(contribution) -%}
+{#- What this paycheck put in, stated beside the amount set when a yearly cap
+    cut it (PaycheckContribution.limit_reached); nothing otherwise, because
+    the amount set is then the whole answer. -#}
+{%- set reached = contribution.limit_reached -%}
+{%- if reached is not none -%}
+{{ money(reached.this_paycheck) }} this paycheck: limit reached
+{%- if reached.starts_again is not none %}, starts again {{ reached.starts_again.strftime('%B %-d') }}{% endif -%}
+{%- endif -%}
+{%- endmacro -%}
+
 {%- macro retained_badge(retained_amount) -%}
 {#- The figure a tick WOULD book, drawn only where it is not already on screen
     (plan step X-au-c3, developer 2026-08-17).
@@ -41,6 +52,18 @@
       title="Marking this paid will record {{ money(retained_amount) }} -- the figure recorded before this row was set back to Projected. Type a different amount when you tick it to replace that.">
   &#8635; {{ money(retained_amount) }}</span>
 {%- endif -%}
+{%- endmacro -%}
+
+{%- macro carried_in_lines(carried) -%}
+{#- The money on top of an amount box's figure, said beside the box (plan step
+    balance:X-ax, ruling#3978): an envelope Carry Forward Unpaid rolled
+    another paycheck's unspent budget into is worth its OWN amount, which the
+    box states, plus these.  Read-only: each moves with the envelope it came
+    from.  The route decides which lines there are; a row holding none draws
+    nothing. -#}
+{%- for line in carried -%}
+<span class="d-block">+ {{ money(line.amount) }} carried from {{ line.payday.strftime('%b %-d') }}</span>
+{%- endfor -%}
 {%- endmacro -%}
 
 {%- macro pace_pill(pace) -%}

@@ -18,7 +18,7 @@ from tests._test_helpers import (
     start_test_pay_list,
 )
 from app.services.payroll_basis import PayrollBasis
-from tests._tax_configs import tax_configs_for
+from tests._tax_configs import payroll_on, tax_configs_for
 from app.services.pay_calendar import (
     PayCalendar,
     calendar_for,
@@ -154,8 +154,8 @@ class TestThirdPaycheckDetection:
         horizon: measured 2026-08-30 on the developer's own data, **29 month
         cards**, 2028-08 through 2030-12, would have read "3 paychecks,
         income ``$0.00``, balance ``$9,539.92``".  Ledger row **N-394** ruled
-        the bound off once the cash tier projects, which task plan#3941 built
-        and task plan#3945 put on the card.
+        the bound off once the cash tier projects, which task#3941 built
+        and task#3945 put on the card.
 
         This schedule runs 2026-01-02 to 2026-12-18, so 2027 lies wholly past
         its horizon.  January 2027 holds 01-01, 01-15 and 01-29, each a
@@ -201,7 +201,7 @@ class TestThirdPaycheckDetection:
         Paydays every 14 days from 2026-01-16, with the owner's history
         stated from 2025-01-01: the engine's rhythm puts January's first
         payday on 01-02, a paycheck no row and no estimate holds (estimates
-        fill only paychecks after the last saved one, ruling plan#3932).  The
+        fill only paychecks after the last saved one, ruling#3932).  The
         card's count, the one ``_build_month_summary`` reads, holds 01-16 and
         01-30 and so flags no third paycheck, where the total reads three.
         Built as a bare calendar because the seed owner's record opens on
@@ -269,9 +269,8 @@ class TestThirdPaycheckDetection:
 
             configs = tax_configs_for(profile, 2026)
             breakdowns = paycheck_calculator.project_salary(
-                PayrollBasis(profile, calendar),
+                payroll_on(PayrollBasis(profile, calendar), {2026: configs}),
                 [p for p in calendar.saved() if p.start_date.year == 2026],
-                configs,
             )
             engine_months = {
                 period.start_date.month

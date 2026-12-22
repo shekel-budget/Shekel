@@ -19,7 +19,7 @@ seam would pass while both read the column.  The refusal and the
 baseline-less classes are CONTROLS: their answers are the ones the old code
 gave, held so the deleted skip and the new read pass changed nothing they
 guard.  The shapes the resolver can answer with are graded in
-``tests/test_services/test_loan_recurrence_sync.py``; what a FORM does with each
+``tests/test_services/test_loan_recurrence_sync/``; what a FORM does with each
 of them is graded here.
 """
 import re
@@ -40,6 +40,7 @@ from app.routes._recurrence_form_helpers import (
     resolve_recurrence_rule_for_update,
 )
 from app.routes._recurrence_form_render import edit_form_recurrence_state
+from app.services.recurrence import authorable_cadences
 from app.routes._redirect_target import RedirectTarget
 from app.schemas.validation import end_bound_before_start_message
 from app.services import balance_at, recurring_transfer_query
@@ -107,8 +108,13 @@ def _loan(seed_user, **kwargs):
     return create_loan_account(seed_user, db.session, **defaults)
 
 
-def _payment_into(seed_user, loan, *, fires_on_day=1):
+def _payment_into(seed_user, loan, *, fires_on_day=1, stated=None):
     """Return a COMMITTED monthly recurring transfer into *loan*, bound to it.
+
+    In DERIVE mode, priced off the loan's terms, unless *stated* names the
+    figure a MANUAL payment states (a loan its payment never clears: a
+    derive-mode one bills the term's last installment what closes the loan,
+    ruling#3980).
 
     Bound the way every production door binds a new rule into a loan
     (``bind_rule_to_loan``, from ``materialize_initial_transfers``): its
@@ -122,6 +128,10 @@ def _payment_into(seed_user, loan, *, fires_on_day=1):
     """
     tpl = make_loan_payment_template(
         db.session, seed_user, loan, cadence=MONTHLY, fires_on_day=fires_on_day,
+        **(
+            {} if stated is None
+            else {"amount": stated, "derive_from_loan": False}
+        ),
     )
     bind_rule_to_loan(tpl.recurrence_rule, loan.id)
     db.session.commit()
@@ -277,11 +287,15 @@ class TestTheLockedEndsRowReadsTheResolver:
         """The INDEFINITE shape takes the control's own word for "no stop".
 
         A $240,000 / 30-year contract at 6% trued up to $900,000: the level
-        payment cannot cover the interest, the fold never reaches zero, and the
-        describer words no stop at all.  A form control has to SAY something
-        there, and what it says is the same "Never" its open twin offers.  The
-        column is NULL, as the R7d-g migration leaves every standing
-        payment's: a loan that never pays off has NO date to show.
+        payment, STATED at $1,438.92 (240,000 x 0.005 / (1 - 1.005^-360)),
+        cannot cover the 900,000 x 0.005 = $4,500.00 of interest, the fold
+        never reaches zero, and the describer words no stop at all.  A form
+        control has to SAY something there, and what it says is the same
+        "Never" its open twin offers.  The column is NULL, as the R7d-g
+        migration leaves every standing payment's: a loan that never pays off
+        has NO date to show.  The payment states its figure because a
+        DERIVE-mode one bills the term's last installment what closes the
+        loan on its record (ruling#3980), clearing it at maturity.
         """
         with app.app_context():
             loan = _loan(
@@ -292,7 +306,7 @@ class TestTheLockedEndsRowReadsTheResolver:
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("900000.00"),
             )
-            tpl = _payment_into(seed_user, loan)
+            tpl = _payment_into(seed_user, loan, stated="1438.92")
             assert tpl.recurrence_rule.end_date is None
             ctx = _ctx(seed_user)
             assert loan_payment_window(
@@ -508,7 +522,7 @@ class TestTheIdentityIsReadOffThePass:
             ctx = _ctx(seed_user)
 
             with app.test_request_context():
-                state = edit_form_recurrence_state(tpl, ctx)
+                state = edit_form_recurrence_state(tpl, ctx, authorable_cadences())
 
             assert state.selected_end.locked and state.selected_start.locked
             assert state.selected_end.stop_phrase == "until Jul 01, 2028"

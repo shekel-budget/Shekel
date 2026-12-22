@@ -17,14 +17,13 @@ second call to ``calculate_gap`` over inputs that call had already been given;
 the picture carries the net analysis itself now.
 
 **It does still COMPUTE**, and saying otherwise would be an overclaim
-(adversarial design review, 2026-08-16): the "needed path" runs a full
-:func:`~app.services.growth_engine.reverse_project_balance`, the income meter
-derives the monthly withdrawal income at the SWR, the footer nets each
-pension's benefit, and "your path" folds the after-tax portfolio per period.
-What is true is narrower and is the property that matters: every one of those
-reads the picture's own figures, so none of them can disagree with the verdict
-they are rendered beside.  ``_build_needed_path``'s frame note records a known
-approximation in one of them.
+(adversarial design review, 2026-08-16): "your path" folds the after-tax
+portfolio per period, the "needed path" is that line plus the shortfall
+discounted back, the income meter derives the monthly withdrawal income at the
+SWR, and the footer nets each pension's benefit.  What is true is narrower and
+is the property that matters: every one of those reads the picture's own
+figures, so none of them can disagree with the verdict they are rendered
+beside.
 
 Split out of :mod:`app.services.retirement_dashboard_service` (which stayed at
 the 1000-line ceiling before this rebuild) so the readiness feature is one
@@ -37,6 +36,7 @@ No Flask imports.
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.services import growth_engine
+from app.services.pay_calendar import PeriodWindow
 from app.services.retirement_plan import (
     PlanPoint,
     RetirementInputs,
@@ -126,8 +126,7 @@ def readiness_from_picture(picture: RetirementPicture) -> dict:
         "account_contributions": [
             {
                 "account": proj["account"],
-                "employee_per_period": proj["employee_per_period"],
-                "employer_per_period": proj["employer_per_period"],
+                "contribution": proj["contribution"],
                 "none_linked": proj["none_linked"],
             }
             for proj in projections
@@ -379,11 +378,10 @@ def _build_readiness_chart(picture, effective_tax_rate):
     figure and its caption never disagree).  "your path" is the summed
     per-account projected balance at each axis period with the
     estimated retirement tax applied to the traditional portion
-    (:func:`_build_your_path`); "needed path" is
-    :func:`~app.services.growth_engine.reverse_project_balance` from the
-    net-frame required target back to today under the blended return and the
-    aggregate current contribution schedule.  Both series are downsampled with
-    the SAME index set (:func:`_downsample_indices`, first and last always
+    (:func:`_build_your_path`); "needed path" is that line plus what is
+    missing from the net-frame required target, discounted back under the
+    blended return (:func:`_build_needed_path`).  Both series are downsampled
+    with the SAME index set (:func:`_downsample_indices`, first and last always
     kept) so they plot on one axis, and each value is encoded as a string
     Decimal for the template's ``data-*`` attributes.
 
@@ -413,12 +411,11 @@ def _build_readiness_chart(picture, effective_tax_rate):
     if not axis:
         return {"your_path": [], "needed_path": [], "dates": []}
 
-    projections = picture.projections
     your_path = _build_your_path(
-        projections, axis, effective_tax_rate,
+        picture.projections, axis, effective_tax_rate,
     )
     needed_path = _build_needed_path(
-        picture.net.required_retirement_savings, projections, axis,
+        picture.net.required_retirement_savings, your_path, axis,
         picture.blended_return,
     )
     indices = _downsample_indices(len(axis))
@@ -440,15 +437,14 @@ def _build_your_path(projections, axis, effective_tax_rate):
     funded ratio's numerator.  With the F1 explicit-zero rate the after-tax
     value equals the pre-tax sum, so untaxed data plots unchanged.
 
-    A projecting account contributes its per-period end balance from
-    ``projection_rows`` (aligned 1:1 with *axis*); a
-    non-projecting account (no params / no rows) contributes its flat
-    current balance at every period.
+    Every account contributes its ``path``, what it holds at the end of each
+    period.  One that states no return has a path too: it is moved by its
+    planned transfers alone, and flat with none.
 
     Args:
         projections: The per-account projection dicts (``is_traditional``
             selects the taxed bucket).
-        axis: The projection axis the per-account rows were computed over.
+        axis: The projection axis each account's path was read over.
         effective_tax_rate: The explicit (possibly zero) fractional tax
             rate applied to the traditional bucket.
 
@@ -460,15 +456,8 @@ def _build_your_path(projections, axis, effective_tax_rate):
     roth = [Decimal("0")] * count
     for proj in projections:
         bucket = traditional if proj["is_traditional"] else roth
-        rows = proj["projection_rows"]
-        if len(rows) == count:
-            for i in range(count):
-                bucket[i] += rows[i].end_balance
-        else:
-            # Non-projecting account: flat current balance across the axis.
-            current = proj["current_balance"]
-            for i in range(count):
-                bucket[i] += current
+        for i, held in enumerate(proj["path"]):
+            bucket[i] += held
     keep_fraction = 1 - effective_tax_rate
     return [
         round_money(traditional[i] * keep_fraction + roth[i])
@@ -477,62 +466,53 @@ def _build_your_path(projections, axis, effective_tax_rate):
 
 
 def _build_needed_path(
-    required_target, projections, axis, blended_return,
-):
-    """Reverse-project the required savings target back to today.
+    required_target: Decimal, your_path: list[Decimal],
+    axis: PeriodWindow, blended_return: Decimal,
+) -> list[Decimal]:
+    """What the owner would need to hold at each period's end to retire on target.
 
-    Runs :func:`~app.services.growth_engine.reverse_project_balance` from
-    the required target (the balance at the end of the last period) under
-    the blended return and the aggregate current per-period contribution
-    (the sum of every account's employee + employer per-period amount,
-    folded into one stream because reverse projection takes a single scalar
-    contribution).  The result is a reference "what you would need to hold"
-    trajectory whose end equals the target.
+    **Your path plus the shortfall, discounted back** (ruling#4915).  The
+    two lines are one plan, so they differ only by what is missing at its end::
 
-    Frame note (review L2, documented not changed): the reversal walks
-    the AFTER-TAX required target back through the RAW pre-tax
-    contribution stream (the per-period employee + employer dollars are
-    contributed pre-tax, but a traditional dollar is worth ``1 - rate``
-    of an after-tax dollar).  Both endpoints are exact -- the last point
-    IS the target and today's point is a derived reference, not a
-    balance -- but with a nonzero estimated tax rate the interior points
-    sit slightly LOW (each reversal step subtracts a full pre-tax dollar
-    where the after-tax frame earns only its keep-fraction).  Accepted
-    as display-shaping for the reference line.
+        needed(t) = your_path(t) + missing / (1 + r) ** (days after t / 365)
+
+    with *missing* the target less your path's last point, held at zero where
+    the plan needs nothing yet.  A surplus is a negative *missing*, and the
+    line then sits below your path.  So a plan that lands on its target draws
+    one line twice, whatever is in it: a yearly limit, a raise, a match, a
+    withdrawal, and accounts at different returns are in your path already.
+
+    It was walked back from the target with one flat contribution on every
+    payday, which no limit, raise or withdrawal fits, and which took pre-tax
+    dollars off an after-tax target.
+
+    **The blended return is an approximation.**  The missing money belongs to
+    no account, so it grows at the average of them all.
 
     Args:
         required_target: The net-frame required savings figure.
-        projections: The per-account projection dicts (for the aggregate
-            contribution).
-        axis: The projection axis the per-account rows were computed over.
+        your_path: The after-tax portfolio at each axis period's end
+            (:func:`_build_your_path`), not empty.
+        axis: The projection axis *your_path* was read over.
         blended_return: The blended annual return fraction.
 
     Returns:
-        list[Decimal]: the needed portfolio balance at each period (zeros
-        when the target is non-positive -- the pension already covers the
-        gap, so no savings trajectory is required).
+        The needed portfolio balance at each period's end, the last being the
+        target itself (zeros when the target is non-positive: the pension
+        already covers the gap, so no savings trajectory is required).
     """
-    count = len(axis)
     if required_target <= Decimal("0"):
-        return [Decimal("0")] * count
-    aggregate_contribution = sum(
-        (proj["employee_per_period"] + proj["employer_per_period"]
-         for proj in projections),
-        Decimal("0"),
-    )
-    reversed_proj = growth_engine.reverse_project_balance(
-        anchor_balance=required_target,
-        assumed_annual_return=blended_return,
-        periods=axis,
-        periodic_contribution=aggregate_contribution,
-    )
-    # No length guard: ``reverse_project_balance`` emits exactly one row per
-    # input period, and since plan step C2-e ``count`` is the length of the SAME
-    # window that was handed to it.  The guard existed because the axis and the
-    # rows came from two producers held equal by a comment; one producer cannot
-    # disagree with itself, so the branch could no longer fire (CLAUDE.md
-    # rule 1).
-    return [row.end_balance for row in reversed_proj]
+        return [Decimal("0")] * len(axis)
+    needed = []
+    missing = required_target - your_path[-1]
+    for period, held in zip(reversed(axis), reversed(your_path)):
+        needed.append(round_money(max(held + missing, Decimal("0"))))
+        # From this period's end to the end of the one before it.
+        missing /= 1 + growth_engine.span_return_rate(
+            blended_return, period.start_date, period.end_date,
+        )
+    needed.reverse()
+    return needed
 
 
 def _downsample_indices(count, max_points=_MAX_CHART_POINTS):

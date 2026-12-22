@@ -13,7 +13,8 @@ import pytest
 
 from tools.ci.arcs import REPO
 from tools.ci.environment import NotSet
-from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, ALERT, HOST, Answer, DoorError, posted
+from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, ALERT, CLOUDFLARE, DOOR, HOST, Answer,
+                                DoorError, posted)
 from tools.ci.wire import Reply, Wire
 from tools.update.teller import TITLE_CAP, Untaken, block, capped, told
 
@@ -26,7 +27,7 @@ def _answer(status, payload):
     """The door's answer of ``status``, its body ``payload`` as JSON, or as it is when a
     string, as the client returns one."""
     body = payload if isinstance(payload, str) else json.dumps(payload)
-    return lambda route, sent: Answer(route, status, body.encode(), 1)
+    return lambda route, sent: Answer(route, status, body.encode(), 1, CLOUDFLARE)
 
 
 # -- the title and the words ------------------------------------------------------------------
@@ -88,7 +89,7 @@ def test_an_alert_is_posted_to_the_alert_route_as_its_teller():
 
     def door(route, body):
         sent.append((route, body))
-        return Answer(route, 200, b'{"answer": {"text": "filed plan#9"}}', 1)
+        return Answer(route, 200, b'{"answer": {"text": "filed plan#9"}}', 1, CLOUDFLARE)
 
     assert told("update", INPUTS, door) == "filed plan#9"
     assert sent == [(ALERT, {"teller": "update", "inputs": INPUTS})]
@@ -97,6 +98,7 @@ def test_an_alert_is_posted_to_the_alert_route_as_its_teller():
 def test_the_door_s_own_client_sends_it(monkeypatch):
     """Through :func:`tools.ci.plan_door.posted` over a stood-in network: the alerts' key as
     the bearer, and the body the door reads."""
+    monkeypatch.delenv(DOOR, raising=False)
     monkeypatch.setenv(ACCESS_ID, "the-client-id.access")
     monkeypatch.setenv(ACCESS_SECRET, "the-client-secret")
     monkeypatch.setenv(ALERT.key, "the-alerts-key")
@@ -156,7 +158,7 @@ def test_what_the_client_raises_is_untaken_saying_it(error):
 
 
 def test_the_module_imports_with_no_package_installed():
-    """The alert imports it under ``python3 -S`` (plan#2481): the standard library and
+    """The alert imports it under ``python3 -S`` (task#2481): the standard library and
     :mod:`tools.ci` alone."""
     done = subprocess.run([sys.executable, "-E", "-S", "-c", "import tools.update.teller"],
                           cwd=REPO, capture_output=True, text=True, check=False)

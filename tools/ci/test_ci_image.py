@@ -1,13 +1,13 @@
 """Controls for ``ci.yml``'s ``image`` job: the app image is built and checked before a merge.
 
 ``docker-publish.yml`` builds the release image only from ``main`` (on a push and weekly), so
-before task plan#2366 a change that broke the build landed in ``dev`` and failed only at the
+before task#2366 a change that broke the build landed in ``dev`` and failed only at the
 release.  The
 job builds the image on every pull request, queue group and push to ``main`` by the release's
 own recipe (:mod:`tools.ci.test_build_image_action`), never pushes it, and checks that it runs
 psycopg's C implementation, holds exactly the lock's runtime set and its ``server`` group,
-holds no pip and no uv, and runs its process clock in the app's zone; ``lint-and-test`` grades
-it (:mod:`tools.ci.ci_verdict`).
+holds no pip and no uv, and runs its process clock in the app's zone, then deploys it three
+ways (:mod:`tools.ci.deploy_runs`); ``lint-and-test`` grades it (:mod:`tools.ci.ci_verdict`).
 """
 from __future__ import annotations
 
@@ -22,17 +22,18 @@ import yaml
 from app.utils.dates import DISPLAY_TIMEZONE
 from tools.ci import arcs
 from tools.ci.test_build_image_action import USES as BUILD_IMAGE
-from tools.ci.test_ci_workflow import _jobs, _run_step, _steps, _workflows
+from tools.ci.test_ci_workflow import INSTALL_STEP, _jobs, _run_step, _steps, _workflows
 from tools.ci.test_dockerfile_uv_action import USES as DOCKERFILE_UV
 
 
 class TestTheImageIsBuiltAndCheckedBeforeAMerge:
     """The ``image`` job: the app image built from the Dockerfile on every pull request,
-    queue group and push to ``main``, never pushed, and what it holds checked (task
-    plan#2366).
+    queue group and push to ``main``, never pushed, and what it holds checked
+    (task#2366).
 
-    Its four ``run`` steps in the image are RUN here with a stand-in ``docker``, and its uv
-    is the one recipe's (:mod:`tools.ci.test_dockerfile_uv_action`); that each check refuses
+    Its four ``run`` steps in the image are RUN here with a stand-in ``docker``, its deploys'
+    step with a stand-in ``python``, and its uv is the one recipe's
+    (:mod:`tools.ci.test_dockerfile_uv_action`); that each check refuses
     a wrong image is measured against real images, each measurement dated in ``ci.yml``'s
     comments on the job, and is graded on every run by the job itself.
     """
@@ -43,7 +44,9 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
     IMPL = "The image runs psycopg's C implementation"
     PACKAGES = "The image holds exactly the lock's runtime and server set"
     INSTALLERS = "The image holds no pip and no uv"
+    OWNERS = "The image's user writes only its two mount points"
     CLOCK = "The image's clock runs the app's zone"
+    DEPLOYS = "The image deploys from scratch, over main's release, and by a restore"
     #: The local name the image is loaded under.
     IMAGE = "shekel:ci"
 
@@ -89,19 +92,19 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
 
     def test_the_image_is_built_as_the_release_builds_it_and_never_pushed(self):
         """The image built by the release's own recipe, ``.github/actions/build-image`` by the
-        ``$/`` form (ruling plan#2752; :mod:`tools.ci.test_build_image_action` holds the
+        ``$/`` form (ruling#2752; :mod:`tools.ci.test_build_image_action` holds the
         action and the release's call), loaded into the runner's docker under :attr:`IMAGE`
         and never pushed.  The job holds no secret and widens no permission, and its steps run
         in this order; neither it nor the release's build job uses
-        ``docker/setup-buildx-action``, whose builder pulls a BuildKit image (ruling
-        plan#2742).  Another way of setting up a builder is not read here: review holds that
+        ``docker/setup-buildx-action``, whose builder pulls a BuildKit image
+        (ruling#2742).  Another way of setting up a builder is not read here: review holds that
         line."""
         job = _jobs()["image"]
         assert set(job) == {"runs-on", "timeout-minutes", "env", "steps"}
         assert job["env"] == {"IMAGE": self.IMAGE}
         assert [step["name"] for step in job["steps"]] == [
-            "Checkout code", self.BUILD, self.DIGEST, self.UV, self.IMPL, self.PACKAGES,
-            self.INSTALLERS, self.CLOCK,
+            "Checkout code", INSTALL_STEP, self.BUILD, self.DIGEST, self.UV, self.IMPL,
+            self.PACKAGES, self.INSTALLERS, self.OWNERS, self.CLOCK, self.DEPLOYS,
         ]
         steps = _steps("image")
         assert steps["Checkout code"]["with"] == {"persist-credentials": False}
@@ -224,6 +227,52 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
                 "pip-*", "-o", "-name", "uv", "-o", "-name", "uvx", "-o", "-name", "uv-*", ")",
                 "-print"]
 
+    #: A stand-in ``find`` for the owners step's two searches: it writes its arguments to
+    #: ``<FIND_LOG>.readable`` or ``<FIND_LOG>.writable``, by the test it was handed, prints
+    #: ``UNREADABLE`` or ``WRITABLE`` and exits ``FIND_STATUS``.
+    OWNERS_FIND = (
+        "import json, os, sys\n"
+        "kind = 'readable' if '-readable' in sys.argv else 'writable'\n"
+        "with open(f\"{os.environ['FIND_LOG']}.{kind}\", 'w', encoding='utf-8') as log:\n"
+        "    json.dump(sys.argv[1:], log)\n"
+        "print(os.environ['UNREADABLE' if kind == 'readable' else 'WRITABLE'], end='')\n"
+        "sys.exit(int(os.environ['FIND_STATUS']))\n"
+    )
+
+    def test_the_owners_check_passes_the_two_mount_points_alone(self, tmp_path):
+        """The owners step, RUN: in the image, offline and as its own user (no ``--user``),
+        ``find`` lists what of the app's home, its venv and ``/var/www`` the user cannot read
+        and what it can write, and the step passes only where it reads all of them and writes
+        exactly ``/home/shekel/app/state`` and ``/var/www/static`` (ruling#5386).  A stand-in
+        ``find`` answers each case, and each search's arguments are graded as recorded: a file
+        it cannot read, a path more or fewer than the two it can write, and a search that
+        fails each fail the step."""
+        env = self._docker(tmp_path)
+        find = tmp_path / "bin" / "find"
+        find.write_text(f"#!{sys.executable}\n{self.OWNERS_FIND}", encoding="utf-8")
+        find.chmod(0o755)
+        run = _steps("image")[self.OWNERS]["run"]
+        searched = tmp_path / "find"
+        mount_points = "/home/shekel/app/state\n/var/www/static\n"
+        for unreadable, writable, status, expected in (
+                ("", mount_points, 0, 0),
+                ("/home/shekel/app/run.py\n", mount_points, 0, 1),
+                ("", "/home/shekel/app/state\n/opt/venv/.lock\n/var/www/static\n", 0, 1),
+                ("", "/home/shekel/app/state\n", 0, 1),
+                ("", "", 0, 1),
+                ("", mount_points, 1, 1)):
+            result = _run_step(run, {**env, "FIND_LOG": str(searched), "UNREADABLE": unreadable,
+                                     "WRITABLE": writable, "FIND_STATUS": str(status)})
+            assert result.returncode == expected, (unreadable, writable, status,
+                                                   result.stdout, result.stderr)
+            assert self._called(tmp_path)[:8] == [
+                "run", "--rm", "--network", "none", "--entrypoint", "sh", self.IMAGE, "-c"]
+            assert json.loads(Path(f"{searched}.readable").read_text(encoding="utf-8")) == [
+                "/home/shekel", "/opt/venv", "!", "-readable", "-print"]
+            if status == 0:
+                assert json.loads(Path(f"{searched}.writable").read_text(encoding="utf-8")) == [
+                    "/home/shekel", "/opt/venv", "/var/www", "-writable", "-print"]
+
     def test_the_clock_check_passes_the_app_s_zone_alone(self, tmp_path):
         """The clock step, RUN: in the image, offline, it reads the process clock's UTC offset
         at one January and one July instant and passes only where each equals
@@ -251,3 +300,17 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         unimportable = _run_step(run, {**env, "TZ": DISPLAY_TIMEZONE.key}, cwd=tmp_path)
         assert unimportable.returncode == 1
         assert "ModuleNotFoundError: No module named 'app'" in unimportable.stderr
+
+    def test_the_deploys_are_of_the_image_the_job_built(self, tmp_path):
+        """The deploys' step, RUN: the tool, by the job's own Python, on the image the build
+        loaded, with the port the README's install takes; and the tool's refusal fails the
+        step.  What the tool refuses is :mod:`tools.ci.test_deploy_runs`'s."""
+        run = _steps("image")[self.DEPLOYS]["run"]
+        python = tmp_path / "python"
+        python.write_text('#!/bin/sh\necho "$@"\nexit "${STATUS}"\n', encoding="utf-8")
+        python.chmod(0o755)
+        for status in ("0", "1"):
+            ran = _run_step(run, {"PATH": f"{tmp_path}:/usr/bin:/bin", "IMAGE": self.IMAGE,
+                                  "STATUS": status})
+            assert ran.returncode == int(status), ran.stderr
+            assert ran.stdout == f"-m tools.ci.deploy_runs --image {self.IMAGE}\n"

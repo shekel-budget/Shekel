@@ -43,6 +43,7 @@ from app.services.statement_match import (
 from app.services.statement_match._outcome import FiledMerchant
 from app.services.statement_match._rules import offerable_templates
 from tests.test_services.test_statement_match._builders import (
+    answered,
     a_bank_line,
     a_merchant,
     a_scope,
@@ -91,8 +92,9 @@ def _filed(scope, *creations):
     """
     return statement_match.apply_reviewed(
         ReviewedBatch(
+            transfers=(),
             consent=Consent.TICKED, matches=(), incomes=(), skips=(),
-            creations=creations,
+            creations=answered(scope, *creations),
         ),
         scope,
     ).applied
@@ -128,7 +130,7 @@ def _accepts(db, seed_user):
     they part.
     """
     return RuleDoorAccepts(
-        template_ids=frozenset(offerable_templates(seed_user["account"].id)),
+        template_ids=frozenset(offerable_templates((seed_user["account"].id,))),
         category_ids=frozenset(
             row.id for row in db.session.query(Category).filter(
                 Category.user_id == seed_user["user"].id,

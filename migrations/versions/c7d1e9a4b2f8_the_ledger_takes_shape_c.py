@@ -78,12 +78,12 @@ Four things change here:
    ``transfer_id``.
 
 **Inline seed rationale.**  Both reference rows are seeded here (not deferred
-to the entrypoint's ``seed_reference_data`` pass) so ``ref_cache.init()``
+to the deploy's ``seed_reference_data`` pass) so ``ref_cache.init()``
 resolves the new ``LedgerAccountKindEnum.TRANSIT`` / ``PostingSourceEnum.
 TRANSFER_MOVEMENT`` members immediately after a bare ``flask db upgrade`` -- a
 member with no row is a fatal ``RuntimeError`` at app start.  ``ON CONFLICT
 (name) DO NOTHING`` keeps the seed idempotent against a re-run and against the
-entrypoint's later idempotent reseed (``app/ref_seeds.py`` carries the identical
+deploy's later idempotent reseed (``app/ref_seeds.py`` carries the identical
 names; the dual-seed pattern of ``f5037400dc5e`` / ``e6b4a2d8c713``).
 
 **Downgrade.**  The reverse direction needs no app logic and MUST happen here.

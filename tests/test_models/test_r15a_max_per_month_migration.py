@@ -94,7 +94,7 @@ class TestTheRoundTrip:
     ):
         """With no ceilinged row the downgrade drops both, and the upgrade puts both back.
 
-        plan#2302's unit CHECK names the column, and PostgreSQL drops a CHECK with
+        step#2302's unit CHECK names the column, and PostgreSQL drops a CHECK with
         a column it names, so that newer object is rewound before this one is graded.
         """
         with app.app_context():

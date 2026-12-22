@@ -1,0 +1,8 @@
+# uv's settings on a job machine, installed as /etc/uv/uv.toml, which uv reads
+# beside a project's own (forge/ci-runner/README.md).  A job's downloads go
+# through the server of CI's inputs, whose TLS ends with an authority the root
+# disk adds to the system's trust bundle (the Dockerfile).  uv trusts only its
+# own built-in authorities unless told to take the system's.  Its proxy is the
+# job's environment's (as-runner.sh).  An image build's uv step mounts this
+# file and the trust bundle (init.sh, the build's secrets).
+system-certs = true

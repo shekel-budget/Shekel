@@ -81,7 +81,7 @@ def test_a_done_file_from_no_claim_is_refused_unread(check, code, head):
     who = head or "a branch of another repository"
     assert (status, out.splitlines()) == (1, [
         f"REFUSED -- plan/tasks/12: {who} adds it, but a task's done file is written only on "
-        "the claim of the card the task is under (quill task-file plan#12 writes it there)",
+        "the claim of the card the task is under (quill task-file task#12 writes it there)",
         verdict(who, 0, 1, tasks=1)])
 
 
@@ -92,7 +92,7 @@ def test_a_done_file_from_no_claim_is_refused_unread(check, code, head):
                                   "plan/tasks", "plan/tasks/9223372036854775808"])
 def test_an_entry_that_is_no_tasks_done_file_is_refused_and_its_delete_lands(check, code, path):
     """A name that is no task number, a leading zero, a directory below, the directory itself
-    a file, and a number past the plan's largest (ruling plan#4288) are no task's done file:
+    a file, and a number past the plan's largest (ruling#4288) are no task's done file:
     refused from any branch; a change deleting one lands, the door never asked."""
     root, base = code
     status, out, _ = check(base, commit_files(root, base, "stray", {path: "x\n"}), "feat/x")
@@ -138,7 +138,7 @@ def test_the_records_door_never_opens_for_a_done_file(check, code):
         "REFUSED -- plan/ships/2: records adds it, but only card 2's own claim, card/2, may "
         "record it",
         "REFUSED -- plan/tasks/3: records adds it, but a task's done file is written only on "
-        "the claim of the card the task is under (quill task-file plan#3 writes it there)",
+        "the claim of the card the task is under (quill task-file task#3 writes it there)",
         verdict("records", 1, 2, "main", tasks=1)])
 
 
@@ -179,7 +179,7 @@ def test_a_copy_of_a_done_file_dev_took_in_is_refused(check, code):
         "bring the commit through which it did, or holds the one through which it undid it, so "
         "it would record task 12 where its code is not, or mark it done again with no change "
         "to its record: the line comes from origin/dev only through the merge that took it in, "
-        "and a task undone is done again from a fresh done file (quill task-file plan#12), "
+        "and a task undone is done again from a fresh done file (quill task-file task#12), "
         "which writes a new line"))
 
 
@@ -197,7 +197,7 @@ def test_a_task_undone_is_done_again_only_from_a_fresh_done_file(check, code):
     assert (status, out.splitlines()) == (1, [
         "REFUSED -- plan/tasks/12: origin/dev held this very line once and undid it, so it "
         "would mark task 12 done again with no change to its record: a task undone is done "
-        "again from a fresh done file (quill task-file plan#12), which writes a new line",
+        "again from a fresh done file (quill task-file task#12), which writes a new line",
         verdict("card/7", 1, 1, tasks=1)])
     assert check(reverted, piece(root, again, 12, TUE), "card/7", door=door)[:2] == (
         0, verdict("card/7", 1, 0, tasks=1) + "\n")
@@ -226,7 +226,7 @@ def test_a_resync_keeping_a_done_file_mains_hotfix_deleted_is_refused(check, cod
         "meet, as it does not once origin/dev and origin/main do, though this change writes no "
         "line of it: a merge keeping a done file the other side deleted marks a task done "
         "again with no change to its record; take the delete their merge takes, or write task "
-        "12's done file again (quill task-file plan#12), which writes a new line",
+        "12's done file again (quill task-file task#12), which writes a new line",
         verdict("resync", 1, 1)])
 
 
@@ -283,7 +283,7 @@ def test_a_resync_settling_a_done_file_conflict_on_a_line_main_undid_is_refused(
         "REFUSED -- plan/tasks/12: origin/dev and origin/main conflict on it, and this change "
         "settles it on a line origin/main held once and undid, though it writes no line of it, "
         "so it would mark task 12 done again with no change to its record: a task undone is "
-        "done again from a fresh done file (quill task-file plan#12), which writes a new line",
+        "done again from a fresh done file (quill task-file task#12), which writes a new line",
         verdict("resync", 0, 1)])
 
 

@@ -18,8 +18,10 @@ from app.services.balance_at import BalanceContext
 from app.services.loan_loaders import load_loan_params
 from app.utils.dates import months_between
 from app.services import balance_at
+from tests._test_helpers import first_zero_balance_due
 
 from ._helpers import (
+    _behind_by_unplanned_installments,
     _create_loan_account,
     _create_auto_loan,
     _create_mortgage,
@@ -84,8 +86,7 @@ class TestPayoffChartShape:
     Today is frozen to 2026-03-20 by ``_freeze_today_inside_seed_range``,
     so confirmed payments dated in Jan/Feb 2026 are historical and
     chart points dated April 2026 onward are forward.  Each test
-    pins one property of the composer's chart output as exposed by
-    the route -- the architectural fix landed in Commit 4 must
+    pins one property of the chart the route returns -- the architectural fix landed in Commit 4 must
     structurally satisfy them.
     """
 
@@ -233,6 +234,7 @@ class TestPayoffChartShape:
         and the overlay are the same fold on the band's monthly grid, so they
         agree by construction.
         """
+        # Pylint: ``import-outside-toplevel`` -- a module only this test reads.
         import re as _re  # pylint: disable=import-outside-toplevel
 
         acct = self._create_loan_with_historical_confirmed(
@@ -350,12 +352,13 @@ class TestPayoffChartShape:
         """C4-7: production code no longer calls ``calculate_summary``.
 
         Static-source guard for the architectural invariant that
-        the route surface routes through ``compute_payoff_scenarios``,
+        the route surface reads the balance seam,
         not directly to the engine's now-deprecated summary helper.
         Lighter-weight than parsing AST; the grep matches any
         call-style use of the symbol on its
         ``amortization_engine.`` prefix.
         """
+        # Pylint: ``import-outside-toplevel`` -- a module only this test reads.
         from pathlib import Path  # pylint: disable=import-outside-toplevel
 
         # loan.py is now the app/routes/loan/ package (Phase 3 pylint
@@ -383,10 +386,10 @@ class TestPayoffChartShape:
         ``_payoff_extra_payment_result`` helper (Phase 3 pylint cleanup
         decomposed ``payoff_calculate``; the route just dispatches to
         it).  Slice that helper out of
-        ``app/routes/loan/calculators.py`` and assert it routes through
-        ``compute_payoff_scenarios``, never a direct
+        ``app/routes/loan/calculators.py`` and assert it makes no direct
         ``generate_schedule`` / ``calculate_summary`` call.
         """
+        # Pylint: ``import-outside-toplevel`` -- a module only this test reads.
         from pathlib import Path  # pylint: disable=import-outside-toplevel
 
         # Found from the package's own module, never from this test's place
@@ -406,13 +409,41 @@ class TestPayoffChartShape:
         assert "amortization_engine.generate_schedule" not in branch_source, (
             "extra_payment computation still contains a direct "
             "amortization_engine.generate_schedule call -- the "
-            "Commit 4 migration should have collapsed every direct "
-            "engine call onto compute_payoff_scenarios."
+            "lever reads the balance seam's plan fold, "
+            "balance_at.loan_installments."
         )
         assert "amortization_engine.calculate_summary" not in branch_source, (
             "extra_payment computation still contains a direct "
             "amortization_engine.calculate_summary call."
         )
+
+
+def _band_inputs(seed_user, acct):
+    """Return ``(balance_ctx, history_rows, contract, dates)`` as the dashboard builds them.
+
+    ``_load_route_context`` reads the pass's owner off ``current_user``;
+    outside a request the pass is built from the owner's id.  The grid is
+    ``band_chart_dates`` over the confirmed history, the contract line
+    (``balance_at.loan_contract_installments``, plan step
+    recurrence:R16-f) and the plan as it stands, as the dashboard hands
+    it.
+    """
+    # Pylint: import-outside-toplevel -- route-private helpers under test.
+    from app.routes.loan._helpers import (  # pylint: disable=import-outside-toplevel
+        band_chart_dates,
+    )
+    params = load_loan_params(acct.id)
+    balance_ctx = BalanceContext.build(seed_user["user"].id)
+    history_rows = balance_at.loan_confirmed_rows(acct, balance_ctx)
+    contract = balance_at.loan_contract_installments(acct, balance_ctx)
+    dates = band_chart_dates(
+        history_rows,
+        contract,
+        balance_at.loan_installments(acct, balance_ctx),
+        params,
+        balance_at.loan_terms(acct, balance_ctx).recorded_start,
+    )
+    return balance_ctx, history_rows, contract, dates
 
 
 class TestBandChartLongestBaseline:
@@ -434,50 +465,27 @@ class TestBandChartLongestBaseline:
     """
 
     @staticmethod
-    def _two_installments_behind(seed_user, db_session):
+    def _two_installments_behind(seed_user, db_session, periods):
         """A $250k / 6.5% / 30-year mortgage originated 2026-01-01, nothing paid.
 
-        Its Feb 1 and Mar 1 2026 installments are due and unpaid at the frozen
-        2026-03-20 today, so they are not in the plan (ruling D1 / finding
-        B-9) and the fold clears the loan in the extension past Jan 2056.
+        Its recurring payment's Feb 1 and Mar 1 2026 rows are deleted at the
+        frozen 2026-03-20 today, so nothing pays those installments while
+        their months are charged (``_behind_by_unplanned_installments``), and
+        the fold clears the loan past Jan 2056.  Until plan step
+        recurrence:R16-f the loan had no recurring payment and its plan
+        billed no missed installment (B-9); such a loan is planned as its
+        contract line now and closes on its contract's date
+        (ruling#3982).
         """
         acct = _create_fresh_mortgage(
             seed_user, db_session, origination_date=date(2026, 1, 1),
         )
-        db_session.commit()
+        _behind_by_unplanned_installments(
+            seed_user, db_session, acct, periods,
+            (date(2026, 2, 1), date(2026, 3, 1)),
+        )
         return acct
 
-    @staticmethod
-    def _band_inputs(seed_user, acct):
-        """Return ``(balance_ctx, scenarios, dates)`` the way the dashboard builds them.
-
-        ``_load_route_context`` reads the pass's owner off ``current_user``;
-        outside a request the pass is built from the owner's id and the loan
-        context loaded the same way it does.  The grid is
-        ``band_chart_dates`` over the pass's payoff and the plan as it
-        stands, as the dashboard hands it.
-        """
-        # Pylint: import-outside-toplevel -- route-private helpers under test.
-        from app.routes.loan._helpers import (  # pylint: disable=import-outside-toplevel
-            _loan_inputs, band_chart_dates, build_baseline_scenarios,
-        )
-        from app.services.loan_payment_service import (  # pylint: disable=import-outside-toplevel
-            load_loan_context,
-        )
-        params = load_loan_params(acct.id)
-        balance_ctx = BalanceContext.build(seed_user["user"].id)
-        loan = load_loan_context(acct.id)
-        scenarios = build_baseline_scenarios(
-            _loan_inputs(params, loan), acct, balance_ctx,
-        )
-        dates = band_chart_dates(
-            scenarios,
-            balance_at.loan_payoff_date(acct, balance_ctx),
-            balance_at.loan_installments(acct, balance_ctx),
-            params,
-            balance_at.loan_terms(acct, balance_ctx).recorded_start,
-        )
-        return balance_ctx, scenarios, dates
 
     def test_band_labels_cover_the_plans_line(
         self, app, seed_user, db, seed_periods,
@@ -492,20 +500,22 @@ class TestBandChartLongestBaseline:
         ends at $0.  Before the fix (labels keyed off the contract alone) the
         line overran the labels by the extension.
         """
-        acct = self._two_installments_behind(seed_user, db.session)
+        acct = self._two_installments_behind(seed_user, db.session, seed_periods)
         with app.app_context():
-            balance_ctx, scenarios, dates = self._band_inputs(seed_user, acct)
+            balance_ctx, history_rows, contract, dates = _band_inputs(
+                seed_user, acct,
+            )
             band = build_band_chart(acct, balance_ctx, dates)
-            contract_end = scenarios.original_forward[-1].payment_date
+            contract_end = first_zero_balance_due(contract)
             grid_end = balance_at.loan_payoff_date(acct, balance_ctx)
-        assert not scenarios.history_rows
+        assert not history_rows
         assert len(band["labels"]) == len(band["balance"])
         assert band["labels"][0] == "Feb 2026"
-        assert band["labels"][len(scenarios.original_forward) - 1] == "Jan 2056"
+        assert band["labels"][len(contract) - 1] == "Jan 2056"
         assert contract_end == date(2056, 1, 1)
         assert grid_end is not None and grid_end > contract_end
         assert band["labels"][-1] == grid_end.strftime("%b %Y")
-        assert band["balance"][len(scenarios.original_forward) - 1] > 0.0
+        assert band["balance"][len(contract) - 1] > 0.0
         assert band["balance"][-1] == 0.0
         # The two grid dates at or before today are the ledger's.
         assert band["current_index"] == 2
@@ -525,15 +535,23 @@ class TestBandChartLongestBaseline:
         (``installment_calendar.installment_dates``), which clamps the due day to each
         month afresh.  The grid's dates past the contract are the plan's own:
         the last label is the payoff's month and the point count past the
-        contract is the month count to the payoff.
+        contract is the month count to the payoff.  Its recurring payment's
+        Feb 28 row is deleted, so the loan clears past its contract
+        (``_behind_by_unplanned_installments``; it had no recurring payment
+        until plan step recurrence:R16-f, and such a loan closes on its
+        contract's date now, ruling#3982).
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 31),
             payment_day=31,
         )
-        db.session.commit()
+        _behind_by_unplanned_installments(
+            seed_user, db.session, acct, seed_periods, (date(2026, 2, 28),),
+        )
         with app.app_context():
-            balance_ctx, scenarios, dates = self._band_inputs(seed_user, acct)
+            balance_ctx, _history_rows, contract, dates = _band_inputs(
+                seed_user, acct,
+            )
             band = build_band_chart(acct, balance_ctx, dates)
             payoff = balance_at.loan_payoff_date(acct, balance_ctx)
             plan_dates = [
@@ -542,11 +560,11 @@ class TestBandChartLongestBaseline:
                     acct, balance_ctx,
                 )
             ]
-        contract_end = scenarios.original_forward[-1].payment_date
+        contract_end = first_zero_balance_due(contract)
         assert contract_end.day == 31
         assert payoff is not None and payoff > contract_end
         assert payoff in plan_dates
-        past_contract = len(band["labels"]) - len(scenarios.original_forward)
+        past_contract = len(band["labels"]) - len(contract)
         assert past_contract == months_between(contract_end, payoff)
         assert band["labels"][-1] == payoff.strftime("%b %Y")
         assert band["balance"][-1] == 0.0
@@ -564,9 +582,11 @@ class TestBandChartLongestBaseline:
         $0.00 to the band's last tick -- aligned one-to-one, where a grid cut
         at the contract would land the overlay short of the plan's line.
         """
-        acct = self._two_installments_behind(seed_user, db.session)
+        acct = self._two_installments_behind(seed_user, db.session, seed_periods)
         with app.app_context():
-            balance_ctx, _scenarios, dates = self._band_inputs(seed_user, acct)
+            balance_ctx, _history_rows, _contract, dates = _band_inputs(
+                seed_user, acct,
+            )
             band = build_band_chart(acct, balance_ctx, dates)
             overlay = accelerated_overlay(
                 acct, balance_ctx, dates, Decimal("500.00"),
@@ -821,6 +841,7 @@ class TestTheLoanChartKeepsTheMonthsOfACorrectedLoan:
         self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The band's first four points are Jan 22, Feb 22, Mar 22 and Apr 22 2026."""
+        # Pylint: ``import-outside-toplevel`` -- the helpers this one test needs.
         # pylint: disable=import-outside-toplevel
         from tests._test_helpers import (
             create_loan_account,
@@ -853,9 +874,7 @@ class TestTheLoanChartKeepsTheMonthsOfACorrectedLoan:
             )
             db.session.commit()
 
-            _ctx, _scenarios, dates = TestBandChartLongestBaseline._band_inputs(
-                seed_user, loan,
-            )
+            dates = _band_inputs(seed_user, loan)[-1]
 
             assert dates[:4] == [
                 date(2026, 1, 22), date(2026, 2, 22), date(2026, 3, 22),

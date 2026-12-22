@@ -22,8 +22,8 @@ module imports this one, never the reverse.
 
 **No function here reaches a transfer through its shadow row**: a leg arrives
 as a ``transfer_legs.TransferLeg`` from ``transfer_legs``' loaders, and its
-figure is asked of its transfer (:func:`~._settle_price.settle_price`, the
-one price a row and a leg are offered at since ruling **plan#1983**; the
+figure is asked of its transfer (:func:`~._settle_price.settle_prices`, the
+one price a row and a leg are offered at since **ruling#1983**; the
 leg's own ``leg_price`` until then, and through the leg's shadow until plan
 step ``balance:X-bi-6-4d-2``).
 
@@ -37,11 +37,16 @@ from collections.abc import Iterable
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from app.services import cash_ledger, transfer_legs
-from app.services.transfer_legs import TransferLeg
-from app.utils.amount_relationships import transfer_pricing_load_options
+from sqlalchemy import or_
 
-from ._settle_price import settle_price
+from app.extensions import db
+from app.models.statement_match import StatementMatchMember
+from app.models.transaction_entry import TransactionEntry
+from app.services import cash_ledger, transfer_legs
+from app.services.account_category import is_liability_account
+from app.services.transfer_legs import TransferLeg, cell_key
+
+from ._settle_price import settle_prices
 from ._subjects import CandidateRow, RowKind
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -58,17 +63,19 @@ def offered_legs(
     """Return the still-planned legs on *account_id* a statement could settle, loaded to offer.
 
     The LEG arm's ONE loader, for the offer set
-    (``_candidates._leg_candidates``) and the re-price (:func:`repriced_leg`),
+    (``_transfer_sides._leg_candidates``) and the re-price (:func:`repriced_leg`),
     so the two cannot load differently: ``transfer_legs.offerable_transfer_legs``
-    with what a candidate reads.  That is what
-    :func:`~._settle_price.settle_price` walks (the
-    amount model's chain,
-    ``amount_relationships.transfer_pricing_load_options``; the endpoints the
-    label composes from and the status ride the transfer row itself,
+    with what a candidate reads beside its price (the endpoints the label
+    composes from and the status ride the transfer row itself,
     ``lazy="joined"``), and each side's record, which :func:`leg_candidate`
     reads for the leg's day: every leg's loaded in ONE statement
-    (``transfer_legs.preload_side_records``, ruling **plan#2136**), where the
-    re-price read its leg's by a query of its own until then.
+    (``transfer_legs.preload_side_records``, **ruling#2136**), where the
+    re-price read its leg's by a query of its own until then.  What
+    :func:`~._settle_price.settle_prices` reads is the settle composition's to
+    load (``transaction_service.settle_amounts_by_key_or_none``, step#4093,
+    ruling#4121), so no pricing option is applied here; this loader
+    applied ``amount_relationships.transfer_pricing_load_options`` until that
+    step.
 
     Args:
         account_id: The cash account the statement is for.
@@ -81,8 +88,7 @@ def offered_legs(
         One leg per offerable transfer, unordered, its sides' records loaded.
     """
     legs = transfer_legs.offerable_transfer_legs(
-        account_id, owner_id, period_ids,
-        options=transfer_pricing_load_options(), transfer_ids=transfer_ids,
+        account_id, owner_id, period_ids, options=(), transfer_ids=transfer_ids,
     )
     transfer_legs.preload_side_records(leg.transfer for leg in legs)
     return legs
@@ -110,8 +116,61 @@ def leg_candidate_label(leg: TransferLeg) -> str:
     return f"{leg.name} (transfer leg)"
 
 
+def matched_elsewhere(
+    account_id: int, transfer_ids: Iterable[int],
+) -> frozenset[int]:
+    """Return which of *transfer_ids* have their side on ANOTHER account matched to a bank line.
+
+    What :attr:`~._subjects.CandidateRow.other_side_matched` says, for many
+    transfers in one statement, so an offer set of many legs asks once
+    rather than once a leg (a side's ``match_member`` loads lazily).  A
+    side is matched when an act names its payment record, which the side
+    holds while the act stands (the member's key is ``NO ACTION``), dated
+    or kept un-dated by a revert to Projected.  The member's account is its
+    record's (``fk_statement_match_members_entry_account``), so a record on
+    an account other than *account_id* is the other side's.
+
+    Args:
+        account_id: The screen's account, the one the transfers' offered
+            sides are on.
+        transfer_ids: The transfers to ask about.
+
+    Returns:
+        The ids among *transfer_ids* whose other side a bank line is matched
+        to; empty, with no query, when none is asked about.
+    """
+    asked = frozenset(transfer_ids)
+    if not asked:
+        return frozenset()
+    rows = (
+        db.session.query(
+            TransactionEntry.expense_transfer_id,
+            TransactionEntry.income_transfer_id,
+        )
+        .join(
+            StatementMatchMember,
+            StatementMatchMember.transaction_entry_id == TransactionEntry.id,
+        )
+        .filter(
+            TransactionEntry.account_id != account_id,
+            or_(
+                TransactionEntry.expense_transfer_id.in_(asked),
+                TransactionEntry.income_transfer_id.in_(asked),
+            ),
+        )
+        .all()
+    )
+    # A side's record names its transfer in exactly one of the two columns
+    # (``ck_transaction_entries`` ``num_nonnulls(...) = 1``).
+    return frozenset(
+        expense if expense is not None else income
+        for expense, income in rows
+    )
+
+
 def leg_candidate(
     leg: TransferLeg, calendar: "PayCalendar", amount: Decimal,
+    *, other_side_matched: bool,
 ) -> "CandidateRow | None":
     """Return one still-planned transfer LEG as the candidate value every consumer shares.
 
@@ -120,7 +179,7 @@ def leg_candidate(
     function's reason.  **The TRANSFER is the subject, keyed by its id on the
     screen's account** (rulings **R-BAL87**, **R-BAL159**): the figure is
     what settling the transfer books on this account (*amount*, from
-    :func:`~._settle_price.settle_price`), the window is the transfer's
+    :func:`~._settle_price.settle_prices`), the window is the transfer's
     paycheck, the door is
     the transfer's (``transfer_id``, read by
     :func:`~._moving._apply_day`), and the REVISION is the transfer's
@@ -134,17 +193,25 @@ def leg_candidate(
     (``states_own_figure``): it is neither an envelope worth its purchases
     nor a payback worth another row's spend, so the bank is taken to show it
     alone (:attr:`~._subjects.CandidateRow.not_shown_alone`).  Whether the
-    bank's figure may be WRITTEN to it is a different question, answered
-    ``no`` by its ``transfer_id`` (one side of a transfer cannot be corrected
-    alone: :attr:`~._subjects.CandidateRow.figure_is_correctable`).
+    bank's figure may be WRITTEN to it is a different question, answered by
+    whether the other account's statement has shown the transfer's other
+    side (*other_side_matched*): until it has, the bank's figure is written
+    to the transfer (ruling#5258,
+    :attr:`~._subjects.CandidateRow.figure_is_correctable`).
 
     Args:
         leg: The still-planned leg (its transfer Projected --
             ``transfer_legs.offerable_transfer_legs``).
         calendar: The pass's :class:`~app.services.pay_calendar.PayCalendar`.
         amount: Its signed cash effect, already resolved by
-            :func:`~._settle_price.settle_price`,
+            :func:`~._settle_price.settle_prices`,
             taken for :func:`~._valuation.transaction_candidate`'s reason.
+        other_side_matched: Whether a bank line on the other account is
+            matched to the transfer's other side
+            (:func:`matched_elsewhere`).  **Keyword-only and with no
+            default**: ``False`` lets the bank's figure be written to the
+            transfer, so a caller that forgot to ask would let one statement
+            overwrite what another already showed.
 
     Returns:
         Its :class:`~._subjects.CandidateRow`, or ``None`` when the leg is
@@ -165,6 +232,17 @@ def leg_candidate(
         is_settled=leg.status.is_settled,
         states_own_figure=True,
         transfer_id=leg.transfer.id,
+        # The endpoint that is not this leg's: the money arrived here from
+        # the source, or left here for the destination.
+        other_account_id=(
+            leg.transfer.from_account_id if leg.is_income
+            else leg.transfer.to_account_id
+        ),
+        other_side_matched=other_side_matched,
+        # The destination and its type ride the transfer row (both
+        # ``lazy="joined"``), so this reads no row the loader did not.
+        into_a_liability=is_liability_account(leg.transfer.to_account),
+        category_id=leg.transfer.category_id,
         period=period,
         version_id=leg.transfer.version_id,
         settle_day_basis=None,
@@ -192,7 +270,10 @@ def repriced_leg(
     if not legs:
         return None
     (leg,) = legs
-    amount = settle_price(leg, basis)
+    amount = settle_prices(legs, basis)[cell_key(leg)]
     if amount is None:
         return None
-    return leg_candidate(leg, calendar, amount)
+    return leg_candidate(
+        leg, calendar, amount,
+        other_side_matched=bool(matched_elsewhere(account_id, (leg.transfer.id,))),
+    )

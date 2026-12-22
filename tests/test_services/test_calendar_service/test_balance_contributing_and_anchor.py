@@ -31,7 +31,7 @@ class TestBalanceContributingPredicate:
     that drops the predicate from the SQL filter in
     ``calendar_items.query_transactions_for_range`` fails loud with a concrete
     arithmetic divergence rather than a silent display regression.  C10-2
-    sees that directly since ruling plan#2262 deleted the Python re-check in
+    sees that directly since ruling#2262 deleted the Python re-check in
     ``_assign_transactions_to_days``, which hid the SQL filter from it; C10-4,
     which stubbed both statements of the predicate to see it, went with the
     re-check, as did its leg twin in ``TestATransferIsALegOfItsParent``.
@@ -196,7 +196,7 @@ class TestBalanceContributingPredicate:
             db.session.commit()
 
             column = balance_at.grid_balance_view(
-                CashFlowSet.single(seed_user["account"]),
+                seed_user["account"],
                 BalanceContext.build(seed_user["user"].id),
             ).columns[p0.id]
             # 500.00 reservation + 200.00 confirmed cash leg; the Cancelled

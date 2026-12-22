@@ -1,6 +1,6 @@
 """The loan setup door refuses a start its account's records cannot hold.
 
-Card plan#2436, rulings plan#3954 and plan#4040, task plan#4090.  Setting up a
+Card step#2436, ruling#3954 and ruling#4040, task#4090.  Setting up a
 loan's terms moves its account's books start to the loan's origination, and a
 loan's original amount is what it owed at the end of that day, so money that
 moved by then is already inside it.  Payments can be recorded before a loan is
@@ -8,7 +8,7 @@ set up, so the setup door asks first and refuses with a sentence; the database
 refuses the same state when the terms are inserted, at COMMIT, with none.
 
 **Nor may the start strand a still-projected recurring row** (ruling R-PC88,
-task plan#4206, the card's adversarial review's M1).  An origination later
+task#4206, the card's adversarial review's M1).  An origination later
 than the account's opening record moves its books start later, past any such
 row on or before it, which the walk would then drop and a maintain pass
 retire without a word.  The database holds no planned-row rule, so the door's
@@ -183,7 +183,7 @@ class TestALoansStartIsRefusedOnItsRecords:
 
     @pytest.mark.parametrize(("paid_on", "period_index"), [
         (date(2026, 2, 19), 3),  # before the origination
-        (date(2026, 2, 27), 4),  # ON the origination day (ruling plan#4040)
+        (date(2026, 2, 27), 4),  # ON the origination day (ruling#4040)
     ])
     def test_a_start_on_or_after_a_payment_is_refused_whole(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, auth_client, seed_user, db, seed_periods, paid_on, period_index,
@@ -356,7 +356,7 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
         """A rule starting Feb 27 puts its first row on Feb 27, the day the loan would start.
 
         A loan's original amount is what it owed at the END of its first
-        day (ruling plan#4040), so a row due on it sits inside the start,
+        day (ruling#4040), so a row due on it sits inside the start,
         the strict comparison every books bound shares
         (``books_boundary.books_hold``).
         """
@@ -448,7 +448,7 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
 class TestTheSetupIsTheRemedyAMovementRefusalNames:
     """The setup door is where the movement refusal sends a loan not set up.
 
-    Task plan#4207: before it, that refusal named the opening restatement,
+    task#4207: before it, that refusal named the opening restatement,
     which refuses every amortizing account, so its remedy was unreachable.
     """
 

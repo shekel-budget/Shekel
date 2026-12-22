@@ -375,13 +375,13 @@ def test_lines_in_reads_each_markers_line_beside_the_entries_markers_in_names(re
     ("plan/ships", None), ("plan/shipsX/7", None), ("docs/plan/ships/7", None)])
 def test_a_path_names_a_cards_marker_only_as_plan_ships_and_its_number(path, card):
     """A marker is the file ``plan/ships/<card number>``, a number the plan can hold (at most
-    2^63 - 1, ruling plan#4288), and nothing else is one."""
+    2^63 - 1, ruling#4288), and nothing else is one."""
     assert _git.card_of(path) == card
 
 
 @pytest.mark.parametrize("digits", [20, 4_301, 10_000])
 def test_a_number_of_twenty_digits_or_more_names_no_card_however_long(digits):
-    """A card number has at most 19 digits (2^63 - 1, ruling plan#4288), so a run of 20 or
+    """A card number has at most 19 digits (2^63 - 1, ruling#4288), so a run of 20 or
     more names no card in a marker's name, a claim's branch or a task's trailer, however long:
     ``int()`` would refuse one past 4,300 digits with a ``ValueError``."""
     number = "1" + "0" * (digits - 1)
@@ -395,8 +395,8 @@ def test_a_number_of_twenty_digits_or_more_names_no_card_however_long(digits):
     ("card/012", None), ("card/x", None), ("card/12/x", None),
     ("card/", None), ("cards/12", None), ("feat/card/12", None)])
 def test_a_branch_is_a_cards_claim_only_as_card_and_its_number(branch, card):
-    """A claim is the branch ``card/<card number>``, a number the plan can hold (ruling
-    plan#4288), and no other name is one."""
+    """A claim is the branch ``card/<card number>``, a number the plan can hold
+    (ruling#4288), and no other name is one."""
     assert _git.claimed_card(branch) == card
 
 
@@ -495,7 +495,7 @@ def test_only_a_card_number_under_card_is_a_claim_and_merged_work_is_none(repo):
 
 
 def test_origin_tips_lists_dev_main_and_each_card_branch_in_one_listing(repo):
-    """``quill watch``'s one listing (plan#1861 item 7): ``dev``, ``main`` and each
+    """``quill watch``'s one listing (step#1861 item 7): ``dev``, ``main`` and each
     ``card/N``, by its name on ``origin``, with its tip; a branch whose name only ENDS like
     one of them (``ls-remote`` matches a pattern's tail), ``card/x``, ``card/007`` and any
     other branch are passed over; and ``on_origin`` reads the same claims from it as from a

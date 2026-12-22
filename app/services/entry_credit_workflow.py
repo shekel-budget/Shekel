@@ -268,8 +268,10 @@ def sync_entry_payback(
             hands this whatever it declared, which frees nothing here.  An
             owner's door that names none passes ``None``, which
             refuses a press that would free a line (ruling **R-CC127**) --
-            the add form's card refund, and any edit whose new card total is
-            exactly zero (a re-price, or a CC tick on a refund), which no
+            and any edit whose new card total is exactly zero (a re-price of
+            an old flagged line: the add door writes no flag since
+            task#2930, and the edit door's tick moves a purchase since
+            task#3142), which no
             static caption can foresee: refused as "out of date" though the
             page was not, and again on every try (finding **CC-381**, filed
             at this step's tick, owned by plan step ``credit_card:CC-7``,
@@ -334,10 +336,10 @@ def sync_entry_payback(
         # ``estimated_amount`` moved to ``$150.00`` while every balance went on
         # reading ``$100.00``.
         #
-        # It is the sibling of the rule the developer ruled for the SOURCE row
-        # (``entry_service._doors._reject_settled_parent``, 2026-08-17): money
-        # that has moved is a record, and a record is changed by reverting the
-        # row and settling it again, never by re-deriving it underneath.  The
+        # It is the sibling of the rule for a row that settled at a fixed figure
+        # (``entry_service.closed_purchases_refusal``): money that has moved is
+        # a record, and a record stated as one figure is changed by reverting
+        # the row and settling it again, never by re-deriving it underneath.  The
         # comparison is against what the payback RECORDED rather than against
         # its plan, so a sync that changes nothing still passes.
         #
@@ -433,9 +435,7 @@ def sync_entry_payback(
         # that the payback carries a settlement RECORD for the delete to throw
         # away, and that the developer's 2026-08-17 ruling states the rule it
         # breaks: money that has moved is a record, and a record is undone by
-        # reverting the row, never underneath it.  The remedy named here is the
-        # one the source row's own refusal names
-        # (``entry_service._doors._reject_settled_parent``).  The sentence is
+        # reverting the row, never underneath it.  The sentence is
         # :func:`_settled_teardown_refusal`'s, which the screen's read
         # (:func:`payback_deleted_by`) asks too.
         refusal = _settled_teardown_refusal(existing_payback)
@@ -447,12 +447,9 @@ def sync_entry_payback(
             if entry.credit_payback_id == existing_payback.id:
                 entry.credit_payback_id = None
         # Its movements off the books through the ONE act (plan step
-        # ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which reverses their
-        # postings before it deletes them (Build-Order Step 3
-        # reverse-before-delete) and re-checks the anchor corrections once they
-        # are gone (ruling **plan#2564**; this reversed the payback's family
-        # itself, re-checking while its movements stood, until plan task
-        # plan#2557).  Idempotent for movements that never posted.  A match
+        # ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which reversed their
+        # stored postings before it deleted them until task#3097.
+        # A match
         # naming this payback stops being true when the row goes, so it is
         # withdrawn and its bank line is unexplained again (developer ruling
         # 2026-08-25, plan
@@ -536,7 +533,8 @@ def _create_payback(
 ) -> Transaction:
     """Create a new CC Payback transaction in the next pay period.
 
-    Sets every field identically to credit_workflow.mark_as_credit:
+    Writes the payback through ``credit_workflow.create_cc_payback_transaction``,
+    the shape the row-level Credit press also wrote until task#2929:
     account_id, template_id (None), pay_period_id (next period),
     scenario_id, status_id (PROJECTED), name, category_id (CC Payback),
     transaction_type_id (EXPENSE), estimated_amount, and
@@ -556,7 +554,8 @@ def _create_payback(
     """
     # **The payday this counts FROM comes out of the same calendar** since
     # plan step ``pay_calendar:C13-b`` -- the transaction-level twin
-    # (``credit_workflow.mark_as_credit``) carries the same argument.
+    # (the row-level Credit press, until task#2929) carried the same
+    # argument.
     # It was ``txn.pay_period.start_date``, read off a relationship the entry
     # doors hydrated while walking it for their ownership check; those doors
     # read ``entry.transaction.user_id`` now, so the walk would have become a

@@ -5,7 +5,7 @@ holds into it (``budget.loan_params.interest_accrual_convention_id``), the one
 door that writes a loan row, and migration ``08fda2e0b18b`` in both directions,
 with its refusal of a loan the backfill missed.
 
-The list has ONE member, ``monthly_1_12`` (developer ruling plan#3354), so
+The list has ONE member, ``monthly_1_12`` (developer ruling#3354), so
 every case here expects that one id: a loan cannot name any other because no
 other exists.
 """

@@ -1,12 +1,12 @@
 """The account's sign-out time ends only trusts: auth.users.trusts_ended_at
 
-Plan#2171, task plan#3931, rulings **plan#3927** and **plan#3952**.
+step#2171, task#3931, **ruling#3927** and **ruling#3952**.
 ``auth.users.session_invalidated_at`` had two jobs: a session signed in before
-it was refused, and a device trusted before it was trusted no longer.  Ruling
-plan#3927 moved the first onto the sign-in records (migration
+it was refused, and a device trusted before it was trusted no longer.
+ruling#3927 moved the first onto the sign-in records (migration
 ``764fd7dfb6d4``): every sign-out everywhere deletes the user's rows in
 ``auth.sign_ins``, and ``load_user`` reads no cutoff.  The column keeps the
-second job alone and is renamed for it (ruling plan#3952).  Its one writer is
+second job alone and is renamed for it (ruling#3952).  Its one writer is
 ``app.services.sign_in_service.sign_out_everywhere`` and its one reader
 ``app.services.known_device_service._trusted``.
 
@@ -21,7 +21,7 @@ after it the new one.
 value, so after the downgrade the column holds exactly what it held before the
 upgrade.
 
-Review: Josh, 2026-11-13 -- APPROVED: his pick of the name, ruling plan#3952,
+Review: Josh, 2026-11-13 -- APPROVED: his pick of the name, ruling#3952,
 is also his approval of this destructive migration.
 
 Revision ID: dc6a49d5f720

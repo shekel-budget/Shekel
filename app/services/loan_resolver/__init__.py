@@ -1,8 +1,12 @@
 """
 Shekel Budget App -- Loan Resolver (E-18 canonical loan producer)
 
-Single source of truth for "this loan's current balance, monthly
-payment, schedule, payoff date, and life-of-loan interest."  Every
+Single source of truth for "this loan's monthly payment, current
+rate, schedule, and life-of-loan interest."  Its current balance went
+at plan step D2a and its payoff date at plan step C8d: the balance seam
+(``balance_at``) folds the balance from the loan's recorded events, and
+the payoff is the date that fold, carried through the loan's forward
+plan, reaches zero.  Every
 loan-touching surface (dashboard card, /savings debt card, net-worth
 liability, debt strategy, year-end summary) reads from here so the
 same loan on the same day cannot show three different numbers.
@@ -14,19 +18,32 @@ loads the data and passes it in; the resolver returns plain data.
 
 This is a package, split (Phase-3 pylint cleanup) by concern into
 sub-modules; the public surface is re-exported here so
-``from app.services.loan_resolver import resolve_loan`` and
-``loan_resolver.compute_payoff_scenarios`` keep working unchanged:
+``from app.services.loan_resolver import resolve_loan`` keeps working
+unchanged:
 
-* :mod:`._periods` -- the shared foundation: rate-period construction,
-  anchor selection, the :class:`ConfirmedLedgerView` seed, and the
-  :class:`LoanInputs` bundle every entry point takes.
-* :mod:`._state` -- :func:`resolve_loan` (the SSOT current-state producer)
-  and :class:`LoanState`.  Its two cheap lookups, the level payment
+* :mod:`._periods` -- the shared foundation: how the note accrues interest
+  (:func:`accrual_convention`).  It built the loan's rate periods until plan step
+  recurrence:R16-f moved the builder beside the one replay
+  (:func:`app.services.loan_ledger.resolve_periods`, ruling#3984), and
+  :func:`resolve_loan` takes the periods since.  It selected the
+  loan's governing anchor too (``select_latest_anchor``) until
+  task#4165: its one reader was the contract's old forward, gone at plan step
+  recurrence:R16-f.  The same step deleted its map of the periods onto the
+  amortization engine's projection terms (``engine_terms``) with the
+  projection.
+* :mod:`._state` -- :func:`resolve_loan` (the SSOT current-state producer:
+  the payment and the rate) and :class:`LoanState`.  Its two cheap lookups, the level payment
   (``compute_monthly_payment_baseline``) and the rate
-  (``current_rate_baseline``), went at plan task plan#3498 (ruling
-  plan#3496), when the last caller of either was gone.
-* :mod:`._payoff` -- :func:`compute_payoff_scenarios` (the confirmed
-  history and the contract's forward) and :class:`PayoffScenarios`.
+  (``current_rate_baseline``), went at task#3498
+  (ruling#3496), when the last caller of either was gone.
+*A third module, ``_payoff``, composed the loan page's scenarios
+(``compute_payoff_scenarios``) until task#4006.  The plan's
+trajectories left it at plan step R7d-g-3 for the balance seam's plan fold
+(ruling **R-R88**) and the contract's at plan step recurrence:R16-f for the
+one replay (ruling **R-R53**,
+:func:`app.services.balance_at.loan_contract_installments`); what was left
+handed on the seam's confirmed rows, which the page reads off the seam
+(:func:`app.services.balance_at.loan_confirmed_rows`).*
 
 ## What this fixes
 
@@ -50,70 +67,53 @@ triple.  Two failure modes appeared on the displayed cards:
 
 The resolver collapses both onto a single derivation:
 
-1. Pick the latest anchor fact (``loan_loaders.load_loan_anchor_facts``
-   synthesizes the origination fact from the immutable LoanParams and
-   loads the stored user true-ups, so every configured loan has at
-   least one).
-2. Read where the loan's record stands: the balance seam's confirmed view
-   (``balance_at.confirmed_view``, the fold of the loan's recorded events
-   as of ``as_of``) when one is supplied, else the latest anchor.  The
-   contract's remaining installments start at the first one after its last
-   event (ruling plan#3382).  *This step REPLAYED the payments settled by
-   ``as_of`` from the anchor, one contractual step per payment record,
-   until plan step recurrence:R16-e deleted that walk.*
-3. For an ARM whose anchor and as_of both fall inside
-   ``[origination_date, origination_date + arm_first_adjustment_months)``
-   (the fixed-rate window), compute the monthly payment ONCE from
-   the anchor balance over the remaining contractual term as of the
-   anchor date, and hold it constant for every ``as_of`` inside the
-   window.  This is the E-02 fixed-window invariant.  A subsequent
-   ``user_trueup`` anchor inside the window produces a new constant
-   (the trueup IS the moment a new constant is born).
-4. Outside the fixed-rate window (or for any non-ARM loan that is
-   not yet paid off), amortize the current balance at the rate in
-   effect for ``as_of`` over the remaining months.
-5. Use ``round_money`` as the only rounding boundary in this module.
+1. Take the loan's fixed-rate periods, built from its immutable terms and
+   its rate-change feed (:func:`app.services.loan_ledger.resolve_periods`).
+   Each period's level P&I is the lender's recorded recast where one is
+   recorded, else the contract's amortization at the period's start (for the
+   origination period, the original principal over the full term).
+2. Read the period governing ``as_of``: its level P&I is the monthly payment
+   and its rate the current rate.  An ARM's payment is therefore one
+   constant for every ``as_of`` inside a fixed-rate window (the E-02
+   fixed-window invariant), recast only at a period boundary, and no
+   balance true-up moves it.
+3. Round nothing of its own: the period's figures are the rate-period
+   engine's, rounded there, and ``round_money`` is the one rounding
+   boundary a module here may call (C13-9).
+
+*It picked the latest anchor fact first and read where the loan's record
+stood from it, to start the contract's remaining installments: until plan
+step recurrence:R16-e by REPLAYING the payments settled by ``as_of`` from
+the anchor, one contractual step per payment record, and until plan step
+recurrence:R16-f from the balance seam's confirmed view or the latest
+anchor (ruling#3382).  The contract line is the one replay's since
+(ruling R-R53), and the anchor's selection went at task#4165.
+Its ARM step computed the window's payment from the anchor balance, so a
+true-up inside the window bore a new constant, until the developer ruled
+the true-up corrects the balance only
+(``test_the_payment_and_rate``'s ``test_arm_trueup_does_not_change_payment``).*
 
 ## What the resolver is NOT
 
-* Not a query layer.  Callers load the anchor facts and
-  ``RateChangeRecord`` instances themselves (typically via
-  ``loan_payment_service.load_loan_context`` for the rate-change feed,
-  and ``loan_loaders.load_loan_anchor_facts`` for the anchors), and the
-  balance seam folds the confirmed view it is seeded with.
+* Not a query layer.  Its one app caller hands it the rate periods of the
+  read pass's contract
+  (:attr:`app.services.loan_ledger.LoanContract.calendar`).  *Callers loaded the anchor facts too
+  (``loan_loaders.load_loan_anchor_facts``) until task#4165.*
 * Not a payment reader.  It took the loan's prepared payment feed
   (``loan_payment_service.prepare_payments_for_engine``) until plan step
-  recurrence:R16-e; the confirmed view states what was paid.
+  recurrence:R16-e; the loan's walk states what was paid.
 * Not a writer.  The resolver never inserts or updates anything;
   Commit 16 owns the trueup write path via ``anchor_service``.
 """
 
-from ._payoff import (
-    PayoffScenarios,
-    compute_payoff_scenarios,
-)
-from ._periods import (
-    ConfirmedLedgerView,
-    LoanInputs,
-    accrual_convention,
-    engine_terms,
-    resolve_periods,
-    select_latest_anchor,
-)
+from ._periods import accrual_convention
 from ._state import (
     LoanState,
     resolve_loan,
 )
 
 __all__ = [
-    "ConfirmedLedgerView",
-    "LoanInputs",
     "LoanState",
-    "PayoffScenarios",
     "accrual_convention",
-    "compute_payoff_scenarios",
-    "engine_terms",
     "resolve_loan",
-    "resolve_periods",
-    "select_latest_anchor",
 ]

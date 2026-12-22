@@ -23,7 +23,7 @@ from ._helpers import _CALENDAR_DOOR, _seed_projecting_account, _seed_dashboard_
 
 #: The regeneration's engine call, as ``(module path, attribute)``.  Counted
 #: beside the calendar so a salary write's case proves the regeneration it
-#: grades ran inside the window (task plan#3106): a profile with no template,
+#: grades ran inside the window (task#3106): a profile with no template,
 #: or an owner with no baseline scenario, returns before this call and derives
 #: no calendar there, so a count of one would be true of a regeneration that
 #: never ran.
@@ -374,7 +374,7 @@ class TestOneCalendarDerivationPerRender:
         calendars for what it asked then: one in ``_paycheck_template`` and one
         inside the ``GenerationSchedule`` it built afterwards.  Two reads of
         one owner's schedule inside one POST, which a concurrent schedule write
-        can separate.  The update and Fix doors joined it at task plan#3106.
+        can separate.  The update and Fix doors joined it at task#3106.
 
         An adversarial review of that step found the fix ungraded: this class
         covered only GETs, so nothing would have noticed it coming back.
@@ -430,9 +430,9 @@ class TestOneCalendarDerivationPerRender:
     ):
         """POST /salary/<id> with a stub's two dates derives the pay calendar once.
 
-        Task plan#3106.  ``update_profile`` turns a posted Pay Date and Period
-        End into the days the job's pay period ends before payday (plan#3048's
-        task plan#3099), asking the owner's calendar whether the Pay Date is a
+        task#3106.  ``update_profile`` turns a posted Pay Date and Period
+        End into the days the job's pay period ends before payday (step#3048's
+        task#3099), asking the owner's calendar whether the Pay Date is a
         payday, and the regeneration after it walks the same calendar.  The
         door derived its own and the regeneration's pass a second: measured at
         **2** on this case before the task.  The door builds one pass and hands
@@ -487,7 +487,7 @@ class TestOneCalendarDerivationPerRender:
     ):
         """POST /salary/pay/<id>/fix moving an entry's payday derives the calendar once.
 
-        Task plan#3106, the update door's shape at the Fix door (plan step
+        task#3106, the update door's shape at the Fix door (plan step
         salary:X-av-3a): ``fix_entry`` asks the owner's calendar whether a
         CHANGED payday is a payday, and the regeneration after it walks the
         same calendar.  Measured at **2** on this case before the task, one

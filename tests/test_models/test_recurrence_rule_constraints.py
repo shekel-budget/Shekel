@@ -336,7 +336,7 @@ class TestTheWindowIsHeldAtTheTableToo:
 
 
 class TestTheWeekdayReadingIsHeldToItsDate:
-    """The two CHECKs plan step recurrence:R8-c added (rulings plan#2668, plan#2670).
+    """The two CHECKs plan step recurrence:R8-c added (ruling#2668, ruling#2670).
 
     ``ck_recurrence_rules_weekday_reading`` names the column's two values and
     the position each needs of ``starts_on``; ``ck_recurrence_rules_one_month_reading``
@@ -378,7 +378,7 @@ class TestTheWeekdayReadingIsHeldToItsDate:
     @pytest.mark.parametrize(
         ("label", "starts_on", "reading"),
         [
-            # No fifth weekday (plan#2670): the 29th is the fifth of its day.
+            # No fifth weekday (ruling#2670): the 29th is the fifth of its day.
             ("from the start on the 29th", date(2026, 1, 29), "from_start"),
             # 24 + 7 = 31: Jan 31 2026 is a later Saturday.
             ("from the end on Jan 24", date(2026, 1, 24), "from_end"),

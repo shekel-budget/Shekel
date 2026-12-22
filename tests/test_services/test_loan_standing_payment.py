@@ -18,7 +18,7 @@ Three properties are pinned here:
   R7d-g-3 went with the last figure read off the picked definition (ruling
   **R-R83**; plan ledger row **D49**);
 * the ESTIMATED tier prices an occurrence through the amount model's own arm
-  (:func:`~app.services.cash_ledger.definition_cash`, plan step R16-b-2, which
+  (:func:`~app.services.cash_ledger.definition_cash_by_row`, plan step R16-b-2, which
   deleted the ``standing_installment_cash`` copy this module used to grade;
   its three arms are graded against the row's own rule in
   ``test_amount_source``);
@@ -38,7 +38,7 @@ from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
 from app.services import (
-    balance_at, loan_loaders, pay_period_write,
+    balance_at, pay_period_write,
     template_amount_service,
 )
 from app.services import transfer_recurrence
@@ -46,9 +46,6 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._loan_stream import loan_timeline
 from app.services.balance_at._plan import loan_plan
-from app.services.balance_at._resolution import (
-    contractual_schedule_from_origination,
-)
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_template,
     active_recurring_transfer_templates,
@@ -146,14 +143,17 @@ def _recurring_payment(seed_user, loan, base, *, derive=None, extra=None,
 def _contractual_pi(account):
     """Return the contractual P&I of every installment on the test loan.
 
-    The fixture is fixed-rate, so every row carries the same figure; the test
-    asserts against it rather than hardcoding a level payment the amortization
-    engine derives.
+    The fixture is fixed-rate, so every installment carries the same figure;
+    the test asserts against it rather than hardcoding a level payment the
+    loan's terms derive.
     """
-    rows = contractual_schedule_from_origination(
-        account.loan_params, loan_loaders.load_rate_changes(account.id),
-    )
-    return rows[0].payment
+    # The loan's own terms, as the read pass charges it: its one rate
+    # period's level P&I.  It read the from-origination schedule's first
+    # row until plan step recurrence:R16-f deleted that schedule.
+    [period] = BalanceContext.build(account.user_id).loan_walk(
+        account,
+    ).stream.calendar.periods
+    return period.period_pi
 
 
 class TestStandingPayment:
@@ -202,7 +202,7 @@ class TestStandingPayment:
         assert standing is template
         assert loan_payment_config(standing) == (False, Decimal("0.00"))
         # The PRICE is not on the value: the tier resolves it per occurrence
-        # through the amount model (``cash_ledger.definition_cash``).
+        # through the amount model (``cash_ledger.definition_cash_by_row``).
 
     def test_it_reads_the_mode_and_the_extra_from_the_settings_row(
         self, seed_user, db,  # pylint: disable=unused-argument

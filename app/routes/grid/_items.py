@@ -13,8 +13,8 @@ convention rather than by shaving prose.
 
 Two producers and one value type: :func:`load_grid_items` answers "what
 does this render draw" -- one list of plan items, rows then transfer sides,
-from the one loader every reader of the set's plan items calls since plan
-step **plan#2130** -- and :func:`build_amount_maps` answers "what does each
+from the one loader every reader of the set's plan items calls since
+**step#2130** -- and :func:`build_amount_maps` answers "what does each
 item's cell say its amount IS, what its money DID, and what a tick WOULD
 book" -- each map holding both shapes under
 :func:`~app.services.transfer_legs.cell_key`.  Only
@@ -24,6 +24,9 @@ seam, not the window.
 
 from typing import NamedTuple
 
+from sqlalchemy.orm import joinedload, selectinload
+
+from app.models.transaction import Transaction
 from app.services.cash_flow_set import (
     Paychecks,
     PlanScope,
@@ -36,7 +39,6 @@ from app.services.cash_ledger import (
 )
 from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem
-from app.utils.amount_relationships import valuation_load_options
 
 
 def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
@@ -57,12 +59,12 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     keeps both properties (a balance line outside the set is a set of one)
     and reads no shadow row.
 
-    **The grid's scope, stated once** (plan step **plan#2130**): the set, the
+    **The grid's scope, stated once** (**step#2130**): the set, the
     pass's scenario, the paychecks of ``all_periods``, every status (a cell
     decides what it shows, a cancelled row's included) and every type, which
     :func:`~app.services.cash_flow_set.load_plan_items` turns into the rows'
     query and the transfers' alike.  The rows come in id order then the
-    sides (finding **plan#2186**): a cell holding two rows -- a
+    sides (**finding#2186**): a cell holding two rows -- a
     carried-forward row beside its period's own -- lists them in that order
     on every render, where it listed them in whatever order the planner
     returned.
@@ -72,8 +74,8 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     account as much as one who never opened any -- and the grid draws the
     set's items, so there are none: the empty balance view beside them says
     the same, as does every other screen with no set (the dashboard's and the
-    Spending report's empty states, the calendar's 404).  Until plan step
-    **plan#2130** this arm ran the row query with no account filter at all,
+    Spending report's empty states, the calendar's 404).  Until
+    **step#2130** this arm ran the row query with no account filter at all,
     an owner scope missing from a query, and for the owner who archived their
     accounts it listed every live row of their scenario -- any account's,
     the archived ones' included -- under a balance line with no account to
@@ -85,14 +87,21 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     MATERIALISED -- so ``period_id`` is never ``None`` and the ``IN`` clause
     cannot be silently scoped by a null.
 
-    Eager-loads what a CONTRIBUTION pass reads, stated by the valuation
-    rather than copied here (plan step X-au-g-2c-2): the rows' ``entries``
-    (for entry-sum rendering) and pricing chain, ``template`` among it (for
-    row-key generation); the transfers carry their pricing chain, and their
-    endpoints (a leg's label and account chip read them) are
-    ``lazy="joined"`` -- all read in the row-data helper and the cell
-    template, so the loads avoid per-item N+1 queries in the grid render
-    loop.
+    **It loads what this page reads off an item, and nothing for pricing**
+    (task#4569, ruling#4121 and ruling#4123): a row's ``template``,
+    joined (the row keys read its name and whether it recurs,
+    ``grid_view_service.build_row_keys``, and its rule rides the template's
+    own joined load), and its ``entries`` (the settled and retained maps read
+    a row's record, the entry sums its purchases, the account chips every
+    entry's account, ``_grid_row_macros.html``).  A transfer's reads are its
+    own columns and its ``lazy="joined"`` endpoints, status and category, so
+    it takes none.  What pricing reads -- a definition's price series and
+    salary link, a transfer's definition and period -- the amount model's
+    set doors load themselves.  Until that task this applied the valuation's
+    whole option set beside the rows' period: a second home of the doors'
+    load, and a period no reader of this page reads (finding BAL-477's
+    census: the cells caption a due date off the paycheck window since
+    pay-calendar plan step C4-a-1, and nothing else reads the relationship).
 
     Returns:
         This render's plan items: the rows, then the transfer sides.
@@ -109,8 +118,13 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
             window=Paychecks(tuple(p.period_id for p in all_periods)),
             band=StatusBand.EVERY,
             expenses_only=False,
+            money_on_balance=False,
         ),
-        valuation_load_options(),
+        (
+            joinedload(Transaction.template),
+            selectinload(Transaction.entries),
+        ),
+        (),
     )
 
 
@@ -136,11 +150,11 @@ def build_amount_maps(items: list[PlanItem], basis) -> GridAmountMaps:
     """Build the three amount maps over the rows AND the legs.
 
     Each map is ONE call over every item, keyed by the side and valued by
-    its parent (ruling **plan#1983**), so a leg's cell and a row's read one
+    its parent (**ruling#1983**), so a leg's cell and a row's read one
     context key each and both legs of one transfer read one figure.  The
     keys cannot collide (an ``int`` and a tuple), which is what lets one
     dict hold both.  ``retained`` merged a row producer's answer with its
-    leg twin's until plan#1987 folded the two.
+    leg twin's until task#1987 folded the two.
 
     Args:
         items: The page's plan items, :func:`load_grid_items`'s list.

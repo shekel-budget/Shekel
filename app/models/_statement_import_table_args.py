@@ -149,11 +149,12 @@ bank_statement_line_table_args = (
     # never reaches this key.  What only this key stops is two writers
     # recording one account at once: each reads the same group, each mints
     # its next ordinal (``statement_import.fresh_ordinals``), and the second
-    # insert is refused here instead of one bank line being recorded twice
-    # (ruling **R-BI31**, which orders a feed's syncs of one account behind
-    # its mapping row so a sync never reaches this refusal).  The upload
-    # door takes no such lock, so two uploads of one account at the same
-    # moment do reach it.  It does not give a line a stable address either:
+    # insert is refused here instead of one bank line being recorded twice.
+    # **No two uploads reach it** (**finding#3223**): a signed-in
+    # command takes its owner's write lock before it reads any of the owner's
+    # data (:mod:`app.db_transaction`), so the second waits and then finds the
+    # first's lines recorded.  What it refuses is a writer that ran without
+    # that lock.  It does not give a line a stable address either:
     # a freed TOP ordinal is minted again (``fresh_ordinals``' docstring).
     db.UniqueConstraint(
         "account_id", "posted_on", "amount", "sequence_in_group",
@@ -221,8 +222,8 @@ statement_line_sighting_table_args = (
         name="fk_statement_line_sightings_import_account",
         ondelete="CASCADE",
     ),
-    # **No id index here, and no id column** (plan step plan#2232, ruling
-    # **plan#3220**).  A source's own id for a line lives once, in
+    # **No id index here, and no id column** (step#2232,
+    # **ruling#3220**).  A source's own id for a line lives once, in
     # ``budget.line_source_ids``, whose unique key is the rule that a source
     # names ONE line per id.  It lived on this row from ``bank_import:X-f6b-1``
     # under a non-unique index, because a re-import re-sights a line under the
@@ -246,7 +247,8 @@ statement_line_sighting_table_args = (
     # Every per-ACCOUNT derivation reads this way (the first and sole
     # import of each line, the counts, the record door's id lookup), and
     # the two composite keys index nothing of their own.  Trivial at one
-    # CSV's 306 rows; the daily feed writes a row per line per sync.
+    # CSV's 306 rows; every import writes a row per line it shows, so the
+    # lines two exports share are rows twice over.
     db.Index(
         "idx_statement_line_sightings_account_line",
         "account_id", "line_id",

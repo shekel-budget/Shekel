@@ -2,14 +2,18 @@
 
 The release (``docker-publish.yml``'s ``build-and-push``) builds the image it pushes and signs
 by this action, and ci.yml's ``image`` job builds by it the image it loads and checks
-(:mod:`tools.ci.test_ci_image`), so the settings the two share have one home (ruling plan#2752)
-and the job checks the build the release makes.  The action's one step runs the pinned
-``docker/build-push-action``, which runs only on a runner: why each setting is there, and what
-of each was measured or read, is the action's header.
+(:mod:`tools.ci.test_ci_image`), so the settings the two share have one home (ruling#2752)
+and the job checks the build the release makes.  Its first step lists a CI job machine's
+settings for the build's downloads, and its second runs the pinned ``docker/build-push-action``,
+which runs only on a runner: why each setting is there, and what of each was measured or read,
+is the action's header.
 """
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+from pathlib import Path
 
 import yaml
 
@@ -17,7 +21,7 @@ from tools.ci import arcs
 from tools.ci.test_ci_workflow import _every_step, _workflows
 
 #: The action's directory, and the ``$/`` form GitHub loads it by from the running commit
-#: (ruling plan#2375).
+#: (ruling#2375).
 DIRECTORY = ".github/actions/build-image"
 USES = f"$/{DIRECTORY}"
 #: The file that defines the action.
@@ -35,13 +39,15 @@ class TestTheAppImageHasOneRecipe:
     """The action's inputs, output and one step, read, and every caller of it and of the
     build action it runs."""
 
-    def test_its_one_step_holds_every_setting_the_two_builds_share(self):
+    def test_its_build_step_holds_every_setting_the_two_builds_share(self):
         """Four inputs, ``push``, ``load`` and ``tags`` required and ``labels`` empty unless
-        given; one output, the digest the release signs, from its one step.  That step runs the
-        build action pinned by its commit on the checkout's Dockerfile, with no layer cache, no
-        builder of its own and the provenance record at ``mode=max`` asked for by name (rulings
-        plan#2471, plan#2742, plan#2746): its ``with`` is read exactly, so a cache or another
-        record added here fails it, and no input can add one."""
+        given; one output, the digest the release signs, from its build step.  That step runs
+        the build action pinned by its commit on the checkout's Dockerfile, with no layer cache,
+        no builder of its own and the provenance record at ``mode=max`` asked for by name
+        (ruling#2471, ruling#2742, ruling#2746), and passes as secrets the files the step
+        before it lists (:class:`TestAMachinesSettings`): its ``with`` is read exactly, so a
+        cache or another record added here fails it, and no input can add one.  The step before
+        it runs a script with no expression in it, so nothing a workflow says reaches it."""
         action = _action()
         assert set(action) == {"name", "description", "inputs", "outputs", "runs"}
         assert {name: (spec["required"], spec.get("default"))
@@ -52,14 +58,17 @@ class TestTheAppImageHasOneRecipe:
             "description": "The digest of the image built, the one the release signs.",
             "value": "${{ steps.build.outputs.digest }}"}}
         assert action["runs"]["using"] == "composite"
-        step, = action["runs"]["steps"]
+        settings, step = action["runs"]["steps"]
+        assert set(settings) == {"name", "id", "shell", "run"}
+        assert (settings["id"], settings["shell"]) == ("settings", "bash")
+        assert "${{" not in settings["run"]
         assert set(step) == {"name", "id", "uses", "with"}
         assert step["id"] == "build"
         assert re.fullmatch(rf"{BUILD_PUSH}@[0-9a-f]{{40}}", step["uses"])
         assert step["with"] == {
             "context": ".", "push": "${{ inputs.push }}", "load": "${{ inputs.load }}",
             "tags": "${{ inputs.tags }}", "labels": "${{ inputs.labels }}",
-            "provenance": "mode=max"}
+            "provenance": "mode=max", "secret-files": "${{ steps.settings.outputs.files }}"}
         assert not re.search(r"\bsecrets\b|\btoken\b", yaml.safe_dump(step))
 
     def test_the_release_and_the_image_job_alone_call_it_and_no_step_else_names_its_action(
@@ -82,7 +91,7 @@ class TestTheAppImageHasOneRecipe:
             if uses.split("@")[0].lower() == BUILD_PUSH:
                 builds.append(where)
         assert sorted(callers) == [("ci.yml", "image"), ("docker-publish.yml", "build-and-push")]
-        assert builds == [("build-image", 0)]
+        assert builds == [("build-image", 1)]
         assert callers[("docker-publish.yml", "build-and-push")] == {
             "name": "Build and push image", "id": "build", "uses": USES, "with": {
                 "push": True, "load": False, "tags": "${{ steps.meta.outputs.tags }}",
@@ -93,3 +102,46 @@ class TestTheAppImageHasOneRecipe:
         assert readers == dict.fromkeys(
             ("Sign image with Cosign (keyless OIDC)", "Emit image digest for downstream pinning"),
             "${{ steps.build.outputs.digest }}")
+
+
+class TestAMachinesSettings:
+    """The action's first step, its script run as a runner runs it: the files a CI job machine
+    names in ``SHEKEL_CI_BUILD_SECRETS`` (``forge/ci-runner/init.sh``), each as
+    build-push-action's ``secret-files`` reads a line, ``ID=PATH``; none where the variable is
+    unset, as on GitHub's runners."""
+
+    @staticmethod
+    def _files(tmp_path: Path, folder: str | None) -> str:
+        """The step's output ``files``, its script run with ``SHEKEL_CI_BUILD_SECRETS`` set to
+        ``folder``, or unset when it is None."""
+        settings, _ = _action()["runs"]["steps"]
+        output = tmp_path / "github_output"
+        output.unlink(missing_ok=True)  # A runner gives each step a file of its own.
+        env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output)}
+        if folder is not None:
+            env["SHEKEL_CI_BUILD_SECRETS"] = folder
+        subprocess.run(["bash", "-c", settings["run"]], env=env, check=True, timeout=30)
+        heredoc = re.fullmatch(r"files<<(\w+)\n(.*?)\1\n", output.read_text(encoding="utf-8"),
+                               re.DOTALL)
+        assert heredoc is not None, output.read_text(encoding="utf-8")
+        return heredoc[2]
+
+    def test_a_runner_that_names_no_folder_passes_no_secret(self, tmp_path: Path) -> None:
+        """GitHub's runners set no ``SHEKEL_CI_BUILD_SECRETS``: the build gets no secret, and
+        the Dockerfile's steps download as they always have."""
+        assert self._files(tmp_path, None) == ""
+
+    def test_each_file_of_the_folder_is_the_secret_of_its_name(self, tmp_path: Path) -> None:
+        """A machine's folder holds a file and two links, as ``init.sh`` makes it: each is
+        passed by its own path, under its own name, a link followed by the build and not
+        here.  An empty folder passes none, rather than the folder's pattern itself."""
+        folder = tmp_path / "secrets"
+        folder.mkdir()
+        assert self._files(tmp_path, str(folder)) == ""
+        (folder / "inputs-proxy").write_text("http://10.250.255.1:3128", encoding="utf-8")
+        (tmp_path / "uv.toml").write_text("system-certs = true\n", encoding="utf-8")
+        (folder / "uv-settings").symlink_to(tmp_path / "uv.toml")
+        (folder / "certificates").symlink_to(tmp_path / "missing.crt")
+        assert self._files(tmp_path, str(folder)).splitlines() == [
+            f"certificates={folder}/certificates", f"inputs-proxy={folder}/inputs-proxy",
+            f"uv-settings={folder}/uv-settings"]

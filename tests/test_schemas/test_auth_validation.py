@@ -49,7 +49,7 @@ class TestLoginSchema:
     def test_valid_data_drops_a_stale_remember_field(self):
         """Happy path; a ``remember=on`` from a stale cached form is dropped.
 
-        "Remember me" is gone (plan#2173, ruling plan#2406).  A browser
+        "Remember me" is gone (step#2173, ruling#2406).  A browser
         holding the old login page still posts ``remember=on``, and the
         sign-in must neither fail on it nor carry it anywhere: the loaded
         data is exactly the two credentials.

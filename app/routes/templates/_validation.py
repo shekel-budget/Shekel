@@ -100,16 +100,20 @@ def _account_refusal(data, template) -> "str | None":
             "transfers."
         )
     # **MOVING a template between accounts is refused while a standing
-    # merchant rule names it** (plan step ``bank_import:X-gd-2``).
-    # ``fk_merchant_rules_template_account`` is composite over
-    # ``(template_id, account_id)`` with no ``ON UPDATE``, so the move
-    # orphans the rule and PostgreSQL raises -- an IntegrityError that
-    # ``commit_or_handle_stale`` does not catch and no handler renders,
-    # i.e. an unhandled 500 with a logged traceback.  Cascading the
-    # account onto the rule instead would be worse than the error: the
-    # rule's merchant belongs to the OLD account
-    # (``fk_merchant_rules_merchant_account``), so the row would move to
-    # an account whose statements never showed that merchant.
+    # merchant rule names it** (plan step ``bank_import:X-gd-2``).  The
+    # rule says where one account's bank spending goes, and that spending
+    # is budgeted on the owner's checking and cards together, or on the
+    # account alone (``statement_match._accounts.PassAccounts``).  An
+    # envelope moved to savings is one the rule can no longer file into,
+    # so the move would switch a stated answer off with nothing said.
+    #
+    # **The database no longer stops the move, so this refusal has to**
+    # (task#5051).  The key held the template to the rule's own account
+    # until then, so the move raised an IntegrityError no handler renders;
+    # it holds the owner now (``fk_merchant_rules_template_owner``), and
+    # the database takes the move.  Changing the Default Grid Account in
+    # Settings can switch a card's answers off too, and nothing there says
+    # so (step#5116).
     #
     # The owner's route out is to restate the rule first, which the
     # sentence says.  **That route used to be a withdrawal**, which ruling
@@ -123,10 +127,9 @@ def _account_refusal(data, template) -> "str | None":
         and archive_helpers.template_has_standing_rule(template.id)
     ):
         return (
-            f"'{template.name}' is where a merchant's bank spending goes "
-            "on its current account, so it cannot be moved to another "
-            "one. Change that merchant's answer on the statement review "
-            "screen first."
+            f"'{template.name}' is where a merchant's bank spending goes, "
+            "so it cannot be moved to another account. Change that "
+            "merchant's answer on the statement review screen first."
         )
     return None
 

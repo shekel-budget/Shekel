@@ -27,8 +27,8 @@ puts the two side by side on one day where they differ by ``$150.00``.
 **Measured against a producer that shares no code with this one.**  On a clone
 of the dev database migrated to head, 2026-09-01, the developer's Checking
 account answers ``$2,370.02`` -- ``$2,501.31`` asserted for 2026-08-18 against
-``$131.29`` of books -- and the persisted double-entry ledger, written by
-``account_posting_service``, independently carries ``$2,370.02`` of
+``$131.29`` of books -- and the persisted double-entry ledger, then written by
+``account_posting_service``, independently carried ``$2,370.02`` of
 ``account_trueup`` postings on that account's linked ledger account against
 ``-$2,370.02`` on ``Checking -- Opening`` equity.  That equity leg is finding
 **N-171**.
@@ -39,7 +39,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatementBalanceEvidenceEnum
 from app.exceptions import ForeignAccountError
 from app.models.account import Account
 from app.services import (
@@ -56,10 +55,9 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
 )
-from tests.test_services.test_cash_fold import _instant
-from tests.test_services.test_statement_import.test_anchor import _seed_import
+from tests.test_services.test_cash_fold._helpers import _instant
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 
 #: The seeded owner's Checking books open the day BEFORE its origination
 #: assertion (``tests/_seed_owner_fixtures.py``: ``open_books_before_the_first_assertion``),
@@ -82,11 +80,11 @@ def _difference(seed_user, account=None):
 
 
 def _settle(
-    seed_user, db, period, amount, day, *, is_income=False, account=None,
+    seed_user, period, amount, day, *, is_income=False, account=None,
 ):
     """Settle one ordinary cash row on *day* through the production door."""
     return create_settled_cash_transaction(
-        seed_user, db.session, period, Decimal(str(amount)),
+        seed_user, period, Decimal(str(amount)),
         is_income=is_income, settled_on=day, name=f"row {day}",
         account=account,
     )
@@ -204,7 +202,7 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
         recorded put there.
         """
         with app.app_context():
-            _settle(seed_user, db, seed_periods[4], "150.00", date(2026, 3, 3))
+            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             _assert_balance(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
@@ -251,12 +249,12 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
         difference stays ``$150.00`` rather than becoming ``-$150.00``.
         """
         with app.app_context():
-            _settle(seed_user, db, seed_periods[4], "150.00", date(2026, 3, 3))
+            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             _assert_balance(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
             _settle(
-                seed_user, db, seed_periods[5], "300.00", date(2026, 3, 16),
+                seed_user, seed_periods[5], "300.00", date(2026, 3, 16),
                 is_income=True,
             )
             db.session.commit()
@@ -297,12 +295,12 @@ class TestItIsOneFigureAndNotThePerAssertionPlug:
         ``+$1,000.00``.
         """
         with app.app_context():
-            _settle(seed_user, db, seed_periods[4], "500.00", date(2026, 3, 2))
+            _settle(seed_user, seed_periods[4], "500.00", date(2026, 3, 2))
             _assert_balance(
                 seed_user, db, "1500.00", date(2026, 3, 2),
             )
             _settle(
-                seed_user, db, seed_periods[4], "200.00", date(2026, 3, 4),
+                seed_user, seed_periods[4], "200.00", date(2026, 3, 4),
                 is_income=True,
             )
             _assert_balance(
@@ -338,7 +336,7 @@ class TestTheBooksSideIsNotTheShippingFOLD:
         ``opening + SUM(postings)``, which on this day is ``$150.00`` lower.
         """
         with app.app_context():
-            _settle(seed_user, db, seed_periods[4], "150.00", date(2026, 3, 3))
+            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             _assert_balance(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
@@ -420,7 +418,7 @@ class TestTheFigureIsScopedToItsOwnAccount:
         foreign account where it memoizes.
         """
         with app.app_context():
-            _settle(seed_user, db, seed_periods[4], "150.00", date(2026, 3, 3))
+            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             _assert_balance(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
@@ -495,17 +493,17 @@ class TestWhetherAStatementReconcilesTheSPAN:
             account = _opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 period=(date(2026, 3, 2), date(2026, 3, 4)),
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
             _settle(
-                seed_user, db, seed_periods[4], "50.00", date(2026, 3, 2),
+                seed_user, seed_periods[4], "50.00", date(2026, 3, 2),
                 account=account,
             )
             _settle(
-                seed_user, db, seed_periods[4], "25.00", date(2026, 3, 4),
+                seed_user, seed_periods[4], "25.00", date(2026, 3, 4),
                 account=account,
             )
             _assert_balance(
@@ -539,21 +537,21 @@ class TestWhetherAStatementReconcilesTheSPAN:
             account = _opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 period=(date(2026, 3, 2), date(2026, 3, 4)),
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
             _settle(
-                seed_user, db, seed_periods[4], "50.00", date(2026, 3, 2),
+                seed_user, seed_periods[4], "50.00", date(2026, 3, 2),
                 account=account,
             )
             _settle(
-                seed_user, db, seed_periods[4], "10.00", date(2026, 3, 3),
+                seed_user, seed_periods[4], "10.00", date(2026, 3, 3),
                 account=account,
             )
             _settle(
-                seed_user, db, seed_periods[4], "25.00", date(2026, 3, 4),
+                seed_user, seed_periods[4], "25.00", date(2026, 3, 4),
                 account=account,
             )
             _assert_balance(
@@ -589,16 +587,15 @@ class TestWhetherAStatementReconcilesTheSPAN:
         between this span and "reconciled".*
 
         **Each import's stored period is its own LINE EXTREMES**, which is what
-        ``statement_import._record`` writes; an adversarial review caught a
-        first version seeding a period wider than its lines, a shape no
-        production writer can produce, so the control was graded on a state
-        that cannot occur.
+        the checking file declares; an adversarial review caught a first
+        version seeding a period wider than its lines, which no reader could
+        write until the card's (``test_bank_agreement/test_the_declared_days``).
         """
         with app.app_context():
             account = _opened_on(seed_user, date(2026, 2, 28))
             _seed_import(
                 db, account, stated="1000.00",
-                effective_on=date(2026, 3, 2), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 2), proved=True,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
@@ -614,7 +611,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
                 (date(2026, 3, 5), "25.00"), (date(2026, 3, 6), "10.00"),
             ):
                 _settle(
-                    seed_user, db, seed_periods[4], amount, day,
+                    seed_user, seed_periods[4], amount, day,
                     account=account,
                 )
             _assert_balance(
@@ -665,13 +662,13 @@ class TestWhetherAStatementReconcilesTheSPAN:
             )
             _seed_import(
                 db, late, stated="500.00",
-                effective_on=date(2026, 3, 19), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 19), proved=True,
                 period=(date(2026, 1, 2), date(2026, 3, 19)),
                 lines=[(date(2026, 1, 2), "-40.00"),
                        (date(2026, 3, 19), "-15.00")],
             )
             _settle(
-                seed_user, db, seed_periods[5], "15.00", date(2026, 3, 19),
+                seed_user, seed_periods[5], "15.00", date(2026, 3, 19),
                 account=late,
             )
             db.session.commit()
@@ -710,13 +707,10 @@ class TestWhetherAStatementReconcilesTheSPAN:
         Since plan step balance:X-f3c-2b-2c every drawn day after the books
         open that an import covers is compared (rulings **R-BAL285**,
         **R-BAL291**), so a books day goes imported and uncompared only where
-        the comparison does not DRAW it; and the one
-        registered adapter (``statement_import._secu_csv``) declares each
-        window as its own first and last line days, so a window reaching past
-        its lines is not a state the import door writes -- the GAP case above
-        records a review rejecting exactly that fixture.  One mis-dated line
-        is enough to stretch a statement past the bound, which is why the
-        page draws one.
+        the comparison does not DRAW it; and it draws every day a file
+        declares, line or none (**finding#1516**), so the bound is all
+        that leaves one out.  One mis-dated line is enough to stretch a
+        statement past the bound, which is why the page draws one.
         """
         with app.app_context():
             _assert_balance(seed_user, db, "925.00", date(2026, 3, 3))
@@ -726,8 +720,8 @@ class TestWhetherAStatementReconcilesTheSPAN:
                        (date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
             )
-            _settle(seed_user, db, seed_periods[4], "50.00", date(2026, 3, 2))
-            _settle(seed_user, db, seed_periods[4], "25.00", date(2026, 3, 3))
+            _settle(seed_user, seed_periods[4], "50.00", date(2026, 3, 2))
+            _settle(seed_user, seed_periods[4], "25.00", date(2026, 3, 3))
             db.session.commit()
 
             over = _resolved(seed_user).reconciliation
@@ -770,7 +764,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             account = _opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
@@ -794,7 +788,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         the first would tell an owner their books had been checked.
         """
         with app.app_context():
-            _settle(seed_user, db, seed_periods[4], "150.00", date(2026, 3, 3))
+            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             _assert_balance(
                 seed_user, db, "1000.00", date(2026, 3, 3),
             )
@@ -870,7 +864,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
         not ``$50.00``.
         """
         with app.app_context():
-            _settle(seed_user, db, seed_periods[4], "150.00", date(2026, 3, 3))
+            _settle(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             _assert_balance(
                 seed_user, db, "900.00", date(2026, 3, 3),
             )
@@ -914,7 +908,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
                 anchor_balance=Decimal("-200.00"),
             )
             _settle(
-                seed_user, db, seed_periods[5], "50.00", date(2026, 3, 20),
+                seed_user, seed_periods[5], "50.00", date(2026, 3, 20),
                 account=card,
             )
             _assert_balance(
@@ -952,7 +946,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             )
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
             )

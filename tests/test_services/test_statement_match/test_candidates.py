@@ -42,9 +42,9 @@ from ._builders import (
 from tests._test_helpers import (
     create_account_of_type,
     create_transfer,
+    generate_row_of,
     last_covered_day,
     payback_row_of,
-    rhythm_of,
 )
 
 
@@ -194,7 +194,7 @@ class TestWhichRowsTheBankNeverShowsByThemselves:
     bank showed the purchases of.
 
     **The rows stay in the panel and only the CLAIM is withdrawn**, which
-    ``test_statement_reconcile
+    ``test_statement_reconcile.test_the_match_pane
     .TestThePaneTagsARowTheBankNeverShowsAloneOnItsOwn`` pins on the render:
     the MATCH pane's candidate list is what the owner assembles a group from,
     and ruling **R-GJ** leaves the group match as a parked card payment's only
@@ -436,6 +436,127 @@ class TestEveryRowCarriesThePaycheckItIsBUDGETEDIn:
             assert row.expected_window == (made_on, made_on)
 
 
+class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
+    """The envelope's identity across paychecks, read where the row is built.
+
+    Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI19**: the
+    double-count safeguard asks whether a purchase sits inside the envelope a
+    merchant's rule files into, and a rule names a definition rather than one
+    paycheck's row of it.  ``test_spending_already_held`` grades that answer
+    through the whole pass; these grade the PRODUCER, for the reason the class
+    above states.
+    """
+
+    def test_purchases_in_TWO_paychecks_of_one_envelope_name_ONE_definition(
+        self, app, db, seed_user,
+    ):
+        """Two rows of Groceries, one definition; Gas is another.
+
+        The two Groceries rows differ and their definition does not, so a
+        constructor that filled the field from the parent's own id would name
+        two definitions here.
+        """
+        later = a_later_period(seed_user)
+        groceries = a_transaction(
+            seed_user, name="Groceries", is_envelope=True,
+        )
+        next_groceries = generate_row_of(groceries.template, later)
+        gas = a_transaction(seed_user, name="Gas", is_envelope=True)
+        first, second, other = (
+            a_purchase(seed_user, parent)
+            for parent in (groceries, next_groceries, gas)
+        )
+        db.session.commit()
+
+        rows = [
+            _candidate(seed_user, entry.id, RowKind.PURCHASE)
+            for entry in (first, second, other)
+        ]
+
+        assert [row.parent_id for row in rows] == [
+            groceries.id, next_groceries.id, gas.id,
+        ]
+        assert groceries.id != next_groceries.id
+        assert [row.envelope_definition_id for row in rows] == [
+            groceries.template_id, groceries.template_id, gas.template_id,
+        ]
+        assert groceries.template_id != gas.template_id
+
+    def test_a_row_and_a_PAYMENT_are_in_no_envelope(
+        self, app, db, seed_user,
+    ):
+        """A bill's own definition is not an envelope it is in.
+
+        The safeguard's container half counts PURCHASES, and this field is the
+        whole of how it tells one: a payment naming its bill's definition here
+        would be counted as spending inside it.
+        """
+        planned = a_transaction(seed_user, name="Electricity")
+        paid = a_transaction(
+            seed_user, name="Water", status=StatusEnum.DONE,
+            settled_on=seed_user["bootstrap_period"].start_date,
+        )
+        db.session.commit()
+        [payment] = paid.entries
+
+        row = _candidate(seed_user, planned.id, RowKind.TRANSACTION)
+        settlement = _candidate(seed_user, payment.id, RowKind.SETTLEMENT)
+
+        assert planned.template_id is not None
+        assert row.envelope_definition_id is None
+        assert paid.template_id is not None
+        assert settlement.parent_id == paid.id
+        assert settlement.envelope_definition_id is None
+
+
+class TestEveryRowCarriesTheCategoryItsMoneyIsFiledUnder:
+    """Ruling#5150: what tells a deposit's own category from another's.
+
+    A transfer's side is graded in ``test_leg_candidates``.
+    """
+
+    def test_a_row_its_PAYMENT_and_a_PURCHASE_each_name_the_books_answer(
+        self, app, db, seed_user,
+    ):
+        """A planned bill's own, a paid one's row's, a purchase's envelope's."""
+        categories = seed_user["categories"]
+        planned = a_transaction(
+            seed_user, name="Water", category=categories["Rent"],
+        )
+        paid = a_transaction(
+            seed_user, name="Bonus", income=True,
+            category=categories["Salary"], status=StatusEnum.RECEIVED,
+            settled_on=seed_user["bootstrap_period"].start_date,
+        )
+        bought = a_purchase(seed_user, a_transaction(
+            seed_user, name="Fuel", is_envelope=True,
+            category=categories["Car Payment"],
+        ))
+        db.session.commit()
+
+        assert [
+            candidate.category_id for candidate in (
+                _candidate(seed_user, planned.id, RowKind.TRANSACTION),
+                _settled_candidate(seed_user, paid),
+                _candidate(seed_user, bought.id, RowKind.PURCHASE),
+            )
+        ] == [
+            categories[name].id for name in ("Rent", "Salary", "Car Payment")
+        ]
+
+    def test_an_UNCATEGORIZED_row_says_None(self, app, db, seed_user):
+        """Income recorded from a bank line with no rule carries none."""
+        row = a_transaction(
+            seed_user, name="Deposit", income=True, template=False,
+        )
+        row.category_id = None
+        db.session.commit()
+
+        assert _candidate(
+            seed_user, row.id, RowKind.TRANSACTION,
+        ).category_id is None
+
+
 class TestAReconciledDayIsABoundAndNotAnObservation:
     """A row TICKED on the reconcile panel spans; one settled otherwise points.
 
@@ -636,7 +757,7 @@ class TestEveryOFFEREDRowCanCarryItsOwnTokenBack:
         # The fourth kind (leaf ``balance:X-bi-6-4c-1``): a still-planned
         # transfer is offered as its LEG, keyed by the transfer.
         create_transfer(
-            seed_user, db.session, seed_user["account"],
+            seed_user, seed_user["account"],
             create_account_of_type(
                 seed_user, db.session, "Savings", "Savings",
                 anchor_balance=Decimal("100.00"),

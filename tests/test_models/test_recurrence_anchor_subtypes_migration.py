@@ -20,7 +20,7 @@ with them.**  ``budget.recurrence_month_anchors`` was dropped unwritten at plan
 step R7c-c (migration ``d9f5c1a48b73``, ruling **R-R16**: the clamped day is
 ``recurrence_rules.nominal_day``), and ``budget.recurrence_weekday_anchors``
 at plan step **R8-c** (migration ``897a6663d221``, rulings **R-R25** and
-**plan#2668**: the rule states how its first date is read in
+**ruling#2668**: the rule states how its first date is read in
 ``recurrence_rules.weekday_reading``).  The emptiness, primary-key, uniqueness,
 cascade, domain and audit cases this file carried for the weekday table grade
 a relation that no longer exists; what replaced the table is graded where it

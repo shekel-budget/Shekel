@@ -175,7 +175,7 @@ class TestTransferAmountOwnership:
 class TestAdHocTransferOwnsItsAmount:
     """``ck_transfers_adhoc_owns_amount``: no definition, no declaration.
 
-    ``cash_ledger.resolve_transfer_amount`` answers OWN for a transfer with no
+    ``cash_ledger._amount_source._resolve_transfer_amount`` answers OWN for a transfer with no
     template, so a declaration on an ad-hoc transfer names a relation that cannot
     be reached.  The reason it is a CONSTRAINT and not a comment is
     ``uq_transfers_adhoc_dedupe``: its key includes ``amount``, and an ad-hoc
@@ -241,7 +241,7 @@ class TestOnePricingLink:
     CC paybacks, 28 with no link -- and 0 holding two of the three.  Its third
     term, a shadow's ``transfer_id``, went with that column at plan step
     ``balance:X-bi-6-5`` (migration ``c956c1d83108``), and with it the case
-    that planted a template row naming a transfer too (ruling plan#1850).
+    that planted a template row naming a transfer too (ruling#1850).
     """
 
     def test_a_payback_may_not_also_name_a_template(

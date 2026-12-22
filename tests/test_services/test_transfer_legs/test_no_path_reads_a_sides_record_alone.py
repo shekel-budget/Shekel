@@ -1,12 +1,12 @@
 """No page or act reads a transfer side's record on its own.
 
-Finding **plan#2067**: ruling **plan#1984** made a transfer side's record a
+**finding#2067**: **ruling#1984** made a transfer side's record a
 read off its transfer's list for that side, and said a forgotten pre-load
 costs a query per side, never a wrong answer, which statement-count tests
 guard.  Only the popover (``test_transfer_popover_loads_its_records_once``)
 and the two mechanisms themselves (``test_a_sides_record_is_read_off_its_transfer``)
-had one, so a pre-load deleted from any other path passed the suite.  Ruling
-**plan#2136** (developer 2026-10-28) then placed every fetch: a transfer's
+had one, so a pre-load deleted from any other path passed the suite.
+**ruling#2136** (developer 2026-10-28) then placed every fetch: a transfer's
 records are loaded only where something reads them, both sides and every
 transfer in ONE statement (``transfer_legs.preload_side_records``), or filled
 at no cost by a loader that built the side FROM its record
@@ -21,7 +21,7 @@ below asserts it collects none while its fixture holds sides the path builds.
 The batched pre-load names both sides and the fill issues no statement, so
 neither is collected.  Zero holds whatever rows the fixture builds, where a
 total statement count pinned today's figure would break on unrelated work.
-Until the review of plan#2086 (finding M3) it collected relationship lazy
+Until the review of task#2086 (finding M3) it collected relationship lazy
 loads alone, so a per-side query passed every control; and every page
 fixture held Paid transfers alone, whose lists the cash fold fills, so a
 page's read of a planned side's record passed too (finding M2).  Each page
@@ -29,12 +29,13 @@ case holds planned transfers since.
 
 **What makes each control fire is named in its docstring, and was measured**
 by deleting that pre-load or fill (or, for a path that reads no record,
-adding a read) at plan#2090's commit, and for the planned sides and the
-per-side query at plan#2144's: the case then collects the sides the fixture
-puts in its path.  The last two classes hold the ruling's other halves: an
-act that reads no record fetches none (plan#2138), and a batch act fetches
-its transfers' records in one pre-load for all of them while its reader
-fetches none (finding L1).  :func:`_side_record_fetches` counts those.
+adding a read) at task#2090's commit, and for the planned sides and the
+per-side query at task#2144's: the case then collects the sides the fixture
+puts in its path.  The last three classes hold the ruling's other halves: an
+act that reads no record fetches none (task#2138), one transfer's act fetches
+its pair's records once (finding#2147), and a batch act fetches its
+transfers' records in one pre-load for all of them while its reader fetches
+none (finding L1).  :func:`_side_record_fetches` counts those.
 """
 
 from contextlib import contextmanager
@@ -53,18 +54,17 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
     pay_calendar,
-    posting_service,
     reconcile_service,
     statement_match,
     transfer_service,
 )
 from app.services.cash_ledger import settled_cash_facts
-from app.services.loan_posting_service import sync_loan_postings
 from app.services.statement_match import RowKind, accepted_register
 from app.services.statement_match._valuation import repriced
 from app.services.transfer_legs import preload_side_records, transfer_side_leg
 from app.services.transfer_legs._leg import side_movements_key
 from app.utils.dates import display_today
+from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
@@ -178,8 +178,8 @@ def _sides_read_alone():
     link and not the other's is a side read on its own: the lazy load one
     :attr:`~app.services.transfer_legs.TransferLeg.record` read runs on a list
     nobody loaded (the relationship's own SELECT, keyed on that side's link),
-    and an explicit query by one side's column, the shape ruling
-    **plan#2136** removed from ``transfer_sides``.  A statement count could
+    and an explicit query by one side's column, the shape
+    **ruling#2136** removed from ``transfer_sides``.  A statement count could
     not tell either from any other SELECT on ``budget.transaction_entries``.
 
     Returns:
@@ -256,7 +256,7 @@ class TestTheInstrument:
     ):
         """A query narrowed by one side's link is ONE side read alone, naming no transfer.
 
-        The shape ruling **plan#2136** removed from ``transfer_sides``: the
+        The shape **ruling#2136** removed from ``transfer_sides``: the
         side's records fetched by a query of their own rather than with the
         other side's.  No list is read, so no relationship load runs and only
         the statement's criteria show it.
@@ -322,7 +322,7 @@ class TestNoPageReadsASideAlone:
         """The grid, the dashboard's bills and pulse, the calendar and the savings metric.
 
         Each draws its legs off their transfers (``grid_transfer_legs``
-        loads no record, ruling **plan#2136**), and the records it meets are
+        loads no record, **ruling#2136**), and the records it meets are
         its cash fold's: two transfers Paid out of Checking, each side's
         record read off the list the fold's settled half filled when it built
         the side from that record (``recorded_transfer_legs``).  Without the
@@ -332,7 +332,7 @@ class TestNoPageReadsASideAlone:
         Two more out of Checking are still planned, in today's period and
         the next, because no loader fills a planned side's list: a page that
         reads a planned side's record reads it alone, where with only Paid
-        transfers the fold's fill hid that read (the review of plan#2086,
+        transfers the fold's fill hid that read (the review of task#2086,
         finding M2).
         """
         with app.app_context():
@@ -342,7 +342,7 @@ class TestNoPageReadsASideAlone:
                 _paid(seed_user, checking, savings, seed_periods_today[index], amount)
             for index, amount in ((4, "140.00"), (5, "150.00")):
                 create_transfer(
-                    seed_user, db.session, checking, savings,
+                    seed_user, checking, savings,
                     seed_periods_today[index], amount=Decimal(amount),
                 )
             db.session.commit()
@@ -382,7 +382,7 @@ class TestNoPageReadsASideAlone:
                 )
             for amount in ("140.00", "150.00"):
                 create_transfer(
-                    seed_user, db.session, checking, savings,
+                    seed_user, checking, savings,
                     seed_periods_today[3], amount=Decimal(amount), due_date=due,
                 )
             db.session.commit()
@@ -419,7 +419,7 @@ class TestNoPageReadsASideAlone:
                 )
             for index in (6, 7):
                 create_transfer(
-                    seed_user, db.session, seed_user["account"], loan,
+                    seed_user, seed_user["account"], loan,
                     seed_periods[index], amount=Decimal("1000.00"),
                 )
             db.session.commit()
@@ -459,31 +459,6 @@ class TestNoReaderReadsASideAlone:
             assert facts
             assert alone == []
 
-    def test_the_loan_posting_probe_reads_the_payments_records_together(
-        self, app, seed_user, seed_periods,
-    ):
-        """The loan's posting probe reads each settled payment's record, loaded in one statement.
-
-        The fixture of the loan page's case.  ``sync_loan_postings`` walks
-        the same ``loan_loaders.settled_income_legs``; without its pre-load
-        the probe reads the loan side of each payment alone.
-        """
-        with app.app_context():
-            loan = _loan(seed_user)
-            for index in (3, 4, 5):
-                period = seed_periods[index]
-                _paid(
-                    seed_user, seed_user["account"], loan, period, "1000.00",
-                    settled_on=period.start_date,
-                )
-            db.session.commit()
-            db.session.expire_all()
-
-            with _sides_read_alone() as alone:
-                sync_loan_postings(loan.id, seed_user["scenario"].id)
-
-            assert alone == []
-
     def test_the_statement_match_candidates_read_their_legs_records_together(
         self, app, seed_user, seed_periods_today,
     ):
@@ -501,7 +476,7 @@ class TestNoReaderReadsASideAlone:
             savings = _a_savings_account(seed_user)
             for index, amount in ((2, "140.00"), (3, "150.00")):
                 create_transfer(
-                    seed_user, db.session, checking, savings,
+                    seed_user, checking, savings,
                     seed_periods_today[index], amount=Decimal(amount),
                 )
                 _paid(seed_user, checking, savings, seed_periods_today[index], "1" + amount)
@@ -535,7 +510,7 @@ class TestNoReaderReadsASideAlone:
             savings = _a_savings_account(seed_user)
             for index, amount in ((2, "140.00"), (3, "150.00")):
                 create_transfer(
-                    seed_user, db.session, checking, savings,
+                    seed_user, checking, savings,
                     seed_periods_today[index], amount=Decimal(amount),
                 )
                 _paid(seed_user, checking, savings, seed_periods_today[index], "1" + amount)
@@ -573,7 +548,7 @@ class TestNoReaderReadsASideAlone:
             ))
             for index, amount in ((2, "140.00"), (3, "150.00")):
                 planned = create_transfer(
-                    seed_user, db.session, checking, savings,
+                    seed_user, checking, savings,
                     seed_periods_today[index], amount=Decimal(amount),
                 )
                 db.session.commit()
@@ -596,32 +571,6 @@ class TestNoReaderReadsASideAlone:
             assert register
             assert alone == []
 
-    def test_the_posting_writer_reads_no_record_off_a_side(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """The posting writer books a Paid transfer's records and reads none off its sides.
-
-        ``posting_service.sync_transfer_postings`` walks the records
-        ``transfer_legs.transfer_family_movements`` finds, each with the leg
-        ``movement_parent`` builds from it (filling its list), and reads no
-        side's record off its list.  No pre-load or fill guards it, so this
-        control fires when the writer is made to read a side's record off a
-        list it did not fill.
-        """
-        with app.app_context():
-            paid = _paid(
-                seed_user, seed_user["account"], _a_savings_account(seed_user),
-                seed_periods_today[3], "120.00",
-            )
-            db.session.commit()
-            db.session.expire_all()
-            xfer = db.session.get(Transfer, paid.id)
-
-            with _sides_read_alone() as alone:
-                posting_service.sync_transfer_postings(xfer)
-
-            assert alone == []
-
 
 class TestNoActReadsASideAlone:
     """The transfer writer's acts read both sides' records in one statement."""
@@ -639,7 +588,7 @@ class TestNoActReadsASideAlone:
         with app.app_context():
             checking = seed_user["account"]
             planned = create_transfer(
-                seed_user, db.session, checking, _a_savings_account(seed_user),
+                seed_user, checking, _a_savings_account(seed_user),
                 seed_periods_today[4], amount=Decimal("120.00"),
             )
             db.session.commit()
@@ -664,13 +613,13 @@ class TestNoActReadsASideAlone:
         A cancel moves a planned transfer outside the settled band, where
         the seam writes no record, and the leg's cell
         (``routes/transfers/_helpers._render_leg_surface``) reads none
-        (ruling **plan#2136**), so nothing on this path needs a pre-load.
+        (**ruling#2136**), so nothing on this path needs a pre-load.
         This control fires when the cell is made to read its leg's record.
         """
         with app.app_context():
             checking = seed_user["account"]
             planned = create_transfer(
-                seed_user, db.session, checking, _a_savings_account(seed_user),
+                seed_user, checking, _a_savings_account(seed_user),
                 seed_periods_today[4], amount=Decimal("120.00"),
             )
             db.session.commit()
@@ -735,7 +684,7 @@ class TestNoActReadsASideAlone:
             savings = _a_savings_account(seed_user)
             ticked = {
                 create_transfer(
-                    seed_user, db.session, checking, savings,
+                    seed_user, checking, savings,
                     seed_periods_today[index], amount=Decimal(amount),
                 ).id
                 for index, amount in ((2, "140.00"), (3, "150.00"))
@@ -789,7 +738,7 @@ class TestNoActReadsASideAlone:
 
 
 class TestAMoveThatReadsNoRecordFetchesNone:
-    """Ruling plan#2136's other half: a records fetch runs only where something reads it."""
+    """ruling#2136's other half: a records fetch runs only where something reads it."""
 
     def test_a_cancel_loads_neither_sides_records(
         self, app, seed_user, seed_periods_today,
@@ -800,13 +749,13 @@ class TestAMoveThatReadsNoRecordFetchesNone:
         band, so it moves and reads no record
         (``balance_predicates.touches_settled_band``), and the status writer
         builds the pair without its records (``transfer_legs.side_legs``)
-        where it loaded both lists for every move (plan#2138).  The act still
+        where it loaded both lists for every move (task#2138).  The act still
         runs the seam's refusals; only the fetch is gone.
         """
         with app.app_context():
             checking = seed_user["account"]
             planned = create_transfer(
-                seed_user, db.session, checking, _a_savings_account(seed_user),
+                seed_user, checking, _a_savings_account(seed_user),
                 seed_periods_today[4], amount=Decimal("120.00"),
             )
             db.session.commit()
@@ -825,8 +774,76 @@ class TestAMoveThatReadsNoRecordFetchesNone:
             db.session.rollback()
 
 
+class TestAPaymentActFetchesItsTransfersRecordsOnce:
+    """ruling#2136's "one query for all of them" for one transfer's act (finding#2147)."""
+
+    def test_mark_paid_fetches_the_pairs_records_in_one_statement(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """Mark Paid on a grid leg fetches both sides' records once, in one statement.
+
+        The seam pass builds the pair through ``transfer_legs.transfer_sides``,
+        whose pre-load names both sides, and nothing after it fetches them
+        again.  The stored ledger's pair door
+        (``posting_service.sync_transfer_postings``) fetched them again after
+        the settle, walking ``transfer_legs.transfer_family_movements`` and
+        then the anchor re-check's records, until task#3075 deleted
+        the door's call: 3 statements at its base ``8c6454559`` (2 at
+        ``e7bcb07c0``, **finding#2147**).
+        """
+        with app.app_context():
+            checking = seed_user["account"]
+            planned = create_transfer(
+                seed_user, checking, _a_savings_account(seed_user),
+                seed_periods_today[4], amount=Decimal("120.00"),
+            )
+            db.session.commit()
+            db.session.expire_all()
+
+            with _side_record_fetches() as fetches:
+                response = auth_client.post(
+                    f"/transfers/instance/{planned.id}/mark-done",
+                    data={"leg_account_id": checking.id},
+                    headers=_HTMX,
+                )
+
+            assert response.status_code == 200
+            assert db.session.get(Transfer, planned.id).status.is_settled
+            assert fetches == [{False, True}]
+
+    def test_moving_a_paid_transfers_endpoint_fetches_its_records_in_one_statement(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """Moving a Paid transfer's to-side fetches both sides' records once, in one statement.
+
+        The endpoint move (``transfer_service._endpoints``) builds the pair
+        through ``transfer_legs.transfer_sides`` and carries each side's
+        record; nothing after it fetches them again.  The update's posting
+        reconcile fetched them again until task#3075 deleted it: 4
+        statements at its base ``8c6454559`` (2 at ``e7bcb07c0``,
+        **finding#2147**).
+        """
+        with app.app_context():
+            checking = seed_user["account"]
+            third = _a_savings_account(seed_user)
+            paid = _paid(
+                seed_user, checking, _savings(seed_user, "Second"),
+                seed_periods_today[3], "120.00",
+            )
+            db.session.commit()
+            db.session.expire_all()
+
+            with _side_record_fetches() as fetches:
+                transfer_service.update_transfer(
+                    paid.id, seed_user["user"].id, to_account_id=third.id,
+                )
+
+            assert db.session.get(Transfer, paid.id).to_account_id == third.id
+            assert fetches == [{False, True}]
+
+
 class TestAReconcileFetchesItsTransfersRecordsOnce:
-    """Ruling plan#2136's "one query for all of them" for a batch act, and none for its reader."""
+    """ruling#2136's "one query for all of them" for a batch act, and none for its reader."""
 
     @staticmethod
     def _three_planned(seed_user, seed_periods_today):
@@ -835,7 +852,7 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
         savings = _a_savings_account(seed_user)
         ticked = {
             create_transfer(
-                seed_user, db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_periods_today[index], amount=Decimal(amount),
             ).id
             for index, amount in ((1, "130.00"), (2, "140.00"), (3, "150.00"))
@@ -853,21 +870,14 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
         ids, ``reconcile_service._transfers``) pre-loads every ticked
         transfer's records in ONE statement, so each settle's pair
         (``transfer_legs.transfer_sides``) finds both lists loaded and
-        fetches nothing.  The act's other side-record fetches are each
+        fetches nothing, and nothing after the settles fetches them again.
+        Until task#3075 the stored ledger fetched them again: each
         settle's posting walk (``transfer_legs.transfer_family_movements``),
-        one per transfer, which re-fetches what the pre-load loaded (finding
-        **plan#2147**), and the act's ONE anchor re-check at its close
-        (``posting_service.holding_the_anchor_re_check``, ruling
-        **plan#2574**), whose walk of an account's records
-        (``cash_ledger.settled_cash_facts``) fetches its transfers' records
-        in one statement: Savings alone, whose opening is asserted on the
-        settles' own day, while Checking's latest assertion (2024-01-05)
-        sits before them, so its corrections cannot move and the re-check
-        skips it.  So ``1 + 3 + 1``.  Without the pre-load each settle
-        fetches its own pair, ``3 + 3 + 1``; without the hold each settle
-        re-checks for itself, and the endpoint resync plan#2574 deleted
-        walked both endpoints again, ``1 + 3 + 3 * 3`` (measured at
-        plan#2559 before the fix).
+        one per transfer (**finding#2147**), and the act's one anchor
+        re-check at its close (``posting_service.holding_the_anchor_re_check``,
+        **ruling#2574**), which walked Savings' records, so
+        ``1 + 3 + 1``.  Without the pre-load each settle fetches its own
+        pair, ``3``.
         """
         with app.app_context():
             ticked = self._three_planned(seed_user, seed_periods_today)
@@ -886,9 +896,8 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
                 for xfer_id in ticked
             )
             assert alone == []
-            # The pre-load, one posting walk per settle, and the close's one
-            # re-check walk (Savings).
-            assert len(fetches) == 1 + len(ticked) + 1
+            # The pre-load alone, naming both sides of all three transfers.
+            assert fetches == [{False, True}]
 
     def test_the_reconcile_panel_fetches_no_record_of_the_transfers_it_offers(
         self, app, seed_user, seed_periods_today,
@@ -896,15 +905,15 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
         """The panel offers the three transfers and fetches none of their records.
 
         Its reader (the same loader with no narrowing) prices each leg off
-        its transfer (``transaction_service.settle_amount``) and reads no
-        side's record, so it fetches none.
+        its transfer (``transaction_service.settle_amounts_by_key``) and reads
+        no side's record, so it fetches none.
         """
         with app.app_context():
             ticked = self._three_planned(seed_user, seed_periods_today)
             checking_id = seed_user["account"].id
 
             with _side_record_fetches() as fetches:
-                groups = reconcile_service.outstanding_set(
+                groups = outstanding_set_of(
                     _reconciled(seed_user, observed_on=display_today()),
                 ).groups
 

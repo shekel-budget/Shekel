@@ -10,7 +10,7 @@ same save still works."*  Review 3 measured the door that made the rule
 necessary: a stale popover's Actual correction wrote a $125.00 payment record
 under a deleted Paid Hotel, which locked its pay period and refused Reset for
 good.  The pages' and writers' layers are
-``tests/test_routes/test_cc5_4a4_hidden_row_doors.py``; this grades
+``tests/test_routes/test_cc5_4a4_hidden_row_doors/``; this grades
 :mod:`app.deleted_row_infrastructure`'s two triggers against the database the
 suite runs on, with raw SQL where a writer nobody enumerated would use it.
 
@@ -280,7 +280,7 @@ class TestARowCannotBeHiddenHoldingMoney:
         """
         with app.app_context():
             row = create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("40.00"), settled_on=_day(seed_user),
             )
             db.session.commit()

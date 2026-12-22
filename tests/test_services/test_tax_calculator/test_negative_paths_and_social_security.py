@@ -5,8 +5,9 @@ Security wage-base cap's one helper.
 from decimal import Decimal
 
 from app.services.tax_calculator import (
+    FicaYearToDate,
     calculate_federal_withholding,
-    calculate_state_tax,
+    calculate_annual_state_liability,
     calculate_fica,
     capped_social_security,
     _apply_marginal_brackets,
@@ -20,6 +21,10 @@ from ._helpers import (
     _FakeFicaRules,
     _FicaRules184500,
 )
+
+
+#: A year with nothing charged before the paycheck.
+_NOTHING_YET = FicaYearToDate(social_security=Decimal("0"), medicare_wages=Decimal("0"))
 
 
 class TestNegativeAndBoundaryPaths:
@@ -84,11 +89,11 @@ class TestNegativeAndBoundaryPaths:
         assert fed_wh == Decimal("0.00")
 
         # State: zero annual income
-        state = calculate_state_tax(Decimal("0"), _FakeStateTaxRules())
+        state = calculate_annual_state_liability(Decimal("0"), _FakeStateTaxRules())
         assert state == Decimal("0.00")
 
         # FICA: zero wages
-        fica = calculate_fica(Decimal("0"), _FakeFicaRules(), Decimal("0"))
+        fica = calculate_fica(Decimal("0"), _FakeFicaRules(), _NOTHING_YET, Decimal("0"))
         assert fica["ss"] == Decimal("0.00")
         assert fica["medicare"] == Decimal("0.00")
 
@@ -151,7 +156,7 @@ class TestNegativeAndBoundaryPaths:
         Why: Zero wages must not produce negative taxes or crash.
         """
         result = calculate_fica(
-            Decimal("0"), _FakeFicaRules(), Decimal("0")
+            Decimal("0"), _FakeFicaRules(), _NOTHING_YET, Decimal("0")
         )
 
         assert result["ss"] == Decimal("0.00"), (
@@ -177,11 +182,13 @@ class TestCappedSocialSecurityHelper:
         """cumul + gross < ss_wage_base -> full statutory rate.
 
         $12,000 gross, $48,000 cumul; $60,000 << $184,500.
-        12000 * 0.062 = 744.00.
+        12000 * 0.062 = 744.00.  Since plan step step#2637 the year to date
+        is the tax withheld: 48000 * 0.062 = 2,976.00.
         """
         result = capped_social_security(
             Decimal("12000.00"),
-            Decimal("48000.00"),
+            Decimal("2976.00"),
+            Decimal("0"),
             _FicaRules184500(),
         )
         assert result == Decimal("744.00"), (
@@ -193,11 +200,14 @@ class TestCappedSocialSecurityHelper:
 
         cumul = 180000, gross = 12000; cumul + gross = 192000 > 184500.
         ss_taxable = 184500 - 180000 = 4500.00.
-        ss = 4500.00 * 0.062 = 279.00.
+        ss = 4500.00 * 0.062 = 279.00.  In tax withheld (plan step
+        step#2637): 180000 * 0.062 = 11,160.00 of a 184500 * 0.062 =
+        11,439.00 limit, so 279.00 is left.
         """
         result = capped_social_security(
             Decimal("12000.00"),
-            Decimal("180000.00"),
+            Decimal("11160.00"),
+            Decimal("0"),
             _FicaRules184500(),
         )
         assert result == Decimal("279.00"), (
@@ -208,10 +218,13 @@ class TestCappedSocialSecurityHelper:
         """cumul == ss_wage_base -> ZERO (boundary inclusive).
 
         Equality at the cap zeros the period; the IRS cap is inclusive.
+        In tax withheld (plan step step#2637): 184500 * 0.062 = 11,439.00,
+        the whole limit.
         """
         result = capped_social_security(
             Decimal("12000.00"),
-            Decimal("184500.00"),
+            Decimal("11439.00"),
+            Decimal("0"),
             _FicaRules184500(),
         )
         assert result == Decimal("0.00"), (
@@ -221,11 +234,13 @@ class TestCappedSocialSecurityHelper:
     def test_branch_above_cap_zero(self):
         """cumul > ss_wage_base -> ZERO.
 
-        cumul = 192000 > 184500 -> SS = 0.00.
+        cumul = 192000 > 184500 -> SS = 0.00.  In tax withheld (plan step
+        step#2637): 192000 * 0.062 = 11,904.00, past the 11,439.00 limit.
         """
         result = capped_social_security(
             Decimal("12000.00"),
-            Decimal("192000.00"),
+            Decimal("11904.00"),
+            Decimal("0"),
             _FicaRules184500(),
         )
         assert result == Decimal("0.00"), (
@@ -243,19 +258,27 @@ class TestCappedSocialSecurityHelper:
         cfg = _FicaRules184500()
         # Sample the partial-crossing branch where rounding is most fragile.
         gross = Decimal("12000.00")
-        cumul = Decimal("180000.00")
+        withheld = Decimal("11160.00")  # 180000 * 0.062, in tax since step#2637
 
-        helper_ss = capped_social_security(gross, cumul, cfg)
-        fica_ss = calculate_fica(gross, cfg, cumul)["ss"]
+        helper_ss = capped_social_security(gross, withheld, Decimal("0"), cfg)
+        fica_ss = calculate_fica(
+            gross, cfg,
+            FicaYearToDate(social_security=withheld, medicare_wages=Decimal("180000.00")),
+            Decimal("0"),
+        )["ss"]
 
         assert helper_ss == fica_ss == Decimal("279.00"), (
             f"calculate_fica SS ({fica_ss}) must equal helper ({helper_ss})"
         )
 
     def test_string_inputs_accepted(self):
-        """String gross/cumulative are coerced to Decimal -- mirrors callers."""
+        """String gross/cumulative are coerced to Decimal -- mirrors callers.
+
+        2,976.00 is 48000 * 0.062, the year to date in tax withheld since
+        plan step step#2637.
+        """
         result = capped_social_security(
-            "12000.00", "48000.00", _FicaRules184500()
+            "12000.00", "2976.00", "0", _FicaRules184500()
         )
         assert result == Decimal("744.00")
 
@@ -269,7 +292,7 @@ class TestCappedSocialSecurityHelper:
         agrees with ``calculate_fica`` on missing config.
         """
         result = capped_social_security(
-            Decimal("12000.00"), Decimal("0"), None
+            Decimal("12000.00"), Decimal("0"), Decimal("0"), None
         )
         assert result == Decimal("0.00"), (
             f"None fica_config must yield ZERO, got {result}"

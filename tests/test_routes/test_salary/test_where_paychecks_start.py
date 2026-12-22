@@ -1,4 +1,4 @@
-"""Where a new salary profile's paychecks start: rulings plan#4132 and plan#4245.
+"""Where a new salary profile's paychecks start: ruling#4132 and ruling#4245.
 
 Plan step R7f.  A new profile's paycheck rule starts on the LATER of the day it
 is created and its first pay entry's payday
@@ -75,7 +75,7 @@ class TestWhereANewProfilesPaychecksStart:
         seeded checking account, and none into the five that ended before
         today.
         Why: the later of today (03-20) and 03-13 is today, which the cadence
-        resolves to 03-13 (ruling plan#4132).  Until plan step R7f the rule
+        resolves to 03-13 (ruling#4132).  Until plan step R7f the rule
         started at the schedule's opening and wrote all ten: five paychecks
         already received, each landed by the projection on tomorrow as
         income still to come.
@@ -99,7 +99,7 @@ class TestWhereANewProfilesPaychecksStart:
         Expected: the rule starts 2026-03-13 and writes the same five
         paychecks as the form's default, none on 02-27.
         Why: the later of today (03-20) and 02-27 is today.  A rule started on
-        the typed payday alone (the option ruling plan#4245 rejected as C)
+        the typed payday alone (the option ruling#4245 rejected as C)
         starts 02-27 and writes the 02-27 paycheck, one already received.
         """
         with app.app_context():
@@ -120,8 +120,8 @@ class TestWhereANewProfilesPaychecksStart:
         which an owner starting a new job types.
         Expected: the rule starts 2026-03-27 and writes the four paychecks
         from 03-27 to 05-08, none into today's paycheck (03-13).
-        Why: the later of today (03-20) and 03-27 is 03-27 (ruling
-        plan#4245).  A rule started on today alone (ruling plan#4132 as it
+        Why: the later of today (03-20) and 03-27 is 03-27
+        (ruling#4245).  A rule started on today alone (ruling#4132 as it
         stood) starts 03-13 and writes a 03-13 paycheck the owner said is not
         paid, priced at the first entry (ruling R-SAL59) and counted
         tomorrow: $2,884.62 gross of income that never comes.

@@ -1,0 +1,315 @@
+"""What every ADD in one pass is checked against, before any of them writes.
+
+Card step#4856, ruling#5151 and ruling#5150.  ADD writes a row for money the
+bank moved, so adding a line the owner had already written down counts that
+money twice.  The page asks first: it lists the rows a line could be and takes a
+tick saying it is none of them.  This module is where the answer is held to.
+
+**One refusal and both doors call it** (:meth:`AddPass.reject_unreviewed`).
+:func:`~._create.create_purchase_from_line` and
+:func:`~._income.record_income_from_line` write different rows, and what the
+owner was asked is the same for each.  **TRANSFER asks it too** (step#5047,
+ruling#5461): a transfer made of a line records the money as surely as a
+row added for it, so the TRANSFER door holds its answer to the same two
+refusals (:func:`reject_suggested_line`, :func:`reject_unanswered_rows`),
+each sentence naming the act it stopped (:class:`Act`).
+
+**The review is run again, not carried from the page.**  The page may have been
+drawn an hour ago, and a purchase logged since is exactly the row that could be
+this line.  It is the review the screen runs (:func:`~._reads.review_set`), the
+suggestions included, because a purchase logged at the bank's own amount becomes
+this line's suggestion and leaves the list of rows it could be: a check of the
+list alone would let that one through.
+
+**It runs once for a whole pass, after its matches have landed and before its
+first ADD** (:func:`~._batch.apply_reviewed`).  A row this press matched to
+another line can no longer be this one, and a row whose match was refused still
+can.  What the pass's own ADDs write is matched to its line as it is written, so
+no ADD can be the row the next one is asked about.  An ADD does settle which
+envelope a NEW one is, and with it whose purchases the next line filed there is
+asked about, so the door is handed that beside the review
+(:class:`~._container.MintedEnvelopes`).
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, no
+Flask import.  It READS and never writes.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from app.exceptions import ValidationError
+
+from ._offers import merchant_label
+from ._reads import ReviewSet, review_set
+from ._scope import ReviewScope
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.models.statement_import import BankStatementLine
+
+    from ._already_held import AlreadyHeld
+    from ._container import MintedEnvelopes
+    from ._creations import IncomeCreation, PurchaseCreation
+    from ._reads import CardSubject
+    from ._submission import ReviewedRow
+
+
+@dataclass(frozen=True)
+class AddPass:
+    """One pass's reads, as both ADD doors take them.
+
+    Attributes:
+        scope: The pass: whose account it is, and its derived offer set.
+        review: The review as it stands once this pass's matches have landed.
+            The doors also file by its :attr:`~._reads.ReviewSet.answers`, so
+            the rules are read once for the pass.
+        applied_by_rule: Whether a STANDING RULE performed these acts rather
+            than a person ticking them (ruling **R-GT**).  **No default**: the
+            two values are *the owner agreed to this* and *the app did it on
+            their behalf*, and a default would let a caller claim one by
+            omission.  The doors record it on the match, and it decides whether
+            there was a page to hold the answer to.
+    """
+
+    scope: ReviewScope
+    review: ReviewSet
+    applied_by_rule: bool
+
+    @classmethod
+    def after_the_matches(
+        cls, scope: ReviewScope, *, applied_by_rule: bool,
+        review: "ReviewSet | None" = None,
+    ) -> "AddPass":
+        """Read the review as it stands now, for the ADDs about to run.
+
+        Args:
+            scope: The pass's derived offer set.
+            applied_by_rule: See :attr:`applied_by_rule`.
+            review: The review as it stands now, where the caller has just read
+                it; ``None`` to read it here.
+
+        Returns:
+            The :class:`AddPass`.
+        """
+        return cls(
+            scope=scope,
+            review=review_set(scope) if review is None else review,
+            applied_by_rule=applied_by_rule,
+        )
+
+    def reject_unreviewed(
+        self,
+        creation: "PurchaseCreation | IncomeCreation",
+        line: "BankStatementLine",
+        minted: "MintedEnvelopes | None" = None,
+    ) -> None:
+        """Refuse to add a line the owner has not answered for as it now stands.
+
+        A door calls it after what it refuses the LINE for, so one that is
+        already matched, barred or outside the books says so, and before it
+        writes anything.  The purchase door still refuses after it where the
+        pass does not offer the destination
+        (:func:`~._container.resolve_destination`).
+
+        Args:
+            creation: What was submitted: the line, the day the page showed for
+                it, and the rows the owner said it is not.
+            line: The same line as it stands now, under the door's lock.
+            minted: What this press has settled about the new envelopes its
+                lines ask for, or ``None`` from the income door, whose rows go
+                in none.
+
+        Raises:
+            ValidationError: When the page's day is not the bank's day now, or
+                the page stated none; when the app now suggests a row for this
+                line; or when a row that could be it was not answered for, or
+                has changed since it was.
+            RuntimeError: When the review holds no card for a line its own door
+                let through.  There would be nothing to check it against, and a
+                check that finds nothing reads as a pass.
+        """
+        if not self.applied_by_rule:
+            _reject_another_day(creation, line)
+        reject_suggested_line(self.review, line, ADDING)
+        reject_unanswered_rows(
+            self.review.held_if_added(creation, minted),
+            creation.separate_from, line, ADDING,
+        )
+
+
+@dataclass(frozen=True)
+class Act:
+    """How a refusal about one line names the act it stopped.
+
+    The refusals here are asked by two acts, and the owner is told which one
+    was stopped and how to press it again.
+
+    Attributes:
+        name: The door's name, for an invariant's message.
+        done: What the line was not: ``added``.
+        doing: The act as the subject of a clause: ``adding it``.
+        again: What to do once it is answered: ``add it again``.
+    """
+
+    name: str
+    done: str
+    doing: str
+    again: str
+
+
+#: ADD, either door: a purchase or a deposit recorded from a line.
+ADDING = Act(
+    name="ADD", done="added", doing="adding it", again="add it again",
+)
+
+
+def reject_suggested_line(
+    review: ReviewSet, line: "BankStatementLine", act: Act,
+) -> "CardSubject":
+    """Refuse to record a line the app now suggests a row for, and return its card.
+
+    A suggestion names rows the books already hold at the line's figure, so
+    recording the line beside them counts the money twice: matching it is
+    the answer.
+
+    Args:
+        review: The review as it stands once the pass's matches have landed.
+        line: The line as it stands now, under the door's lock.
+        act: The act being refused.
+
+    Returns:
+        The line's :class:`~._reads.CardSubject`, for the act's own question.
+
+    Raises:
+        ValidationError: When the app now suggests a row for this line.
+        RuntimeError: When the review holds no card for a line the act's own
+            door let through.  There would be nothing to check it against,
+            and a check that finds nothing reads as a pass.
+    """
+    subject = review.card_subject(line.id)
+    if subject is None:
+        raise RuntimeError(
+            f"Bank line {line.id} passed every refusal of its own "
+            f"{act.name} door and the review of account {line.account_id} "
+            f"holds no card for it."
+        )
+    if subject.proposal is not None:
+        suggested = " and ".join(
+            f"{row.label} (${abs(row.cash_amount):,.2f})"
+            for row in subject.proposal.rows
+        )
+        raise ValidationError(_refused(
+            line, act,
+            f"the app now suggests this line is {suggested}, which your "
+            f"records already hold, so {act.doing} could count the same "
+            f"money twice",
+            "Match it to that instead.",
+        ))
+    return subject
+
+
+def reject_unanswered_rows(
+    held: "AlreadyHeld | None",
+    separate_from: "frozenset[ReviewedRow]",
+    line: "BankStatementLine",
+    act: Act,
+) -> None:
+    """Refuse to record a line the owner has not answered for as it now stands.
+
+    Args:
+        held: The rows the line could already be, or ``None`` where none
+            could.
+        separate_from: The rows the owner said the line is not, each as the
+            page showed it.
+        line: The line as it stands now, under the door's lock.
+        act: The act being refused.
+
+    Raises:
+        ValidationError: When a row that could be the line was not answered
+            for, or has changed since it was.
+    """
+    if held is None or held.is_answered_by(separate_from):
+        return
+    raise ValidationError(_refused(
+        line, act,
+        f"your records {_as_now(separate_from)}hold "
+        f"${abs(held.total):,.2f} {held.which}, and this line could be "
+        f"that money",
+        "Match it to the row it is, or say it is separate from all of "
+        f"them, then {act.again}.",
+    ))
+
+
+def _as_now(separate_from: "frozenset[ReviewedRow]") -> str:
+    """Return how the refusal opens on what the records hold.
+
+    An owner who did tick the box is told the rows are not the ones they ticked
+    it for; the same words over a box nobody ticked would describe a change that
+    did not happen.
+
+    Args:
+        separate_from: The rows the owner said the line is not.
+
+    Returns:
+        The adverb and its space.
+    """
+    return "now " if separate_from else "already "
+
+
+def _reject_another_day(
+    creation: "PurchaseCreation | IncomeCreation", line: "BankStatementLine",
+) -> None:
+    """Refuse a line whose day is not the one the page showed (**R-BI14**).
+
+    A purchase is dated by the day the bank says it was made, and that day picks
+    the paycheck whose envelope it goes in, so a later import that restates it
+    moves both away from what the owner was looking at.
+
+    **A page that states no day for this line is refused too**: one drawn before
+    this check existed says nothing about it, and one naming some other line's
+    day has said nothing about this one's.
+
+    Args:
+        creation: What was submitted.
+        line: The line as it stands now.
+
+    Raises:
+        ValidationError: On either.
+    """
+    reviewed = creation.reviewed_line
+    if reviewed is None or reviewed.line_id != line.id:
+        raise ValidationError(_refused(
+            line, ADDING, "the page did not say which day it showed you for it",
+            "Reload the page and add it again.",
+        ))
+    moved = reviewed.disagrees_with(line)
+    if moved is not None:
+        raise ValidationError(_refused(
+            line, ADDING, moved,
+            "Check the day it has now, then add it again.",
+        ))
+
+
+def _refused(
+    line: "BankStatementLine", act: Act, why: str, then: str,
+) -> str:
+    """Return one refusal's sentence, naming the line as its card heads it.
+
+    The receipt can quote several refusals at once, away from the cards they are
+    about, so each names its own.
+
+    Args:
+        line: The line.
+        act: The act it stopped.
+        why: What stopped it, as a clause.
+        then: What to do about it, as a sentence.
+
+    Returns:
+        The sentences.
+    """
+    merchant = merchant_label(line.merchant_name, line.description)
+    return (
+        f"{merchant}, ${abs(line.amount):,.2f} on {line.posted_on}, was not "
+        f"{act.done}: {why}.  Nothing was changed.  {then}"
+    )

@@ -231,8 +231,8 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
     confirmed payment and discards the cash actually paid.
 
     Each test here also evaluated that retired producer, to show it disagreed
-    with the ledger on the same data, until plan task plan#3393 deleted the
-    replay's suite assembly (ruling plan#3383).  The ledger's own answers stay:
+    with the ledger on the same data, until task#3393 deleted the
+    replay's suite assembly (ruling#3383).  The ledger's own answers stay:
     paid off at $0.00 owed for the lump sum, still owing for the short payments.
     """
 
@@ -258,8 +258,8 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
 
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
-            # The production settle chokepoint, so the payment posts its REAL
-            # split to the genesis ledger exactly as a live settle does.  Settled
+            # The production settle chokepoint, so the payment is settled as a
+            # live settle does and the genesis walk splits its REAL principal.  Settled
             # on the current period's start (a past date), so it is visible today
             # under C2's settled-date clock regardless of the UTC/display offset.
             create_settled_transfer(

@@ -31,19 +31,21 @@ the unit of work.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.account import Account
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import (
-    posting_service,
     transaction_service,
 )
+from app.services.cash_ledger import books_hold, required_books_start
 from app.services.one_off import (
     OneOffToPlace,
     another_row_answers,
@@ -364,11 +366,51 @@ def _owned_category(
     return category
 
 
+def _reject_before_the_envelopes_books(account_id: int, act: ActReads) -> None:
+    """Refuse to put a new envelope on an account whose books open too late.
+
+    An envelope this door puts down CLOSES on the day the bank posted the line
+    (:func:`_close_day`), and no row may close on or before the day its
+    account's books open.  **The account is not always the statement's** (
+    task#5051): a card's envelope goes on Checking, whose books can open
+    after the card's.  The settle verb refuses that day too, but only after the
+    envelope was written, and it says "this account" to an owner who is looking
+    at the card.
+
+    A purchase put in an envelope that ALREADY EXISTS is not asked: that
+    envelope keeps its own close day, and the purchase's money moved on the
+    statement's account.
+
+    Args:
+        account_id: The account the envelope is about to go on.
+        act: The act's reads, for the statement's account and the line's day.
+
+    Raises:
+        ValidationError: When the line posted on or before the day that
+            account's books open.
+    """
+    # The statement's own account is the door's to judge, and it has
+    # (``ReviewScope.reject_line_before_books_open``).
+    if account_id == act.scope.account_id:
+        return
+    start = required_books_start(account_id)
+    if books_hold(start.opened_on, act.posted_on):
+        return
+    name = db.session.get(Account, account_id).name
+    raise ValidationError(
+        f"Your bank posted this line on {act.posted_on.isoformat()}, and an "
+        f"envelope made for it would go on {name}, whose books open on "
+        f"{start.opened_on.isoformat()}.  Put it in an envelope you already "
+        f"have, or restate {name}'s opening to an earlier day if your records "
+        "really do start before it.  Nothing was changed."
+    )
+
+
 def _create_envelope(
     creation: PurchaseCreation,
     category: Category,
     period: DerivedPeriod,
-    scope: ReviewScope,
+    act: ActReads,
 ) -> Transaction:
     """Mint a new, empty envelope for this line's period, as a one-off.
 
@@ -401,19 +443,26 @@ def _create_envelope(
         category: The category the owner picked, already proved theirs.
         period: The paycheck holding the day the purchase was made, as the
             pass derived it.
-        scope: The pass, which is the ONE statement of whose account this row
-            belongs to.
+        act: The act's reads, whose pass is the ONE statement of which account
+            this row belongs to: the BUDGET account a new envelope sits on
+            (:attr:`~._accounts.PassAccounts.new_envelope_id`), Checking for a
+            card's statement, and not the statement's own.
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`.
+
+    Raises:
+        ValidationError: When that account's books open after the line posted.
     """
+    scope = act.scope
+    _reject_before_the_envelopes_books(scope.accounts.new_envelope_id, act)
     return place_one_off(
         OneOffToPlace(
             # The pass is the ONE statement of whose row this is (plan step
             # ``pay_calendar:C13-a``), the same source ``account_id`` and the
             # baseline scenario below already read.
             user_id=scope.owner_id,
-            account_id=scope.account_id,
+            account_id=scope.accounts.new_envelope_id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             name=creation.new_envelope.name,
             amount=_NO_BUDGET,
@@ -440,14 +489,14 @@ def _placeable_definition(
     The same offer-versus-accept discipline :func:`_existing_envelope` keeps,
     resolved against the SAME set the screen offered from: the pass's
     :attr:`~._rules.RuleView.placeable_templates`, which is
-    :func:`~._rules._offerable_template_rows` (this account's active envelope
-    definitions, income excluded) narrowed to those with no rule.  A
-    definition outside that set is refused here whatever the submission says
-    -- a foreign one, a recurring one, one that is not an envelope, is
-    archived, or is income's -- and the account scoping is the one read the
-    view makes rather than a second query spelling its predicate (a first
-    build re-spelled it and omitted the income clause; found by adversarial
-    review).
+    :func:`~._rules._offerable_template_rows` (the active envelope definitions
+    on the accounts this statement's spending is budgeted on, income excluded)
+    narrowed to those with no rule.  A definition outside that set is refused
+    here whatever the submission says -- a foreign one, a recurring one, one
+    that is not an envelope, is archived, or is income's -- and the account
+    scoping is the one read the view makes rather than a second query spelling
+    its predicate (a first build re-spelled it and omitted the income clause;
+    found by adversarial review).
 
     Args:
         creation: What the owner submitted, its ``template_id`` set.
@@ -462,9 +511,8 @@ def _placeable_definition(
     """
     if creation.template_id not in placeable:
         raise ValidationError(
-            "That is not a one-off envelope of this account's that a row can "
-            "be placed for.  Reload the page and pick another.  Nothing was "
-            "changed."
+            "That is not a one-off envelope this purchase can go into.  Reload "
+            "the page and pick another.  Nothing was changed."
         )
     return db.session.get(TransactionTemplate, creation.template_id)
 
@@ -472,8 +520,7 @@ def _placeable_definition(
 def _placed_or_held(
     definition: TransactionTemplate,
     period: DerivedPeriod,
-    scope: ReviewScope,
-    minted: MintedEnvelopes,
+    act: ActReads,
 ) -> "tuple[Transaction, bool]":
     """Return *definition*'s row for this period, placing one only if needed.
 
@@ -499,20 +546,21 @@ def _placed_or_held(
     Args:
         definition: The rule-less definition.
         period: The paycheck the purchase is budgeted in.
-        scope: The pass, for the baseline scenario.
-        minted: What this REQUEST has already placed.
+        act: The act's reads: the pass, for the baseline scenario, and what
+            this REQUEST has already placed.
 
     Returns:
         ``(row, created)`` -- the row, and whether this act placed it.
 
     Raises:
         ValidationError: When the paycheck already holds a row of the
-            definition, or a row of it answers the day the placed row would.
+            definition, a row of it answers the day the placed row would, or
+            the definition's account's books open after the line posted.
     """
-    already = minted.row_for(definition.id, period.period_id)
+    already = act.minted.row_for(definition.id, period.period_id)
     if already is not None:
         return db.session.get(Transaction, already), False
-    scenario_id = require_baseline_scenario(scope.owner_id).id
+    scenario_id = require_baseline_scenario(act.scope.owner_id).id
     if holds_a_row_in(
         definition.id, scenario_id, period.period_id,
     ) or another_row_answers(
@@ -524,6 +572,7 @@ def _placed_or_held(
             f"paycheck.  Reload the page and pick another place.  Nothing "
             f"was changed."
         )
+    _reject_before_the_envelopes_books(definition.account_id, act)
     return place_row_of(definition, period, scenario_id=scenario_id), True
 
 
@@ -531,8 +580,7 @@ def _minted_or_new(
     creation: PurchaseCreation,
     category: Category,
     period: DerivedPeriod,
-    scope: ReviewScope,
-    minted: MintedEnvelopes,
+    act: ActReads,
 ) -> "tuple[Transaction, bool]":
     """Return the envelope this purchase goes in, minting a definition only if needed.
 
@@ -561,23 +609,22 @@ def _minted_or_new(
         creation: What the owner submitted, for the envelope's name.
         category: The category they picked, already proved theirs.
         period: The paycheck holding the day the purchase was made.
-        scope: The pass, which is the ONE statement of whose account this is.
-        minted: What this REQUEST has already created.
+        act: The act's reads: the pass, and what this REQUEST has already
+            created.
 
     Returns:
         ``(envelope, created)`` -- the row, and whether this act made it.
     """
-    template_id = minted.definition_for(creation.new_envelope)
+    template_id = act.minted.definition_for(creation.new_envelope)
     if template_id is not None:
         # The definition this press already minted or converged on for the
         # answer: its row here, or one placed here -- the PLACE arm's own
         # path, which is why a second line of one answer in another paycheck
         # never mints a second definition.
         return _placed_or_held(
-            db.session.get(TransactionTemplate, template_id), period, scope,
-            minted,
+            db.session.get(TransactionTemplate, template_id), period, act,
         )
-    return _create_envelope(creation, category, period, scope), True
+    return _create_envelope(creation, category, period, act), True
 
 
 def _close_day(
@@ -682,9 +729,9 @@ def close_container(
         # **A row created to hold something that has already happened says
         # so.**  A first version justified this by calling a Projected `$0.00`
         # row "carry-forward bait that would roll a NEGATIVE leftover", which is
-        # measurably FALSE -- ``carry_forward_service`` clamps its leftover with
-        # ``max(Decimal("0"), budget - entries)`` in both its preview and its
-        # execute arm.  Found by adversarial design review 2026-08-19.
+        # measurably FALSE -- an unspent budget is floored at zero by its one
+        # producer (``cash_ledger.unspent_budget``).  Found by adversarial
+        # design review 2026-08-19.
         #
         # The real reason is narrower and holds: this row records money that has
         # ALREADY left the account, and the app's vocabulary for that is the
@@ -695,25 +742,14 @@ def close_container(
         transaction_service.settle_from_entries(
             envelope, settle_day=close_on,
         )
-        # **``settle_from_entries`` does NOT reconcile the ledger** -- it is the
-        # envelope PRIMITIVE, and its docstring says carry-forward owes that
-        # reconcile a different moment.  Both of its other callers pair it with
-        # this line (`transaction_service._settle.settle_transaction`,
-        # `carry_forward_service._execute`), and so does this one.  It is a
-        # no-op on today's arithmetic -- `create_entry` already reconciled the
-        # family while the row was Projected, and a close whose every purchase
-        # is posted targets `0.00` -- but a contract kept by a cancellation
-        # nobody asserts is finding **N-318**'s shape, one module over.  Found
-        # by adversarial security review 2026-08-19.
-        posting_service.sync_transaction_postings(envelope)
 
 
 @dataclass(frozen=True)
 class ActReads:
     """What ONE create act resolves its destination against.
 
-    Three reads the door already holds, bundled because the resolver is
-    PUBLIC and its arms need all three (this project's remedy for a public
+    Four facts the door already holds, bundled because the resolver is
+    PUBLIC and its arms need all four (this project's remedy for a public
     function over the argument bound).  Each is derived once and threaded,
     which is the rule :class:`MintedEnvelopes` states for itself.
 
@@ -722,11 +758,14 @@ class ActReads:
         minted: What this REQUEST has already minted or placed.
         placeable: The rule-less definitions a PLACE creation may name
             (:attr:`~._rules.RuleView.placeable_templates`).
+        posted_on: The day the bank posted the line, which is the day an
+            envelope put down for it closes on.
     """
 
     scope: ReviewScope
     minted: MintedEnvelopes
     placeable: "frozenset[int]"
+    posted_on: date
 
 
 def resolve_destination(
@@ -751,7 +790,7 @@ def resolve_destination(
             leaf 7b-3, because the one-off producer places a row by the
             paycheck's start and re-resolving that from an id would be a
             second derivation in one request.
-        act: The three reads this act resolves against (:class:`ActReads`).
+        act: What this act resolves against (:class:`ActReads`).
 
     Returns:
         ``(envelope, created)`` -- the row, and whether this act made it.
@@ -759,8 +798,9 @@ def resolve_destination(
     Raises:
         ValidationError: When the named envelope is not one the screen could
             have offered, the named category is not this owner's, the named
-            definition is not one the pass could offer to place, or the
-            paycheck already holds its row.
+            definition is not one the pass could offer to place, the
+            paycheck already holds its row, or the account the envelope would
+            go on opened its books after the line posted.
     """
     if creation.transaction_id is not None:
         return (
@@ -769,10 +809,8 @@ def resolve_destination(
         )
     if creation.template_id is not None:
         return _placed_or_held(
-            _placeable_definition(creation, act.placeable), period,
-            act.scope, act.minted,
+            _placeable_definition(creation, act.placeable), period, act,
         )
     return _minted_or_new(
-        creation, _owned_category(creation, act.scope), period, act.scope,
-        act.minted,
+        creation, _owned_category(creation, act.scope), period, act,
     )

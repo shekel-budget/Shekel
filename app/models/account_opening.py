@@ -65,13 +65,14 @@ unreachable and :func:`app.services.cash_ledger.account_opening_fact` refuses it
 rather than falling back to a fabricated ``$0.00``.  A CONFIGURED loan's row
 is read by nothing: its balance starts from ``LoanParams.original_principal``,
 materialised by ``loan_loaders.synthesize_origination_anchor``, and its books
-start on its ``origination_date`` (card plan#2436, ruling **plan#3954**), the
+start on its ``origination_date`` (card step#2436, **ruling#3954**), the
 answer every reader of a books start asks the one producer for
 (``cash_ledger.books_start``; ``budget.account_books_opened_on`` in SQL).
 
 **It carries the DAY as well as the amount, and fixing only the amount would
 have left half of defect 1 alive.**  ``opened_on`` is the civil day the books
-opened.  The posted ``account_opening`` journal entry is dated on it; before
+opened.  The worked-out ledger's ``account_opening`` correction is dated on
+it, as the stored ledger's journal entry was until task#3133; before
 this step that entry was dated on whichever assertion sorted first, so
 back-dating still silently re-dated the opening posting and demoted the
 previous one to a true-up.  With the day stored, ``is_opening`` stops existing
@@ -103,7 +104,7 @@ merely refused is :mod:`app.opening_infrastructure`: deferrable constraint
 triggers over ``budget.transactions``, ``budget.transaction_entries`` and this
 table, so the rule holds in BOTH directions -- an opening cannot be restated
 FORWARD past a movement either -- and against a writer nobody enumerated.
-**A configured loan is bounded by its origination instead** (card plan#2436):
+**A configured loan is bounded by its origination instead** (card step#2436):
 the boundary asks where an account's books START, and this row is where they
 start for every account but a configured loan.
 

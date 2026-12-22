@@ -208,7 +208,6 @@ class TestTheGeneratePassTakesTheReadPass:
             db.session.flush()
 
             created = _append_period(seed_user, seed_periods)
-            new_ids = {period.id for period in created}
 
             with counting_read_passes() as passes:
                 written = populate_new_periods(seed_user["user"].id, created)
@@ -394,6 +393,8 @@ class TestNoOrmPayPeriodEntersTheSeam:
         "app/services/period_population.py",
         "app/services/transfer_recurrence.py",
         "app/services/_recurrence_common.py",
+        "app/services/_recurrence_maintain.py",
+        "app/services/_occurrence_claims.py",
         "app/services/recurrence_engine/__init__.py",
         "app/services/recurrence_engine/_amounts.py",
         "app/services/recurrence_engine/_conflicts.py",

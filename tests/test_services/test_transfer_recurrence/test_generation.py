@@ -225,7 +225,7 @@ class TestTransferGenerationSharesTheOccurrencePairs:
     Both engines take their ``(occurrence, pay period)`` pairs from the one
     shared preamble (``recurrence_engine.resolve_generation_plan``) and their
     pre-write step from the one shared helper
-    (``_recurrence_common.occurrences_to_write``), so the BEHAVIOUR
+    (``_occurrence_claims.occurrences_to_write``), so the BEHAVIOUR
     cannot drift.  The COVERAGE could: a neutral review found the repeat
     refusal exercised only on the transaction side, which would let a
     transfer-specific regression -- the wrong FK column handed to the shared
@@ -719,7 +719,7 @@ class TestATransferRecordsItsOccurrence:
         """Finding **REC-516**, the TRANSFER half -- the destructive one.
 
         The shared classifier
-        (``_recurrence_common.classify_maintain_work``, both engines since
+        (``_recurrence_maintain.classify_maintain_work``, both engines since
         plan step R10-b) read *answers no occurrence* as *the rule dropped
         this occurrence* and routed an undated row to ``work.retire``.  Here
         that arm is ``transfer_service.delete_transfer(..., soft=False)``,

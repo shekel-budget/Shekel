@@ -1,7 +1,7 @@
-"""A source's own id for a line, through the record door (plan step plan#2232).
+"""A source's own id for a line, through the record door (step#2232).
 
 The id lives once, in ``budget.line_source_ids``, and stays with its LINE for
-as long as the line is recorded (ruling **plan#2233**).  These cases grade the
+as long as the line is recorded (**ruling#2233**).  These cases grade the
 door over that key: the writer records each id once, on the line it names; a
 re-sent id meets that line even after the import that first showed it is
 undone, while another import still shows the line; the two shapes that
@@ -41,7 +41,7 @@ from app.services.statement_import import (
     StatementLine,
     StatementLineIdMoved,
     StatementLineIdsShareALine,
-    bank_daily_movements,
+    bank_record,
     delete_import,
     record_statement,
 )
@@ -73,7 +73,7 @@ def _line(external_id, *, day=_OCT_8, amount=_COFFEE, description="COFFEE"):
     )
 
 
-def _record(monkeypatch, seed_user, lines, name="feed.dat"):
+def _record(monkeypatch, seed_user, lines, name="lines.dat"):
     """Record *lines* through the door, as one file stating them.
 
     The parse is the only thing replaced, and only for this call; the file
@@ -152,18 +152,18 @@ class TestTheWriterRecordsEachIdOnce:
 
 
 class TestTheIdStaysWithItsLine:
-    """Ruling **plan#2233**: undoing one import does not free an id another import's line keeps."""
+    """**ruling#2233**: undoing one import does not free an id another import's line keeps."""
 
     def test_a_re_dated_id_is_REFUSED_after_its_import_is_undone(
         self, app, db, seed_user, monkeypatch,
     ):
         """The ruling's own example, end to end.
 
-        A feed records a $42.17 coffee on Oct 8 as ``TRN-881``; ANOTHER
+        One source records a $42.17 coffee on Oct 8 as ``TRN-881``; ANOTHER
         source then shows the same coffee, so the one line has two imports
-        behind it, one per source.  The feed's import is undone: the line
-        stays on the other source's sighting, and so does the id, though no
-        sighting of the feed's own source shows the line any more.  A file
+        behind it, one per source.  The first source's import is undone: the
+        line stays on the other source's sighting, and so does the id, though
+        no sighting of the first source shows the line any more.  A file
         sending ``TRN-881`` dated Oct 9 is refused, so the bank side of Oct
         8-9 stays $42.17.  Two rules would have recorded the Oct 9 line beside
         the Oct 8 one, $84.34, and this case fails under each: the rule
@@ -194,14 +194,20 @@ class TestTheIdStaysWithItsLine:
             _record(monkeypatch, seed_user, [_line("TRN-881", day=_OCT_9)])
 
         assert caught.value.recorded == (_OCT_8, Decimal(_COFFEE))
-        assert "delete every import that shows it" in str(caught.value)
-        assert "even after the import that first showed it is deleted" in str(
-            caught.value
+        # The line in the way is on the day the id is HELD, not the day the
+        # file states it: that is the day the import door leads to.
+        assert caught.value.posted_on == _OCT_8
+        assert str(caught.value).endswith(
+            "A source names one line per id, so while that line is recorded "
+            "the app will not record a second under it.  If the recorded line "
+            f"is the wrong one, remove it on the page of bank lines posted on "
+            f"{_OCT_8}, then import this file again."
         )
+        assert "delete" not in str(caught.value)
         # -42.17 is the one coffee; the refused file added nothing.
-        assert bank_daily_movements(seed_user["account"].id) == [
-            (_OCT_8, Decimal("-42.17")),
-        ]
+        record = bank_record(seed_user["account"].id)
+        assert record.days == [_OCT_8]
+        assert record.moved_on(_OCT_8) == Decimal("-42.17")
         assert _lines(db) == [(_OCT_8, Decimal(_COFFEE))]
 
     def test_the_id_is_FREE_once_every_import_showing_its_line_is_undone(
@@ -345,7 +351,12 @@ class TestTwoIdsOneLine:
 
         assert caught.value.external_ids == ("TRN-881", "TRN-999")
         assert caught.value.recorded == (_OCT_8, Decimal(_COFFEE))
-        assert "delete every import that shows it" in str(caught.value)
+        assert caught.value.posted_on == _OCT_8
+        assert str(caught.value).endswith(
+            "If the recorded line is the wrong one, remove it on the page of "
+            f"bank lines posted on {_OCT_8}, then import this file again."
+        )
+        assert "delete" not in str(caught.value)
         assert db.session.query(StatementLineSighting).count() == sightings
         assert _lines(db) == [(_OCT_8, Decimal(_COFFEE))]
         assert _ids(db) == [("TRN-881", _OCT_8), ("TRN-999", _OCT_8)]

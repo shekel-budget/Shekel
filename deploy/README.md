@@ -29,11 +29,22 @@ deploy/
 │                                       conf.d/shekel.conf (per-service
 │                                       vhost included by the file
 │                                       above).
+├── postgres/
+│   ├── provision_roles.sh              The database container's
+│   │                                   first-boot script, mounted in
+│   │                                   every compose file: makes the
+│   │                                   owner and web logins and hands
+│   │                                   the owner every object.  A
+│   │                                   production host keeps a copy at
+│   │                                   /opt/docker/shekel/deploy/
+│   │                                   postgres/ (0755).
+│   └── README.md                       The shared-mode TLS cert and key
+│                                       kept beside it.
 ├── valkey/
 │   ├── users.acl                       Valkey's ACL users and the
 │   │                                   commands each may run, the one
 │   │                                   home of those rules (ruling
-│   │                                   plan#2350).
+│   │                                   ruling#2350).
 │   └── start.sh                        The valkey service's command in
 │                                       every compose file: adds the
 │                                       app user's password hash to the
@@ -86,7 +97,9 @@ In shared mode:
 
 - `deploy/docker-compose.prod.yml` joins `shekel-prod-app` to the external `shekel-frontend` bridge
   network (NOT the wider `homelab` network) and parks the bundled `shekel-prod-nginx` service in the
-  `disabled` profile, so `docker compose up -d` starts only `db`, `valkey`, and `app`.
+  `disabled` profile, so `docker compose up -d` starts only `db`, `valkey`, the one-shot `migrate`
+  (the deploy, which exits) and `app`. It mounts no static-files volume on the app: the shared Nginx
+  proxies every path to the app, which serves its own static files, so nothing would read one.
 - The shared Nginx (managed under `/opt/docker/nginx/` on the host) proxies traffic to
   `shekel-prod-app:8000` over the `shekel-frontend` bridge, using the vhost in
   `deploy/nginx-shared/conf.d/shekel.conf`. Co-tenants like Jellyfin, Immich, and UniFi sit on edge
@@ -113,7 +126,7 @@ networks it already uses). Edit `/opt/docker/docker-compose.yml` and add the ser
 `deploy/docker-compose.prod.yml` under "OPERATOR PRE-FLIGHT". `/opt/docker/cloudflared` does NOT
 join `shekel-frontend`: it reaches nginx over a bridge of its own, `edge-tunnel`, shared with nginx
 and Alloy alone, and nginx trusts `CF-Connecting-IP` from its one address there and from no other
-peer (rulings plan#3942, plan#4066).
+peer (ruling#3942, ruling#4066).
 
 `/opt/docker/cloudflared/config.yml` must also be updated so the Shekel ingress rule routes through
 `https://nginx:443`, with `originServerName` naming the Shekel hostname, instead of straight at
@@ -126,6 +139,7 @@ The shared-mode files in this directory must stay in step with the host. The rep
 truth.
 
 1. Make the change in the repo on the `dev` branch and commit.
+
 2. On the host, pull the change and copy each updated file to its runtime path:
 
    ```bash
@@ -136,7 +150,13 @@ truth.
    sudo cp docker-compose.yml                        /opt/docker/shekel/docker-compose.yml
    sudo cp deploy/docker-compose.prod.yml            /opt/docker/shekel/docker-compose.override.yml
    sudo cp deploy/valkey/users.acl deploy/valkey/start.sh /opt/docker/shekel/deploy/valkey/
+   sudo cp deploy/postgres/provision_roles.sh        /opt/docker/shekel/deploy/postgres/provision_roles.sh
    ```
+
+   `cp` onto the file that is there keeps its mode (0755, which the database image needs to run it)
+   and the file the running `db` container mounted, so a changed `provision_roles.sh` is the one its
+   next run by hand there uses (`docs/runbook_secrets.md`, "Rotating APP_ROLE_PASSWORD and
+   OWNER_ROLE_PASSWORD").
 
 3. Validate the Nginx config before reloading:
 
@@ -159,8 +179,9 @@ truth.
    docker compose up -d --force-recreate valkey   # when deploy/valkey/ changed
    ```
 
-A change that needs more than a copy (a renamed `.env` variable, a new file under `secrets/`)
-carries host steps of its own, in `docs/runbook/2_deployment.md` 2.6, which `/release` runs.
+A change that needs more than a copy (a renamed `.env` variable, a new file under `secrets/`, a file
+there given another group or mode, as `docs/runbook_secrets.md`'s table holds them) carries host
+steps of its own, in `docs/runbook/2_deployment.md` 2.6, which `/release` runs.
 
 See `docs/runbook/2_deployment.md` -> "Shared-mode deployment" for full details including the
 rollback procedure and the planned `scripts/config_audit.py` drift check.
@@ -180,7 +201,9 @@ full reference, its address and its digest, the address in lowercase (ruling D11
 SHEKEL_IMAGE=ghcr.io/shekel-budget/shekel@sha256:<digest>
 ```
 
-`deploy/docker-compose.prod.yml` overrides the base file's `:latest` image with it:
+`deploy/docker-compose.prod.yml` overrides the base file's image,
+`${SHEKEL_IMAGE:-ghcr.io/shekel-budget/shekel:latest}` (a bundled install's pin, README "Updating"),
+with it, for both the app and the migrate service, which runs the app's image:
 
 ```yaml
 image: ${SHEKEL_IMAGE:?...}
@@ -196,11 +219,13 @@ override's header says what was measured).
 ### Updating the pin
 
 `shekel-deploy` moves the pin (`docs/runbook/2_deployment.md` 2.1): it pulls the new image, verifies
-its signature, refuses a target that cannot resolve the database's migration stamp, dumps the
-database, rewrites `SHEKEL_IMAGE` and recreates the app, then waits for it to be healthy and rolls
-back if it is not. CI (`.github/workflows/docker-publish.yml`) builds and signs on every push to
-`main`, and rebuilds `main` every Monday so the image takes Debian's newest fixes (ruling
-plan#3724); its "Image digest" summary prints each build's `SHEKEL_IMAGE` line.
+its signature, refuses a target that cannot resolve the database's migration stamp or cannot run
+under the compose files in place, dumps the database, rewrites `SHEKEL_IMAGE`, and starts the
+migrate service, which runs the deploy, then the app. It waits for the app to be healthy, and on a
+failure returns to the previous image or refuses, naming why (2.3). CI
+(`.github/workflows/docker-publish.yml`) builds and signs on every push to `main`, and rebuilds
+`main` every Monday so the image takes Debian's newest fixes (ruling#3724); its "Image digest"
+summary prints each build's `SHEKEL_IMAGE` line.
 
 To check a signature by hand as `shekel-deploy` checks it: CI signs keyless, through sigstore's OIDC
 flow, so there is no key to keep, and the one signer accepted is the image-build workflow on `main`,

@@ -23,7 +23,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
-from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
+from app.enums import StatementSourceEnum
 from app.models.account import AccountAnchorHistory
 from app.models.anchor_release import (
     AnchorRelease,
@@ -36,8 +36,6 @@ from tests._test_helpers import (
     refused_by_database_rule,
 )
 
-_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
-_UNCORROBORATED = StatementBalanceEvidenceEnum.UNCORROBORATED
 
 
 def _import(db, account, *, stated="1085.00", stated_on=date(2026, 3, 9),
@@ -63,13 +61,12 @@ def _import(db, account, *, stated="1085.00", stated_on=date(2026, 3, 9),
 
 
 def _level(db, account, statement_import, *, amount="1085.00",
-           day=date(2026, 3, 3), evidence=_FILE_CHAIN, account_id=None):
+           day=date(2026, 3, 3), account_id=None):
     """Stage one bank level naming *statement_import*; returns it flushed."""
     level = AccountAnchorHistory(
         account_id=account_id or account.id,
         anchor_balance=Decimal(amount),
         observed_on=day,
-        evidence_id=ref_cache.statement_balance_evidence_id(evidence),
         statement_import_id=statement_import.id,
     )
     db.session.add(level)
@@ -166,35 +163,6 @@ class TestABankLevelIsKeyedToItsFile:
                 observed_on=date(2026, 3, 3),
             ))
         db.session.flush()
-
-    def test_an_OWNERS_row_takes_the_bottom_rung_by_default(
-        self, app, db, seed_user,
-    ):
-        """``evidence_id`` is NOT NULL and an owner's default is uncorroborated.
-
-        The one writer of an owner's level (``anchor_service``) names no
-        evidence; the column's default is the rule, stated once on the model.
-        """
-        row = AccountAnchorHistory(
-            account_id=seed_user["account"].id,
-            anchor_balance=Decimal("500.00"),
-            observed_on=date(2026, 3, 3),
-        )
-        db.session.add(row)
-        db.session.flush()
-
-        assert ref_cache.statement_balance_evidence_member(
-            row.evidence_id,
-        ) is _UNCORROBORATED
-        assert row.statement_import_id is None
-        with pytest.raises(IntegrityError):
-            db.session.execute(text(
-                "INSERT INTO budget.account_anchor_history "
-                "(account_id, anchor_balance, observed_on, recorded_on, "
-                " evidence_id) VALUES (:a, 1.00, '2026-03-03', '2026-03-03', "
-                " NULL)"
-            ), {"a": seed_user["account"].id})
-        db.session.rollback()
 
 
 class TestABankLevelLiesInsideItsFile:

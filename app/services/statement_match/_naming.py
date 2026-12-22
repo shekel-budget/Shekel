@@ -33,7 +33,7 @@ def name_the_filed_definition(
     line: BankStatementLine,
     envelope: Transaction,
     answers: MerchantAnswers,
-) -> "NewEnvelope | None":
+) -> NewEnvelope | None:
     """Make the merchant's NEW-ENVELOPE answer NAME the definition it just filed into.
 
     **A new-envelope answer mints a rule-less definition the first time it
@@ -103,7 +103,7 @@ def name_the_filed_definition(
     row.template_id = envelope.template_id
     row.envelope_name = None
     row.category_id = None
-    return NewEnvelope(name=stated.envelope_name, category_id=stated.category_id)
+    return stated.new_envelope
 
 
 def unname_the_disposed_definition(container: Transaction) -> None:
@@ -118,7 +118,7 @@ def unname_the_disposed_definition(container: Transaction) -> None:
     disposal (``deletion_refusal``'s merchant-rule arm, which the undo met on
     the register's own "DESTROYS 2 rows" promise -- found by both of 7b-3's
     adversarial reviews) or, without that arm, cascade away with the
-    definition (``fk_merchant_rules_template_account`` is ``ON DELETE
+    definition (``fk_merchant_rules_template_owner`` is ``ON DELETE
     CASCADE``), taking an answer the owner stated.  So the rule is restated
     first, from the definition's own name and category, which ARE the
     NEW-ENVELOPE columns: the state before the press.

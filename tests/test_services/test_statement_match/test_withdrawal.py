@@ -81,6 +81,7 @@ from ._builders import (
     an_import,
 )
 from app.models.amount_ownership import AmountOwnership
+from tests._legacy_credit import plant_old_credit
 
 
 def _submit(
@@ -107,9 +108,8 @@ def _a_savings_account(seed_user):
     """Create the far side a transfer needs.
 
     ``seed_user`` builds ONE account, so a transfer test builds its own second
-    one -- through the canonical factory, so the account carries the
-    origination assertion and ledger pairing a production account has and the
-    transfer's posting reconcile has somewhere real to post.
+    one -- through the canonical factory, so the account carries the opening
+    and origination assertion a production account has.
     """
     savings_type = (
         db.session.query(AccountType).filter_by(name="Savings").one()
@@ -378,7 +378,7 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
         )
         db.session.flush()
         a_later_period(seed_user)
-        credit_workflow.mark_as_credit(source.id, seed_user["user"].id)
+        plant_old_credit(source)
         db.session.flush()
         payback = credit_workflow.get_active_payback(source.id)
         assert payback is not None
@@ -409,7 +409,7 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
         )
         db.session.flush()
         a_later_period(seed_user)
-        credit_workflow.mark_as_credit(source.id, seed_user["user"].id)
+        plant_old_credit(source)
         db.session.flush()
         payback = credit_workflow.get_active_payback(source.id)
         line = a_bank_line(seed_user, statement, amount="-200.00")
@@ -568,7 +568,7 @@ class TestTheDialogCoversEVERYTHINGThePressRemoves:
         )
         db.session.flush()
         a_later_period(seed_user)
-        credit_workflow.mark_as_credit(source.id, seed_user["user"].id)
+        plant_old_credit(source)
         db.session.flush()
         payback = credit_workflow.get_active_payback(source.id)
         line = a_bank_line(seed_user, statement, amount="-200.00")
@@ -846,7 +846,7 @@ class TestARowThatIsHalfOfSomethingElseRefusesTheDelete:
 
     ``deletion_refusal`` returns the sentence rather than raising, because the
     action card renders the delete control exactly when it is ``None`` -- the
-    same layering ``entry_service.removal_refusal`` has one table over.  It
+    same layering ``entry_service.closed_purchases_refusal`` has one table over.  It
     graded a second shape, a transfer's shadow row, until plan step
     ``balance:X-bi-6-4d-2`` (ruling **R-BAL300**), where no shadow can be
     stored.
@@ -881,7 +881,7 @@ class TestARowThatIsHalfOfSomethingElseRefusesTheDelete:
         )
         db.session.flush()
         a_later_period(seed_user)
-        credit_workflow.mark_as_credit(source.id, seed_user["user"].id)
+        plant_old_credit(source)
         db.session.flush()
         payback = credit_workflow.get_active_payback(source.id)
 
@@ -909,7 +909,7 @@ class TestARowThatIsHalfOfSomethingElseRefusesTheDelete:
         )
         db.session.flush()
         a_later_period(seed_user)
-        credit_workflow.mark_as_credit(source.id, seed_user["user"].id)
+        plant_old_credit(source)
         db.session.flush()
         payback = credit_workflow.get_active_payback(source.id)
         line = a_bank_line(seed_user, statement, amount="-200.00")

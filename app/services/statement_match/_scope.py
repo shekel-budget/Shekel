@@ -16,7 +16,11 @@ rule for what this holds:
 * where the account's books START -- nothing here restates an opening or
   writes a loan's terms;
 * every row the account could offer, PRICED (:class:`~._subjects.Candidates`);
-* every budget line a bank line could become a purchase against.
+* every budget line a bank line could become a purchase against;
+* WHICH accounts those are: the statement's own for its lines and its rows, and
+  the owner's budget accounts for the envelopes
+  (:class:`~._accounts.PassAccounts`, task#5051) -- nothing here opens,
+  archives or re-types an account.
 
 **What is deliberately NOT here is what the pass DOES change**: which subjects
 a match has already claimed.  Every act re-reads that for itself
@@ -39,11 +43,15 @@ deleted since plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, as
 unreachable: a row holding a purchase is worth ``$0.00`` to the offer,
 ruling **R-BAL81**; finding **CC-386**, ruling **R-CC144**.)*
 
-**So a price is never taken off this scope.**  What the scope holds is WHICH
-rows may be offered, which no act changes;
-:func:`~._valuation.repriced` re-reads and re-values every row an act names,
-and :func:`~._resolve.resolve_rows` then refuses one that has moved since the
+**So no act WRITES a price taken off this scope.**  What no act can change is
+WHICH rows it offers, and that is what an act takes from it.  A match re-reads
+and re-values every row it names (:func:`~._valuation.repriced`), and
+:func:`~._resolve.resolve_rows` then refuses one that has moved since the
 screen described it (finding **N-336**, plan step ``bank_import:X-f6d-3``).
+An ADD writes the bank line's own figure, and reads the prices here only to ask
+about them: it compares each row it asks about with what the page showed, and
+says in a refusal what they come to
+(:meth:`~._adding.AddPass.reject_unreviewed`).
 The 3.593 s this step exists to save belongs to the 827-row SCAN, which is
 still derived once; an act names one to four rows.  This paragraph asserted the
 refuted reason until an adversarial review found it 2026-08-23.
@@ -56,22 +64,26 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
 from app.services import pay_calendar
 from app.services.cash_ledger import (
     AmountBasis,
     BooksStart,
-    baseline_amount_basis,
     reject_line_before_books_open,
     required_books_start,
 )
 
+from ._accounts import PassAccounts
 from ._candidates import candidates_for
 from ._destinations import destinations_for
 from ._creations import PurchaseDestination
 from ._offers import BankLine
 from ._subjects import Candidates
+
+if TYPE_CHECKING:
+    from app.services.balance_at import BalanceContext
 
 
 def impossible_days_refusal(line: BankLine) -> str:
@@ -187,13 +199,52 @@ def no_period_refusal(day: "date", subject: str) -> str:
     )
 
 
+def future_line_refusal(posted_on: "date") -> str:
+    """Return why nothing can record a bank line the bank posts after today.
+
+    task#5698 of step#5047.  **ONE spelling, read by a screen and raised by a
+    door**, for :func:`no_period_refusal`'s reason: the TRANSFER tab is shut
+    with it (:meth:`~._transfer_ends.TransferEnds.waits`) and the TRANSFER
+    door refuses with it (:func:`~._transfer.make_transfer_from_line`).  A
+    bank's file can carry a pending item at a posting day still to come, and
+    a row records the day its money moved (ruling **R-EJ**).
+
+    **Not the status seam's sentence**, which the door raised until this
+    task: that one is written for the settle day a row's edit form takes,
+    "a settle day of ... -- if the payment is scheduled rather than made,
+    leave it Projected", and a bank line has no settle day to type and
+    nothing to leave Projected.  The seam still refuses the day at the
+    settle, as the backstop.
+
+    The caller asks the predicate
+    (:func:`~app.services.status_seam.day_is_in_the_future`, the status
+    seam's own) and this composes the sentence, as
+    :func:`impossible_days_refusal` leaves its predicate to its caller, so
+    this module reads no clock.
+
+    Args:
+        posted_on: The day the bank posts the line, which the caller found
+            to be after the owner's today.
+
+    Returns:
+        The sentence.  It carries no *nothing was changed* clause, for the
+        reason :func:`no_period_refusal` carries none.
+    """
+    return (
+        f"Your bank posts this line on {posted_on.isoformat()}, which has not "
+        "happened yet.  A row records the day its money moved, so there is "
+        "nothing to record until then."
+    )
+
+
 @dataclass(frozen=True)
 class ReviewScope:
     """Everything one review pass over one account may act on.
 
     Attributes:
-        owner_id: The user the caller proved owns the account.
-        account_id: The account whose statement is being reviewed.
+        accounts: Whose statement this is and where its spending is budgeted
+            (:class:`~._accounts.PassAccounts`).  :attr:`owner_id` and
+            :attr:`account_id` read it, so neither has a second home.
         calendar: The owner's
             :class:`~app.services.pay_calendar.PayCalendar`.  ONE per pass for
             everything THIS package asks: three sites here asked
@@ -248,11 +299,20 @@ class ReviewScope:
             no act this package performs writes a salary profile, a payday, a
             loan parameter or an escrow line.  It holds no per-row answer, so
             :func:`~._valuation.repriced` still re-reads every row it values.
+
+            **A card's worked-out payment is the one exception** (task#2859):
+            its price is read off the pass's memoized fold of the card, so
+            an act that settles one payment leaves the others priced as they
+            stood before it.  That figure cannot be booked: a transfer's settle
+            prices from a pass of its own, and
+            :func:`~._accept._reject_drifted_under_the_act` compares what each
+            member booked with the bank's line, so such an act is refused
+            by name rather than recorded.
         books_start: Where the account's books start
             (:class:`~app.services.cash_ledger.BooksStart`) -- the day, and
             the figure that day holds (plan step **balance:X-f3c-2b-2b**).
-            **The START and not the opening record** since card plan#2436
-            (ruling **plan#3954**): a configured loan's books start on its
+            **The START and not the opening record** since card step#2436
+            (**ruling#3954**): a configured loan's books start on its
             origination, so the pass bounds its lines where its movements
             are bounded, and the loan's opening record is read by nothing
             here.  No door builds a pass for a loan today (each loads its
@@ -274,16 +334,33 @@ class ReviewScope:
             narrowed out.
         destinations: Every budget line a bank line could become a purchase
             against (:func:`~._destinations.destinations_for`), before any claim
-            is narrowed out.
+            is narrowed out.  **On the BUDGET accounts**, where
+            :attr:`candidates` are the statement's own: a card's swipe goes in
+            an envelope on Checking and matches a movement on the card.
     """
 
-    owner_id: int
-    account_id: int
+    accounts: PassAccounts
     calendar: "pay_calendar.PayCalendar"
     basis: AmountBasis
     books_start: BooksStart
     candidates: Candidates
     destinations: "tuple[PurchaseDestination, ...]"
+
+    @property
+    def owner_id(self) -> int:
+        """Return the user the caller proved owns the account."""
+        return self.accounts.owner_id
+
+    @property
+    def account_id(self) -> int:
+        """Return the account whose STATEMENT is being reviewed.
+
+        The one its lines, its matches and every movement this pass records
+        name.  Where an envelope sits is
+        :attr:`~._accounts.PassAccounts.budget_ids`' answer and never this
+        one's.
+        """
+        return self.accounts.statement_id
 
     def period_holding(self, day: "date", subject: str) -> "pay_calendar.DerivedPeriod":
         """Return the pay period covering *day*, refusing if none does.
@@ -394,13 +471,15 @@ class ReviewScope:
         reject_line_before_books_open(self.books_start, posted_on, subject)
 
     @classmethod
-    def build(cls, owner_id: int, account_id: int) -> "ReviewScope":
+    def build(cls, ctx: "BalanceContext", account_id: int) -> "ReviewScope":
         """Derive the scope for one pass over one account.
 
         The expensive call in the app's whole import path, made once.
 
         Args:
-            owner_id: The user the caller proved owns the account.
+            ctx: The route's read pass, built for the user the caller proved
+                owns the account.  Its calendar and its basis are this scope's,
+                and it names the owner (task#2859).
             account_id: The account whose statement is being reviewed.
 
         Returns:
@@ -408,14 +487,14 @@ class ReviewScope:
 
         Raises:
             PayCalendarError: From
-                :func:`~app.services.pay_calendar.calendar_for`, when the owner
-                has paydays and no resolvable cadence.  Fails loud rather than
+                :meth:`~app.services.balance_at.BalanceContext.calendar`, when
+                the owner has paydays and no resolvable cadence.  Fails loud rather than
                 rendering as a designed refusal: a matcher cannot bound a row
                 without the calendar that says which paycheck it is budgeted
                 in, and answering anyway is the unbounded state finding
                 **N-312** records.
             BaselineMissingError: From
-                :func:`~app.services.scenario_resolver.require_baseline_scenario`,
+                :meth:`~app.services.balance_at.BalanceContext.amounts`,
                 answered by the application-level handler that renders the
                 setup-recovery page (ruling **R-BW**).  The RAISING form is
                 right here on that ruling's own criterion: this pass's answer
@@ -434,27 +513,28 @@ class ReviewScope:
                 whose level nothing states, which is the fabrication that
                 loader exists to refuse.
         """
-        calendar = pay_calendar.calendar_for(owner_id)
-        # ONE basis for the pass (plan step X-au-j, finding **N-309**).  The
-        # BASELINE pin and its Phase-1 deferral are stated once, in
-        # ``cash_ledger.baseline_amount_basis``; it matches the ground
+        calendar = ctx.calendar()
+        # ONE basis for the pass (plan step X-au-j, finding **N-309**): the
+        # read pass's own, which holds the BASELINE pin and whose deriver prices
+        # a card's worked-out payment (task#2859).  The pin matches the ground
         # ``_candidates._transaction_candidates`` already gives for not
         # filtering the candidate scan on ``scenario_id``.
         #
         # A foreign-scenario row is REPORTED rather than raised in this
-        # package: ``_settle_price.settle_price`` catches ``AmountUnresolvable`` and
-        # the row leaves the candidate set into ``unpriceable``, which the
-        # screen counts.  Unreachable today, and NOT the same answer the
+        # package: ``_settle_price.settle_prices`` answers ``None`` for it
+        # (the settle composition's per-item form, ruling#4557) and the
+        # row leaves the candidate set into ``unpriceable``, which the screen
+        # counts.  Unreachable today, and NOT the same answer the
         # reconcile panel gives -- said here because a first draft of this
         # comment claimed both passes "fail loud" and only one does.
-        basis = baseline_amount_basis(owner_id)
+        basis = ctx.amounts()
+        accounts = PassAccounts.of(ctx.user_id, account_id)
         return cls(
-            owner_id=owner_id,
-            account_id=account_id,
+            accounts=accounts,
             calendar=calendar,
             basis=basis,
             # ONE read of where the books start for the whole pass (plan step
-            # **balance:X-f3c-2b-2b**; the start since ruling plan#3954).  The
+            # **balance:X-f3c-2b-2b**; the start since ruling#3954).  The
             # screen splits its lines on it and every door refuses on it, so
             # the two cannot disagree about which lines the books hold.
             books_start=required_books_start(account_id),
@@ -463,5 +543,7 @@ class ReviewScope:
             # plan step C4-a-4: it IS the ownership scope, and it is where each
             # offered line's paycheck span is derived from, so this producer
             # and ``candidates_for`` above it bound their answers by one value.
-            destinations=tuple(destinations_for(account_id, calendar)),
+            destinations=tuple(
+                destinations_for(accounts.budget_ids, calendar),
+            ),
         )

@@ -126,7 +126,7 @@ class BrowserTokenMixin:
     Used by :class:`~app.models.known_device.KnownDevice` (the device
     cookie's record) and :class:`~app.models.sign_in.SignIn` (the session
     cookie's), the two rows a browser names by a token.  It exists because
-    adding ``auth.sign_ins`` (ruling plan#3925) made the two tables'
+    adding ``auth.sign_ins`` (ruling#3925) made the two tables'
     identical declarations of these columns a pylint ``duplicate-code``
     finding, the same cleanup :class:`SettleDatedMixin` is.
 
@@ -241,20 +241,20 @@ class SalaryProfileScopedMixin:
       ``salary_profile_id`` -- INTEGER NOT NULL, ``FK
                                salary.salary_profiles.id ON DELETE
                                CASCADE``.  Deleting the profile cascades
-                               to the raise / paycheck line / checkpoint
-                               row.
+                               to the raise / paycheck line row.
 
-    Applied to ``salary_raise``, ``paycheck_line`` and
-    ``ytd_tax_checkpoint``, whose ``salary_profile_id`` blocks are
-    byte-identical and form a duplicate-code clique (``calibration_override``
-    was a fourth until plan step salary:S11-d dropped its table).  EXCLUDES
+    Applied to ``salary_raise`` and ``paycheck_line``, whose
+    ``salary_profile_id`` blocks are byte-identical duplicate code
+    (``calibration_override`` was a third until plan step salary:S11-d
+    dropped its table, and ``ytd_tax_checkpoint`` until step#2637 dropped
+    its).  EXCLUDES
     ``pension_profile``, whose FK is ``ON DELETE SET NULL`` and
     ``nullable=True`` (a pension can outlive the linked salary profile),
     ``pay_stub``, whose FK is ``ON DELETE RESTRICT`` (a transcribed stub
     is a record, so a profile holding one cannot be deleted; plan step
     salary:S11-a), and ``salary_pay_entry``, whose migration named its FK
     ``fk_pay_entries_salary_profile_id`` where this one takes PostgreSQL's
-    default name; production holds the migration's (plan#1858).
+    default name; production holds the migration's (finding#1858).
 
     Same mid-table reorder + order-independence argument as
     :class:`UserScopedMixin`.
@@ -276,8 +276,8 @@ class SortOrderMixin:
                         rank used to order rows in dropdowns and lists;
                         lower sorts first, each reader breaking ties its
                         own way: salary profiles by name, a profile's
-                        lines by id, the order they were added (task
-                        plan#3148).
+                        lines by id, the order they were added
+                        (task#3148).
 
     Applied to every table whose ``sort_order`` is exactly this shape
     (accounts, categories, salary profiles, both template tables and

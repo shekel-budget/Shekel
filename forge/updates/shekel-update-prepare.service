@@ -1,0 +1,44 @@
+# The weekly update, its first step (step#4379; ruling#5013, ruling#5023): dev's tip fetched
+# from Gitea and copied where the refresh's account reads it, with that commit's own uv. josh runs
+# it, holding the update account's token, which the fetch needs: Gitea's repositories are private.
+# Its timer starts it Mondays, and it starts the refresh (update.sh, `prepare`).
+#
+# EACH OF THE THREE STEPS STARTS THE NEXT once it has succeeded, and none requires another. Were
+# the publish to require the refresh, a refresh that failed would start the publish's alert too,
+# for a publish that never ran, and systemd would hand that alert the publish's last run, `success`
+# (measured 2026-12-20 on josh's user manager, systemd 262). So a unit here that fails has run, its
+# alert names that run, and a release reads each step's own runs (tools/release/_updates.py, HOST:
+# renamed, they are renamed there too). forge/updates/test_units.py holds the units to it.
+[Unit]
+Description=Shekel weekly update: dev copied for the refresh, with its uv
+OnSuccess=shekel-update-refresh.service
+OnFailure=shekel-update-alert@%n.service
+After=network-online.target user@1000.service
+Wants=network-online.target user@1000.service
+RequiresMountsFor=/var/lib/shekel-update
+
+[Service]
+# oneshot, with no RemainAfterExit=: its start job ends when the command exits, so its result is
+# the command's, and it has succeeded only once the command has exited 0. Under another type every
+# release would pass whatever this did (tools/release/_journal.py); kept active, it would start
+# nothing after it.
+Type=oneshot
+User=josh
+Group=josh
+UMask=0022
+EnvironmentFile=/etc/shekel-update/update.env
+WorkingDirectory=/var/lib/shekel-update/clone
+# git, then docker for the export (scripts/dockerfile_uv.sh) on josh's rootless daemon, whose
+# socket linger keeps (on for josh, 2026-11-13): Docker's system socket is root's.
+Environment=PATH=/usr/local/bin:/usr/bin
+Environment=DOCKER_HOST=unix:///run/user/1000/docker.sock
+LoadCredential=gitea:/etc/shekel-update/gitea
+PrivateTmp=yes
+ExecStart=/usr/local/lib/shekel-update/update.sh prepare /var/lib/shekel-update/share
+# 5 minutes: twice the longest run, up to a whole 5 (ruling#2330). It took 3.1 s on this host
+# (2026-12-21). A run of another unit's that hangs holding the clone's lock is cut off at 5 minutes
+# too, so it can fail this one beside it, and each is told.
+TimeoutStartSec=5min
+Nice=10
+StandardOutput=journal
+StandardError=journal

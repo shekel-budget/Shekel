@@ -1,9 +1,54 @@
-"""Prices and recurrence rules: a definition's price through its one write door, a bare template,
-and the rules of a stated cadence a definition owns.
+"""Prices and recurrence rules: one row's figure asked of a set door as a set of one, a
+definition's price through its one write door, a bare template, and the rules of a stated
+cadence a definition owns.
 """
 
 from datetime import date as _real_date
 from decimal import Decimal
+
+
+def priced_alone(door, parent, basis):
+    """Return what a set door answers for *parent* asked as a set of one.
+
+    **Pricing one row is private to the amount model** (step#4093,
+    ruling#4123): a caller prices a SET, one row being a set of one, and
+    the door loads what it prices before it prices (ruling#4121).  A
+    test asserting one parent's figure asks a door so, through this, rather
+    than spelling the item, the one-element list and its key at every case.
+
+    A transfer is asked as its from-side leg: a door values a leg as its
+    parent (ruling#1983), so either side reads the transfer's one
+    figure, and building the leg reads only the transfer's own columns
+    (``transfer_legs.transfer_side_leg``).
+
+    Args:
+        door: The set door to ask: ``cash_ledger.amounts_by_key`` (what the
+            parent's amount IS), ``cash_ledger.contributions_by_key`` (what it
+            is WORTH) or ``transaction_service.settle_amounts_by_key`` (what a
+            settle of it would BOOK).
+        parent: A ``Transaction`` or a ``Transfer``.
+        basis: The ``AmountBasis`` to price it against.
+
+    Returns:
+        The door's ``Decimal`` for *parent*.
+
+    Raises:
+        AmountUnresolvable: From the amount model, for a parent whose rule
+            cannot price it.
+        ValidationError: From the settle door, for a parent no settle may
+            touch.
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module imports no app
+    # symbols at top level (its collection-time-safety convention).
+    # pylint: disable=import-outside-toplevel
+    from app.models.transfer import Transfer
+    from app.services.transfer_legs import cell_key, transfer_side_leg
+
+    item = (
+        transfer_side_leg(parent, is_income=False)
+        if isinstance(parent, Transfer) else parent
+    )
+    return door([item], basis)[cell_key(item)]
 
 
 def resolved_amount(txn):
@@ -16,8 +61,8 @@ def resolved_amount(txn):
     ``assert None == Decimal("1200.00")`` is what a correct app now produces.
 
     Reading the resolver instead keeps the assertion about the FIGURE, which is
-    what the test was always for: it goes through
-    ``cash_ledger.resolve_transaction_amount`` over a basis pinned the way every
+    what the test was always for: it asks ``cash_ledger.amounts_by_key`` of the
+    row alone (:func:`priced_alone`) over a basis pinned the way every
     production reader pins one, so a test asserts the number a screen would
     show.  Use it for any row whose amount is DERIVED; a row that owns its
     figure (an ad-hoc one, or one a human re-priced) answers the same through
@@ -38,10 +83,11 @@ def resolved_amount(txn):
     # Pylint: ``import-outside-toplevel`` -- this module imports no app
     # symbols at top level (its collection-time-safety convention).
     # pylint: disable=import-outside-toplevel
-    from app.services.cash_ledger import derived_amount_basis, resolve_transaction_amount
+    from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 
-    return resolve_transaction_amount(
-        txn, derived_amount_basis(txn.account.user_id, txn.scenario_id),
+    return priced_alone(
+        amounts_by_key, txn,
+        derived_amount_basis(txn.account.user_id, txn.scenario_id),
     )
 
 

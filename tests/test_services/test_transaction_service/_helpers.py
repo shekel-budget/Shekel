@@ -9,12 +9,11 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services.cash_ledger import resolve_transaction_amount
 from tests._test_helpers import (
-    amount_basis_for,
     figure_source_columns,
     make_expense_template,
     make_income_template,
+    resolved_amount,
 )
 
 
@@ -59,7 +58,8 @@ def _make_template(
 
     The shared builders (:func:`make_expense_template` and its income twin),
     so the definition is one the engine can generate from and its rows are
-    the engine's own (:func:`generate_row_of`, plan step balance:X-cf-3b).
+    the engine's own (:func:`~tests._test_helpers.generate_row_of`, plan step
+    balance:X-cf-3b).
     It was ``_make_envelope_template`` -- a hand-built, UNPRICED envelope
     template that half its callers then flipped to ``is_envelope = False`` --
     until that step; a case states the definition it means here instead.
@@ -90,5 +90,9 @@ def _plan_of(txn):
     ``estimated_amount`` column, which reads ``None`` on such a row before and
     after every settle.  A row the owner re-priced owns its figure and the
     column is that figure; the cases that grade a re-price read it there.
+
+    Asked of the amounts door with the row a set of one
+    (:func:`resolved_amount`) since step#4093 (ruling#4123:
+    callers price a set); it asked the one-row resolver until then.
     """
-    return resolve_transaction_amount(txn, amount_basis_for(txn))
+    return resolved_amount(txn)

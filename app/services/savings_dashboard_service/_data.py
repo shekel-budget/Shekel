@@ -7,13 +7,9 @@ the archived-account list.  No Flask imports; every function takes plain
 data and returns plain data.
 """
 
-from sqlalchemy.orm import selectinload
-
 from app.extensions import db
 from app.models.account import Account
-from app.models.escrow_line import EscrowLine
 from app.models.interest_params import InterestParams
-from app.models.loan_params import LoanParams
 from app.models.ref import AccountType
 from app.services import cash_ledger
 from app.services.account_category import is_liability_account
@@ -44,8 +40,7 @@ def _load_dashboard_core_data(balance_ctx):
     and period queries to one owner while every seam read and the memoized pay
     calendar answered for another, with nothing comparing them.  Unreachable in
     tree (both external callers build the pass from the same id they pass), and
-    widened out of existence rather than documented, for the reason
-    ``retirement_projection._resolve_seed_balances`` widens its memo key.
+    widened out of existence rather than documented.
     **Building the pass moved OUT** with the id: a loader that manufactures a
     read pass is the shape ledger row **P43** records, one layer down.
 
@@ -86,13 +81,21 @@ def _load_dashboard_core_data(balance_ctx):
     return _DashboardCoreData(accounts=accounts, balance_ctx=balance_ctx)
 
 
-def _load_loan_params_and_escrow(accounts):
-    """Batch-load LoanParams and EscrowLine maps for loan accounts.
+def _loan_params_and_escrow(accounts, balance_ctx):
+    """Return the loan accounts' params and escrow lines, off the pass's contracts.
 
     Amortizing loan types are metadata-driven via ``has_amortization``.
 
+    **It loads neither since plan step recurrence:R16-f** (finding
+    **REC-559**): each loan's rows are the pass's own
+    (:meth:`~app.services.balance_at.BalanceContext.loan_contract`), which the
+    seam resolves the loan's tile from.  It queried both tables again here, so
+    the page held two copies of every loan's terms and an argument for why
+    their filters agreed.
+
     Args:
         accounts: List of Account model instances.
+        balance_ctx: The render's read pass.
 
     Returns:
         ``(loan_params_map, escrow_map)`` -- the first maps account_id
@@ -105,33 +108,31 @@ def _load_loan_params_and_escrow(accounts):
     amort_type_ids = {
         at.id for at in db.session.query(AccountType).filter_by(has_amortization=True).all()
     }
-    loan_account_ids = [a.id for a in accounts if a.account_type_id in amort_type_ids]
-
-    loan_params_map = {}
-    escrow_map = {}
-    if loan_account_ids:
-        for lp in db.session.query(LoanParams).filter(
-            LoanParams.account_id.in_(loan_account_ids)
-        ).all():
-            loan_params_map[lp.account_id] = lp
-
-        # Escrow LINES (with their versions) for the loan accounts, batched to
-        # avoid an N+1 across loans; the metric resolves each to today's active
-        # version via ``escrow_monthly_as_of``.  The whole line set is loaded (no
-        # active pre-filter): "active on today" is a per-line supersession
-        # resolution the calculator owns, not a stored flag to filter on.
-        for line in db.session.query(EscrowLine).options(
-            selectinload(EscrowLine.versions),
-        ).filter(
-            EscrowLine.account_id.in_(loan_account_ids),
-        ).all():
-            escrow_map.setdefault(line.account_id, []).append(line)
-
-    return loan_params_map, escrow_map
+    contracts = {
+        a.id: balance_ctx.loan_contract(a)
+        for a in accounts if a.account_type_id in amort_type_ids
+    }
+    # The whole line set is handed on (no active pre-filter): "active on today"
+    # is a per-line supersession resolution the calculator owns, not a stored
+    # flag to filter on.
+    return (
+        {
+            account_id: contract.params
+            for account_id, contract in contracts.items()
+            if contract.params is not None
+        },
+        {
+            account_id: contract.escrow_lines
+            for account_id, contract in contracts.items()
+            if contract.escrow_lines
+        },
+    )
 
 
-def _load_account_params(accounts: list[Account]) -> _AccountParams:
-    """Batch-load all account-type-specific parameters.
+def _load_account_params(
+    accounts: list[Account], balance_ctx: BalanceContext,
+) -> _AccountParams:
+    """Load all account-type-specific parameters.
 
     Returns an :class:`_AccountParams` with the four account-type parameter
     maps (each keyed by ``account_id``) the projection loop reads.  This is
@@ -142,6 +143,10 @@ def _load_account_params(accounts: list[Account]) -> _AccountParams:
     :mod:`app.services.balance_at` seam, which assembles those itself from the
     shared loaders, so loading them here was a dead per-request deductions
     query + paycheck-engine call no consumer read.
+
+    Args:
+        accounts: The accounts to load for.
+        balance_ctx: The render's read pass, whose contracts the loan maps read.
     """
     interest_params_map = {}
     interest_account_ids = [
@@ -154,14 +159,14 @@ def _load_account_params(accounts: list[Account]) -> _AccountParams:
         ).all():
             interest_params_map[hp.account_id] = hp
 
-    # Investment/retirement accounts use the growth engine.  The shared
-    # loader owns the canonical-classifier filter + InvestmentParams query
+    # Investment/retirement accounts model a return and contributions.  The
+    # shared loader owns the canonical-classifier filter + InvestmentParams query
     # (its single home, shared with the balance_at seam), so a parameterised
     # physical asset (Property -> APPRECIATING) is correctly excluded there
     # rather than re-derived "by elimination".
     investment_params_map = load_investment_params_for_accounts(accounts)
 
-    loan_params_map, escrow_map = _load_loan_params_and_escrow(accounts)
+    loan_params_map, escrow_map = _loan_params_and_escrow(accounts, balance_ctx)
 
     return _AccountParams(
         interest_params_map=interest_params_map,

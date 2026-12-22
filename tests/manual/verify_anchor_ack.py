@@ -134,7 +134,7 @@ class _Report:
 def _login(page, args):
     """Sign in, the password then the dev key's code, failing loudly rather than going on.
 
-    Every account has two-factor (plan#3452), so the account signs in through
+    Every account has two-factor (step#3452), so the account signs in through
     the dev-app tools' one sign-in (:func:`tools.dev_two_factor.sign_in_with_dev_key`),
     which needs the dev key written onto it.
     """

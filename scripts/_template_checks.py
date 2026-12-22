@@ -75,9 +75,10 @@ def _trigger_family_check(module: str, attribute: str) -> tuple[str, int]:
     ``app.level_infrastructure.LEVEL_TRIGGERS`` (plan step ``balance:X-bj-1``),
     ``app.sighting_infrastructure.SIGHTING_TRIGGERS`` (plan step ``bank_import:X-f6b-1``),
     ``app.pay_stub_infrastructure.PAY_STUB_TRIGGERS`` (plan step ``salary:S11-a``),
-    ``app.pay_entry_infrastructure.PAY_ENTRY_TRIGGERS`` (task plan#3167) and
+    ``app.pay_entry_infrastructure.PAY_ENTRY_TRIGGERS`` (task#3167) and
     ``app.deleted_row_infrastructure.DELETED_ROW_TRIGGERS`` (plan step ``credit_card:CC-5-4a-4``)
-    and ``app.side_band_infrastructure.SIDE_BAND_TRIGGERS`` (plan step ``balance:X-bi-6-4d-2``).
+    and ``app.side_band_infrastructure.SIDE_BAND_TRIGGERS`` (plan step ``balance:X-bi-6-4d-2``)
+    and ``app.card_payment_infrastructure.CARD_PAYMENT_TRIGGERS`` (plan step ``credit_card:CC-6``).
     BOTH halves come from that one constant -- the names the query looks for and the number it must
     find -- so the check cannot count a trigger the module renamed, nor accept a template missing
     one.
@@ -141,8 +142,8 @@ def template_checks() -> tuple[tuple[str, str, int], ...]:
     baked template, and ``tests/test_scripts/test_init_database_one_transaction.py`` of a first
     boot (``init_fresh_database``, which applies each family itself).  A family added here is
     graded on both paths (review L1 of the ``salary:S11-a`` carry-merge).  Counts are EXACT, from
-    each producer's own constant.  Not listed: the posting and opening triggers, whose modules
-    export no constant naming their triggers (finding BAL-542).
+    each producer's own constant.  Not listed: the opening triggers, whose module exports no
+    constant naming them (finding BAL-542).
 
     Returns:
         One ``(label, sql, expected)`` per check.
@@ -173,4 +174,6 @@ def template_checks() -> tuple[tuple[str, str, int], ...]:
          *_trigger_family_check("app.deleted_row_infrastructure", "DELETED_ROW_TRIGGERS")),
         ("side-record band triggers",
          *_trigger_family_check("app.side_band_infrastructure", "SIDE_BAND_TRIGGERS")),
+        ("card-payment card triggers",
+         *_trigger_family_check("app.card_payment_infrastructure", "CARD_PAYMENT_TRIGGERS")),
     )

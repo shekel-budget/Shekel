@@ -102,8 +102,10 @@ class RequiredRecordMissing(ShekelError, ValueError):
 class AmountUnresolvable(ShekelError, ValueError):
     """A row was asked what its amount is and no rule could answer.
 
-    Raised by ``app.services.cash_ledger.resolve_transaction_amount`` and its
-    transfer twin (plan step X-au-b, ruling **R-FI**): a row's amount is either
+    Raised by the amount model's resolver
+    (``app.services.cash_ledger._amount_source._resolve_transaction_amount``,
+    reached through its set doors) and its transfer twin (plan step X-au-b,
+    ruling **R-FI**): a row's amount is either
     its OWN or DERIVED, and where the rule that owns it cannot produce a figure
     -- an EMPTY series, no live net for the row's pay period, a loan whose
     basis will not resolve, a shadow with no parent -- this refusal is the
@@ -395,10 +397,11 @@ class PayPeriodDiscardRequired(ShekelError):
 
     Raised by truncate / regenerate when the affected window holds rows
     regeneration cannot reproduce -- hand-entered (no template), manual
-    overrides, or deliberately Credit/Cancelled rows -- and the caller has
-    not passed ``confirm_discard=True``.  Unlike :class:`PayPeriodLocked`,
-    this gate is overridable: the user may confirm and proceed.  The
-    operation deletes nothing until confirmed.
+    overrides, rows holding money carried from another paycheck, or
+    deliberately Credit/Cancelled rows -- and the caller has not passed
+    ``confirm_discard=True``.  Unlike :class:`PayPeriodLocked`, this gate is
+    overridable: the user may confirm and proceed.  The operation deletes
+    nothing until confirmed.
 
     Attributes:
         count: The number of rows that would be discarded.
@@ -470,10 +473,12 @@ class PayPeriodRemovalRefused(ValidationError):
     anything.
 
     **Its own class, for the reason** :class:`PayPeriodUnresolved` **gives**:
-    the route must catch the door's refusals and nothing else.  The door
-    runs both ledger re-syncs below that catch, and a catch on the generic
-    :class:`ValidationError` would flash any refusal they raise as advice
-    about paychecks instead of surfacing it (review 2 of C21).  A subclass
+    the route must catch the door's refusals and nothing else.  The door ran
+    both ledger re-syncs below that catch until task#3076, and a
+    catch on the generic :class:`ValidationError` would have flashed any
+    refusal they raised as advice about paychecks instead of surfacing it
+    (review 2 of C21); a refusal of anything else the door reaches is no
+    advice about paychecks either.  A subclass
     of :class:`ValidationError`, so a caller asking the broader question
     still hears it.
     """
@@ -701,7 +706,7 @@ class PageOutOfDate(ValidationError):
 class CardTermsRemovalRefused(ValidationError):
     """A Remove of a card's ONLY terms version was refused.
 
-    Plan#2331, developer ruling **plan#2587** (2026-11-02): *"The one
+    step#2331, developer **ruling#2587** (2026-11-02): *"The one
     remaining entry cannot be removed, so a card never loses its terms by a
     click."*  Raised by :func:`app.services.card_terms.remove_terms` before it
     writes anything.  The page offers no Remove while a card holds one

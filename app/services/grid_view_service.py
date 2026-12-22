@@ -28,7 +28,14 @@ Architecture (per CLAUDE.md "Architecture" and
 ``docs/coding-standards.md``):
 
   * No Flask imports.  Takes plain SQLAlchemy collections and the
-    ``RowKey`` shape; returns plain ``list[RowKey]`` and ``dict``.
+    ``RowKey`` shape; returns plain ``list[RowKey]`` and ``dict``.  One
+    read of the session: :func:`drawn_status` takes the status row it draws
+    by primary key, from the identity map once loaded (task#3054).
+    :func:`draws_blank` asks a transfer's definition for its card-payment
+    settings, which pricing the row has already loaded: ``GET /grid`` issued
+    60 statements with it and without it (measured 2026-11-13,
+    task#3698).  The dashboard's due list and the calendar ask it too, and
+    leave out what it answers for (ruling#5174).
   * No monetary arithmetic.  Status / category / income-vs-expense
     filtering only; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.
@@ -41,10 +48,18 @@ Architecture (per CLAUDE.md "Architecture" and
 from collections import namedtuple
 from collections.abc import Iterable
 from datetime import date
+from decimal import Decimal
 
 
+from app.extensions import db
+from app.models.account import Account
 from app.models.category import Category
+from app.models.ref import Status
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer_template import TransferTemplate
+from app.services.cash_ledger import is_card_payment_definition
 from app.services.pay_calendar import DerivedPeriod
+from app.services.status_seam import drawn_status_id
 from app.services.transfer_legs import (
     TRANSFER_FROM_PREFIX,
     TRANSFER_TO_PREFIX,
@@ -52,7 +67,7 @@ from app.services.transfer_legs import (
     TransferLeg,
     cell_key,
 )
-from app.utils.balance_predicates import is_cancelled
+from app.utils.balance_predicates import is_cancelled, is_projected
 
 #: A grid item is a :data:`~app.services.transfer_legs.PlanItem`: a plan
 #: row, or one side of a transfer read off its parent.  Named here for the
@@ -161,6 +176,144 @@ def card_dom_id(item: GridItem, prefix: str = "") -> str:
         namespace = f"{prefix}-" if prefix else ""
         return f"card-{namespace}xfer-{item.transfer.id}-{item.account_id}"
     return row_card_dom_id(item.id, prefix)
+
+
+def drawn_status(item: GridItem) -> Status | None:
+    """Return the status row *item* is DRAWN as: what the grid shows of it.
+
+    ``status_seam.drawn_status_id``'s answer as the ``ref.statuses`` row the
+    templates read (task#3054), a Jinja global of the same name: the
+    cell's chip and badge, the mobile card's and the Plan row's badge, the
+    status's name in their labels and on the popover's context line, and the
+    popover's Credit / Undo CC choice and its Status dropdown's selection.  A
+    row put on the card is stored Paid and drawn Credit, so all of them show
+    Credit, CC and Undo CC on it, and none a Paid tick; every other item is
+    drawn as it is stored.  A transfer LEG is its transfer's status: Credit
+    is a row's alone (``state_machine``'s transfer map has none).
+
+    The one session read here: the status row by primary key.  A row's own
+    status is joined onto it when it loads, so the identity map answers
+    without a query; the Credit row is fetched once per session, at the first
+    row on a card.
+
+    Args:
+        item: A row or a leg, with a row's ``entries`` loaded or loadable.
+
+    Returns:
+        The :class:`~app.models.ref.Status` to draw; ``None`` only for a
+        status id no ``ref.statuses`` row holds.
+
+    Raises:
+        ValueError: From ``status_seam.drawn_status_id``, on a row holding
+            two covering movements.
+    """
+    if isinstance(item, TransferLeg):
+        return item.status
+    return db.session.get(Status, drawn_status_id(item))
+
+
+def other_accounts(item: GridItem, balance: Account) -> tuple[Account, ...]:
+    """Return the accounts *item*'s money is on other than *balance*, the balance line's.
+
+    **The ONE rule for the account chips of a plan item** (plan steps
+    ``credit_card:CC-4-2`` and ``CC-5-2``, rulings **R-CC16** and **R-CC15**):
+    the item's own account, then the account of each MOVEMENT in its family
+    (``entries``: purchases and the seam's covering movement alike, so a
+    settle-with-tender's movement earns its chip by the same test), each
+    distinct account once, in that order, LESS *balance*.  A row on checking
+    holding a card swipe names the card from checking's line and checking from
+    the card's; a row whose money is all on the balance line names nothing.  A
+    LEG has no family, its record being on its own account, so it names its
+    own account or nothing.
+
+    A Jinja global of the same name, read by the grid's ``account_chips``
+    macro, which spelled this walk itself until task#4808 gave it a
+    second reader, the analytics calendar's entries
+    (:func:`~app.services.calendar_day_flows.build_day_entry`); the dashboard's
+    street is its third (task#5096), which chipped only a bill filed
+    on another account until then.
+
+    Accounts are compared by id and an :class:`Account` is loaded only for a
+    named one: ``Transaction.account`` is a joined load, and a movement's is
+    lazy and identity-mapped, so a movement on a member of the owner's set
+    issues no query (measured at CC-5-2).
+
+    Args:
+        item: A row or a leg, with a row's ``entries`` loaded or loadable.
+        balance: The account whose balance the surface shows.
+
+    Returns:
+        The other accounts, in that order; ``()`` for none.
+    """
+    seen = {balance.id}
+    others = []
+    family = () if isinstance(item, TransferLeg) else item.entries
+    for holder in (item, *family):
+        if holder.account_id not in seen:
+            seen.add(holder.account_id)
+            others.append(holder.account)
+    return tuple(others)
+
+
+def pays_nothing(
+    definition: TransactionTemplate | TransferTemplate | None, figure: Decimal,
+) -> bool:
+    """Return whether *definition* is a card's worked-out payment coming to ``$0.00``.
+
+    :func:`draws_blank`'s question of a payment with no row yet: the calendar's
+    estimated occurrences past the last saved paycheck, which are never paid
+    and keep no figure from a close (ruling#5174).
+
+    Args:
+        definition: The definition the payment is an occurrence of, or ``None``.
+        figure: What it comes to.
+
+    Returns:
+        ``True`` when the card owes nothing for it.
+    """
+    return figure == Decimal("0.00") and is_card_payment_definition(definition)
+
+
+def draws_blank(
+    item: GridItem, shown: Decimal, will_book: Decimal | None,
+) -> bool:
+    """Return whether *item*'s cell draws no figure: a card's payoff row with nothing to pay.
+
+    Every card has one payment, a payoff row each payday made with the card,
+    blank when nothing is owed (the card's amendment of 2026-11-05,
+    task#3698).  So a paycheck where the card owes nothing draws no ``$0``,
+    where every paycheck drew one before.  True for a transfer side, Projected,
+    whose definition is the card's worked-out payment
+    (:func:`~app.services.cash_ledger.is_card_payment_definition`), showing
+    ``$0.00`` with nothing a tick would book instead.  The grid cell, the
+    mobile card and the Plan row ask it, each drawing the figure a screen
+    reader still reads and the click the cell still takes.
+
+    **A list of what will move leaves such an item out** (ruling#5174):
+    the dashboard's due list (``dashboard_service._pulse``) and the calendar
+    (``calendar_items``), which drew it "overdue, $0.00" and "$0".  The grid
+    keeps its cell because the payment's line is there whichever paycheck owes.
+
+    False for every other item, a zero included: a ``$0.00`` bill still prints
+    its zero (finding N-344), a ``$0.00`` payoff marked Paid is a record
+    of paying nothing, and one whose tick would book a figure kept from a
+    reverted close (*will_book*) has that figure to show.
+
+    Args:
+        item: A row or a leg.
+        shown: The figure the cell shows: what it recorded, else its plan.
+        will_book: What a tick would book where that is neither, else
+            ``None`` (the cell's ``retained`` map).
+
+    Returns:
+        ``True`` when the cell draws no figure.
+    """
+    return (
+        isinstance(item, TransferLeg)
+        and is_projected(item.transfer)
+        and will_book is None
+        and pays_nothing(item.transfer.template, shown)
+    )
 
 
 def row_card_dom_id(row_id: int, prefix: str = "") -> str:

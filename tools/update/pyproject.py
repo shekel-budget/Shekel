@@ -1,5 +1,5 @@
-"""The requirements ``pyproject.toml`` holds, as the Monday refresh lifts and moves them (ruling
-plan#2450): each entry of ``project.dependencies``, ``project.optional-dependencies`` and
+"""The requirements ``pyproject.toml`` holds, as the Monday refresh lifts and moves them
+(ruling#2450): each entry of ``project.dependencies``, ``project.optional-dependencies`` and
 ``dependency-groups``, in the forms the file's own header holds them to: a range
 (``uv add --bounds major``'s ``>=`` and ``<``), an exact pin (``==``) and an exclusion
 (``!=``), with any extras and environment marker kept as written.
@@ -11,14 +11,16 @@ plan#2450): each entry of ``project.dependencies``, ``project.optional-dependenc
   the landing check's one reading of a major (:func:`tools.quill.door.ceiling`), and an
   exact pin to ``==new``; each ``!=`` exclusion kept, so none is dropped unseen.  The
   release a moved requirement names is read back by :func:`release`, the Monday publish's
-  reading of what a held-back change proposes (rulings plan#2774, plan#2776).
+  reading of what a held-back change proposes (ruling#2774, ruling#2776).
 - **Written back** (:func:`rewritten`): only the edited entries' strings change; the rest of
   the file, its comments included, as it was.
 
 A requirement in any other form (another operator, a wildcard, a direct URL) is one the
 refresh cannot lift or move, and so is a cap held where it lifts none (``[tool.uv]``'s
 constraint, override or dev dependencies): each is refused (:class:`RequirementError`), so
-no range is left unlifted unseen.
+no range is left unlifted unseen.  The build tools ``[tool.uv]`` trusts
+(``build-constraint-dependencies``, ruling#2494) are not among them: they hold what a
+source build may run, never a package's range, and no lock the refresh makes moves one.
 """
 from __future__ import annotations
 

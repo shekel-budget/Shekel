@@ -3,20 +3,21 @@
 The governing :class:`~app.models.account_opening.AccountOpening` row of an
 account, as a fact (:class:`CashOpeningFact`), and its one load
 (:func:`_governing_openings`) over one account's ids or every account one
-owner holds (ruling **plan#2623**), with the two doors that read it -- the
+owner holds (**ruling#2623**), with the two doors that read it -- the
 WRITE door's question (:func:`governing_account_opening`, ``None`` for no
 row) and the READER's (:func:`account_opening_fact`, which refuses one).
 
 **And where an account's books START, which is not always that row**
-(:class:`BooksStart`, :func:`books_start`, :func:`required_books_start`;
-card plan#2436, ruling **plan#3954**).  A configured loan's books start on
+(:class:`BooksStart`, :func:`books_starts` over many accounts,
+:func:`books_start` and :func:`required_books_start` over one; card
+step#2436, **ruling#3954**).  A configured loan's books start on
 its origination, owing its original principal, because that is where its
 balance starts; every other account's start on its governing opening record.
 The boundary every movement, line and recurring occurrence is judged against
 asks that, so a configured loan's opening record bounds nothing.  The fold's
 LEVEL is still the record: a configured loan is never folded as cash.
 
-They were :mod:`._events`' own until plan task plan#2648 gave the loads a
+They were :mod:`._events`' own until task#2648 gave the loads a
 scope, which took that module to one line under the 1,000-line ceiling: the
 opening is the one fact kind there that is no event in the stream but the
 level the stream starts from, and so the seam the ceiling was measuring, as
@@ -33,11 +34,14 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from functools import cache
+
+from sqlalchemy import inspect
 
 from app.extensions import db
 from app.models.account import Account
 from app.models.account_opening import AccountOpening
-from app.services.loan_loaders import load_loan_params, loan_dispatch
+from app.services.loan_loaders import load_loans_params, loan_dispatch
 from app.utils.dates import utc_instant
 
 
@@ -63,9 +67,9 @@ class CashOpeningFact:
         opening_id: The ``budget.account_openings`` row's own id -- the
             restatement this fact is, so a reader can tell two apart.
         account_id: The account whose books these are.
-        opened_on: The civil day the books opened.  The ``account_opening``
-            journal entry is dated on it, which is what stops a back-dated
-            assertion re-dating that entry.
+        opened_on: The civil day the books opened.  The worked-out
+            ledger's ``account_opening`` correction is dated on it, which is
+            what stops a back-dated assertion re-dating that correction.
         opening_equity: The capital the books opened with, LEDGER-NATIVE and
             in the same sign convention as
             :attr:`CashAnchorFact.anchor_balance`.
@@ -153,14 +157,15 @@ def _governing_openings(
     """Return the governing opening of each of *account_ids* that carries one.
 
     The ONE load of the opening table, over one account's ids or every
-    account one owner holds (ruling **plan#2623**: each loader of a fact kind
+    account one owner holds (**ruling#2623**: each loader of a fact kind
     takes one scope, as :mod:`._movement_scope` does for movements), so the
     per-account doors above and below and the owner's walks
     (:func:`~._walk.owner_cash_records`) read one statement of which row
     governs.  The rows arrive ``id`` DESC and the first per account is
     kept: the greatest id, :func:`governing_account_opening`'s order and its
-    reason (an ``ORDER BY id DESC LIMIT 1`` over one account until plan task
-    plan#2648).  One statement whatever the number of accounts.
+    reason (an ``ORDER BY id DESC LIMIT 1`` over one account until
+    task#2648).  One statement whatever the number of accounts, and none for
+    no account.
 
     Args:
         account_ids: The accounts whose openings to load.
@@ -169,6 +174,8 @@ def _governing_openings(
         ``{account id: its governing CashOpeningFact}``; an account carrying
         no row is absent, which each door answers by its own policy.
     """
+    if not account_ids:
+        return {}
     rows = (
         db.session.query(AccountOpening)
         .filter(AccountOpening.account_id.in_(account_ids))
@@ -271,8 +278,8 @@ class BooksStartKind(enum.Enum):
     """Which of the three starts an account's books have, and so its remedy.
 
     Read by the movement refusal (``_books._movement_refusal``), which sends
-    the owner to the one door that can move each kind of start (task
-    plan#4207).
+    the owner to the one door that can move each kind of start
+    (task#4207).
 
     Members:
         RESTATABLE_OPENING: The governing opening record of an account whose
@@ -297,11 +304,11 @@ class BooksStart:
     """Where an account's books START: the day, and the figure that day holds.
 
     The one answer to "from when may money move in this account?" (card
-    plan#2436, ruling **plan#3954**), with the balance's own dispatch: a
+    step#2436, **ruling#3954**), with the balance's own dispatch: a
     CONFIGURED loan's books start on its origination, owing its original
     principal, and every other account's on its governing opening record
     (:class:`CashOpeningFact`).  Either way the figure is the balance at the
-    CLOSE of :attr:`opened_on` (ruling **R-HG**; ruling **plan#4040** for a
+    CLOSE of :attr:`opened_on` (ruling **R-HG**; **ruling#4040** for a
     loan), so money may move only on a later day
     (:func:`~app.utils.books_boundary.books_hold`).
 
@@ -313,7 +320,7 @@ class BooksStart:
     production loans' rows by the app's own records.  Bounding a loan by that
     row refused the Van Loan's April payment on the bank's own day, three
     years after the loan began.  The database tier answers the same way
-    (``budget.account_books_opened_on``, plan task plan#3960), so the
+    (``budget.account_books_opened_on``, task#3960), so the
     service refuses exactly what a COMMIT would.
 
     Attributes:
@@ -332,23 +339,45 @@ class BooksStart:
     kind: BooksStartKind
 
 
+def books_starts(account_ids: Collection[int]) -> dict[int, BooksStart]:
+    """Return where each of *account_ids*' books start, for those that start.
+
+    :class:`BooksStart`'s non-raising producer, over every account a caller
+    asks about at once (card step#4524, **ruling#4626**): a read pass
+    past the owner's last saved paycheck bounds every recurring definition the
+    owner has by the books of the accounts it moves money in, and asking each
+    account's start apart made a page's cost grow with the owner's accounts.
+
+    Args:
+        account_ids: The accounts, assumed already scoped to their owner by
+            the caller.
+
+    Returns:
+        ``{account id: its BooksStart}``.  An account whose books start
+        nowhere is absent, exactly where the SQL tier's
+        ``budget.account_books_opened_on`` answers NULL: one that is no
+        configured loan and carries no opening record, a broken invariant that
+        a reader of the day treats as bounding nothing (the recurrence floor
+        does).
+    """
+    return _books_starts(account_ids, _governing_openings)
+
+
 def books_start(account_id: int) -> BooksStart | None:
     """Return where *account_id*'s books start, or ``None`` for no record.
 
-    :class:`BooksStart`'s non-raising producer, the twin of
-    :func:`governing_account_opening`: ``None`` exactly where the SQL tier's
-    ``budget.account_books_opened_on`` answers NULL -- an account that is no
-    configured loan and carries no opening record, a broken invariant that a
-    reader of the day treats as bounding nothing (the recurrence floor does).
+    :func:`books_starts`' batch of one, the twin of
+    :func:`governing_account_opening`.
 
     Args:
         account_id: The account, assumed already scoped to its owner by the
             caller.
 
     Returns:
-        The :class:`BooksStart`, or ``None``.
+        The :class:`BooksStart`, or ``None`` where :func:`books_starts`
+        answers nothing for the account.
     """
-    return _books_start(account_id, governing_account_opening)
+    return books_starts((account_id,)).get(account_id)
 
 
 def required_books_start(account_id: int) -> BooksStart:
@@ -369,16 +398,16 @@ def required_books_start(account_id: int) -> BooksStart:
         RuntimeError: When the account is no configured loan and carries no
             ``AccountOpening`` row (:func:`account_opening_fact`'s refusal).
     """
-    return _books_start(account_id, account_opening_fact)
+    return _books_starts((account_id,), _required_openings)[account_id]
 
 
-def _books_start(
-    account_id: int,
-    opening_of: Callable[[int], CashOpeningFact | None],
-) -> BooksStart | None:
-    """Return *account_id*'s :class:`BooksStart`, its opening read by *opening_of*.
+def _books_starts(
+    account_ids: Collection[int],
+    openings_of: Callable[[Collection[int]], dict[int, CashOpeningFact]],
+) -> dict[int, BooksStart]:
+    """Return each account's :class:`BooksStart`, the openings read by *openings_of*.
 
-    The ONE dispatch both producers above share, so the two cannot come to
+    The ONE dispatch the producers above share, so no two can come to
     disagree about which home a configured loan's start is read from.  The
     loan question is :func:`app.services.loan_loaders.loan_dispatch`, whose
     terms half is the one the balance's dispatch asks
@@ -389,35 +418,79 @@ def _books_start(
     account row that does not exist is no loan, and its opening read answers
     for it.
 
+    **At most three statements, however many accounts**: the account rows the
+    session does not already hold (:func:`_accounts_of`), the loan terms of
+    the whole batch, asked the first time an account's kind amortizes and
+    never when none does, and the opening records of the accounts that are no
+    configured loan.
+
     Args:
-        account_id: The account.
-        opening_of: :func:`governing_account_opening` or
-            :func:`account_opening_fact`, which decides what an account with
-            no opening record gets.
+        account_ids: The accounts.
+        openings_of: :func:`_governing_openings` or :func:`_required_openings`,
+            which decides what an account with no opening record gets.
 
     Returns:
-        The :class:`BooksStart`, or ``None`` when *opening_of* answers
-        ``None``.
+        ``{account id: its BooksStart}``, without an account *openings_of*
+        answers nothing for.
     """
-    account = db.session.get(Account, account_id)
-    loan = None if account is None else loan_dispatch(
-        account, lambda: load_loan_params(account_id),
-    )
-    if loan is not None and loan.terms is not None:
-        return BooksStart(
+    terms = cache(lambda: load_loans_params(account_ids))
+    loans = {
+        account_id: loan_dispatch(
+            account, lambda loan_id=account_id: terms().get(loan_id),
+        )
+        for account_id, account in _accounts_of(account_ids).items()
+    }
+    starts = {
+        account_id: BooksStart(
             opened_on=loan.terms.origination_date,
             figure=Decimal(str(loan.terms.original_principal)),
             kind=BooksStartKind.LOAN_TERMS,
         )
-    opening = opening_of(account_id)
-    if opening is None:
-        return None
-    amortizes = loan is not None and loan.amortizes
-    return BooksStart(
-        opened_on=opening.opened_on,
-        figure=opening.opening_equity,
-        kind=(
-            BooksStartKind.LOAN_NOT_SET_UP if amortizes
-            else BooksStartKind.RESTATABLE_OPENING
-        ),
+        for account_id, loan in loans.items()
+        if loan.terms is not None
+    }
+    openings = openings_of(
+        [account_id for account_id in account_ids if account_id not in starts],
     )
+    for account_id, opening in openings.items():
+        loan = loans.get(account_id)
+        starts[account_id] = BooksStart(
+            opened_on=opening.opened_on,
+            figure=opening.opening_equity,
+            kind=(
+                BooksStartKind.LOAN_NOT_SET_UP
+                if loan is not None and loan.amortizes
+                else BooksStartKind.RESTATABLE_OPENING
+            ),
+        )
+    return starts
+
+
+def _accounts_of(account_ids: Collection[int]) -> dict[int, Account]:
+    """Return the accounts *account_ids* names, reading only those not loaded.
+
+    What ``Session.get`` does for one id, over many: an account the session
+    holds is handed back as it stands, and the rest, with any the session
+    holds EXPIRED, are read in one statement.  Reading every id each time
+    would add a statement to each account a page asks about one at a time,
+    and reading each missing id apart would grow with their number.
+
+    Args:
+        account_ids: The accounts' ids.
+
+    Returns:
+        ``{account id: its Account}``; an id no row carries is absent.
+    """
+    session = db.session
+    accounts: dict[int, Account] = {}
+    unread: list[int] = []
+    for account_id in account_ids:
+        held = session.identity_map.get(session.identity_key(Account, account_id))
+        if held is None or inspect(held).expired:
+            unread.append(account_id)
+        else:
+            accounts[account_id] = held
+    if unread:
+        for account in session.query(Account).filter(Account.id.in_(unread)):
+            accounts[account.id] = account
+    return accounts

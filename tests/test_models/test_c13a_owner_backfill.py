@@ -54,9 +54,17 @@ _M_C13A = load_migration_module("d4a92f6b13c8_a_transaction_has_an_owner.py")
 #: as it was; only the bootstrap gained the rewind and its replay.
 _M_CC5_1 = load_migration_module("9900b309f0b0_a_movements_account_is_its_own.py")
 
+#: A newer dependent still: task#5051 holds a match creation's row
+#: to its owner through the same superkey, and dropped the account one
+#: ``_M_CC5_1`` puts its old key back on.  So it goes first and returns last.
+_M_CARD = load_migration_module(
+    "c6e1d4f8a27b_a_cards_spending_is_budgeted_on_checking.py",
+)
+
 
 def _downgrade_c13a(session):
-    """Run this revision's ``downgrade`` after its newer dependent's."""
+    """Run this revision's ``downgrade`` after its newer dependents'."""
+    _run(_M_CARD.downgrade, session)
     _run(_M_CC5_1.downgrade, session)
     _run(_M_C13A.downgrade, session)
 
@@ -65,6 +73,7 @@ def _upgrade_c13a(session):
     """Run this revision's ``upgrade``, then replay its newer dependent's."""
     _run(_M_C13A.upgrade, session)
     _run(_M_CC5_1.upgrade, session)
+    _run(_M_CARD.upgrade, session)
 
 _KEYS = (
     "fk_transactions_user_id",

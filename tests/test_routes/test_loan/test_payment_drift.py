@@ -29,7 +29,9 @@ def _todays_figure(template, seed_user):
     (``obligations_aggregator.todays_price``): amount rule 4, the standing
     extra included.
     """
-    return todays_price(template, BalanceContext.build(seed_user["user"].id)).amount
+    return todays_price(
+        [template], BalanceContext.build(seed_user["user"].id),
+    )[template].amount
 
 
 # ── Payment Drift Warning + Auto-Track Switch Tests (C7 / ruling D3) ──
@@ -230,7 +232,7 @@ class TestPaymentDrift:
         nothing changing between today and the due date, rule 4 prices the
         row at today's contract and ``_payment_drift`` answers ``None`` with
         or without the exclusion, which is how this case stayed green with
-        the exclusion deleted (plan#2686's review).
+        the exclusion deleted (task#2686's review).
         """
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]
@@ -530,7 +532,7 @@ class TestPaymentDrift:
         assert "short of the" in html
         # The page-top alerts are gone: the card is the one home, so the page
         # carries no warning alert.  The layout's two-factor banner, the one
-        # this count once allowed, went with plan#3452.
+        # this count once allowed, went with step#3452.
         assert "Switch to automatic payment" not in html
         assert "alert-warning" not in html
         assert "No recurring payment set up" not in html
@@ -545,7 +547,7 @@ class TestPaymentDrift:
         (``_resync_scalar``, until plan step X-bp), so the first cut of the
         card -- and the drift before it -- would have shown $9,999.00 as what
         the loan is paid and judged the drift on it.  The strip prices the
-        next occurrence through ``cash_ledger.definition_cash`` (ruling
+        next occurrence through ``cash_ledger.definition_cash_by_row`` (ruling
         R-R67's one producer), so it shows the price in effect for that date,
         and the shortfall sentence names the same figure.
         """

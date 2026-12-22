@@ -198,8 +198,8 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
         A lost version race is not a failure of the regeneration, and the
         calling route reports it; caught as an ``SQLAlchemyError`` it was an
-        ERROR with a traceback for every race lost inside the walk (task
-        plan#3126).  The service logs one INFO line naming the profile and
+        ERROR with a traceback for every race lost inside the walk
+        (task#3126).  The service logs one INFO line naming the profile and
         the error's message, which names the table that lost, and nothing
         above INFO.  That line is written only by the arm inside the walk's
         ``try``, so it also shows the race fired there.  The pass is built
@@ -252,9 +252,9 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
         A failed flush rolls the session back and expires every row it holds,
         so the handler cannot read ``profile.id`` after one: that read raised
-        ``PendingRollbackError`` in place of the error it was logging (task
-        plan#3106), and the service reads the id before the walk.  A lost
-        version race graded the handler's read until task plan#3126, which
+        ``PendingRollbackError`` in place of the error it was logging
+        (task#3106), and the service reads the id before the walk.  A lost
+        version race graded the handler's read until task#3126, which
         sends a race out by its own arm before that handler, so this case
         grades it with a flush that fails otherwise: the engine stages its
         template with no name and flushes, and the column's NOT NULL refuses

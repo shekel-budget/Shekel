@@ -11,16 +11,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models.transaction import Transaction
 from app.services.statement_match import (
-    Consent,
-    IncomeCreation,
-    ReviewedBatch,
-    apply_reviewed,
     review_set,
 )
 
 from tests.test_services.test_statement_match._builders import a_rule, a_scope
 
-from ._helpers import _a_deposit
+from ._helpers import _a_deposit, _record_ticked
 
 
 class TestThePassReportsIt:
@@ -35,14 +31,7 @@ class TestThePassReportsIt:
         """
         line = _a_deposit(seed_user)
 
-        outcome = apply_reviewed(
-            ReviewedBatch(
-                skips=(),
-                consent=Consent.TICKED, matches=(), creations=(),
-                incomes=(IncomeCreation(line_id=line.id),),
-            ),
-            a_scope(seed_user),
-        )
+        outcome = _record_ticked(seed_user, line)
 
         assert outcome.deposited_count == 1
         assert outcome.moved_nothing is False
@@ -51,14 +40,7 @@ class TestThePassReportsIt:
         """``recorded_count``'s caption says *as a purchase*, and it is not."""
         line = _a_deposit(seed_user)
 
-        outcome = apply_reviewed(
-            ReviewedBatch(
-                skips=(),
-                consent=Consent.TICKED, matches=(), creations=(),
-                incomes=(IncomeCreation(line_id=line.id),),
-            ),
-            a_scope(seed_user),
-        )
+        outcome = _record_ticked(seed_user, line)
 
         assert outcome.recorded_count == 0
         assert outcome.envelopes_created == 0
@@ -78,14 +60,7 @@ class TestThePassReportsIt:
         """
         line = _a_deposit(seed_user)
 
-        outcome = apply_reviewed(
-            ReviewedBatch(
-                skips=(),
-                consent=Consent.TICKED, matches=(), creations=(),
-                incomes=(IncomeCreation(line_id=line.id),),
-            ),
-            a_scope(seed_user),
-        )
+        outcome = _record_ticked(seed_user, line)
 
         assert (outcome.settled_count, outcome.corrected_count) == (0, 0)
         assert outcome.redated_count == 0
@@ -96,14 +71,7 @@ class TestThePassReportsIt:
         """The one thing the owner still has to act on."""
         line = _a_deposit(seed_user, amount="0.15")
 
-        outcome = apply_reviewed(
-            ReviewedBatch(
-                skips=(),
-                consent=Consent.TICKED, matches=(), creations=(),
-                incomes=(IncomeCreation(line_id=line.id),),
-            ),
-            a_scope(seed_user),
-        )
+        outcome = _record_ticked(seed_user, line)
 
         summary = outcome.applied[0].summary
         assert "$0.15" in summary
@@ -119,14 +87,7 @@ class TestThePassReportsIt:
         """
         line = _a_deposit(seed_user, amount="0.15")
 
-        outcome = apply_reviewed(
-            ReviewedBatch(
-                skips=(),
-                consent=Consent.TICKED, matches=(), creations=(),
-                incomes=(IncomeCreation(line_id=line.id),),
-            ),
-            a_scope(seed_user),
-        )
+        outcome = _record_ticked(seed_user, line)
 
         assert outcome.applied[0].amount == Decimal("0.15")
 
@@ -137,17 +98,7 @@ class TestThePassReportsIt:
         good = _a_deposit(seed_user, amount="0.15")
         bad = _a_deposit(seed_user, amount="-180.00")
 
-        outcome = apply_reviewed(
-            ReviewedBatch(
-                skips=(),
-                consent=Consent.TICKED, matches=(), creations=(),
-                incomes=(
-                    IncomeCreation(line_id=bad.id),
-                    IncomeCreation(line_id=good.id),
-                ),
-            ),
-            a_scope(seed_user),
-        )
+        outcome = _record_ticked(seed_user, bad, good)
 
         assert (outcome.deposited_count, outcome.refused_count) == (1, 1)
         assert "money ARRIVING" in outcome.refused[0].reason
@@ -230,7 +181,7 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
         # ``unmatched``, so an enumeration missing one is a claim about three.
         assert [item.line.line_id for item in review.creatable] == [line.id]
         assert review.parked == ()
-        assert review.answered_never == ()
+        assert review.add_shut == ()
         assert review.recordable_inflows == ()
         assert [item.line_id for item in review.unmatched] == [line.id]
         assert review.creatable[0].withheld is not None
@@ -283,14 +234,7 @@ class TestTheCARDsOKFilesUnderTheSameAnswerTheCARDSTATES:
         line = _a_deposit(seed_user, merchant="Dividend Earned")
         db.session.commit()
 
-        outcome = apply_reviewed(
-            ReviewedBatch(
-                skips=(),
-                consent=Consent.TICKED, matches=(), creations=(),
-                incomes=(IncomeCreation(line_id=line.id),),
-            ),
-            a_scope(seed_user),
-        )
+        outcome = _record_ticked(seed_user, line)
         db.session.flush()
 
         assert outcome.deposited_count == 1, outcome.refused
@@ -314,14 +258,7 @@ class TestTheCARDsOKFilesUnderTheSameAnswerTheCARDSTATES:
         line = _a_deposit(seed_user, merchant="Someone New")
         db.session.commit()
 
-        outcome = apply_reviewed(
-            ReviewedBatch(
-                skips=(),
-                consent=Consent.TICKED, matches=(), creations=(),
-                incomes=(IncomeCreation(line_id=line.id),),
-            ),
-            a_scope(seed_user),
-        )
+        outcome = _record_ticked(seed_user, line)
         db.session.flush()
 
         assert outcome.deposited_count == 1, outcome.refused

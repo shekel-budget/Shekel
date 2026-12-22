@@ -1,11 +1,11 @@
 """Migration ``0fe9c332b9b0``: a job learns its pay periods.
 
-Plan step salary plan#3048 (task plan#3099), ruling plan#3096.  The revision
+Plan step salary step#3048 (task#3099), ruling#3096.  The revision
 adds ``salary.salary_profiles.period_end_days_before_payday``, fills every
 existing job with the developer's 6 (his 07-16 stub: Pay Date 07-16, Period
 End 07-10), makes it NOT NULL and bounds it to 0..365.  Its downgrade drops
 the bound and the column, and refuses, naming the jobs, while any job states
-a gap other than the 6 a later upgrade fills (task plan#3127).
+a gap other than the 6 a later upgrade fills (task#3127).
 
 * :class:`TestTheRevision` -- where it sits.
 * :class:`TestTheRefusal` -- the three-step rule's NULL check, through a stub
@@ -137,8 +137,8 @@ class TestTheRoundTrip:
         """Jobs at 3 and 7 are each named and the job at 6 is not; nothing is dropped.
 
         The older schema has no place for a 3 or a 7, and a later upgrade
-        would fill 6, moving the days those jobs' paychecks pay for (task
-        plan#3127).  A gap on either side of 6 is refused.  The column and its
+        would fill 6, moving the days those jobs' paychecks pay for
+        (task#3127).  A gap on either side of 6 is refused.  The column and its
         bound are asked for BEFORE the rollback, so they grade that the
         refusal runs ahead of the drops rather than that PostgreSQL rolls a
         dropped bound back; the gaps are asked again after it.
@@ -167,7 +167,7 @@ class TestTheRoundTrip:
                 f"id={gaps[7]} user_id={user_id} {_COLUMN}=7)"
             ) in message
             assert f"id={gaps[6]} " not in message
-            assert "plan#3096" in message
+            assert "ruling#3096" in message
             assert "Restore a dump taken at or before revision 6740ce13e174 instead." in message
             assert (
                 f"UPDATE salary.salary_profiles SET {_COLUMN} = 6 "

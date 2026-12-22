@@ -1,7 +1,7 @@
 """Tests for the month coordinate: how a month-measured rule's first date is read.
 
-Plan step ``recurrence:R8-c`` (rulings plan#2668 and plan#2670, finding
-plan#1387 / D29).  A ``MONTH`` or ``YEAR`` rule's first date is read by its
+Plan step ``recurrence:R8-c`` (ruling#2668 and ruling#2670,
+finding#1387 / D29).  A ``MONTH`` or ``YEAR`` rule's first date is read by its
 day of the month, by its weekday counted from the month's start ("the third
 Tuesday"), or as the month's last such weekday ("the last Friday"); the week
 number and the weekday come from the date.  Every expected date below was
@@ -46,7 +46,7 @@ from app.services.recurrence._month_coordinate import (
 )
 from app.services.recurrence._row_day import cadence_scheduled_day
 from app.utils.dates import month_ordinal
-from tests.test_services.test_recurrence_occurrence import resolved_value
+from tests.test_services.test_recurrence_occurrence._helpers import resolved_value
 from tests.test_services.test_recurrence_resolution import build_calendar
 
 _MONTH = RecurrenceUnitEnum.MONTH
@@ -138,7 +138,7 @@ class TestWhichReadingsADateAllows:
         )
 
     def test_a_date_past_the_28th_reads_from_the_end_only(self):
-        """The 29th is a fifth weekday, which not every month holds (plan#2670)."""
+        """The 29th is a fifth weekday, which not every month holds (ruling#2670)."""
         assert offerable_weekday_readings(_MONTH, _LAST_FRIDAY) == (_FROM_END,)
 
     def test_a_fourth_that_is_not_the_last_reads_from_the_start_only(self):
@@ -230,7 +230,7 @@ class TestTheCoordinateIsReadFromTheDate:
 
     @pytest.mark.parametrize("nth", [0, 5])
     def test_a_week_number_some_month_lacks_is_unconstructible(self, nth):
-        """No fifth (plan#2670), and no zeroth: the walk could not land them."""
+        """No fifth (ruling#2670), and no zeroth: the walk could not land them."""
         with pytest.raises(RecurrenceResolutionError, match=f"got {nth}"):
             NthWeekday(nth=nth, weekday=calendar.FRIDAY)
 
@@ -274,7 +274,7 @@ class TestTheWindowsAndTheWeek:
         A member added to ``WeekdayReading`` without a window would be refused
         at the walk (``_unshaped``) rather than offered; this is what says the
         table and the set are the same size today, and what each window is:
-        the 1st-4th counted from the start (no fifth, plan#2670) and the 1st
+        the 1st-4th counted from the start (no fifth, ruling#2670) and the 1st
         counted back from the end.
         """
         assert list(WEEKDAY_READING_WINDOWS) == [_FROM_START, _FROM_END]
@@ -327,7 +327,7 @@ class TestTheWindowsAndTheWeek:
         )
 
     def test_a_fifth_from_the_start_is_refused_by_the_shape(self):
-        """The window ends at the 4th, and the shape refuses past it (plan#2670)."""
+        """The window ends at the 4th, and the shape refuses past it (ruling#2670)."""
         with pytest.raises(RecurrenceResolutionError, match="got 5"):
             weekday_shape(_FROM_START, 5, calendar.FRIDAY)
 
@@ -488,7 +488,7 @@ class TestTheWalk:
 
 
 class TestTheYearlyCountIsUnchanged:
-    """Every weekday rule fires once a month, so the cadence's count holds (plan#2670)."""
+    """Every weekday rule fires once a month, so the cadence's count holds (ruling#2670)."""
 
     @pytest.mark.parametrize(
         ("starts_on", "reading"),

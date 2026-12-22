@@ -100,7 +100,7 @@ def _tree_with(root: Path, dockerfile: str) -> Path:
 @pytest.mark.parametrize("daemon", ["", "unix:///run/user/1000/docker.sock"])
 def test_the_image_builder_runs_under_the_locale_its_tree_pins_whatever_the_shell_has(
         tmp_path, monkeypatch, shell, daemon):
-    """Finding plan#2900: the builder hands its template builder the locale it is given, and
+    """finding#2900: the builder hands its template builder the locale it is given, and
     that builder's ``create_app`` refuses any but the image's.  So the tree's ``Dockerfile``
     value is given over a shell with none (this host's) or another, a sentinel so a value
     the bench spelled itself would fail here; ``DOCKER_HOST`` names the daemon only when the
@@ -126,6 +126,37 @@ def test_a_tree_whose_dockerfile_pins_no_locale_or_is_absent_is_refused_by_name(
         bench.builder_environment(_tree_with(tmp_path / "a", "FROM x\n"), "")
     with pytest.raises(BenchError, match="cannot give its image's environment: "):
         bench.builder_environment(tmp_path / "b", "")
+
+
+def test_an_env_of_an_earlier_stage_is_not_read(tmp_path):
+    """The image runs its last stage, so that stage's ``ENV`` alone is its environment: a
+    builder stage's ``LC_ALL``, which the last stage sets otherwise, and its continued
+    ``ENV``, a form the kit does not read, as the repository's own builder stage has, are not
+    read.  A comment line in the last stage is not an instruction, and a quoted value is read
+    as written."""
+    tree = _tree_with(tmp_path, "FROM x AS builder\nENV UV_LINK_MODE=copy \\\n"
+                                "    UV_PYTHON_DOWNLOADS=never\nENV LC_ALL=xx_XX.builder\n"
+                                'FROM y\n# ENV TZ=UTC\nENV PATH="/opt/venv/bin:$PATH"\n'
+                                "RUN true\nENV LC_ALL=C.UTF-8\n")
+    assert bench.dockerfile_environment(tree) == {"PATH": '"/opt/venv/bin:$PATH"',
+                                                  "LC_ALL": "C.UTF-8"}
+
+
+@pytest.mark.parametrize("env", [
+    "ENV TZ=America/New_York \\\n    LC_ALL=C.UTF-8",
+    "ENV TZ=America/New_York\\\n    LC_ALL=C.UTF-8",
+    "ENV TZ=America/New_York LC_ALL=C.UTF-8",
+    "ENV TZ America/New_York",
+], ids=["a continued line", "a continued line, its backslash on the value", "several pairs",
+        "ENV NAME value"])
+def test_an_env_of_the_last_stage_in_another_form_is_refused_by_name(tmp_path, env):
+    """Docker reads each of these forms, and a one-line reader would skip or misread it: the
+    kit reads one ``NAME=value`` on one line, so any other ``ENV`` of the stage the image runs
+    is refused, naming the file and the instruction, rather than leaving a variable unread."""
+    tree = _tree_with(tmp_path, f"FROM x\nENV PSYCOPG_IMPL=c\n{env}\n")
+    with pytest.raises(BenchError, match=r"Dockerfile sets its image's environment by 'ENV TZ"
+                                         r".*, not one NAME=value on one line"):
+        bench.dockerfile_environment(tree)
 
 
 def test_the_bench_builds_its_image_under_this_tree_s_pinned_locale(monkeypatch):
@@ -160,7 +191,7 @@ def _side(root: Path) -> Path:
 def test_a_side_s_pins_are_its_locked_runtime_set_and_its_rehearsal_group(tmp_path):
     """The side's lock's pins for its runtime set and its ``rehearsal`` group, every pin with
     its sha256, and none of the dev tools, the server or the build tools, which uv installs
-    only where it builds (ruling plan#2494).  The text names no path, so two sides with one
+    only where it builds (ruling#2494).  The text names no path, so two sides with one
     lock give one text, and one cache key."""
     pins = bench.side_pins(_side(tmp_path / "a"))
     names = set(re.findall(r"^([a-z0-9][a-z0-9._-]*)==", pins, re.MULTILINE))

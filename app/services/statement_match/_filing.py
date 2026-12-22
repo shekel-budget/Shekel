@@ -249,12 +249,14 @@ class RuleFiling:
 #: undo control is a form rather than a sentence -- flash messages ride in the
 #: signed session cookie, where the review screen has already measured nine
 #: batch sentences overflowing the 4 KB a browser stores.  So the list is a
-#: bound one, newest first, exactly as the imports table beside it is.
+#: bound one, newest first.
 #:
-#: 20 for the reason ``import_history``'s limit is 20: it is a page section,
-#: and an account whose rules file weekly for years would otherwise render
-#: thousands of rows.  The page SAYS the bound, which is the half
-#: ``import_history`` had to be corrected for (finding **N-330**).
+#: 20 because it is a page section, and an account whose rules file weekly for
+#: years would otherwise render thousands of rows.  The card SAYS the bound and
+#: names the Reconcile tab that lists every act, which is what keeps the
+#: truncation from hiding one: the imports table beside it said its bound too
+#: (finding **N-330**) and still hid every import past it until step#1241
+#: gave it pages.
 RECEIPT_LIMIT: int = 20
 
 
@@ -410,9 +412,9 @@ def _rule_filings(
         that reaches it.
 
     **It no longer DECIDES which of the two it is** (plan step
-    ``bank_import:X-gf-3a``, finding **N-359**).  The verdict is
-    :attr:`~._reads.ReviewSet.rule_verdicts`, derived once by the pass, so the
-    sentence this receipt reports and the sentence the review screen prints
+    ``bank_import:X-gf-3a``, finding **N-359**).  The verdict is on each line
+    (:attr:`~._leftovers.CreatableLine.verdict`), derived once by the pass, so
+    the sentence this receipt reports and the sentence the review screen prints
     beside the same line are the same value rather than two spellings of one
     rule.  What stays here is the one narrowing that belongs to this DOOR and
     to no screen: ruling **R-GI**'s *new swipe lines only*.
@@ -461,28 +463,17 @@ def _inflow_filings(
       side.  It applies unchanged here: a line nothing finished searching for
       has not been shown to collide with anything.
     * **The books may ALREADY HOLD this deposit**, which is the hazard the
-      outflow side does not have.
-      :meth:`~._reads.ReviewSet.arrivals_already_held_in` answers it -- does
-      this deposit's own pay period hold unexplained income that could contain
-      it -- and under a human tick the card renders that warning and the person
-      decides.  **There is no person here**, so a rule withholds wherever the
-      card would have warned.
+      outflow side has too.
+      :attr:`~._leftovers.RecordableInflow.already_held` answers it, and under
+      a human tick the card renders that warning and the person decides.
+      **There is no person here**, so a rule withholds wherever the card would
+      have warned.
 
     **Neither can stand in for the other, and assuming one could is what made
-    the omission a MONEY defect.**  The double-count guard tests
-    ``row.expected_on <= day <= row.expected_through``, so it sees only rows in
-    the deposit's own pay period; the near tier reaches ACROSS periods by
-    ``DAY_WINDOW``.  A candidate row one period over is invisible to the first
-    and visible to the second.  Their fail sets are not nested, so a door
-    holding one of them holds neither's whole property.
-
-    Measured on the developer's own account 2026-08-31, over the 16 recordable
-    inflows: it is quiet for all five dividends (`$0.12`-`$0.22`) and all three
-    merchant credits (`$11.73`-`$28.29`), and fires for the seven payroll
-    deposits and for the `$200.00` member deposit -- whose period holds a
-    `$2,473.38` and a `$100.00` row, so `$200.00` is not provably outside them.
-    So the withholding costs this step nothing it was built for and holds back
-    exactly the line whose books cannot be shown to be missing it.
+    the omission a MONEY defect.**  The gap says a search did not finish and
+    names no row; the second names rows, and says nothing of the ones the pass
+    could not price.  A door holding one of them holds neither's whole
+    property.
 
     Args:
         review: What this pass offers, whose recordable inflows carry the
@@ -524,15 +515,10 @@ def _inflow_filings(
         # side -- *a line the pass never finished looking at has not been shown
         # to collide with anything* -- and the same is true of a deposit.
         #
-        # **The double-count guard below cannot stand in for it**, which is
-        # what made the omission a money defect rather than a tidiness one:
-        # :meth:`~._reads.ReviewSet.arrivals_already_held_in` tests
-        # ``row.expected_on <= day <= row.expected_through``, so it sees only
-        # rows in the deposit's OWN pay period, while the near tier reaches
-        # across periods by ``DAY_WINDOW``.  A candidate row one period over is
-        # therefore invisible to the guard and visible to the gap -- so a
-        # deposit the pass explicitly declined to conclude about was being
-        # filed with no press.
+        # **The double-count guard below cannot stand in for it**: a row the
+        # pass could not price is one that guard never sees, so a deposit the
+        # pass explicitly declined to conclude about was being filed with no
+        # press.
         gap = review.search_gap_for(inflow.line)
         if gap is not None:
             withheld.append(WithheldLine(
@@ -544,7 +530,7 @@ def _inflow_filings(
                 ),
             ))
             continue
-        held = review.arrivals_already_held_in(inflow.line)
+        held = inflow.already_held
         if held is not None:
             withheld.append(WithheldLine(
                 line=inflow.line,
@@ -621,12 +607,6 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
 
     Returns:
         The :class:`RuleFiling`.
-
-    Raises:
-        PostingError: From a ledger reconcile, on a broken invariant.  Fails
-            the whole request loud rather than being reported as one line's
-            refusal -- :func:`~._batch.apply_reviewed`'s own rule, unchanged
-            because this door is the same door.
     """
     # **TWO exact short-circuits, before the pass is derived at all.**  A
     # re-import of an overlapping span records no fresh line, and an account
@@ -662,6 +642,10 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
             # MATCH tuple above stays empty because R-HT(b)'s group rule
             # modifies rows the owner made and so keeps its tick.
             incomes=tuple(incomes),
+            # **A rule makes no TRANSFER** (step#5047): no ``RuleAnswer``
+            # member says a line is money moved to another account, and
+            # ``__post_init__`` refuses a rule pass carrying one.
+            transfers=(),
             # **A rule may not SKIP, and the refusal is the STORE's rather
             # than R-GH's** (plan step ``bank_import:X-gj-4b``).  R-GH would
             # permit one on its own terms -- a skip creates a decision and
@@ -682,6 +666,7 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
             consent=Consent.STANDING_RULE,
         ),
         scope,
+        review,
     )
     # **ONE withheld list over both directions, in the order the pass lists
     # its lines**: the receipt reads down the page and an owner does not think

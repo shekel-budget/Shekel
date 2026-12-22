@@ -30,6 +30,7 @@ Nothing here creates or mutates transfer shadow transactions directly: the
 maintain pass reaches rows through ``transfer_service``, so the transfer
 invariants are its guarantee.
 """
+from collections.abc import Callable
 from datetime import date
 
 from flask import Response, flash
@@ -40,7 +41,7 @@ from app.exceptions import (
 )
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
-from app.routes._recurrence_conflict_chooser import (
+from app.routes._recurrence_regenerate import (
     PreEditTemplateState,
     regenerate_or_conflict_chooser,
 )
@@ -148,9 +149,15 @@ def sync_loan_payment_start_or_refuse(
         PreEditTemplateState(
             series=template_amount_service.series_image(moved),
             had_recurrence_rule=True,
+            # A transfer names two accounts; no account question is asked.
+            account_id=None,
+            # A loan's payment: no card, and no save of the definition.
+            comes_on=None,
         ),
         display_today(),
         redirect=redirect,
+        # This door saves no edit of the definition, so it asks no edit's refusal.
+        refuse=None,
     )
 
 
@@ -160,10 +167,11 @@ def regenerate_or_refuse(
     effective_from: date,
     *,
     redirect: RedirectTarget,
+    refuse: Callable[[], Response | None] | None,
 ) -> Response | None:
     """Run the transfer maintain pass for *template*, translating a service refusal.
 
-    :func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`
+    :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`
     over the transfer kind, with the one arm that function leaves to its
     callers: the transfer service refuses a row it will not write and raises
     out of the pass.  The create path catches that at materialisation and
@@ -175,34 +183,37 @@ def regenerate_or_refuse(
     the same service.
 
     **The refusal the update door reaches is a SOURCE the service models no
-    transfer out of** (``transfer_service._validation._reject_unmodeled_source``):
+    transfer out of** (``transfer_service._validation.reject_unmodeled_source``):
     the door asks nothing of a source's kind, so an edit moving a recurring
     transfer's source onto a loan or a credit card meets the refusal here,
     where the pass moves a row's endpoints or creates one (measured at
-    plan#4235).  The service's other row refusal, a loan payment whose
+    task#4235).  The service's other row refusal, a loan payment whose
     installment falls on or before its loan's origination (ruling **R-C**),
     is not reached through this pass for a configured loan: a recurring
     row's installment is its due date (``loan_loaders.installment_for``),
-    a configured loan's books open on its origination (ruling plan#3954),
+    a configured loan's books open on its origination (ruling#3954),
     and the walk drops every occurrence whose row would land on or before
     the books of an account it moves money in (ruling **R-PC85**), so it
     never writes such a row.  An every-paycheck rule's start typed the day
     after origination, whose first paycheck starts before it, now saves
-    from the next paycheck instead (ruling plan#4233).
+    from the next paycheck instead (ruling#4233).
 
     Args:
         template: The transfer template whose rows follow its definition.
         before: The template's pre-edit state, as the chooser reads it.
         effective_from: The date the pass maintains from.
         redirect: Where a refusal sends the user.
+        refuse: The update door's stranded-row refusal, or ``None``
+            (:func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`).
 
     Returns:
-        The chooser response, the refusal redirect (rolled back, flashed), or
+        The chooser response, a refusal redirect (rolled back, flashed), or
         ``None`` when the pass ran through.
     """
     try:
         return regenerate_or_conflict_chooser(
             template, before, effective_from, TRANSFER_TEMPLATE_KIND,
+            refuse=refuse,
         )
     except (NotFoundError, ShekelValidationError) as exc:
         db.session.rollback()

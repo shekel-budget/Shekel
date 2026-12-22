@@ -1,38 +1,23 @@
 """
 Shekel Budget App -- Shared Investment-Projection Inputs (F-22 / Commit 18).
 
-Single home for the deduction-loader query and the
-:func:`calculate_investment_inputs` kwargs splat that were duplicated
-across the investment / retirement / savings / year-end consumers
-pre-Commit-18.  The duplicates triggered pylint R0801 (similar-lines)
-and -- more importantly -- meant the engine-input contract was defined
-in four places at once, any one of which could drift independently.
+The loaders behind what payroll puts into an investment account: the active
+deductions, the investment parameters, and the priced payroll feeds
+(:func:`load_payroll_feeds`).  One home, because four services each held a copy
+of the deduction query before Commit 18.
 
 Boundary discipline (``CLAUDE.md``: "services are isolated from Flask"):
 this module imports no Flask symbol.  All inputs are plain data (user
 id, account id, ORM model instances already loaded by the caller); the
-return values are ORM lists, plain dicts, and the existing
-:class:`~app.services.investment_projection.InvestmentInputs` DTO.
+return values are ORM lists, plain dicts and the payroll feed values.
 
-The deductions-loader and the projection-inputs wrapper live here
-rather than in :mod:`app.services.investment_projection` because that
-module's module-level docstring promises "no database access" -- the
-contract Commit 28 / S6-01 set up so pure-data tests can construct
-FakeDeduction / FakeContribution objects without a DB.  Placing the
-DB-touching helpers in a sibling module preserves that boundary.
-
-**That boundary is why :func:`load_payroll_feeds` is here** (plan step
-**salary:R14-b**).  Pricing an account's payroll feed means running the
-paycheck engine, which means resolving a profile and its tax configs, which
-means a session -- so the PRICING happens at this loader and the pure module
-receives a finished
-:class:`~app.services.investment_projection.AccountPayrollFeed`.  It is the
-same split ``PricedContribution`` and ``TransferContributions`` already sit on,
-applied to the third and last input that was still arriving raw.  **The
-contribution feed itself lives one module over since plan step
-balance:X-bi-6a** (:mod:`app.services.recorded_contributions`): that step's
-edit carried this module past the 1000-line ceiling, and a feed with a
-valuation rule of its own moved out rather than this module shaving.
+The loaders live here rather than in :mod:`app.services.investment_projection`
+because that package promises no database access.  **That boundary is why**
+:func:`load_payroll_feeds` **is here** (plan step **salary:R14-b**): pricing an
+account's payroll feed means running the paycheck engine, which means resolving
+a profile and its tax configs, which means a session, so the PRICING happens at
+this loader and the pure package receives a finished
+:class:`~app.services.investment_projection.AccountPayrollFeed`.
 """
 
 import logging
@@ -52,12 +37,9 @@ from app.services.account_projection import (
     classify_account,
 )
 from app.services.income_service import PaycheckPricing, ProfilePaychecks
-from app.services.investment_projection import (
-    AccountPayrollFeed,
-    InvestmentInputs,
-    calculate_investment_inputs,
-)
+from app.services.investment_projection import AccountPayrollFeed
 from app.services.pay_calendar import DerivedPeriod
+from app.services.paycheck_calculator import PricedLine
 from app.utils.money import ZERO
 
 logger = logging.getLogger(__name__)
@@ -315,13 +297,11 @@ def load_payroll_feeds(
 ) -> "dict[int, AccountPayrollFeed]":
     """Build each account's payroll feed over the PAYCHECK ENGINE's pricer.
 
-    **Two halves since plan step salary:S3-f-1**, composed by
-    :func:`load_payroll` for the callers that price the stored plan:
-    :func:`load_payroll_wiring` issues every query and
-    :func:`price_payroll_feeds` builds the resolvers over the pass's pricers,
-    one per funding profile under its rows.  This door returns the feeds
-    alone; a consumer that will price the same accounts under another raise
-    set later takes the wiring too through :func:`load_payroll` and calls
+    **Two halves since plan step salary:S3-f-1**, composed here for the callers
+    that price the stored plan: :func:`load_payroll_wiring` issues every query
+    and :func:`price_payroll_feeds` builds the resolvers over the pass's
+    pricers, one per funding profile under its rows.  A consumer that prices
+    the same accounts under another raise set loads the wiring alone and calls
     :func:`price_payroll_feeds` with the set it believes -- which is what the
     ``/retirement`` batch loader and picture do (salary:S3-f-2b).
 
@@ -430,42 +410,10 @@ def load_payroll_feeds(
         defaulting and a missing key is a defect instead of a silently
         unfunded account.
     """
-    return load_payroll(paychecks, account_ids, params_by_account)[1]
-
-
-def load_payroll(
-    paychecks: "PaycheckPricing",
-    account_ids: "list[int]",
-    params_by_account: "dict[int, InvestmentParams]",
-) -> "tuple[PayrollWiring, dict[int, AccountPayrollFeed]]":
-    """Load which payroll funds *account_ids* and price it under the rows.
-
-    The ONE body behind :func:`load_payroll_feeds` (plan step salary:S3-f-2b):
-    it returns the wiring beside the feeds so a caller that will re-price the
-    same accounts under another raise set -- the ``/retirement`` batch loader,
-    for the picture at each plan point -- keeps the wiring without composing
-    the two halves a second time beside this door.  A second composition
-    would have to name the OWNER for itself, and the argument for this door
-    is that the owner comes off the pricer's own calendar so the rows it
-    scopes and the paychecks that price them cannot name two owners.
-
-    Args:
-        paychecks: The read pass's
-            :class:`~app.services.income_service.PaycheckPricing`; its
-            calendar names the owner.
-        account_ids: The accounts to wire and price.  An empty list wires
-            nothing and issues no query.
-        params_by_account: ``{account_id: InvestmentParams}`` from
-            :func:`load_investment_params_for_accounts`.
-
-    Returns:
-        ``(wiring, feeds)`` -- the :class:`PayrollWiring` and the feeds
-        :func:`load_payroll_feeds` documents, TOTAL over *account_ids*.
-    """
-    wiring = load_payroll_wiring(
-        paychecks.user_id, account_ids, params_by_account,
+    return price_payroll_feeds(
+        load_payroll_wiring(paychecks.user_id, account_ids, params_by_account),
+        paychecks,
     )
-    return wiring, price_payroll_feeds(wiring, paychecks)
 
 
 def load_payroll_wiring(
@@ -523,12 +471,11 @@ def price_payroll_feeds(
     """Build *wiring*'s feeds over the PASS's pricers, one per funding profile.
 
     **The one spelling of "price this wiring through the pass"** (plan step
-    salary:S3-f-2b).  Three callers build the same pricer map -- the composed
-    door :func:`load_payroll_feeds`, the ``/retirement`` batch loader for the
-    stored plan, and the picture at each plan point under the set it
-    believes -- and three comprehensions over ``wiring.profiles`` would be
-    three chances to hand :func:`build_payroll_feeds` a map built off the
-    wrong set.
+    salary:S3-f-2b).  Two callers build the same pricer map -- the composed
+    door :func:`load_payroll_feeds`, and the ``/retirement`` picture under a
+    raise set a rail probe believes -- and two comprehensions over
+    ``wiring.profiles`` would be two chances to hand
+    :func:`build_payroll_feeds` a map built off the wrong set.
 
     The PRICERS are built here rather than inside a resolver:
     :meth:`~app.services.income_service.PaycheckPricing.for_profile` derives
@@ -606,17 +553,56 @@ def build_payroll_feeds(
             f"silently read as unfunded."
         )
     return {
-        account_id: AccountPayrollFeed(
-            employee=_employee_resolver(
-                account_id, wiring.deductions_by_account.get(account_id, []),
-                pricers,
-            ),
-            gross=_gross_resolver(
-                wiring.params_by_account.get(account_id), pricers,
-            ),
+        account_id: _account_feed(
+            account_id, wiring.deductions_by_account.get(account_id, []),
+            _gross_resolver(wiring.params_by_account.get(account_id), pricers),
+            pricers,
         )
         for account_id in wiring.account_ids
     }
+
+
+def _account_feed(
+    account_id: int,
+    deductions: list[PaycheckLine],
+    gross: Callable[[DerivedPeriod], Decimal] | None,
+    pricers: dict[int, ProfilePaychecks],
+) -> AccountPayrollFeed:
+    """Build ONE account's feed from its deductions and its employer's gross.
+
+    Args:
+        account_id: The account.
+        deductions: Its active deductions; empty when none names it.
+        gross: Its :func:`_gross_resolver`.
+        pricers: ``{profile_id: ProfilePaychecks}`` for every funding profile.
+
+    Returns:
+        The :class:`AccountPayrollFeed`.
+    """
+    if not deductions:
+        return AccountPayrollFeed(employee=None, gross=gross)
+
+    def _amount_set(period: DerivedPeriod) -> Decimal:
+        return sum((
+            pricers[deduction.salary_profile_id].line_per_paycheck(
+                deduction, period,
+            )
+            for deduction in deductions
+        ), ZERO)
+
+    caps = [deduction.annual_cap for deduction in deductions]
+    return AccountPayrollFeed(
+        employee=_lines_resolver(
+            account_id, deductions, pricers, lambda line: line.amount,
+        ),
+        gross=gross,
+        before_caps=_lines_resolver(
+            account_id, deductions, pricers,
+            lambda line: line.amount + line.over_cap,
+        ),
+        amount_set=_amount_set,
+        yearly_cap=None if None in caps else sum(caps, ZERO),
+    )
 
 
 def _load_funding_profiles(
@@ -661,14 +647,15 @@ def _load_funding_profiles(
     return {profile.id: profile for profile in rows}
 
 
-def _employee_resolver(
+def _lines_resolver(
     account_id: int,
     deductions: list[PaycheckLine],
     pricers: dict[int, ProfilePaychecks],
-) -> Callable[[DerivedPeriod], Decimal] | None:
-    """Build ONE account's ``period -> employee amount`` resolver, or ``None``.
+    read: Callable[[PricedLine], Decimal],
+) -> Callable[[DerivedPeriod], Decimal]:
+    """Build ONE account's ``period -> what payroll puts in`` resolver.
 
-    The resolver reads the amount off the
+    The resolver reads *read* off the
     :class:`~app.services.paycheck_calculator.PricedLine`\\ s of the
     paycheck the engine prices for the period it is asked about -- raise-aware,
     inflation-escalated, cadence-placed and clamped to the line's own
@@ -678,16 +665,18 @@ def _employee_resolver(
 
     Args:
         account_id: The account whose lines to keep.
-        deductions: The account's active deductions, read only for WHICH
-            profiles fund it; the amounts come off the paychecks.
+        deductions: The account's active deductions, at least one, read only
+            for WHICH profiles fund it; the amounts come off the paychecks.
+            An account with none has no resolver at all (:func:`_account_feed`),
+            which is what makes :attr:`~app.services.investment_projection
+            .AccountPayrollFeed.is_payroll_linked` ``False`` there.
         pricers: ``{profile_id: ProfilePaychecks}`` for every profile that
             funds any account in the batch.
+        read: What to take from each priced line: what it took, or that with
+            what its own yearly cap kept off.
 
     Returns:
-        The resolver, or ``None`` when no active profile of this owner's
-        funds the account -- which is what makes
-        :attr:`~app.services.investment_projection.AccountPayrollFeed
-        .is_payroll_linked` ``False`` there.
+        The resolver.
     """
     # DISTINCT profiles, keyed by id: an account funded by three of one
     # profile's deductions must read that profile's paycheck ONCE, or every
@@ -701,21 +690,20 @@ def _employee_resolver(
     # SUPERSET of these ids -- so a deduction whose profile is missing from
     # the map is not a state either query can produce.  A guard here would be
     # one that cannot fire, which ``CLAUDE.md`` rule 1 forbids shipping.
-    funding_ids = {ded.salary_profile_id for ded in deductions}
-    if not funding_ids:
-        return None
-    funding = [pricers[pid] for pid in funding_ids]
+    funding = [
+        pricers[pid] for pid in {ded.salary_profile_id for ded in deductions}
+    ]
 
-    def _employee(period: DerivedPeriod) -> Decimal:
+    def _total(period: DerivedPeriod) -> Decimal:
         total = ZERO
         for pricer in funding:
             deductions_priced = pricer.at(period).deductions
             for line in deductions_priced.pre_tax + deductions_priced.post_tax:
                 if line.target_account_id == account_id:
-                    total += line.amount
+                    total += read(line)
         return total
 
-    return _employee
+    return _total
 
 
 def _gross_resolver(
@@ -758,91 +746,14 @@ def _gross_resolver(
     return _gross
 
 
-def build_investment_projection_inputs(
-    params: InvestmentParams,
-    feed: "AccountPayrollFeed",
-    contributions: list,
-    current_period,
-) -> InvestmentInputs:
-    """Build :class:`InvestmentInputs` for one account.
-
-    The single home for the keyword splat into
-    :func:`~app.services.investment_projection.calculate_investment_inputs`
-    that was duplicated across the investment / retirement / savings /
-    year-end services pre-Commit-18.  Centralising the splat removes
-    the R0801 duplicate and means a future signature change to
-    ``calculate_investment_inputs`` only needs to update one site.
-
-    **The owner's period LIST left this signature at plan step C2-f2c**, and
-    the ``too-many-arguments`` disable that justified six went with it.  The
-    list served the wrapped function's two YTD windows alone, as a lookup from
-    a contribution's pay period to that period's payday;
-    :func:`~app.services.recorded_contributions.load_transfer_contributions_for_accounts`
-    dates each
-    contribution now, so there is nothing left to look up.
-
-    Callers supply the ``feed`` (from :func:`load_payroll_feeds`) and
-    ``contributions`` because the per-consumer contribution-loading
-    queries differ in scenario / status filters (savings + year-end
-    apply ``balance_excluded_status_ids`` + scenario scoping;
-    investment dashboard does not).  Forcing a one-size query inside
-    this helper would silently change the per-period contribution
-    average those consumers compute; passing pre-loaded data
-    preserves each surface's existing filter contract.
-
-    **A verification gate stated here matched NOTHING and was deleted** (plan
-    step C2-f3a, ledger row **P52**); the lesson is kept because it is about
-    gates and not about the argument that has since gone.  It named a ``grep``
-    for the kwarg-self-binding splat below as a duplicate-canary and concluded
-    "the gate passes when only this helper site has it".  ``grep`` is
-    LINE-based and the one call site carrying the pattern closed on the NEXT
-    line, so the expression matched zero lines: the gate passed because
-    nothing matched, which is indistinguishable from passing because one thing
-    matched -- a safety that is not a predicate, which the planning
-    conventions called worse than no safety at all.  The
-    duplication it claimed to police IS real -- the splat sat in four services
-    before Commit 18 -- and it is really policed, by pylint's
-    ``duplicate-code``, which CI enforces as a hard gate.
-
-    Args:
-        params: :class:`InvestmentParams` row for the account.
-        feed: The account's
-            :class:`~app.services.investment_projection.AccountPayrollFeed`
-            from :func:`load_payroll_feeds` -- what its payroll puts in per
-            payday, priced by the paycheck engine.
-        contributions: List of
-            :class:`~app.services.investment_projection.PricedContribution`
-            records already filtered to this account.
-        current_period: The
-            :class:`~app.services.pay_calendar.DerivedPeriod` covering the read
-            pass's clock, or ``None``.  **Both callers pass that type** since
-            pay-calendar plan step C2-f2d-3; this said "an ORM ``PayPeriod`` on
-            ``/retirement``, a ``DerivedPeriod`` on ``/investment``" until then,
-            and only ``start_date`` is read either way.
-
-    Returns:
-        :class:`InvestmentInputs` carrying the current period's contribution,
-        employer params, annual contribution limit and YTD contributions the
-        growth engine and the per-period cards need.
-    """
-    return calculate_investment_inputs(
-        investment_params=params,
-        feed=feed,
-        all_contributions=contributions,
-        current_period=current_period,
-    )
-
-
 # Public API -- re-exported types for callers that only import from
 # this module so they do not also need to reach into
 # ``app.services.investment_projection`` for the DTO.
 __all__ = [
     "Account",
     "AccountPayrollFeed",
-    "InvestmentInputs",
     "InvestmentParams",
     "PayrollWiring",
-    "build_investment_projection_inputs",
     "build_payroll_feeds",
     "load_active_deductions_for_account",
     "load_active_deductions_for_accounts",

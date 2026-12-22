@@ -1,6 +1,9 @@
 """Every payment into the loan in exactly one half, settled or planned (ruling R-BAL140), in the
-loan walk and in the contribution feed, and the posting sync resolving a stale movement's
-transfer through its lineage.
+loan walk and in the contribution feed, and a paid payment's movement posting on its settle day.
+
+The last case graded the posting sync's lineage probe naming a stale movement's transfer
+until plan step balance:X-bi-6-4d-2 made the state unstorable; task#3093 deleted
+the probe.
 """
 
 from decimal import Decimal
@@ -12,10 +15,10 @@ from app.models.settled_figure import SettledFigure
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import loan_loaders, transfer_service
+from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.ledger_lines import linked_key
-from app.services.recorded_contributions import load_transfer_contributions_for_account
-from tests._ledger_reads import movement_nets_by_date
+from tests._ledger_reads import budgeted_lines
 from tests._test_helpers import (
     basis_for,
     create_savings_account,
@@ -144,7 +147,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         ``test_a_transfers_amount_is_declared/test_the_declaration.py`` and,
         for a loan payment, in ``test_loan_plan_assembly.py``, until plan step
         balance:X-bi-6-5 dropped the column the twin named its transfer by,
-        after which no statement can write it (ruling plan#1850).  The
+        after which no statement can write it (ruling#1850).  The
         fourth, "parent Paid, twin still Projected" (its status written past
         the seam), is without its twin the SAME stored state as the
         ``$0.00`` close: measured, every ``budget.transfers`` column is equal
@@ -162,7 +165,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
 
             def projected(amount):
                 transfer = create_transfer(
-                    seed_user, db.session, checking, loan, period,
+                    seed_user, checking, loan, period,
                     amount=Decimal(amount), due_date=_DUE,
                 )
                 db.session.commit()
@@ -235,7 +238,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             db.session.rollback()
 
             halves = loan_loaders.income_legs(
-                loan.id, seed_user["scenario"].id, options=(), leg_options=(),
+                loan.id, seed_user["scenario"].id,
             )
             settled = sorted(leg.transfer.id for leg in halves.settled)
             planned = sorted(leg.transfer.id for leg in halves.projected)
@@ -262,10 +265,10 @@ class TestTheSettledHalfComplementsThePlanHalf:
         delete takes nothing off and keeps it Paid
         (:func:`~app.utils.balance_predicates.delete_returns_to_plan`), and
         only the SETTLED half's own ``Transfer.is_deleted`` filter drops it.
-        That half is the view the loan walk, the posting reader and the
-        escrow guard read (:func:`~app.services.loan_loaders.income_legs`
-        names them), so a deleted close it kept would still book the 03-01
-        installment's whole charge as unpaid -- the split
+        That half is the view the loan walk and the escrow guard read
+        (:func:`~app.services.loan_loaders.income_legs` names them), so a
+        deleted close it kept would still book the 03-01 installment's whole
+        charge as unpaid -- the split
         :class:`TestAZeroDollarCloseIsDatedByTheInstallmentItSkips` reads on
         a live close -- for a payment its owner deleted.
 
@@ -321,7 +324,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
                 for account in (checking, loan)
             ] == [None, None], "the guard: a $0.00 close holds no side record"
             before = loan_loaders.income_legs(
-                loan.id, scenario_id, options=(), leg_options=(),
+                loan.id, scenario_id,
             )
             assert [leg.transfer.id for leg in before.settled] == [transfer_id]
             assert [
@@ -342,7 +345,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
 
             after = loan_loaders.income_legs(
-                loan.id, scenario_id, options=(), leg_options=(),
+                loan.id, scenario_id,
             )
             assert [leg.transfer.id for leg in after.settled] == []
             assert [leg.transfer.id for leg in after.projected] == []
@@ -372,7 +375,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         with app.app_context():
             loan = _loan(seed_user)
             transfer = create_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"), due_date=_DUE,
             )
             db.session.commit()
@@ -413,7 +416,7 @@ class TestTheContributionFeedCountsADriftOnce:
         drift wrote onto it (measured both ways), and the case asserted that
         refusal until plan step balance:X-bi-6-5 dropped the column the twin
         named its transfer by; no statement can write one now, so the
-        refusal went with the column (ruling plan#1850).  The feed's answer
+        refusal went with the column (ruling#1850).  The feed's answer
         on the transfer that stands is asserted as before, one planned
         $250.00, so nothing is left a reader could count twice.
         """
@@ -422,17 +425,16 @@ class TestTheContributionFeedCountsADriftOnce:
                 seed_user, db.session, "Drift Savings", Decimal("0.00"),
             )
             create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[_PERIOD], amount=Decimal("250.00"),
             )
             db.session.commit()
 
-            feed = load_transfer_contributions_for_account(
-                basis_for(savings, seed_user["scenario"]), savings.id,
-                [period.id for period in seed_periods],
+            recorded = recorded_transfers_in(
+                savings.id, basis_for(savings, seed_user["scenario"]),
             )
             assert [
-                (record.amount, record.is_confirmed) for record in feed.records
+                (entry.amount, entry.is_settled) for entry in recorded
             ] == [(Decimal("250.00"), False)]
 
     def test_a_twin_settled_with_its_money_moved_is_one_confirmed_contribution(
@@ -453,7 +455,7 @@ class TestTheContributionFeedCountsADriftOnce:
                 seed_user, db.session, "Drift Savings", Decimal("0.00"),
             )
             transfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[_PERIOD], amount=Decimal("250.00"),
             )
             db.session.commit()
@@ -503,10 +505,10 @@ class TestTheLoanSidesMovementIsItsRecord:
         write by ``ck_transactions_names_no_transfer``, so neither the
         re-parenting nor the hide has a row to act on, and the sync's answer
         on a stale movement under a dead shadow -- the posted cash leg
-        reversed, ``_movement_nets_by_date`` reading ``{}`` -- is not
+        reversed, the read by day answering ``{}`` -- is not
         asserted.  The case asserted that refusal until plan step
         balance:X-bi-6-5 dropped the column the twin named its transfer by,
-        after which no statement can write one (ruling plan#1850).  What
+        after which no statement can write one (ruling#1850).  What
         stands is the movement as the side's record, posted on 03-05; the
         read after the plant graded that the refused hide's rollback
         restored the re-parented record, and went with the re-parenting.
@@ -519,11 +521,13 @@ class TestTheLoanSidesMovementIsItsRecord:
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )
             db.session.commit()
-            transfer_id = transfer.id
-            scenario_id = seed_user["scenario"].id
-            movement_id = transfer_side_record(
-                db.session, transfer_id, loan.id,
-            ).id
-            assert movement_nets_by_date(
-                db.session, [movement_id], linked_key(loan), scenario_id,
-            ) == {_CLOSED_ON: Decimal("1000.00")}
+            assert transfer_side_record(
+                db.session, transfer.id, loan.id,
+            ).settled_on == _CLOSED_ON
+            # The cash arrives as a debit; the payment's split books its
+            # interest off the same line as a credit, and is not this case's.
+            assert [
+                (line.entry_date, line.amount)
+                for line in budgeted_lines(db.session, seed_user["scenario"].id)
+                if line.key == linked_key(loan) and line.amount > 0
+            ] == [(_CLOSED_ON, Decimal("1000.00"))]

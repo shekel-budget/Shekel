@@ -1,75 +1,59 @@
 """
 Shekel Budget App -- Amortization Engine
 
-Pure-function package for loan amortization calculations.
-Generates amortization schedules, summary metrics, and payoff analysis.
-No database access -- operates only on values passed in.
+Pure-function package of a loan's amortization primitives: the transport
+record of its rate history (:class:`RateChangeRecord`), one row of its
+schedule table (:class:`AmortizationRow`), the pay-off-sooner lever's metrics
+(:class:`AmortizationSummary`) and the standard payment formula
+(:func:`calculate_monthly_payment`), the level P&I the rate-period engine
+amortizes each period over.  No database access -- operates only on values
+passed in, and no function here walks a loan: what a loan is charged and pays,
+recorded, planned or contractual, is the one replay's
+(``loan_ledger.replay_loan_events``).
 
-It projects the CONTRACT forward from a known starting state; what a loan
-actually paid is its walk's (``loan_ledger.replay_loan_events``), and no
-function here takes a payment list.  Two projections come from the same
-engine:
+*It walked the CONTRACT forward from a known starting state too,
+``project_forward``, the fourth walk over a loan (finding D60), until plan step
+recurrence:R16-f (ruling R-R53) deleted it with its terms feed
+(``PeriodTerms``, ``ProjectionInputs``): the contract is the one replay with
+the contract's cash (``loan_ledger.contract_projections``), and that step moved
+the projection's last readers onto it -- the raw target-date search, the
+contract plus a what-if extra (``balance_at.loan_contract_required_extra``),
+and the refinance calculator's hypothetical loan, the contract with no extra
+(``balance_at.loan_refinance_installments``).*
 
-  1. Original schedule -- the contract, extra_monthly=0
-  2. What-if schedule -- the contract plus extra_monthly=user input, the
-     target-date search's contract-only answer
-
-A COMMITTED schedule -- the contract with the owner's projected transfers
-routed through a ``monthly_override`` map -- was the third until plan step
-R7d-g-3 (ruling **R-R88**); the balance seam's plan fold
+*A COMMITTED schedule -- the contract with the owner's projected transfers
+routed through a ``monthly_override`` map -- was the projection's until plan
+step R7d-g-3 (ruling **R-R88**); the balance seam's plan fold
 (``balance_at._plan_fold``) is the one walk of what a loan is projected to
-PAY, and every loan surface reads it there.
+PAY, and every loan surface reads it there.*
 
-Split along the primitives/question seam (the C0302 root fix, same
-shape as the ``loan_resolver`` package) so existing imports from
-``app.services.amortization_engine`` keep working unchanged:
+A package (the C0302 root fix, same shape as the ``loan_resolver``
+package) so existing imports from ``app.services.amortization_engine`` keep
+working unchanged; :mod:`._projection` holds all four names.
 
-* :mod:`._projection` -- the value records, the standard payment
-  formula and :func:`project_forward` itself.  It writes no date arithmetic
-  of its own since plan step recurrence:R25, which deleted its month step
-  and clamp: a projected row's date is :func:`app.utils.dates.clamped_day`'s.
-  Per-month rate and contractual P&I come from the projection's
-  :class:`PeriodTerms` schedule (mapped from the rate-period engine's
-  periods), so projected rows pay the same single-source-of-truth
-  figures the loan card displays.
-* :mod:`._payoff` -- the payoff-by-date question layer
-  (:class:`PayoffRequest`, :func:`required_extra_for_projection`,
-  :func:`calculate_payoff_by_date`) built on the primitives.
+*The payoff-by-date question layer (``_payoff``: ``PayoffRequest``,
+``required_extra_for_projection``, ``calculate_payoff_by_date``) sat beside it,
+and the month count it read (``calculate_remaining_months``) in it, until plan
+step recurrence:R16-f deleted both with the raw target-date search.*
 
 *A payment's three dates (``PaymentDates``, in ``_dates``) and the
 schedule-slot helpers (``schedule_dates``, ``slotted_dates``) lived here too,
-for the payment feeds and the schedule replay, until plan task plan#3389
+for the payment feeds and the schedule replay, until task#3389
 deleted them with the date feed (plan step recurrence:R16-e): the replay went
-at plan task plan#3385 and the priced feed at plan task plan#3388, which left
+at task#3385 and the priced feed at task#3388, which left
 the date feed the chain's one reader.*
 """
 
-from ._payoff import (
-    PayoffRequest,
-    calculate_payoff_by_date,
-    required_extra_for_projection,
-)
 from ._projection import (
     AmortizationRow,
     AmortizationSummary,
-    PeriodTerms,
-    ProjectionInputs,
     RateChangeRecord,
     calculate_monthly_payment,
-    calculate_remaining_months,
-    project_forward,
 )
 
 __all__ = [
     "AmortizationRow",
     "AmortizationSummary",
-    "PayoffRequest",
-    "PeriodTerms",
-    "ProjectionInputs",
     "RateChangeRecord",
     "calculate_monthly_payment",
-    "calculate_payoff_by_date",
-    "calculate_remaining_months",
-    "project_forward",
-    "required_extra_for_projection",
 ]

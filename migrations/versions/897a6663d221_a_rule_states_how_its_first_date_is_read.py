@@ -1,11 +1,11 @@
 """A rule states how its first date is read: budget.recurrence_rules gains weekday_reading
 
-Plan step **recurrence:R8-c** (plan#1252), rulings **plan#2668** (amending
-**R-R25**, plan#211) and **plan#2670**.
+Plan step **recurrence:R8-c** (step#1252), **ruling#2668** (amending
+**R-R25**, ruling#211) and **ruling#2670**.
 
-Review: Josh, 2026-08-16 (R-R25, plan#211: ``budget.recurrence_weekday_anchors``
+Review: Josh, 2026-08-16 (R-R25, ruling#211: ``budget.recurrence_weekday_anchors``
 is DROPPED unwritten and the coordinate goes on the rule) and 2026-11-02
-(plan#2668: the table is still dropped, and the rule stores only how its first
+(ruling#2668: the table is still dropped, and the rule stores only how its first
 date is read).
 
 **What changes**::
@@ -26,7 +26,7 @@ of the month (absence, every rule before this revision), by its weekday counted
 from the month's start (``'from_start'``: Tue 2026-11-17 is "the third
 Tuesday"), or as the month's last such weekday (``'from_end'``).  The week
 number and the weekday come from ``starts_on``, so neither is stored and
-neither can disagree with it (plan#2668; ``CLAUDE.md`` rule 14).  This is why
+neither can disagree with it (ruling#2668; ``CLAUDE.md`` rule 14).  This is why
 the ruling's two columns, week number and weekday, became one.
 
 **The same-row CHECKs, and why the value is not a ``ref`` id.**  Each value
@@ -34,7 +34,7 @@ needs a position of ``starts_on``:
 
 * ``'from_start'`` -- the 28th or earlier.  Four whole weeks fit in the
   shortest month, so every month holds a 1st-4th of every weekday and only some
-  hold a 5th; there is no fifth (plan#2670), so a 29th-31st date reads as its
+  hold a 5th; there is no fifth (ruling#2670), so a 29th-31st date reads as its
   day or as the last weekday.
 * ``'from_end'`` -- within a week of its month's end, so the date IS its
   month's last such weekday.
@@ -47,7 +47,7 @@ naming them refuses any third value as well.  The exclusive arc with
 ``nominal_day`` is its own CHECK: a nominal day reads the date by its clamped
 day of the month, and one date is read one way (R-R25).
 
-**The unit half reads the flag below this revision** (ruling plan#2704): only a
+**The unit half reads the flag below this revision** (ruling#2704): only a
 MONTH or YEAR rule has a month coordinate, and which unit a row names is a
 ``ref`` id, so ``ck_recurrence_rules_weekday_reading_unit`` reads
 ``unit_has_day_of_month``, the flag ``9b3e6d1f4a27`` carries onto the row under
@@ -159,7 +159,7 @@ def refuse_written_weekday_anchors(bind) -> None:
             f"nth_week={row.nth_week} weekday={row.weekday}"
             for row in written
         )
-        + ".  This revision drops the table (rulings R-R25 and plan#2668: a "
+        + ".  This revision drops the table (rulings R-R25 and ruling#2668: a "
         "rule states how its first date is read on its own row), and no "
         "application code ever wrote it, so these rows are a hand edit or a "
         "restore.  Dropping them would re-read each rule by its first date's "

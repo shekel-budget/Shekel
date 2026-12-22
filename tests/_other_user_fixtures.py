@@ -2,7 +2,7 @@
 
 ``tests/conftest.py`` registers each fixture here by importing it by name.
 
-**Each owner here is made with two-factor** (plan#3600), as every account past
+**Each owner here is made with two-factor** (task#3600), as every account past
 setup has it, and signs in through the one shared sign-in,
 :func:`tests._two_factor_sign_in.sign_in_from_a_trusted_browser`.  The
 companion is made without it, as her owner makes her; her client turns it on
@@ -54,7 +54,7 @@ def second_user(app, db):
     """Create a second user for IDOR and cross-user isolation testing.
 
     Mirrors the shape of seed_user so the two can be used interchangeably,
-    two-factor included (plan#3600).
+    two-factor included (task#3600).
 
     Returns:
         dict with keys: user, settings, account, scenario, categories.
@@ -139,7 +139,7 @@ def second_user(app, db):
 def seed_second_user(app, db):
     """Create an independent second user for multi-user isolation testing.
 
-    Mirrors seed_user in structure, two-factor included (plan#3600), but
+    Mirrors seed_user in structure, two-factor included (task#3600), but
     creates entirely separate objects with distinguishable names and amounts.
 
     Returns:
@@ -163,10 +163,11 @@ def seed_second_user(app, db):
         user.id, SEED_USER_BOOTSTRAP_START, cadence_days=SEED_USER_CADENCE_DAYS,
     )[0]
 
-    # Baseline scenario BEFORE the account, mirroring ``seed_user`` (and
-    # production registration): ``create_account`` posts the opening anchor
-    # correction into every scenario, so the second Checking carries its
-    # $2000.00 opening from t0.
+    # Baseline scenario before the account, as ``seed_user`` orders them; the
+    # order is free since task#3076 (see ``build_seed_user`` in
+    # ``tests/_seed_owner_fixtures.py``), and
+    # the worked-out ledger reads the second Checking's $2000.00 opening in
+    # whichever scenario it is asked for.
     scenario = Scenario(
         user_id=user.id,
         name="Baseline",
@@ -292,7 +293,7 @@ def seed_companion(app, db, seed_user):
 def companion_client(app, db, seed_companion):
     """A browser signed in as the companion, on a browser she trusts.
 
-    Ruling plan#3434: a companion without two-factor is held at its setup, so
+    ruling#3434: a companion without two-factor is held at its setup, so
     she gets it first (:func:`tests._two_factor_sign_in.sign_in_seed_companion`);
     ``seed_companion`` alone stays without it.
     """

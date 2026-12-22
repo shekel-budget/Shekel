@@ -47,7 +47,7 @@ Idempotency strategy:
 
 Idempotency is verified by
 ``tests/test_models/test_audit_migration.py`` (upgrade -> downgrade
--> upgrade round-trip) and by the entrypoint health check
+-> upgrade round-trip) and by the deploy's health check
 (``EXPECTED_AUDIT_TRIGGER_COUNT`` enforcement).
 
 The canonical audited-table list and the trigger-attachment SQL live
@@ -91,7 +91,7 @@ def downgrade():
 
     Inverse of :func:`upgrade`.  The ``system`` schema itself is left
     in place: ``scripts/init_db.sql`` creates it idempotently on every
-    container start, and dropping it here would force a re-upgrade to
+    deploy, and dropping it here would force a re-upgrade to
     re-create a schema the operator never asked to touch.
 
     Delegates to :func:`app.audit_infrastructure.remove_audit_infrastructure`

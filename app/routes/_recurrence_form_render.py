@@ -28,8 +28,8 @@ three questions the two template forms render a control for:
 the create form is where it was first ruled and measured:
 :func:`new_definition_starts_on`, what a new definition starts on when its
 author states no start, which the investment page's recurring contribution and
-a new salary profile's paycheck start their rules on too (ruling plan#4132), the
-paycheck no earlier than its first pay entry's payday (ruling plan#4245).
+a new salary profile's paycheck start their rules on too (ruling#4132), the
+paycheck no earlier than its first pay entry's payday (ruling#4245).
 
 **Each bound's row carries its own lock, since plan step R7d-f.**  Both rows
 lock on ONE identity -- the definition's bounds are the loan's
@@ -86,12 +86,12 @@ from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
     NEVER_ENDS,
     UNREADABLE_CADENCE_MESSAGE,
+    AuthorableCadence,
     EndBound,
     MonthReading,
     PickerModel,
     ResolvedRecurrence,
     SelectedCadence,
-    authorable_cadences,
     describe,
     end_bound_from_columns,
     modelled_unit,
@@ -260,10 +260,12 @@ class RecurrenceFormState:
 
     Attributes:
         picker: The offer sets every control chooses from
-            (:func:`~app.services.recurrence.picker_model` over
-            :func:`~app.services.recurrence.authorable_cadences`).  Identical
-            for every user and both template forms -- what a definition can
-            be, not what this one is.
+            (:func:`~app.services.recurrence.picker_model` over the set the
+            form passes: all of them on the transfer form, and on the
+            transaction form all but a card's due dates, which only a
+            transfer into a card may repeat by, plan step credit_card:CC-6).
+            Identical for every user of one form -- what a definition can be,
+            not what this one is.
         selected_cadence: Which ``(unit, interval, placement)`` triple the
             three cadence controls preselect, or ``None`` on a create form AND
             for a rule naming a pattern this application no longer models.
@@ -289,7 +291,7 @@ class RecurrenceFormState:
 def new_definition_starts_on(created_on: date) -> date:
     """Return the first occurrence of a definition created on *created_on* with no start stated.
 
-    **The day it is created** (ruling plan#4132), and it is TOTAL -- which is
+    **The day it is created** (ruling#4132), and it is TOTAL -- which is
     what plan step R7c-b needed of it.  ``starts_on`` is the rule's first
     occurrence and the column is ``NOT NULL``, so every door that creates a
     recurring transaction or transfer definition needs a real date for it
@@ -305,13 +307,13 @@ def new_definition_starts_on(created_on: date) -> date:
       paycheck (``salary.profiles._paycheck_starts_on``) -- start their rule on
       it, so a definition one of them makes starts where the same definition
       made through the form starts.  The paycheck's is the later of it and
-      the profile's first pay entry's payday (ruling plan#4245), the one start
+      the profile's first pay entry's payday (ruling#4245), the one start
       its owner does state: the door takes that payday up to the next one, and
       a paycheck before it would be pay the owner said has not begun.  They
       seated theirs at the schedule's OPENING payday until plan step R7f, the
       value an absent opening bound resolved to before R7c-b, and so wrote a
-      row into every pay period the owner had, closed ones included (finding
-      plan#1388, ledger row **D34**).
+      row into every pay period the owner had, closed ones included
+      (finding#1388, ledger row **D34**).
 
     **The caller reads the day**, not this function: each create route reads
     the owner's civil day once and dates everything the request writes from
@@ -329,7 +331,7 @@ def new_definition_starts_on(created_on: date) -> date:
     locked): it starts on the loan's first contractual installment
     (``loan_recurrence_sync.loan_cadence_start``, developer ruling
     2026-08-15), a fact about the loan rather than about the day it is made.
-    Whether those doors write into pay periods that have ended is plan#4241.
+    Whether those doors write into pay periods that have ended is step#4241.
 
     **Defaulting it at all is a money fix**, and the measurement is worth
     keeping (adversarial review of plan step R7b-4).  The control this replaced
@@ -375,7 +377,9 @@ def new_definition_starts_on(created_on: date) -> date:
     return created_on
 
 
-def create_form_recurrence_state() -> RecurrenceFormState:
+def create_form_recurrence_state(
+    cadences: tuple[AuthorableCadence, ...],
+) -> RecurrenceFormState:
     """Return the render state a CREATE form's recurrence controls open on.
 
     No cadence selected, neither bound locked, the unbounded CLOSING shape,
@@ -392,11 +396,15 @@ def create_form_recurrence_state() -> RecurrenceFormState:
     the route's (``settle_first_occurrence``, rulings **R-R60** and
     2026-09-12's on what a stated stop is at create).
 
+    Args:
+        cadences: What this form offers: the set its own door refuses against
+            (ruling#2591).
+
     Returns:
         The :class:`RecurrenceFormState`.
     """
     return RecurrenceFormState(
-        picker=picker_model(authorable_cadences()),
+        picker=picker_model(cadences),
         selected_cadence=None,
         selected_start=RecurrenceStart(
             starts_on=new_definition_starts_on(display_today()),
@@ -406,7 +414,7 @@ def create_form_recurrence_state() -> RecurrenceFormState:
 
 
 def edit_form_recurrence_state(
-    template: Any, ctx: BalanceContext,
+    template: Any, ctx: BalanceContext, cadences: tuple[AuthorableCadence, ...],
 ) -> RecurrenceFormState:
     """Return the whole render state for *template*'s recurrence controls.
 
@@ -437,6 +445,10 @@ def edit_form_recurrence_state(
             the identity, its calendar is what the cadence resolves against
             and its scenario scopes the fold behind a loan payment's derived
             stop.
+        cadences: What this form offers, as at create.  It must hold what a
+            definition this door accepted stores: a ``<select>`` whose selected
+            value is absent from its options silently becomes "Does not
+            repeat", which deletes the rule on an unchanged save.
 
     Returns:
         The :class:`RecurrenceFormState`.
@@ -456,7 +468,7 @@ def edit_form_recurrence_state(
         resolved_definition(template, ctx)
         if locked and cadence is not None else None
     )
-    picker = picker_model(authorable_cadences())
+    picker = picker_model(cadences)
     return RecurrenceFormState(
         picker=picker,
         selected_cadence=cadence,

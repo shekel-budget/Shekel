@@ -15,7 +15,7 @@ whose signature the step changes -- the installment price, which took a
 ``_LoanCashBasis`` and escrow lines and takes the loan's ``LoanCalendar`` --
 is reached through :func:`_price`, which dispatches on what the tree HAS.  The
 card statement's three functions, which take the card's dated terms SERIES
-since plan#2331 (ruling plan#2333), are reached the same way, through
+since step#2331 (ruling#2333), are reached the same way, through
 :func:`_card_due_date`, :func:`_card_cycle` and :func:`_card_statements`: on a
 one-version series every answer is the bare day's, so the digests stand.  So is
 the month walk, which takes a coordinate's day since plan step recurrence:R8-c
@@ -43,8 +43,8 @@ diff from line 2.
 Lines starting ``METRIC`` are EXPECTED to differ: they count, at the engine,
 the statements one read pass issues against a loan's terms tables, and in a
 derive-mode pass the step removes the pricer's load (the walk and the pricer
-share one memo); the loan resolver's bundle still loads the terms on its own
-(finding REC-559).
+share one memo), and plan step recurrence:R16-f the loan resolver's (finding
+REC-559).
 
 Usage::
 
@@ -55,6 +55,7 @@ Usage::
 import hashlib
 import inspect
 from collections import Counter
+from dataclasses import fields
 from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -69,20 +70,21 @@ from app.models.account import Account
 from app.models.loan_params import LoanParams
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer_template import TransferTemplate
-from app.routes.loan.calculators import _project_refinance
 from app.services import (
-    amortization_engine,
     balance_at,
     card_statement,
     installment_calendar,
     loan_loaders,
-    loan_resolver,
     rate_period_engine,
 )
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._plan import loan_plan
 from app.services.cash_ledger import _loan_installment
-from app.services.loan_ledger import walk_loan_ledger
+from app.services.loan_ledger import (
+    build_rate_periods,
+    resolve_periods,
+    walk_loan_ledger,
+)
 from app.services.pay_calendar import _grid
 from app.services.pay_rhythm import Monthly, SemiMonthly
 from app.services import recurrence
@@ -125,16 +127,46 @@ class _Digest:
         return f"PURE {self.name:<34} n={self.count:>10} {self.hash.hexdigest()}"
 
 
+#: The note the price sweep's periods describe: period 0 amortizes over 360
+#: months, and $33,358.00 at 6% over 360 is the sweep's $200.00 level P&I.  The
+#: sweep's latest due date is 790 days out, installment 26, so no answer reaches
+#: the term's last installment and neither figure can move a digest.
+_SWEEP_NOTE = {"term_months": 360, "original_principal": Decimal("33358.00")}
+
+
 def _price(origination, payment_day, periods, lines, due, period_start, extra):
-    """The derive-mode installment price, on whichever signature this tree has."""
+    """The derive-mode installment price, on whichever signature this tree has.
+
+    A tree is handed the fields of :data:`_SWEEP_NOTE` its ``LoanCalendar``
+    has: the note's term since plan step recurrence:R16-f, its amount lent on
+    that step's trees before task#4950 deleted it, and neither on
+    the R25 base and branch this harness compares.
+    """
     params = list(inspect.signature(_loan_installment._installment_cash).parameters)
     if params[0] == "calendar":
         from app.services.loan_ledger import LoanCalendar  # pylint: disable=import-outside-toplevel
+        note = {
+            name: value for name, value in _SWEEP_NOTE.items()
+            if name in {field.name for field in fields(LoanCalendar)}
+        }
         calendar = LoanCalendar(
             origination_date=origination, payment_day=payment_day,
-            periods=periods, escrow_lines=lines,
+            periods=periods, escrow_lines=lines, **note,
         )
-        return _loan_installment._installment_cash(
+        if "record" in params:
+            # Plan step recurrence:R16-f: the term's last installment reads
+            # the loan's record.  The sweep prices none: its due dates fall
+            # at most 790 days after origination on a 360-month note
+            # (:data:`_SWEEP_NOTE`), so a record read is a harness defect.
+            def _no_record():
+                raise AssertionError("the sweep priced a term's last installment")
+            return _loan_installment._installment_cash(
+                calendar, due, period_start, extra, _no_record,
+            )
+        # Pylint: ``no-value-for-parameter`` -- the signature of a tree before
+        # task#4002, which took no ``record``; this tree takes the
+        # branch above, and the harness runs on both.
+        return _loan_installment._installment_cash(  # pylint: disable=no-value-for-parameter
             calendar, due, period_start, extra,
         )
     basis = _loan_installment._LoanCashBasis(  # pylint: disable=no-member
@@ -146,7 +178,7 @@ def _price(origination, payment_day, periods, lines, due, period_start, extra):
 
 
 #: Whether this tree's card statement takes the card's dated terms series
-#: (plan#2331) rather than a bare close or due day.
+#: (step#2331) rather than a bare close or due day.
 _CARD_TAKES_SERIES = (
     list(inspect.signature(card_statement.cycle_containing).parameters)[0]
     == "versions"
@@ -299,12 +331,14 @@ def pure_semi_monthly():
 
 
 def pure_loan_engines():
-    """The rate engine's boundaries, the projection and both calculators.
+    """The rate engine's boundaries.
 
     The schedule-slot walk (``amortization_engine.schedule_dates``) was
     digested here too, between the projection and the payoff calculator,
-    until plan task plan#3389 deleted it (plan step recurrence:R16-e), so
-    this tree prints one ``PURE`` line fewer than R25's base and branch.
+    until task#3389 deleted it (plan step recurrence:R16-e), and
+    the projection and both calculators until plan step recurrence:R16-f
+    deleted them (see the note below), so this tree prints four ``PURE``
+    lines fewer than R25's base and branch.
     """
     periods_digest = _Digest("build_rate_periods")
     for ordinal in MONTHS[:612]:
@@ -324,76 +358,27 @@ def pure_loan_engines():
                 periods_digest.add([
                     (p.index, p.start_date, p.annual_rate, p.period_pi,
                      p.start_month_index, p.term_months_at_start)
-                    for p in rate_period_engine.build_rate_periods(
-                        terms=terms, rate_changes=None, recorded_period_pi=None,
+                    # Due the 1st, so every boundary here is on or after its
+                    # month's due day and the digest is R25's own: the
+                    # builder took no due day until plan step
+                    # recurrence:R16-f, and counted months.
+                    for p in build_rate_periods(
+                        terms=terms, payment_day=1, rate_changes=None,
+                        recorded_period_pi=None,
                     )
                 ])
     print(periods_digest.line())
 
-    projection = _Digest("project_forward")
-    for ordinal in MONTHS[:612:3]:
-        for nominal in NOMINAL_DAYS:
-            starting = clamped_day(ordinal, (ordinal + nominal) % 31 + 1)
-            for remaining in (1, 13, 61):
-                rows = amortization_engine.project_forward(
-                    amortization_engine.ProjectionInputs(
-                        starting_balance=Decimal("20000.00"),
-                        starting_date=starting,
-                        remaining_months=remaining,
-                        payment_day=nominal,
-                        terms_schedule=[
-                            amortization_engine.PeriodTerms(
-                                start_date=starting, annual_rate=Decimal("0.06"),
-                                monthly_pi=Decimal("386.66"),
-                                convention=InterestAccrualConventionEnum.MONTHLY_1_12,
-                            ),
-                            amortization_engine.PeriodTerms(
-                                start_date=add_months(starting, 7),
-                                annual_rate=Decimal("0.08"),
-                                monthly_pi=Decimal("402.10"),
-                                convention=InterestAccrualConventionEnum.MONTHLY_1_12,
-                            ),
-                        ],
-                    ),
-                    extra_monthly=Decimal("25.00"),
-                )
-                projection.add([
-                    (row.month, row.payment_date, row.payment, row.principal,
-                     row.interest, row.extra_payment, row.remaining_balance)
-                    for row in rows
-                ])
-    print(projection.line())
-
-    payoff = _Digest("calculate_payoff_by_date")
-    for ordinal in MONTHS[200:560:4]:
-        for nominal in (1, 15, 28, 29, 30, 31):
-            origination = clamped_day(ordinal, nominal)
-            for years in (3, 9):
-                payoff.add(amortization_engine.calculate_payoff_by_date(
-                    amortization_engine.PayoffRequest(
-                        current_principal=Decimal("20000.00"),
-                        remaining_months=120,
-                        target_date=add_months(origination, 12 * years),
-                        origination_date=origination,
-                        payment_day=nominal,
-                        terms_schedule=[amortization_engine.PeriodTerms(
-                            start_date=origination,
-                            annual_rate=Decimal("0.06"),
-                            monthly_pi=Decimal("222.04"),
-                            convention=InterestAccrualConventionEnum.MONTHLY_1_12,
-                        )],
-                    )
-                ))
-    print(payoff.line())
-
-    refinance = _Digest("routes.loan._project_refinance")
-    for nominal in NOMINAL_DAYS:
-        for term in (12, 60, 360):
-            refinance.add(_project_refinance(
-                Decimal("200000.00"), Decimal("0.05500"), term, nominal,
-                InterestAccrualConventionEnum.MONTHLY_1_12,
-            ))
-    print(refinance.line())
+    # *A ``project_forward`` digest stood here until plan step recurrence:R16-f
+    # deleted the amortization engine's projection (the contract is the one
+    # replay with the contract's cash since), a ``calculate_payoff_by_date``
+    # digest until the same step deleted the engine's payoff search (the raw
+    # target-date answer is the contract line's since), and a
+    # ``_project_refinance`` digest until the same step made the refinance's
+    # new loan the one replay over its opening
+    # (``balance_at.loan_refinance_installments``): this harness runs only
+    # names both of R25's trees hold, and a tree after R16-f holds none of the
+    # three.*
 
 
 def pure_installment_price():
@@ -483,28 +468,20 @@ def production_copy():
     loans = db.session.query(LoanParams).order_by(LoanParams.account_id).all()
     for params in loans:
         account = db.session.get(Account, params.account_id)
-        periods = loan_resolver.resolve_periods(
-            params, loan_loaders.load_rate_changes(params.account_id),
+        periods = resolve_periods(
+            params,
+            loan_loaders.rate_change_records(
+                loan_loaders.load_rate_history(params.account_id),
+            ),
         )
         print(f"LOAN {account.name} periods={[
             (p.start_date, p.annual_rate, p.period_pi) for p in periods]}")
         print(f"LOAN {account.name} installments="
               f"{installment_calendar.installment_dates(
                   params.origination_date, params.payment_day, date(2060, 12, 31))}")
-        for years in (1, 5, 10):
-            print(f"LOAN {account.name} payoff_by_date+{years}y="
-                  f"{amortization_engine.calculate_payoff_by_date(
-                      amortization_engine.PayoffRequest(
-                          current_principal=Decimal('100000.00'),
-                          remaining_months=params.term_months,
-                          target_date=add_months(as_of, 12 * years),
-                          origination_date=date(2026, 10, 1),
-                          payment_day=params.payment_day,
-                          terms_schedule=loan_resolver.engine_terms(
-                              params, loan_loaders.load_rate_changes(params.account_id)),
-                      ))}")
-        print(f"LOAN {account.name} refinance="
-              f"{_project_refinance(Decimal('100000.00'), Decimal('0.05000'), 180, params.payment_day, loan_resolver.accrual_convention(params))}")
+        # *Its ``payoff_by_date`` and ``refinance`` lines went with the engine's
+        # payoff search and the route's refinance projection at plan step
+        # recurrence:R16-f (see :func:`pure_loan_engines`).*
 
     for label, derive in (("STATED", False), ("DERIVE", True)):
         db.session.begin_nested()

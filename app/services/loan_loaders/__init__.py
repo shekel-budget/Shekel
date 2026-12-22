@@ -13,11 +13,11 @@ The pure data-loading functions every loan consumer shares, in three modules:
 * :mod:`._legs` -- WHICH transfers are an account's payments and which of
   them have HAPPENED: the single settled/projected partition every
   settled-payment consumer reads.
-* :mod:`._records` -- many loans' records at once (plan task plan#2649): each
+* :mod:`._records` -- many loans' records at once (task#2649): each
   kind a loan's walk folds, loaded once for every loan an owner holds, over
   the same bodies the one-loan doors above call.
-* :mod:`._configured` -- whether an account IS a configured loan (plan task
-  plan#3964, ruling plan#3954): the one Python statement of it, which the
+* :mod:`._configured` -- whether an account IS a configured loan
+  (task#3964, ruling#3954): the one Python statement of it, which the
   balance seam's dispatch and the books boundary both ask.
 
 The graph has no cycle -- ``_terms`` imports ``_legs`` for the settled set the
@@ -32,13 +32,12 @@ it is a PACKAGE rather than a second module so every
 ``app.services.loan_loaders.<name>`` path a caller or a docstring already spells
 stays true.
 
-Extracted from :mod:`app.services.loan_payment_service` (the read switch's
-final arc) so the loan POSTING package and the loan PAYMENT service both
-depend on one leaf instead of on each other: the posting package's
-walk and reader need these loaders, while ``loan_payment_service`` hosts the
-read-switch seam that imports the posting package's reader -- loading through
-a shared leaf is what keeps that dependency one-directional (no import
-cycle), rather than a lazy-import workaround.
+Extracted from ``loan_payment_service`` (the read switch's final arc) so it
+and the loan POSTING package both depended on one leaf instead of on each
+other.  Both are gone: the posting package at task#3133, and the
+service at plan step recurrence:R16-f, when a read pass's one load of a loan's
+contract (:class:`app.services.loan_ledger.LoanContract`) replaced the second
+load it held (finding **REC-559**).
 
 This package is a LEAF: it imports models, the pure engine primitives
 (:class:`~app.services.amortization_engine.RateChangeRecord`,
@@ -66,25 +65,23 @@ from ._legs import (
     IncomeLegs,
     income_legs,
     projected_income_legs,
+    scenarios_with_loan_payments,
     settled_income_legs,
 )
 from ._records import LoanRecords, load_loan_records
 from ._terms import (
     LoanAnchorFact,
-    _rate_change_records_from,
     installment_for,
     precedes_origination,
-    latest_settled_payment_due_date,
-    load_all_loan_account_ids,
     load_escrow_lines,
     load_loan_account_ids_for_user,
     load_loan_anchor_facts,
     load_loan_params,
     load_loans_params,
-    load_rate_changes,
     load_rate_history,
     load_standing_loan_assertions,
     loan_payment_due_date,
+    rate_change_records,
     synthesize_origination_anchor,
 )
 
@@ -95,20 +92,19 @@ __all__ = [
     "income_legs",
     "installment_for",
     "precedes_origination",
-    "latest_settled_payment_due_date",
-    "load_all_loan_account_ids",
     "load_escrow_lines",
     "load_loan_account_ids_for_user",
     "load_loan_anchor_facts",
     "load_loan_params",
     "load_loan_records",
     "load_loans_params",
-    "load_rate_changes",
     "load_rate_history",
     "load_standing_loan_assertions",
     "loan_dispatch",
     "loan_payment_due_date",
     "projected_income_legs",
+    "rate_change_records",
+    "scenarios_with_loan_payments",
     "settled_income_legs",
     "synthesize_origination_anchor",
     "when_configured_loan",

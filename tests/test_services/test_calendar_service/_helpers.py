@@ -34,16 +34,6 @@ _MONTHLY_PAID = PayCadence(FixedDays(30))
 # ── Helpers ──────────────────────────────────────────────────────────
 
 
-def _income_type_id(db_session):
-    """Get the Income transaction type ID from the database."""
-    return ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-
-
-def _expense_type_id(db_session):
-    """Get the Expense transaction type ID from the database."""
-    return ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-
-
 def _add_transaction(
     db_session, seed_user, period, name, amount,
     is_income=False, due_date=None,
@@ -56,9 +46,9 @@ def _add_transaction(
     since plan step balance:X-bi-7c this builder places a one-off through
     the producer (:func:`one_off_row_of`), dated on its paycheck's start
     unless *due_date* says otherwise -- a case that means an UNDATED row
-    builds a row no definition prices (a transfer shadow here; a CC payback
-    is the other, and the one production holds undated), the shapes left
-    undated since the family's cutover (plan step balance:X-bi-7d-2).
+    builds a row no definition prices (a CC payback, the one production holds
+    undated; a transfer shadow too until plan step balance:X-bi-6-4d-2), the
+    shapes undated since the family's cutover (plan step balance:X-bi-7d-2).
 
     Args:
         db_session: Active database session.

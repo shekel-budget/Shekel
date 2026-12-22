@@ -7,7 +7,7 @@ return runs over (:class:`AccrualWindow`), and the one question "does this
 account model a return, and at what rate?" (:func:`modelled_return`).
 
 **Split out of** :mod:`._asset_fold` **at plan step** ``pay_calendar:C9``
-(task plan#3941), when that module stood at the 1,000-line ceiling and the cash
+(task#3941), when that module stood at the 1,000-line ceiling and the cash
 fold's estimated tier had to reach its replay.  The split is by subject: this
 module says what a day's return IS, and the fold says how the return is
 resolved onto the running balance (``_asset_fold._resolve``) and read.  The
@@ -17,9 +17,11 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.models.investment_params import InvestmentParams
@@ -29,6 +31,9 @@ from app.services.account_projection import (
     classify_account,
 )
 from app.services.interest_projection import accrued_interest
+
+if TYPE_CHECKING:
+    from ._levers import LeversInForce
 
 _ZERO = Decimal("0")
 _ONE_DAY = timedelta(days=1)
@@ -134,6 +139,39 @@ class CompoundAccrual:
 
 
 @dataclass(frozen=True)
+class LeveredAccrual:
+    """An INVESTMENT's growth under a return lever: stored to now, then the lever's.
+
+    What the account has earned through today is in the balance the owner holds
+    today, so the lever sets the rate of the days ahead alone
+    (:meth:`~._levers.LeversInForce.governs`).
+
+    Attributes:
+        stored: The accrual at the account's own assumed return.
+        ahead: The accrual at the lever's.
+        governs: Whether the lever decides a given day.
+    """
+
+    stored: CompoundAccrual
+    ahead: CompoundAccrual
+    governs: Callable[[date], bool]
+
+    def one_day(self, day: date, balance: Decimal) -> Decimal:
+        """Return the UNROUNDED growth *balance* accrues on *day*.
+
+        Args:
+            day: The calendar day accruing.
+            balance: The balance held on it.
+
+        Returns:
+            The full-precision ``Decimal`` accrual of whichever rate governs
+            the day.
+        """
+        rule = self.ahead if self.governs(day) else self.stored
+        return rule.one_day(day, balance)
+
+
+@dataclass(frozen=True)
 class AccrualWindow:
     """When an account's modelled return runs, and at what rate.
 
@@ -146,8 +184,8 @@ class AccrualWindow:
     cash fold unchanged.
 
     Attributes:
-        rule: The per-day accrual rule (:class:`InterestAccrual` or
-            :class:`CompoundAccrual`).
+        rule: The per-day accrual rule (:class:`InterestAccrual`,
+            :class:`CompoundAccrual` or :class:`LeveredAccrual`).
         start: The first day the return may accrue on -- the LATEST balance
             assertion's ``observed_on``, INCLUSIVE (ruling R-L as sharpened at
             plan step X-c2a: the assertion's own day accrues; ruling R-Y
@@ -158,7 +196,7 @@ class AccrualWindow:
             horizon constant.
     """
 
-    rule: "InterestAccrual | CompoundAccrual"
+    rule: "InterestAccrual | CompoundAccrual | LeveredAccrual"
     start: date
     end: date
 
@@ -207,8 +245,10 @@ def _compound_accrual(annual_rate) -> CompoundAccrual:
 
 
 def modelled_return(
-    account: Account, investment_params: InvestmentParams | None,
-) -> "InterestAccrual | CompoundAccrual | None":
+    account: Account,
+    investment_params: InvestmentParams | None,
+    levers: "LeversInForce",
+) -> "InterestAccrual | CompoundAccrual | LeveredAccrual | None":
     """Return *account*'s modelled per-day return, or ``None`` if it models none.
 
     "Does this account model a return, and at what rate?" asked ONCE, for all
@@ -240,6 +280,12 @@ def modelled_return(
             :class:`~app.models.investment_params.InvestmentParams`, or ``None``
             -- supplied by the caller's batch-loaded bundle rather than
             re-queried here, exactly as the kernel's dispatcher receives it.
+        levers: The account's :class:`~._levers.LeversInForce`
+            (task#4843).  A return lever is the annual return an INVESTMENT
+            compounds at after the read's now, in place of its params'
+            ``assumed_annual_return``.  It replaces a rate and never supplies
+            one: an account whose params are absent models nothing under it
+            too.
 
     Returns:
         The per-day accrual rule, or ``None``.
@@ -252,8 +298,15 @@ def modelled_return(
             compounding_frequency_id=interest_params.compounding_frequency_id,
         )
     if kind is AccountProjectionKind.INVESTMENT:
-        return None if investment_params is None else _compound_accrual(
-            investment_params.assumed_annual_return,
+        if investment_params is None:
+            return None
+        stored = _compound_accrual(investment_params.assumed_annual_return)
+        if levers.levers.annual_return is None:
+            return stored
+        return LeveredAccrual(
+            stored=stored,
+            ahead=_compound_accrual(levers.levers.annual_return),
+            governs=levers.governs,
         )
     if kind is AccountProjectionKind.APPRECIATING:
         appreciation_params = account.asset_appreciation_params
@@ -267,5 +320,6 @@ __all__ = [
     "AccrualWindow",
     "CompoundAccrual",
     "InterestAccrual",
+    "LeveredAccrual",
     "modelled_return",
 ]

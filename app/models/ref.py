@@ -3,11 +3,24 @@ Shekel Budget App -- Reference Table Models (ref schema)
 
 Lookup / enum tables that are rarely written and frequently joined.
 New values are added via INSERT, never via schema migration.
+
+**This module is the ref schema's one namespace**: the reseed and the cache
+find each table by its class name on it.  The recurrence vocabulary's three
+live in :mod:`app.models._ref_recurrence` since a merge of ``dev`` took this
+file past pylint's 1,000-line ceiling, and are re-exported here.
 """
 
 from sqlalchemy import text
 
 from app.extensions import db
+# Pylint: ``unused-import`` -- re-exported, not read here: the reseed finds a
+# ref table by its class name on this module (``app.ref_seeds``,
+# ``getattr(ref_models, ...)``), and every caller imports them from here.
+from app.models._ref_recurrence import (  # pylint: disable=unused-import
+    BusinessDayShift,
+    PeriodPlacement,
+    RecurrenceUnit,
+)
 
 
 class AccountTypeCategory(db.Model):
@@ -56,7 +69,7 @@ class AccountType(db.Model):
                              user sets that appreciates (or depreciates)
                              over time at a configured annual rate
                              (AssetAppreciationParams), projected by the
-                             growth engine with contributions zeroed.
+                             balance seam with no contributions.
                              Checked before has_parameters in
                              ``classify_account`` so a parameterised
                              physical asset (Property) is not mistaken
@@ -209,7 +222,7 @@ class AccountType(db.Model):
     user_id = db.Column(
         db.Integer,
         # Named as migration d477228fee56 named it, which production holds
-        # (plan#1858).
+        # (finding#1858).
         db.ForeignKey(
             "auth.users.id",
             name="fk_account_types_user_id_users",
@@ -279,117 +292,6 @@ class Status(db.Model):
 
     def __repr__(self):
         return f"<Status {self.name}>"
-
-
-class RecurrenceUnit(db.Model):
-    """Recurrence cadence-unit reference: period, week, month, year.
-
-    The first axis of the two-axis recurrence model (redesign step R2): a
-    rule recurs every ``budget.recurrence_rules.interval_n`` units of this
-    kind.  Four of the closed pattern set's names were one idea with a
-    different integer baked into the name (every 1 / 3 / 6 / 12 months);
-    moving that integer into a column is what makes "every other month" and
-    "every two years" expressible.  That set lived in ``ref.recurrence_patterns``
-    until plan step **R9** dropped the table.
-
-    Application code resolves these via ``ref_cache.recurrence_unit_id`` and
-    compares against the integer ID -- never the string ``name`` -- matching
-    the project-wide ``ref-table: IDs for logic, strings for display only``
-    invariant.  See :class:`~app.enums.RecurrenceUnitEnum` for the per-value
-    semantics.
-
-    **Which units are measured in months lives HERE, and only here** (plan
-    step plan#2302, ruling plan#2748): ``months_per_unit`` is the stride the
-    occurrence engine walks (``recurrence._months.months_per_step``, read
-    through ``ref_cache``), and ``has_day_of_month`` is GENERATED from it, so
-    the flag a rule's CHECKs read and the stride the engine walks are one fact
-    and cannot disagree.  It was a code table until that step, which a CHECK
-    on ``budget.recurrence_rules`` could not see.
-
-    **A span is a fact about the calendar, not a setting.**  Nothing in the
-    application writes one and this table is not audited, so a hand edit leaves
-    no record and moves every rule on the unit from the next restart; only one
-    that flips the flag under a rule is refused.
-    """
-
-    __tablename__ = "recurrence_units"
-    __table_args__ = (
-        db.CheckConstraint(
-            "months_per_unit IS NULL OR months_per_unit > 0",
-            name="ck_recurrence_units_positive_months",
-        ),
-        # The superkey ``fk_recurrence_rules_unit_day_of_month`` targets, so
-        # a rule's carried copy of the flag is held to its unit's.  It
-        # constrains nothing (``id`` is the key); PostgreSQL requires a
-        # UNIQUE over exactly the referenced columns.
-        db.UniqueConstraint(
-            "id", "has_day_of_month",
-            name="uq_recurrence_units_id_has_day_of_month",
-        ),
-        {"schema": "ref"},
-    )
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(10), unique=True, nullable=False)
-    # NULL for the paycheck and week units, which are not measured in months
-    # at all: the absence IS the answer, and the flag below reads it.
-    months_per_unit = db.Column(db.SmallInteger, nullable=True)
-    has_day_of_month = db.Column(
-        db.Boolean,
-        db.Computed("months_per_unit IS NOT NULL", persisted=True),
-        nullable=False,
-    )
-
-    def __repr__(self):
-        return f"<RecurrenceUnit {self.name}>"
-
-
-class PeriodPlacement(db.Model):
-    """Occurrence-date -> pay-period placement reference (redesign step R2).
-
-    An occurrence is a calendar date; a Shekel row lives in a pay period.
-    This table names the rule that carries one to the other -- the axis
-    today's ``Monthly`` and ``Monthly First`` patterns differ on (they differ
-    on the anchor day as well; see :class:`~app.enums.PeriodPlacementEnum`),
-    and therefore a real user choice rather than a derived detail.
-
-    Application code resolves these via ``ref_cache.period_placement_id``
-    and compares against the integer ID -- never the string ``name``.  See
-    :class:`~app.enums.PeriodPlacementEnum` for the per-value semantics.
-    """
-
-    __tablename__ = "period_placements"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(30), unique=True, nullable=False)
-
-    def __repr__(self):
-        return f"<PeriodPlacement {self.name}>"
-
-
-class BusinessDayShift(db.Model):
-    """Weekend/holiday occurrence-shift reference (redesign step R2).
-
-    Whether an occurrence falling on a non-business day moves backward, moves
-    forward, or stays put.  Step R2 seeds the table and defaults every rule
-    to ``none``; step R8 is the first step that lets a user pick another
-    value, so that step turns behaviour on rather than adding a column.
-
-    Application code resolves these via ``ref_cache.business_day_shift_id``
-    and compares against the integer ID -- never the string ``name``.  See
-    :class:`~app.enums.BusinessDayShiftEnum` for the per-value semantics and
-    for why the shift applies to the cash date only.
-    """
-
-    __tablename__ = "business_day_shifts"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(10), unique=True, nullable=False)
-
-    def __repr__(self):
-        return f"<BusinessDayShift {self.name}>"
 
 
 class FilingStatus(db.Model):
@@ -612,7 +514,7 @@ class InterestAccrualConvention(db.Model):
 
     The list behind ``budget.loan_params.interest_accrual_convention_id``
     (plan step recurrence:R16-d, finding D52); one row, ``monthly_1_12``, until
-    a member's first consumer adds the next (ruling plan#3354).
+    a member's first consumer adds the next (ruling#3354).
     :class:`app.enums.InterestAccrualConventionEnum` carries each member's
     rule.  Resolved through ``ref_cache`` and compared by ID, never by name.
     """
@@ -625,148 +527,6 @@ class InterestAccrualConvention(db.Model):
 
     def __repr__(self):
         return f"<InterestAccrualConvention {self.name}>"
-
-
-class LedgerAccountClass(db.Model):
-    """Ledger account class reference: the five accounting classes, plus Unrealized.
-
-    The five fundamental accounting classes for the double-entry posting
-    ledger (Build-Order Step 2), and the OTHER COMPREHENSIVE INCOME class
-    ruling **R-FO** added (plan step X-f3d).  Every ``budget.ledger_accounts``
-    row carries a ``class_id`` FK to one of these rows; the class fixes how a
-    reader later interprets that account's accumulated posting balance.
-
-    ``Unrealized`` is a sixth ROW and a sixth reporting class, not a sixth
-    fundamental one: an unrealized change in value is still equity on the balance sheet
-    (folded into one derived accumulated line, as Income and Expense are folded
-    into Retained Earnings), and it is separated from Income only so that
-    ``net_income = income - expense`` cannot count a price movement nobody
-    sold into cash.  New reference values are data, never schema -- a class row
-    is added by a migration's inline seed like any other ref row.
-
-    ``is_debit_normal`` captures the natural-balance side as a boolean so
-    application code branches on a single column instead of comparing
-    against a set of class names:
-
-        is_debit_normal -- TRUE for classes whose balance increases on a
-                           debit (Asset, Expense); FALSE for classes whose
-                           balance increases on a credit (Liability,
-                           Income, Equity, Unrealized).  A reader presents a
-                           credit-normal account's natural balance by
-                           negating its accumulated debit-positive posting
-                           sum.  No ``server_default``: the value is an
-                           intrinsic property of each class, set explicitly
-                           by every seed and insert, so a forgotten value
-                           must fail loud (NOT NULL) rather than silently
-                           default to a wrong-but-valid FALSE.
-
-    Application code resolves these via
-    ``ref_cache.ledger_account_class_id`` and reads the natural-balance
-    side via the ``ref_cache.ledger_class_is_debit_normal`` meta accessor,
-    branching on the integer ID and the cached boolean -- never the string
-    ``name`` -- matching the project-wide ``ref-table: IDs for logic,
-    strings for display only`` invariant.
-    """
-
-    __tablename__ = "ledger_account_classes"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(12), unique=True, nullable=False)
-    is_debit_normal = db.Column(db.Boolean, nullable=False)
-
-    def __repr__(self):
-        return f"<LedgerAccountClass {self.name}>"
-
-
-class PostingKind(db.Model):
-    """Posting-leg kind reference: the nature of a single ledger leg.
-
-    Tags every ``budget.account_postings`` row with the kind of economic
-    event the leg represents.  Step 2 seeds the single value ``transfer``;
-    later Build-Order steps INSERT additional kinds (``income``,
-    ``expense``, ``principal``, ``interest``, ``contribution``, ``tax``,
-    ...) via their own migrations -- new values are data, never schema.
-
-    Application code resolves these via ``ref_cache.posting_kind_id`` and
-    compares against the integer ID -- never the string ``name`` --
-    matching the project-wide ``ref-table: IDs for logic, strings for
-    display only`` invariant.
-    """
-
-    __tablename__ = "posting_kinds"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(20), unique=True, nullable=False)
-
-    def __repr__(self):
-        return f"<PostingKind {self.name}>"
-
-
-class PostingSource(db.Model):
-    """Journal-entry source-event reference: the kind of event that posted.
-
-    Tags every ``budget.journal_entries`` row with the kind of source
-    event that produced it, independently of the concrete (nullable)
-    source FK the entry also carries.  Step 2 seeded the single value
-    ``transfer``; later steps INSERT ``transaction``, ``loan_payment``,
-    ``paycheck``, ``credit_payback`` via their own migrations -- new
-    values are data, never schema -- and a retired value is deleted by
-    one: card plan#1845's ``1712c506ee99`` deleted ``transfer`` and
-    ``transaction``.
-
-    Application code resolves these via ``ref_cache.posting_source_id``
-    and compares against the integer ID -- never the string ``name`` --
-    matching the project-wide ``ref-table: IDs for logic, strings for
-    display only`` invariant.
-    """
-
-    __tablename__ = "posting_sources"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(20), unique=True, nullable=False)
-
-    def __repr__(self):
-        return f"<PostingSource {self.name}>"
-
-
-class LedgerAccountKind(db.Model):
-    """Row-kind discriminator reference for ``budget.ledger_accounts``.
-
-    The explicit, positive discriminator (Build-Order Step 4) that replaces
-    inferring a ledger account's kind from the NULL-pattern of its
-    ``account_id`` / ``category_id`` / ``is_owner_bucket`` columns.  Every
-    ``budget.ledger_accounts`` row carries a ``kind_id`` FK to one of these
-    rows (Commit 2); the kind fixes how a reader enumerates and groups the
-    chart of accounts without testing which columns are NULL.
-
-    Step 4 seeds seven kinds: the four the chart already uses (``linked``,
-    ``category``, ``fallback``, ``orphan`` -- see
-    :class:`app.models.ledger_account.LedgerAccount`) plus the three per-loan
-    accounts the loan-payment correction books into (``loan_interest`` and
-    ``loan_escrow``, both Expense; ``loan_refund``, an Asset).  Later steps
-    INSERT additional kinds via their own migrations -- new values are data,
-    never schema: the loan read switch's ``equity_opening``, Step 5's
-    ``anchor_equity``, and ruling **R-FO**'s ``interest_income`` /
-    ``unrealized_change`` (plan step X-f3d), which say what a modelled account's
-    balance-assertion true-up actually WAS.
-
-    Application code resolves these via ``ref_cache.ledger_account_kind_id``
-    and compares against the integer ID -- never the string ``name`` --
-    matching the project-wide ``ref-table: IDs for logic, strings for display
-    only`` invariant.
-    """
-
-    __tablename__ = "ledger_account_kinds"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(20), unique=True, nullable=False)
-
-    def __repr__(self):
-        return f"<LedgerAccountKind {self.name}>"
 
 
 class AmountSource(db.Model):
@@ -817,9 +577,9 @@ class StatementSource(db.Model):
     ADAPTER: a format at an institution, because one bank publishes one
     statement several ways and the ways carry different facts.
 
-    One value today, ``secu_checking_csv``.  Later adapters -- SECU's OFX, the
-    Capital One card, and ``X-f6b``'s automated SimpleFIN feed -- INSERT a row
-    here, because a new source is data and never schema.
+    Two values today, ``secu_checking_csv`` and ``capital_one_card_ofx``.  A
+    later adapter INSERTs a row here, because a new source is data and never
+    schema.
 
     Why the member names a format rather than an institution, and why an
     adapter without an external transaction id loses nothing, are both measured
@@ -926,50 +686,6 @@ class MovementFigureSource(db.Model):
         return f"<MovementFigureSource {self.name}>"
 
 
-class StatementBalanceEvidence(db.Model):
-    """How strongly an imported statement's balance is EVIDENCED (**X-f6e-1**).
-
-    The catalogue behind ``budget.account_anchor_history.evidence_id``, the
-    level relation's rank (plan step ``balance:X-bj-1``; it was
-    ``budget.statement_imports.balance_evidence_id`` from X-f6e-1 until then).
-    Every level carries one, and this says how much it can be trusted --
-    ``file_chain`` (the file states a balance beside every line, so it proves
-    itself), ``corroborated`` (the figure agrees with a balance the app already
-    holds which is itself evidenced) or ``uncorroborated`` (nothing confirms
-    it, which is what a first import is and what an owner-typed figure always
-    is).  An import that placed no figure on a day owns no level and so
-    carries none.
-
-    :class:`app.enums.StatementBalanceEvidenceEnum` carries why it is the
-    WEAKEST LINK in the chain rather than a description of how the day was
-    worked out: a solved day is only as good as the opening it was solved
-    against, so an anchor solved against an uncorroborated one is
-    uncorroborated too -- which is what stops a re-upload of the same file from
-    checking an assumption against itself and calling the result confirmed.
-
-    **Its row ORDER carries no meaning and no reader may assume it does.**  The
-    ladder is stated once, on the enum
-    (:attr:`~app.enums.StatementBalanceEvidenceEnum.strength`); an early draft
-    ordered a query by this table's id and was measured to return the weakest
-    anchor rather than the strongest.
-
-    Application code resolves these via
-    ``ref_cache.statement_balance_evidence_id`` and its inverse
-    ``ref_cache.statement_balance_evidence_member``, and compares against the
-    integer ID -- never the string ``name`` -- matching the project-wide
-    ``ref-table: IDs for logic, strings for display only`` invariant.
-    """
-
-    __tablename__ = "statement_balance_evidence"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(20), unique=True, nullable=False)
-
-    def __repr__(self):
-        return f"<StatementBalanceEvidence {self.name}>"
-
-
 class WithholdingKind(db.Model):
     """WHICH TAX a transcribed pay stub's withholding figure is (**salary:S11-a**).
 
@@ -994,3 +710,27 @@ class WithholdingKind(db.Model):
 
     def __repr__(self):
         return f"<WithholdingKind {self.name}>"
+
+
+class CardPaymentMode(db.Model):
+    """WHICH AMOUNT a card works out for its payment (**credit_card:CC-6**).
+
+    The catalogue behind ``budget.card_payment_settings.mode_id``: what the
+    card owed at the end of the day before the payment, the statement
+    balance, or the statement's minimum.  :class:`app.enums.CardPaymentModeEnum`
+    carries why there are three and why none names a date.
+
+    Application code resolves these via ``ref_cache.card_payment_mode_id`` and
+    compares against the integer ID -- never the string ``name`` -- matching the
+    project-wide ``ref-table: IDs for logic, strings for display only``
+    invariant.
+    """
+
+    __tablename__ = "card_payment_modes"
+    __table_args__ = {"schema": "ref"}
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(20), unique=True, nullable=False)
+
+    def __repr__(self):
+        return f"<CardPaymentMode {self.name}>"

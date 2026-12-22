@@ -9,7 +9,7 @@ replayed session cookies after a SECRET_KEY rotation:
    key, so the session is treated as empty and the user is treated as
    anonymous.
 2. **Every sign-in's record deleted** (``scripts/rotate_sessions.py``,
-   through the one sign-out-everywhere act, ruling plan#3927): even if an
+   through the one sign-out-everywhere act, ruling#3927): even if an
    attacker preserves cookies that *would* verify under the same key (for
    example, a downgrade attack that re-uses the old key), ``load_user``
    refuses a session whose sign-in's record is gone.  That every browser

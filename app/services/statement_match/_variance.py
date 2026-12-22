@@ -27,8 +27,8 @@ shared a file; plan step ``bank_import:X-gq`` moved the class out.*
 
 **Ruling R-FN is what the row is**, and its mechanism already exists: an
 ordinary transaction with ``category_id`` NULL books to the per-owner
-``Uncategorized Income`` / ``Uncategorized Expense`` ledger account through
-``ledger_account_service.get_or_create_category_ledger_account``, needs no new
+``Uncategorized Income`` / ``Uncategorized Expense`` bucket
+(``ledger_lines.category_key``), needs no new
 ledger-account kind, and is CATEGORIZABLE later through the ordinary edit
 door -- which is the mechanism that shrinks the bucket.  It is emphatically NOT
 a plug to ``anchor_equity``: that is what R-FN replaced, and plan step
@@ -61,7 +61,7 @@ a per-paycheck gross four cents under the stub the employer issues, and its
 owner was ``salary:X-av``.  Plan step ``salary:X-av-3a`` removed the division:
 the salary is now what one paycheck pays, though its migration wrote the
 divided figure.  **This sentence said the gap stays until the owner fixes it,
-and plan#2866 measured the obvious fix false** (2026-11-06, the attribution is
+and step#2866 measured the obvious fix false** (2026-11-06, the attribution is
 :class:`~._landing.DifferenceLanding`'s): past the first raise the walked pay
 sits ABOVE the stub, so while no later entry covers those paydays a Fix of the
 first entry to the pre-raise pay widens the gap.  The ruled way to state a
@@ -273,11 +273,17 @@ def _reject_uncorrectable_row(
       the sentence below is written for the payback -- through ``X-bi-4a``'s
       first cut it named the envelope's purchases, and an owner reading it
       beside a payback was told to fix a purchase the row does not hold;
-    * one side of a TRANSFER (:attr:`~._subjects.CandidateRow.transfer_id`,
-      a LEG or a leg's payment).  A transfer is one row, whose one figure
-      both of its sides carry (the transfer paragraph of ``CLAUDE.md``'s
-      Architecture), so correcting one side means correcting the TRANSFER,
-      which is not this door.
+    * one side of a TRANSFER whose OTHER side a bank line on the other
+      account is matched to
+      (:attr:`~._subjects.CandidateRow.other_side_matched`).  A transfer is
+      one row, whose one figure both of its sides carry (the transfer
+      paragraph of ``CLAUDE.md``'s Architecture), so the bank's figure is
+      written to the TRANSFER (:func:`~._moving._apply_day`) -- until
+      another bank has shown that figure, when the two statements disagree
+      and nothing here can say which is wrong.  **Every side of a transfer
+      was refused here until step#5047** (ruling#5258), and the owner was
+      sent to change the transfer by hand and match it again: the same
+      result, and the same money, in two trips.
 
     **BOTH are asked of every member of a GROUP too** (plan step X-f6d-4), and
     that is a correction rather than a widening.  A first version of this step
@@ -305,12 +311,15 @@ def _reject_uncorrectable_row(
     """
     if row.kind is RowKind.PURCHASE:
         return
-    if row.transfer_id is not None:
+    if row.other_side_matched:
         raise ValidationError(
             f"Your bank shows {sides.bank:+,.2f} and these do not match it.  "
-            f'"{row.label}" is one half of a transfer, and a transfer\'s two '
-            f"halves must stay equal, so change the transfer itself and then "
-            f"match it." + _NOTHING
+            f'"{row.label}" is one half of a transfer whose other half the '
+            f"other account's statement already shows, which holds this half "
+            f"at {row.cash_amount:+,.2f}.  A transfer's two halves must stay "
+            f"equal, so the two statements disagree about it: check both, and "
+            f"undo the other account's match first if that one is wrong."
+            + _NOTHING
         )
     if not row.states_own_figure:
         raise ValidationError(
@@ -734,7 +743,6 @@ def mint(
         record it as a member exactly like every other one.
 
     Raises:
-        PostingError: From the ledger reconcile, on a broken invariant.
         RuntimeError: When the candidate constructor refuses the row just
             created, which is the shared writer's contract.
     """

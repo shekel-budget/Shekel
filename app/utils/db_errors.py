@@ -27,8 +27,8 @@ the next.  The five-character SQLSTATE is the server's own answer and
 does not move with the driver.
 
 The helper is the load-bearing piece of the C-19 idempotency
-backstop: when ``credit_workflow.mark_as_credit`` or
-``entry_credit_workflow.sync_entry_payback`` is bypassed by a future
+backstop: when ``entry_credit_workflow.sync_entry_payback`` (the one
+payback writer left since task#2929) is bypassed by a future
 caller and a duplicate CC Payback insert reaches PostgreSQL, the
 partial unique index ``uq_transactions_credit_payback_unique``
 rejects it, the route layer recognises the constraint name through
@@ -119,8 +119,8 @@ def is_schema_behind_code(exc: DBAPIError) -> bool:
     The one test the two bootstrap tolerances apply
     (``app._seed_ref_tables`` and ``app.ref_cache._state._load_rows``),
     which can run before a pending migration has created a table or
-    added a column the models already name -- the development entrypoint
-    builds the app before it migrates, and so does ``flask db upgrade``.
+    added a column the models already name -- ``flask db upgrade`` builds
+    the app before it migrates.
     A table or column the schema does not have yet is the quirk they
     exist to absorb; every OTHER refusal -- a malformed query, an absent
     privilege, a trigger's ``RAISE`` -- is a real failure that must

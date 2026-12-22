@@ -26,10 +26,10 @@
 {# ``amount`` is the route's ``EditFormAmount`` (``routes/_amount_version_actions``),
    ``none`` on a create form.  A definition whose amount is WORKED OUT -- a
    salary profile's paycheck, a loan payment that follows its loan -- shows one
-   line naming where its figure comes from, with no box and no date (ruling
-   plan#2694): it states no price, so it has no history to date one in, and a
-   box here wrote into the stored copy the Recurring page counted (finding
-   plan#2689). #}
+   line naming where its figure comes from, with no box and no date
+   (ruling#2694): it states no price, so it has no history to date one in, and a
+   box here wrote into the stored copy the Recurring page counted
+   (finding#2689). #}
 {% if amount and amount.worked_out_by %}
 <div class="mb-3" data-worked-out-amount>
   <span class="form-label d-block">Amount</span>

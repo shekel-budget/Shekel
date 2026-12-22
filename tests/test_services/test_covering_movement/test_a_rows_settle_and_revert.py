@@ -18,7 +18,7 @@ from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.entry_service import EntryDetails
 from app.services.settle_day import SettleDay
 from app.services.transaction_service._row_rules import settles_from_entries
-from app.services.transaction_service._settle import settle_from_entries
+from app.services.transaction_service import settle_from_entries
 from tests._ledger_reads import (
     ledger_net,
     linked_key_of,
@@ -144,10 +144,10 @@ class TestTheMovementIsTheBalance:
             assert txn.settled_on not in without
             assert without == {}
 
-    def test_the_posted_ledgers_cash_net_moves_by_the_figure(
+    def test_the_ledgers_cash_net_moves_by_the_figure(
         self, app, seed_user, seed_periods,
     ):
-        """The verb's ledger reconcile posts the family in one pass.
+        """The settle verb's movement books the figure on the cash line.
 
         Measured as a DELTA: the fixture's own opening correction already
         sits on the same cash ledger.
@@ -169,12 +169,12 @@ class TestARevertUnDatesAndAReSettleReDates:
     assertion and KEEPS what moved, and the movement -- the record's mirror
     and the only home of who wrote the figure -- follows the record rather
     than the band.  Every revert here goes through the door production uses
-    (``transaction_service.apply_requested_status``), which runs the family
-    reconcile after the seam; the seam's own half is graded alone in
-    :class:`TestTheBareSeamUnDatesAndKeeps`.
+    (``transaction_service.apply_requested_status``), which ran the family
+    reconcile after the seam until task#3097; the seam's own half is
+    graded alone in :class:`TestTheBareSeamUnDatesAndKeeps`.
     """
 
-    def test_a_revert_un_dates_a_resolved_movement_and_the_door_reverses_its_legs(
+    def test_a_revert_un_dates_a_resolved_movement_and_its_lines_go(
         self, app, seed_user, seed_periods,
     ):
         with app.app_context():
@@ -311,9 +311,10 @@ class TestARevertUnDatesAndAReSettleReDates:
         record when its definition's account moves (R-CC36's clause that
         STANDS), so the row can sit on Second Checking while its un-dated
         record still names Checking.  Under R-CC42 the same columns cannot
-        tell that row from a bill the owner charged to the card and reverted
-        to edit, and the one-click re-settle of the latter must not move its
-        money back onto checking -- so a re-settle naming no tender keeps the
+        tell that row from a bill the owner paid from another account and
+        reverted to edit, and the one-click re-settle of the latter must not
+        move its money back onto its own account -- so a re-settle naming no
+        tender keeps the
         SAME movement (its id survives, as ``X-bi-3e-2`` pinned) on Checking,
         and the fold reads `-148.32` there and nothing on Second Checking;
         a re-settle NAMING Second Checking is what moves it.  The row's
@@ -484,10 +485,12 @@ class TestARevertUnDatesAndAReSettleReDates:
 class TestTheBareSeamUnDatesAndKeeps:
     """What the SEAM alone guarantees on a revert, apart from any door.
 
-    ``status_seam.apply_status_change`` un-dates the movement and keeps it;
-    the ledger is the door's (``_covering``'s module docstring), so this
-    class asserts nothing about postings -- ``test_integrity_check``'s DC-10
-    case is where the state a caller of the bare seam would leave is graded.
+    ``status_seam.apply_status_change`` un-dates the movement and keeps it,
+    so this class asserts nothing about postings: the ledger every reader
+    reads is worked out from the movements, where an un-dated one books
+    nothing (``cash_ledger.load_dated_movements``).  Integrity check DC-10 graded
+    the stored legs a caller of the bare seam could leave until
+    task#3077 deleted it with the deploy's ledger hooks.
     """
 
     def test_the_seam_alone_un_dates_the_movement_and_keeps_it(
@@ -521,10 +524,10 @@ class TestAMoveOutsideTheBandReadsNoRecord:
     assigns the status and calls the covering arm only for a move it answers
     True for, as the transfer's status writer asks it before it loads the
     sides' records (``test_no_path_reads_a_sides_record_alone``'s cancel
-    case, plan#2138).  Each case holds a bill a revert left a kept movement
+    case, task#2138).  Each case holds a bill a revert left a kept movement
     under, so the arm would have a record to read.  Graded at the bare seam,
-    because a transaction's door loads the row's entries for its ledger
-    reconcile whatever the seam reads.  Measured at plan#2139: calling the
+    chosen while a transaction's door loaded the row's entries for its ledger
+    reconcile whatever the seam read (until task#3097).  Measured at task#2139: calling the
     arm for every move fails both cases, and the predicate answering True
     for a cancel fails the cancel case and the transfer's together.
     """

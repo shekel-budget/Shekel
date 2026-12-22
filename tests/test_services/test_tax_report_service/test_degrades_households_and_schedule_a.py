@@ -9,7 +9,6 @@ from app.enums import AcctTypeEnum
 from app.services import balance_at
 from app.services.tax_report_service import compute_tax_report
 from app.services.balance_at import BalanceContext
-from app.services.balance_at._resolution import resolved_loan
 from tests._test_helpers import (
     SPLIT_LOAN,
     create_loan_with_trueup,
@@ -26,14 +25,14 @@ from ._helpers import ZERO, _make_profile, _committed_profile, _make_full_year_p
 class TestDegradeCases:
     """No profile -> None; no periods -> all-modeled zero report."""
 
-    def test_no_active_profile_returns_none(self, app, db, seed_user):
+    def test_no_active_profile_returns_none(self, db, seed_user):
         """A user with a baseline scenario but no active profile -> None."""
         db.session.commit()
         assert compute_tax_report(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         ) is None
 
-    def test_zero_period_year_degrades_to_zero(self, app, db, seed_user):
+    def test_zero_period_year_degrades_to_zero(self, db, seed_user):
         """Profile but no 2026 periods -> zeros, no crash, effective None.
 
         Withholding is all zero (empty periods, no checkpoint); the
@@ -49,7 +48,7 @@ class TestDegradeCases:
         )
 
         assert report is not None
-        assert report.withholding.total.gross == ZERO
+        assert report.withholding.total.wages == ZERO
         assert report.liability.annual_wage_income == ZERO
         assert report.liability.federal.taxable == ZERO
         assert report.liability.federal.liability == ZERO
@@ -69,7 +68,7 @@ class TestDegradeCases:
 class TestMultiProfileSum:
     """Two active profiles sum; filing inputs come from the primary."""
 
-    def test_sum_wages_primary_filing_inputs(self, app, db, seed_user):
+    def test_sum_wages_primary_filing_inputs(self, db, seed_user):
         """Primary (single, 2 kids, 130k) + secondary (MFJ, 100k), summed.
 
         **The report's wages are what the 26 MODELLED PAYCHECKS pay, not the
@@ -82,7 +81,7 @@ class TestMultiProfileSum:
         PA-07 had bought the round figure by giving the year's earliest
         paychecks an extra cent, which is finding N-239.  **Nothing here is
         inconsistent**: ``compute_annual_liability`` is handed
-        ``withholding.total.gross``, so the liability is computed on the same
+        ``withholding.total.wages``, so the liability is computed on the same
         wages the paychecks pay rather than on a salary nobody is paid.
 
         The liability uses the SUMMED wages with the PRIMARY's filing status
@@ -114,7 +113,7 @@ class TestMultiProfileSum:
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
-        assert report.withholding.total.gross == Decimal("229999.90")
+        assert report.withholding.total.wages == Decimal("229999.90")
         assert report.liability.annual_wage_income == Decimal("229999.90")
         assert report.liability.federal.taxable == Decimal("213899.90")
         assert report.liability.federal.qualifying_children == 2
@@ -152,7 +151,7 @@ class TestScheduleAMortgageInterest:
     """
 
     def test_mortgage_interest_matches_year_end_hybrid(
-        self, app, db, seed_user, monkeypatch,
+        self, db, seed_user, monkeypatch,
     ):
         """A seeded mortgage gives nonzero 2026 interest == the seam figure.
 
@@ -210,7 +209,7 @@ class TestScheduleAMortgageInterest:
         assert report.schedule_a.components.property_tax is None
 
     def test_schedule_a_deducts_the_hand_computed_interest_in_the_year_paid(
-        self, app, db, seed_user, monkeypatch,
+        self, db, seed_user, monkeypatch,
     ):
         """THE VALUE: $500.00 of interest, PAID in 2025, deducts in 2025.
 
@@ -264,14 +263,24 @@ class TestScheduleAMortgageInterest:
         db.session.commit()
 
         # The premise, asserted rather than assumed: 2025 carries no schedule
-        # rows, so the figure below cannot be coming from the projection.
+        # rows, confirmed or contractual, so the figure below cannot be coming
+        # from the projection.  (The rows were ``LoanState.schedule`` until
+        # plan step recurrence:R16-f: the loan's confirmed rows and the
+        # contract line's installments since.)
         bctx = BalanceContext.build(seed_user["user"].id)
-        rows_2025 = [
-            row
-            for row in resolved_loan(loan, bctx).state.schedule
-            if row.payment_date.year == 2025
+        dated_2025 = [
+            on_date
+            for on_date in (
+                *(row.payment_date for row in balance_at.loan_confirmed_rows(
+                    loan, bctx,
+                )),
+                *(outcome.due_date for outcome in (
+                    balance_at.loan_contract_installments(loan, bctx)
+                )),
+            )
+            if on_date.year == 2025
         ]
-        assert rows_2025 == []
+        assert dated_2025 == []
 
         report = compute_tax_report(
             seed_user["user"].id, 2025, date(2026, 6, 1),
@@ -284,7 +293,7 @@ class TestScheduleAMortgageInterest:
         )
 
     def test_a_car_loans_interest_is_not_home_mortgage_interest(
-        self, app, db, seed_user, monkeypatch,
+        self, db, seed_user, monkeypatch,
     ):
         """An AUTO_LOAN contributes NOTHING to the Schedule A mortgage term.
 

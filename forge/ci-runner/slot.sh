@@ -1,0 +1,386 @@
+#!/bin/bash
+# CI's slots (forge/ci-runner/README.md, "The slots"; task plan#4452).
+#
+# A slot runs one job machine after another, each made fresh and deleted when
+# it powers off (ruling plan#4430).  Slot N is the unit shekel-ci-slot@N, in
+# CI's slice, whose steps are this script's:
+#
+#   prepare   deletes whatever a machine on slot N left when the host went down,
+#             then makes the slot's tap and its jail: hard links to the
+#             installed kernel and root disk, machine.json, and a new sparse
+#             scratch disk owned by the slot's own account;
+#   register  registers one ephemeral runner with Gitea, as shekel-ci, with the
+#             repository's registration token, and hands the machine only that
+#             runner's .runner file, on a read-only drive;
+#   boot      starts the jailer, which runs Firecracker as the slot's own
+#             account in the unit's own cgroup; the machine runs the runner's
+#             one job and powers off, and Firecracker exits;
+#   clean     deletes the jail, scratch disk and all, and the tap.
+#
+# systemd then starts the unit again, for the next job.  It ends a machine that
+# has lived MACHINE_MAX, whatever the machine is doing.
+#
+# Usage, as root:
+#   slot.sh apply        install or update this script, machine.json, the
+#                        slots' accounts and journal, CI's slice and the slot
+#                        unit; run from the checkout, after network.sh apply
+#   slot.sh remove       take all of that away; refused while a slot is
+#                        enabled or running
+#   slot.sh prepare SLOT | register SLOT | boot SLOT | clean SLOT
+#                        the slot unit's steps
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+# The sealed network's script, installed: the slots' taps, addressing and
+# Gitea's address, and the helpers apply shares with it.
+# shellcheck source=network.sh
+source /usr/local/sbin/shekel-ci-network
+
+readonly SLOT_INSTALLED=/usr/local/sbin/shekel-ci-slot
+readonly SHARE_DIR=/usr/local/share/shekel-ci
+readonly MACHINE_JSON=${SHARE_DIR}/machine.json
+readonly SLOT_UNIT=shekel-ci-slot@.service
+readonly SLOT_UNIT_PREFIX=shekel-ci-slot@
+readonly SYSUSERS_FILE=/etc/sysusers.d/shekel-ci-slots.conf
+readonly IMAGES=/var/lib/shekel-ci/images
+readonly JAIL_BASE=/var/lib/shekel-ci/jail
+readonly JAILER=/usr/local/bin/jailer
+readonly FIRECRACKER=/usr/local/bin/firecracker
+readonly RUNNER=/usr/local/bin/gitea-runner
+# Registers each machine's runner: an account of its own, so the token is never
+# in reach of a slot's Firecracker (sysusers.conf).
+readonly REGISTRAR=shekel-ci
+# The repository's registration token: a systemd encrypted credential in
+# /etc/credstore.encrypted, which only the slot unit imports.
+readonly CREDENTIAL=shekel-ci.registration-token
+readonly GITEA_URL=http://${CI_ADDR}:${GITEA_PORT}
+# Jobs run on the machine itself, as GitHub's runners run them.
+readonly RUNNER_LABELS=shekel-ci:host
+readonly SCRATCH_SIZE=20G
+
+# CI's slice.  It is top-level, beside system.slice, where production's
+# containers run: a slice's CPU weight counts only against its siblings, and
+# shekel-ci.slice would be a child of shekel.slice, where it has none.  The
+# limits below are measured: six machines ran the suite, split six ways, in
+# this slice while production was timed (README, "Sizing"; task plan#4453,
+# ruling plan#4645).  Sizes are in bytes, as the kernel holds them: systemd
+# reads a G as 1024^3 bytes in MemoryMax and as 1000^3 in a bandwidth limit
+# (measured 2026-12-15: IOReadBandwidthMax's 1G became rbps=1000000000).
+readonly SLICE=shekel_ci.slice
+# One CCD: CPUs 6-11 and 18-23 share an L3 (measured 2026-12-14).
+readonly CI_CPUS=6-11,18-23
+readonly CPU_WEIGHT=10
+# 16 GiB.
+readonly MEMORY_MAX=17179869184
+readonly TASKS_MAX=256
+# On the disk the scratch disks live on, per second: 1 GiB read and 512 MiB
+# written.  This is CI's one disk limit: no machine has one of its own (ruling
+# plan#4646).  Each has its network limits (network.sh, MACHINE_RATE).
+readonly IO_READ_MAX=1073741824
+readonly IO_WRITE_MAX=536870912
+
+# A machine's longest life.  Gitea and its runner end a job after 3 hours, but
+# that runner is inside the machine, where a job can stop it: without this limit
+# such a job holds its slot until a person steps in.  It ends an idle machine
+# too, and a job that started in an idle machine's last minutes with it.
+readonly MACHINE_MAX=1d
+
+# The machines' consoles go to a journal of their own, not this host's: a job
+# can write its console without end, and would push every other service's
+# history out of a journal they shared.
+readonly LOG_NAMESPACE=shekel-ci
+readonly LOG_SERVICE=systemd-journald@${LOG_NAMESPACE}.service
+readonly LOG_CONF=/etc/systemd/journald@${LOG_NAMESPACE}.conf
+readonly LOG_MAX=256M
+
+die() {
+    printf 'shekel-ci-slot: %s\n' "$*" >&2
+    exit 1
+}
+
+slot_account() { printf 'shekel-ci-slot-%s\n' "$1"; }
+jail_id() { printf 'slot-%s\n' "$1"; }
+# The jailer's chroot is <base>/<exec file's name>/<id>/root.
+jail_dir() {
+    local id
+    id="$(jail_id "$1")"
+    printf '%s/firecracker/%s\n' "${JAIL_BASE}" "${id}"
+}
+
+# installed_images: print the one kernel and the one root disk in IMAGES, a
+# line each.
+installed_images() {
+    local -a kernels disks
+    shopt -s nullglob
+    kernels=("${IMAGES}"/vmlinux-*)
+    disks=("${IMAGES}"/rootfs-*.ext4)
+    shopt -u nullglob
+    if [[ ${#kernels[@]} -ne 1 || ${#disks[@]} -ne 1 ]]; then
+        die "${IMAGES} must hold one kernel and one root disk; it holds ${#kernels[@]} and ${#disks[@]}"
+    fi
+    printf '%s\n%s\n' "${kernels[0]}" "${disks[0]}"
+}
+
+render_sysusers() {
+    local slot account
+    cat <<EOF
+# Generated by ${SLOT_INSTALLED} (forge/ci-runner/slot.sh): edit the script, not this.
+# Each slot's own account: its Firecracker runs as it, so a machine that broke
+# out of its jail reaches no other slot's files (Firecracker's
+# docs/prod-host-setup.md).  No home, no shell, no group but its own.
+EOF
+    for ((slot = 0; slot < SLOT_COUNT; slot++)); do
+        account="$(slot_account "${slot}")"
+        printf 'u %s - "Shekel CI slot %s" - -\n' "${account}" "${slot}"
+    done
+}
+
+# The disk limits name their disk by a folder on it, which systemd looks up as it
+# starts the slice.  At boot that came before the folder's mount, and the slice
+# ran with no disk limit (measured 2026-12-16 on systemd 262), so the slice waits
+# for the mount; apply makes the folder.
+render_slice() {
+    cat <<EOF
+# Generated by ${SLOT_INSTALLED} (forge/ci-runner/slot.sh): edit the script, not this.
+[Unit]
+Description=Shekel CI: the job machines' limits
+Documentation=file://${SLOT_INSTALLED}
+RequiresMountsFor=${JAIL_BASE}
+
+[Slice]
+AllowedCPUs=${CI_CPUS}
+CPUWeight=${CPU_WEIGHT}
+MemoryMax=${MEMORY_MAX}
+MemorySwapMax=0
+TasksMax=${TASKS_MAX}
+IOReadBandwidthMax=${JAIL_BASE} ${IO_READ_MAX}
+IOWriteBandwidthMax=${JAIL_BASE} ${IO_WRITE_MAX}
+EOF
+}
+
+render_log_conf() {
+    cat <<EOF
+# Generated by ${SLOT_INSTALLED} (forge/ci-runner/slot.sh): edit the script, not this.
+# The job machines' consoles, kept apart from this host's journal.
+[Journal]
+Storage=persistent
+SystemMaxUse=${LOG_MAX}
+EOF
+}
+
+# A slot needs the sealed network's table before its tap exists, and stops when
+# the network is taken away.  Its machine's console reaches CI's own journal, a
+# line as it is: a machine's "<0>" is text, not an emergency.  Its runtime
+# directory is root's, and others may pass through it but not list it: the
+# registrar's own directory, which no one else may enter, is inside it.
+render_slot_unit() {
+    cat <<EOF
+# Generated by ${SLOT_INSTALLED} (forge/ci-runner/slot.sh): edit the script, not this.
+[Unit]
+Description=Shekel CI: slot %i, one job machine after another
+Documentation=file://${SLOT_INSTALLED}
+Requires=${NETWORK_UNIT}
+After=${NETWORK_UNIT}
+
+[Service]
+Type=exec
+Slice=${SLICE}
+ImportCredential=${CREDENTIAL}
+RuntimeDirectory=shekel-ci-slot-%i
+RuntimeDirectoryMode=0711
+ExecStartPre=${SLOT_INSTALLED} prepare %i
+ExecStartPre=${SLOT_INSTALLED} register %i
+ExecStart=${SLOT_INSTALLED} boot %i
+ExecStopPost=${SLOT_INSTALLED} clean %i
+Restart=always
+RestartSec=5s
+RuntimeMaxSec=${MACHINE_MAX}
+LogNamespace=${LOG_NAMESPACE}
+SyslogLevelPrefix=no
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# The slot units enabled or not inactive, one per line.
+slot_units() {
+    local wants=/etc/systemd/system/multi-user.target.wants
+    systemctl list-units --all --plain --no-legend --state=active,activating,deactivating,reloading \
+        "${SLOT_UNIT_PREFIX}*.service" | awk '{ print $1 }'
+    if [[ -d ${wants} ]]; then
+        find "${wants}" -maxdepth 1 -name "${SLOT_UNIT_PREFIX}*.service" -printf '%f\n'
+    fi
+}
+
+cmd_apply() {
+    need_root
+    local here
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    [[ -f ${here}/machine.json ]] || die "run apply from the checkout: ${here} holds no machine.json"
+
+    install -d -m 0755 "${SHARE_DIR}"
+    put "${SLOT_INSTALLED}" 0755 cat "${BASH_SOURCE[0]}"
+    put "${MACHINE_JSON}" 0644 cat "${here}/machine.json"
+
+    put "${SYSUSERS_FILE}" 0644 render_sysusers
+    systemd-sysusers "${SYSUSERS_FILE}"
+
+    put "${LOG_CONF}" 0644 render_log_conf
+    # shellcheck disable=SC2310 # a predicate: its status is the answer
+    if outdated "${LOG_SERVICE}" "${LOG_CONF}"; then
+        systemctl restart "${LOG_SERVICE}"
+    fi
+
+    install -d -m 0755 "${JAIL_BASE}"
+    put "${UNIT_DIR}/${SLICE}" 0644 render_slice
+    put "${UNIT_DIR}/${SLOT_UNIT}" 0644 render_slot_unit
+    systemctl daemon-reload
+    echo "applied: the slots' accounts, journal, ${SLICE} and ${SLOT_UNIT}; a running slot takes a" \
+        "new script at its next machine. Next: the proofs, network-test.sh first (README.md)"
+}
+
+cmd_remove() {
+    need_root
+    local units slot account machine_id
+    units="$(slot_units)"
+    [[ -z ${units} ]] || die "disable and stop the slots first: ${units//$'\n'/ }"
+
+    systemctl stop "${SLICE}"
+    rm -f "${UNIT_DIR}/${SLOT_UNIT}" "${UNIT_DIR}/${SLICE}"
+    systemctl daemon-reload
+    systemctl stop "systemd-journald@${LOG_NAMESPACE}.socket" \
+        "systemd-journald-varlink@${LOG_NAMESPACE}.socket" "${LOG_SERVICE}"
+    rm -f "${LOG_CONF}"
+    machine_id="$(</etc/machine-id)"
+    rm -rf "/var/log/journal/${machine_id}.${LOG_NAMESPACE}"
+    rm -f "${SYSUSERS_FILE}"
+    for ((slot = 0; slot < SLOT_COUNT; slot++)); do
+        account="$(slot_account "${slot}")"
+        if id -u "${account}" >/dev/null 2>&1; then
+            userdel "${account}"
+        fi
+    done
+    rm -f "${MACHINE_JSON}" "${SLOT_INSTALLED}"
+    rmdir --ignore-fail-on-non-empty "${SHARE_DIR}"
+    echo "removed: no slot unit, slice, account, journal or script is left"
+}
+
+cmd_prepare() {
+    need_root
+    local slot=$1 account images kernel rootfs jail
+    check_slot "${slot}"
+    account="$(slot_account "${slot}")"
+    id -u "${account}" >/dev/null 2>&1 || die "no account ${account}: run slot.sh apply"
+    images="$(installed_images)"
+    kernel=${images%%$'\n'*}
+    rootfs=${images#*$'\n'}
+    jail="$(jail_dir "${slot}")"
+
+    # A machine running when the host went down left its jail, scratch disk
+    # and all; its tap went with the host.
+    rm -rf "${jail}"
+    cmd_tap_up "${slot}" "${account}"
+    install -d -m 0755 "${jail}/root"
+    ln "${kernel}" "${jail}/root/vmlinux"
+    ln "${rootfs}" "${jail}/root/rootfs.ext4"
+    cmd_machine_config "${slot}" <"${MACHINE_JSON}" >"${jail}/root/machine.json"
+    chmod 0444 "${jail}/root/machine.json"
+    # A new sparse file reads as zeros, as init.sh's mkfs.ext4 assumes.
+    truncate -s "${SCRATCH_SIZE}" "${jail}/root/scratch.img"
+    chown "${account}:${account}" "${jail}/root/scratch.img"
+}
+
+# The registrar reads the token from a copy of its own in the unit's runtime
+# directory, so the token is never on a command line.  The copy is deleted once
+# it has registered, and else with the directory when the unit stops.  The
+# registration goes to the machine, and so to its slot's account, as a tar
+# archive, which is whole 512-byte sectors, and the kernel command line names the
+# disk it is: the drive's place after the machine's other drives.
+cmd_register() {
+    need_root
+    local slot=$1 token account jail work
+    check_slot "${slot}"
+    token=${CREDENTIALS_DIRECTORY:-}/${CREDENTIAL}
+    [[ -n ${CREDENTIALS_DIRECTORY:-} && -f ${token} ]] \
+        || die "no registration token: the slot unit imports ${CREDENTIAL} from /etc/credstore.encrypted"
+    account="$(slot_account "${slot}")"
+    jail="$(jail_dir "${slot}")/root"
+    work=${RUNTIME_DIRECTORY:?register runs in the slot unit}/register
+
+    install -d -o "${REGISTRAR}" -g "${REGISTRAR}" -m 0700 "${work}"
+    install -o "${REGISTRAR}" -g "${REGISTRAR}" -m 0400 "${token}" "${work}/token"
+    (
+        cd "${work}"
+        setpriv --reuid="${REGISTRAR}" --regid="${REGISTRAR}" --clear-groups --no-new-privs \
+            --bounding-set=-all -- \
+            env -i PATH=/usr/bin HOME="${work}" \
+            "${RUNNER}" register --no-interactive --ephemeral --instance "${GITEA_URL}" \
+            --token-file "${work}/token" --labels "${RUNNER_LABELS}" \
+            --name "${account}-${INVOCATION_ID:0:12}" </dev/null
+    )
+    rm -f "${work}/token"
+    [[ -f ${work}/.runner ]] || die "the runner registered, but wrote no .runner"
+    tar -c -f "${jail}/runner.tar" -C "${work}" --owner=0 --group=0 --mode=0400 .runner
+    rm -rf "${work}"
+    chown "${account}:${account}" "${jail}/runner.tar"
+    chmod 0400 "${jail}/runner.tar"
+
+    jq '(.drives | length) as $n
+        | .drives += [{"drive_id": "runner", "path_on_host": "runner.tar",
+                       "is_root_device": false, "is_read_only": true}]
+        | .["boot-source"].boot_args += " shekel.runner=/dev/vd" + ("abcdefghijklmnopqrstuvwxyz"[$n:$n + 1])' \
+        "${jail}/machine.json" >"${jail}/machine.json.new"
+    chmod 0444 "${jail}/machine.json.new"
+    mv "${jail}/machine.json.new" "${jail}/machine.json"
+}
+
+# The jailer moves Firecracker into the cgroup --parent-cgroup names, when no
+# --cgroup is given (Firecracker's docs/jailer.md): the unit's own, in CI's
+# slice, where it already is.  Named, so a /sys/fs/cgroup/firecracker made by
+# anything else cannot take it out of the slice.
+cmd_boot() {
+    need_root
+    local slot=$1 account uid gid id cgroup
+    check_slot "${slot}"
+    account="$(slot_account "${slot}")"
+    uid="$(id -u "${account}")"
+    gid="$(id -g "${account}")"
+    cgroup="$(sed -n 's|^0::/||p' /proc/self/cgroup)"
+    [[ ${cgroup} == "${SLICE}/"* ]] || die "boot runs in the slot unit, in ${SLICE}; this is in /${cgroup}"
+    id="$(jail_id "${slot}")"
+    exec "${JAILER}" --id "${id}" --exec-file "${FIRECRACKER}" \
+        --uid "${uid}" --gid "${gid}" --chroot-base-dir "${JAIL_BASE}" \
+        --cgroup-version 2 --parent-cgroup "${cgroup}" \
+        -- --no-api --config-file machine.json
+}
+
+cmd_clean() {
+    need_root
+    local slot=$1 jail
+    check_slot "${slot}"
+    jail="$(jail_dir "${slot}")"
+    rm -rf "${jail}"
+    cmd_tap_down "${slot}"
+}
+
+slot_main() {
+    case "${1:-}" in
+        apply) cmd_apply ;;
+        remove) cmd_remove ;;
+        prepare | register | boot | clean)
+            [[ $# -eq 2 ]] || die "usage: $0 $1 SLOT"
+            "cmd_$1" "$2"
+            ;;
+        *)
+            sed -n '/^# Usage/,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+            exit 2
+            ;;
+    esac
+}
+
+# The tests source this file for the slots' names, images and limits.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    slot_main "$@"
+fi

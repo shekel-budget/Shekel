@@ -24,7 +24,7 @@ from app.services import (
 from app.services.entry_service import EntryDetails
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.transfer_legs import parent_of
-from tests._test_helpers import observed, one_off_row_of, typed
+from tests._test_helpers import observed, one_off_row_of, priced_alone, typed
 
 from ._helpers import (
     _source,
@@ -629,9 +629,9 @@ class TestTheRetainedReadTakesTheSourceOffTheMovement:
             basis = cash_ledger.derived_amount_basis(
                 seed_user["user"].id, seed_user["scenario"].id,
             )
-            assert transaction_service.settle_amount(txn, basis) == Decimal(
-                "148.32"
-            )
+            assert priced_alone(
+                transaction_service.settle_amounts_by_key, txn, basis,
+            ) == Decimal("148.32")
 
     def test_a_derived_zero_record_is_a_close_of_nothing(
         self, app, seed_user, seed_periods,
@@ -670,8 +670,8 @@ class TestTheRetainedReadTakesTheSourceOffTheMovement:
         """Each leg holds one record, and its retained read is the transfer's figure and source.
 
         Read through ``status_seam.recorded_settlement`` of the leg's parent,
-        the read the transfer settle takes its retained record by (ruling
-        plan#1983); it was the leg-shaped twin ``recorded_leg_settlement``
+        the read the transfer settle takes its retained record by
+        (ruling#1983); it was the leg-shaped twin ``recorded_leg_settlement``
         from plan step balance:X-bi-6-4d-2, which hung each side's record off
         the transfer, and ``recorded_settlement`` off each shadow until then
         (ruling R-BAL167 class 4).  The figure and who wrote it are stored once on the

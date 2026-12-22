@@ -7,6 +7,7 @@ from decimal import Decimal
 from app.models.transaction import Transaction
 from app.services import account_service, cash_ledger, reconcile_service, status_seam
 from app.utils.log_events import EVT_TRANSACTIONS_RECONCILED
+from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import an_entered_day, count_amount_bases, create_account_of_type
 from tests._test_helpers import create_transfer
 from app.services.row_valuation import settled_figure
@@ -108,8 +109,9 @@ class TestTheCashFigureBesideTheBookedOne:
     ):
         """The partition holds for a row NO door writes: flag AND another account.
 
-        Both purchase doors refuse the combination
-        (``entry_service._refusals._reject_flag_beside_another_account``), so
+        No purchase door writes the combination (the add door refuses it,
+        ``entry_service._refusals._reject_flag_beside_another_account``, and
+        the edit door writes no flag since task#3142), so
         this plants it on the model directly -- the state the doors exist to
         keep out, graded here so the sum's partition rests on the terms
         themselves and not on the doors: `$60` flagged on the card is the
@@ -175,7 +177,7 @@ class TestTheCashFigureBesideTheBookedOne:
             )
             db.session.flush()
             transfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("75.00"),
             )
             db.session.commit()
@@ -192,7 +194,7 @@ class TestTheCashFigureBesideTheBookedOne:
         Both come from ``cash_ledger.credit_entry_sum``, and this grades that
         by settling the row and comparing against what its family's
         movements move through this account -- ``movement_cash_leg``, the one
-        valuation the ledger writer and the cash walk post through (ruling
+        valuation the worked-out ledger and the cash walk book through (ruling
         **R-BAL80**): the debit purchase its own `$40.00`, the card purchase
         nothing, and the row itself nothing (a ``purchases`` close has no
         covering movement, ruling **R-BAL81**).  Two numbers that agree by
@@ -369,7 +371,7 @@ class TestTheSectionsAndTheOrder:
 
     @staticmethod
     def _resolved(seed_user):
-        return reconcile_service.outstanding_set(_reconciled(seed_user))
+        return outstanding_set_of(_reconciled(seed_user))
 
     def test_each_arm_TAGS_its_kind_and_income_is_a_DEPOSIT(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -554,7 +556,7 @@ class TestThePanelHoldsONEAmountBasis:
 
             offers = {
                 group.settle.key: group.settle
-                for group in reconcile_service.outstanding_set(_reconciled(seed_user)).groups
+                for group in outstanding_set_of(_reconciled(seed_user)).groups
                 if group.settle is not None
             }
 
@@ -569,7 +571,7 @@ class TestThePanelHoldsONEAmountBasis:
             # And it is the OWNER's own, not some other budget's: a basis
             # prices from a scenario's salary profiles and a scenario's loans,
             # so a foreign one answers a different figure with nothing to say
-            # so (``resolve_transaction_amount`` refuses it).
+            # so (``_resolve_transaction_amount`` refuses it).
             assert built == [
                 (seed_user["user"].id, seed_user["scenario"].id),
             ]

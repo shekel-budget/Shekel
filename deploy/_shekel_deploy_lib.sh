@@ -5,12 +5,13 @@
 # deploy/shekel-deploy.sh loads it from beside itself, through `readlink -f` of
 # itself, as it loads scripts/_container_lib.sh (ruling R-BAL254), and refuses
 # to start without it.  It holds the helpers the script's run calls, moved
-# whole from the script so neither file passes the 1,000-line rule (ruling
-# plan#3544); the script keeps its header, its configuration, its arguments
+# whole from the script so neither file passes the 1,000-line rule
+# (ruling#3544); the script keeps its header, its configuration, its arguments
 # with `usage`, the run's order, and two functions beside what each serves:
 # `_cannot_load`, the refusal it needs before this file is loaded, and
-# `sweep_part_file`, with the `trap ... EXIT` that runs it.  The functions read the configuration and the run's
-# state from the script's globals, so they mean nothing sourced anywhere else.
+# `sweep_part_file`, with the `trap ... EXIT` that runs it.  The functions read
+# the configuration and the run's state from the script's globals, so they mean
+# nothing sourced anywhere else.
 # shellcheck shell=bash
 
 log() { printf '[shekel-deploy] %s\n' "$*"; }
@@ -133,6 +134,30 @@ image_listing_or_die() {
     printf '%s\n' "$listing"
 }
 
+image_runs_this_layout() {
+    # 0 when the image holds the migrate service's entrypoint, so it can run
+    # under the compose files in place; 1 when it does not.  The migrate
+    # service runs MIGRATE_ENTRYPOINT from the app's image (card step#2166),
+    # and an image built before that card has none: its migrate container
+    # cannot start, so its `up` fails and its app is never started.
+    #
+    # A status that is docker's own answers nothing (image_holds_program,
+    # scripts/_container_lib.sh), so it stops the run as a failed listing does.
+    local ref="$1" role="$2" status=0
+    # shellcheck disable=SC2310 ## one `docker run`, whose status is the answer.
+    image_holds_program "$ref" "$MIGRATE_ENTRYPOINT" || status=$?
+    case "$status" in
+        0) return 0 ;;
+        1) return 1 ;;
+        *)
+            die "could not ask the ${role} image (${ref}) whether it holds
+   ${MIGRATE_ENTRYPOINT} (docker run exited ${status}).  Whether it can run
+   under the compose files in place rests on that answer, so this script will
+   not guess it."
+            ;;
+    esac
+}
+
 db_stamped_revisions() {
     # Echo the Alembic revision(s) the database is currently stamped at.
     # This row is the authority: `CommandError: Can't locate revision` names
@@ -220,40 +245,120 @@ preflight_migrations() {
     # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
     if ! image_resolves_revisions "$NEW_MIGRATIONS" "$STAMPED_REVISIONS"; then
         die "the TARGET image cannot resolve the revision this database is
-   stamped at, so it would die at entrypoint step 3 exactly as the previous
-   image does in finding F-8.  This is what deploying an image OLDER than the
-   database looks like.  A genuine downgrade means restoring a dump taken at
-   or before that revision FIRST, then deploying this target."
+   stamped at, so its deploy would die at step 3, in the migrate service,
+   exactly as the previous image does in finding F-8.  This is what deploying
+   an image OLDER than the database looks like.  A genuine downgrade means
+   restoring a dump taken at or before that revision FIRST, then deploying
+   this target."
+    fi
+}
+
+# shellcheck disable=SC2034 ## OLD_RUNS_HERE is read by
+# deploy/shekel-deploy.sh, where it is declared.
+preflight_layout() {
+    # Whether the compose files in place, the target and the previous image
+    # belong together.  Refuses, with nothing changed, files that hold no
+    # migrate service and a target those files cannot run, and establishes
+    # OLD_RUNS_HERE.  The files are asked first: what is said of either image
+    # below is said of their migrate service.
+    local old="$1" new="$2" services
+
+    # The image and the compose files reach this host separately (card
+    # step#2166): the files of a release by its host steps, the image by this
+    # script.  Files from before the migrate service have nothing that runs the
+    # target's deploy, and hand its web container the superuser's password,
+    # which its entrypoint refuses, so its `up` would replace the app serving
+    # now with one that never starts.  `config` renders the files as `up`
+    # would and starts nothing; its own error, on stderr, reaches the terminal.
+    if ! services=$(cd "$SHEKEL_DIR" && docker compose config --services); then
+        die "docker compose could not read the compose files in ${SHEKEL_DIR}
+   (its error is above).  Nothing has been changed."
+    fi
+    case $'\n'"${services}"$'\n' in
+        *$'\n'"${MIGRATE_SERVICE}"$'\n'*) : ;;
+        *)
+            die "the compose files in ${SHEKEL_DIR} hold no ${MIGRATE_SERVICE} service: they
+   are from before card step#2166, which moved the deploy out of the web
+   container.  Under them nothing would run the target's deploy, and its web
+   server refuses to start.  Bring the files to the release's first, by its
+   host steps: docs/runbook/2_deployment.md 2.5 and 2.6.  Nothing has been
+   changed."
+            ;;
+    esac
+
+    # Whether the target can run under the compose files in place.  --rollback
+    # takes any image this machine holds, one built before card step#2166 among
+    # them: its migrate container could not start, so its `up` would fail once
+    # the app serving now had been replaced.
+    # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
+    if ! image_runs_this_layout "$new" "TARGET"; then
+        die "the TARGET image cannot run under the compose files in place: their
+   migrate service runs ${MIGRATE_ENTRYPOINT}, which it does
+   not hold, so its deploy could not start and no app would come up.  An image
+   built before card step#2166 is this case, and going back to one takes the
+   compose files it ran under as well as its reference; this script changes the
+   pin alone.  Nothing has been changed."
+    fi
+
+    # Whether a re-pin of the previous image could bring anything up under
+    # the compose files in place: asked here, before anything is written, so
+    # the dry-run reports it and a failure is never met by a doomed re-pin.
+    # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
+    if image_runs_this_layout "$old" "CURRENT"; then
+        OLD_RUNS_HERE=true
+    else
+        OLD_RUNS_HERE=false
     fi
 }
 
 # shellcheck disable=SC2154 ## new_ref and new_short are the run's, set by
 # deploy/shekel-deploy.sh before any failure path can call this.
 stop_failed_container() {
-    # Make the stamp read that follows FINAL (plan step balance:X-cv, rulings
-    # R-BAL115 and R-BAL119).  A container running the TARGET image may still
-    # be inside entrypoint step 3, whose one transaction could commit the new
-    # stamp after it is read, so that container is stopped first: once stopped
-    # it can start no NEW commit, and a COMMIT it had already sent is what the
-    # read's FOR SHARE waits for (`db_stamped_revisions`).  It runs
-    # `restart: unless-stopped`, so a manual stop holds.
+    # Stop what a failed deploy left running, before the stamp is re-read.
     #
-    # Only the target image's container, told apart by IMAGE ID, not by the
-    # reference spelling the compose file happens to use.  An absent container
-    # moves nothing, and on the compose-failure path compose can fail BEFORE
-    # replacing the running previous container, which cannot move the stamp and
-    # is still serving: stopping either would buy no finality, only downtime.
-    # A target whose ID cannot be read is no reason to skip the stop, so the
-    # container is stopped then: downtime is the cheaper error.
+    # The migrate container, so the read that follows is FINAL (plan step
+    # balance:X-cv, rulings R-BAL115 and R-BAL119).  Since card step#2166 the
+    # deploy, step 3 with it, runs there, and step 3's one transaction could
+    # commit the new stamp after it is read: a `compose up` that failed with
+    # the deploy still running leaves it running.  A one-shot that is running
+    # is inside a deploy, whatever image it runs, so it is stopped: once
+    # stopped it can start no NEW commit, and a COMMIT it had already sent is
+    # what the read's FOR SHARE waits for (`db_stamped_revisions`).  It runs
+    # `restart: "no"`, so the stop holds.  One that has exited can commit
+    # nothing and is left as it is, its log intact.
     #
-    # Returns 1 when a target-image container could not be stopped.  That is
-    # the one case whose read is not final, and the caller refuses to re-pin
-    # on it.  A container whose image cannot be read counts as absent: if the
-    # daemon is down, the stamp read after this fails too, which already
-    # refuses.  Stated, not closed: a failure of this one inspect that the
-    # daemon recovers from before the read skips the stop, and that read is
-    # then as final as every read was before X-cv.
+    # Returns 1 when the migrate container could not be stopped.  That is the
+    # one case whose read is not final, and the caller refuses to re-pin on it
+    # (`refuse_unstoppable`).  A container whose state cannot be read counts
+    # as not running (`container_running`): if the daemon is down, the stamp
+    # read after this fails too, which already refuses.  Stated, not closed: a
+    # failure of that one inspect that the daemon recovers from before the
+    # read skips the stop, and that read is then as final as every read was
+    # before X-cv.
+    #
+    # Then the app container running the TARGET image, so a failed release is
+    # never left serving (ruling#3539): an app that came up unhealthy, or
+    # slower than the health window, is stopped, and a refused rollback leaves
+    # it so.  It runs no migration and cannot move the stamp, so a stop that
+    # fails is a warning, and the decision goes on.  It runs `restart:
+    # unless-stopped`, so a manual stop holds.
+    #
+    # Only the target image's app, told apart by IMAGE ID, not by the
+    # reference spelling the compose file happens to use.  On the
+    # compose-failure path compose can fail BEFORE replacing the running
+    # previous container, which still serves a release that did not fail:
+    # stopping it would buy only downtime.  An absent container needs no stop.
+    # A target whose ID cannot be read is no reason to leave a failed release
+    # serving, so the container is stopped then: downtime is the cheaper error.
     local running target
+    # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
+    if container_running "$MIGRATE_CONTAINER"; then
+        log "stopping ${MIGRATE_CONTAINER}, still running the deploy, so the stamp read is final ..."
+        if ! docker stop "$MIGRATE_CONTAINER" >/dev/null; then
+            log "could not stop ${MIGRATE_CONTAINER}."
+            return 1
+        fi
+    fi
     running=$(docker inspect --format '{{.Image}}' "$CONTAINER_NAME" 2>/dev/null || true)
     if [ -z "$running" ]; then
         log "no ${CONTAINER_NAME} container to stop."
@@ -264,10 +369,10 @@ stop_failed_container() {
         log "${CONTAINER_NAME} runs another image than ${new_short}; left running."
         return 0
     fi
-    log "stopping ${CONTAINER_NAME} (running ${new_short}, or an image whose ID could not be read) so the stamp read is final ..."
+    log "stopping ${CONTAINER_NAME} (running ${new_short}, or an image whose ID could not be read) so the failed release is not left serving ..."
     if ! docker stop "$CONTAINER_NAME" >/dev/null; then
-        log "could not stop ${CONTAINER_NAME}."
-        return 1
+        log "WARN: could not stop ${CONTAINER_NAME}; it may still be serving ${new_short}."
+        log "      It runs no migration, so the stamp it cannot move is read as usual."
     fi
     return 0
 }
@@ -279,10 +384,10 @@ repin_is_safe() {
     # question whose answer decides whether re-pinning recovers or kills.
     # Asked after `stop_failed_container` too, and read FOR SHARE, so the
     # answer cannot change behind it.
-    # It also distinguishes the failure cases for free -- a container that
-    # never started, or whose entrypoint step 3 failed (one transaction since
-    # plan step balance:X-cv), migrated nothing that stuck, so the stamp is
-    # unchanged and the ordinary rollback still applies.
+    # It also distinguishes the failure cases for free -- a deploy that never
+    # started, or whose step 3 failed (one transaction since plan step
+    # balance:X-cv), migrated nothing that stuck, so the stamp is unchanged
+    # and the ordinary rollback still applies.
     #
     # STAMPED_REVISIONS becomes what the re-read found, or EMPTY when it found
     # nothing: the pre-flight's value describes the database before the
@@ -319,13 +424,10 @@ take_dump() {
     # backup family).  DUMP_PART is global so the EXIT trap sweeps a straggler
     # left by a Ctrl-C, which is OPS/SH-04's third part.
     #
-    # The readback is `pg_restore -f /dev/null`, NOT `pg_restore -l`.  Measured
-    # 2026-08-08 on a real 1.1 MB archive: -l reads only the table of contents,
-    # which lives in the first ~8 KB, so archives truncated at 50% and even 99%
-    # PASS it.  Restoring one of those after `--clean` empties the database and
-    # then stops.  -f decodes every data block, which is the -Fc analogue of
-    # the gzip integrity decode `_backup_lib.sh:validate_backup_artifact` does
-    # for the nightly backups.
+    # The readback is `dump_decodes` (scripts/_container_lib.sh, which says
+    # why it decodes every data block rather than reading the table of
+    # contents), the check scripts/restore.sh makes of this dump before it
+    # restores it (ruling#3675).
     local label="$1" ts
     ts=$(date +%Y%m%d_%H%M%S)
     DUMP_PATH="${BACKUP_DIR}/shekel_prod_${label}_${ts}.dump"
@@ -358,8 +460,8 @@ ${reason}"
     fi
     rm -f "$errfile"
 
-    if ! docker exec -i "$DB_CONTAINER" \
-        pg_restore -f /dev/null <"$DUMP_PART" >/dev/null 2>&1; then
+    # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
+    if ! dump_decodes "$DB_CONTAINER" "$DUMP_PART"; then
         rm -f "$DUMP_PART"
         DUMP_PART=""
         die "the dump was written but does not decode end to end -- treating
@@ -374,38 +476,65 @@ ${reason}"
 }
 
 save_failed_container_log() {
-    # Write the failed container's log beside the pre-deploy dump, BEFORE a
-    # re-pin recreates the container.  Sets FAILED_LOG_PATH.
+    # Write the failed deploy's and app's logs beside the pre-deploy dump,
+    # BEFORE a re-pin recreates their containers.  Sets FAILED_LOG_PATH.
     #
     # Re-pinning runs `docker compose up -d` with the previous pin, which
-    # REPLACES the container, and `docker logs` then shows the previous image
-    # booting.  The failed run's own log is the one that says why it failed --
-    # an init_database refusal names what to repair (plan step balance:X-cv made
-    # such a refusal an automatic rollback) -- so it is kept as a file the
-    # output and the ntfy alert can name.  Loki holds it too, but the operator
-    # holding this script's output should not need to know that.
+    # REPLACES both containers, and `docker logs` then shows the previous
+    # image.  The failed run's own logs are the ones that say why it failed:
+    # the migrate container's carries the deploy's -- an init_database refusal
+    # names what to repair (plan step balance:X-cv made such a refusal an
+    # automatic rollback) -- and the app's carries what came after it.  Both
+    # go in one file the output and the ntfy alert can name, the migrate
+    # container's first, as it ran first.  Loki holds them too, but the
+    # operator holding this script's output should not need to know that.
     #
     # Best effort, and deliberately so: the rollback does not wait on it past
-    # the timeout.  A failure to save is logged and leaves FAILED_LOG_PATH
-    # empty.
+    # the timeout.  A log that cannot be read is logged, and the file keeps
+    # the other; when neither can be read the file is removed and
+    # FAILED_LOG_PATH left empty.
     FAILED_LOG_PATH="${DUMP_PATH%.dump}.failed-container.log"
-    # The file's first line names the image the container ran: on the compose
-    # path `compose up` may have failed before recreating it, and then this is
-    # the PREVIOUS image's log, which the header makes visible.  Bounded, so a
-    # hung daemon cannot hold the rollback.
-    local image
-    image=$(docker inspect --format '{{.Config.Image}}' "$CONTAINER_NAME" 2>/dev/null || true)
-    if {
-        printf '# docker logs %s (image: %s)\n' "$CONTAINER_NAME" "${image:-unknown}"
-        timeout 30 docker logs "$CONTAINER_NAME" 2>&1
-    } >"$FAILED_LOG_PATH"; then
-        log "failed container's log saved: ${FAILED_LOG_PATH}"
-    else
+    local saved=0 container
+    : >"$FAILED_LOG_PATH" || {
+        FAILED_LOG_PATH=""
+        log "WARN: could not write the failed containers' logs beside the dump;"
+        log "      they are in Loki (Grafana) only."
+        return 0
+    }
+    for container in "$MIGRATE_CONTAINER" "$CONTAINER_NAME"; do
+        # shellcheck disable=SC2310 ## best effort; its status is the branch.
+        if append_container_log "$container"; then
+            saved=$((saved + 1))
+        else
+            log "WARN: could not save ${container}'s log before the container"
+            log "      is recreated; it is in Loki (Grafana) only."
+        fi
+    done
+    if [ "$saved" -eq 0 ]; then
         rm -f "$FAILED_LOG_PATH"
         FAILED_LOG_PATH=""
-        log "WARN: could not save ${CONTAINER_NAME}'s log before the container"
-        log "      is recreated; it is in Loki (Grafana) only."
+        return 0
     fi
+    log "failed containers' logs saved: ${FAILED_LOG_PATH}"
+}
+
+append_container_log() {
+    # Append one container's log to FAILED_LOG_PATH under a header naming the
+    # image it ran: on the compose path `compose up` may have failed before
+    # recreating a container, and then its log is the PREVIOUS image's, which
+    # the header makes visible.  Bounded, so a hung daemon cannot hold the
+    # rollback.  A log that cannot be read leaves only its header and a line
+    # saying so, and returns 1.
+    local container="$1" image status=0
+    image=$(docker inspect --format '{{.Config.Image}}' "$container" 2>/dev/null || true)
+    {
+        printf '# docker logs %s (image: %s)\n' "$container" "${image:-unknown}"
+        timeout 30 docker logs "$container" 2>&1 || status=$?
+        if [ "$status" -ne 0 ]; then
+            printf '# docker logs %s exited %s: no log saved\n' "$container" "$status"
+        fi
+    } >>"$FAILED_LOG_PATH" || return 1
+    [ "$status" -eq 0 ]
 }
 
 # shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
@@ -417,8 +546,8 @@ refuse_to_repin() {
     # claims it can support (finding BAL-535):
     #
     #   * STAMPED_REVISIONS holds a stamp the previous image cannot resolve and
-    #     the NEW image can: the new image's step 3 COMMITTED, and the
-    #     container failed later (a later entrypoint step, or the health
+    #     the NEW image can: the new image's step 3 COMMITTED, and the deploy
+    #     failed later (its step 4, the first user's seed, or the health
     #     check).  Starting it again restores nothing and loses nothing, which
     #     is the recovery when the failure was transient: a release that was
     #     only slower than the health check allowed (the container's own
@@ -434,32 +563,43 @@ refuse_to_repin() {
     #     --rollback, with the previous pin's full reference, whose pre-flight
     #     asks the stamp question again before writing anything.
     #
-    # The failed container's log is saved first, as on the re-pin paths: the
-    # restore below ends in a `compose up` that recreates the container, and
+    # The failed containers' logs are saved first, as on the re-pin paths: the
+    # restore below ends in a `compose up` that recreates both containers, and
     # `docker logs` then shows the previous image.
     #
-    # In the restore sequence the first instruction is to STOP the container,
-    # and that ordering is not cosmetic: the app runs `restart: unless-stopped`
-    # and re-runs `alembic upgrade head` on every start, so an operator who
-    # begins with pg_restore is restoring underneath a container that is
-    # concurrently migrating.  `stop_failed_container` has usually stopped it
-    # already, but not on every path here -- a daemon that could not be asked
-    # leaves both the container and the stamp unread -- so the instruction
-    # stays first and unconditional.
+    # The restore is scripts/restore.sh of this script's own checkout, which
+    # restores a pre-deploy dump in one transaction that first drops the app's
+    # schemas (ruling#3675): `pg_restore --clean` drops only what the
+    # dump holds, so a table the failed release's migration added made it
+    # refuse (finding#3674).  Its sequence opens with two instructions,
+    # in an order that is not cosmetic.  STOP the app first: a live app
+    # writes, and restore.sh stops the app only after its safety dump, so a
+    # write between the two would be in neither that dump nor the restored
+    # database.  Then put the PIN back: restore.sh ends by starting the app
+    # with a `compose up`, which runs the image .env pins, and the failed
+    # release's image must never start on the restored database; that `up`
+    # runs the previous image's deploy against it before it starts the app.
+    # The app restarting runs no deploy (only an `up` runs the migrate
+    # service, which is `restart: "no"`).  `stop_failed_container` has
+    # usually stopped the app already, but not on every path here -- a daemon
+    # that could not be asked leaves both the container and the stamp unread,
+    # and a stop that failed only warned (ruling#3539) -- so the
+    # instruction stays first and unconditional.
     local why="$1"
+    local restore_script="${_self%/*/*}/scripts/restore.sh"
     save_failed_container_log
-    local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${CONTAINER_NAME}, or Loki}"
+    local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
     log ""
     log "REFUSING to roll back."
     log "  ${why}"
     log ""
     if [ -z "$STAMPED_REVISIONS" ]; then
         log "  The stamp could not be re-read after the failure, so whether"
-        log "  ${new_short}'s entrypoint step 3 committed its migrations is"
-        log "  UNKNOWN, and re-pinning ${old_short} blind could make a second dead"
-        log "  container.  The pin is left at ${new_short}."
+        log "  ${new_short}'s step 3, in the migrate service, committed its"
+        log "  migrations is UNKNOWN, and re-pinning ${old_short} blind could make a"
+        log "  second dead container.  The pin is left at ${new_short}."
         log ""
-        log "  Failed container's log: ${failed_log}"
+        log "  Failed containers' logs: ${failed_log}"
         log ""
         log "  Once the database answers, roll back through this script, whose"
         log "  pre-flight reads the stamp and refuses up front, naming the"
@@ -471,25 +611,26 @@ refuse_to_repin() {
         log "  Pre-deploy dump:"
         log "    ${DUMP_PATH}"
         ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: shekel-deploy --rollback ${old_ref}. Dump: ${DUMP_PATH}. Failed container's log: ${failed_log}"
+            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: shekel-deploy --rollback ${old_ref}. Dump: ${DUMP_PATH}. Failed containers' logs: ${failed_log}"
         exit 1
     fi
     local stamped_line restart_hint=""
     stamped_line=$(printf '%s' "$STAMPED_REVISIONS" | tr '\n' ' ')
     log "  Database is now stamped at: ${stamped_line}"
-    log "  ${old_short} has no migration script for that revision, so it would"
-    log "  die at entrypoint step 3."
+    log "  ${old_short} has no migration script for that revision, so its deploy"
+    log "  would die at step 3, in the migrate service."
     # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
     if image_resolves_revisions "$NEW_MIGRATIONS" "$STAMPED_REVISIONS"; then
-        log "  ${new_short}'s step 3 COMMITTED its migrations, and the container"
-        log "  then failed later (a later entrypoint step, or the health check)."
+        log "  ${new_short}'s step 3 COMMITTED its migrations, and the deploy then"
+        log "  failed later (its step 4, the first user's seed, or the health check)."
         log "  The pin is left at ${new_short}."
         if [ -n "$ADDED_REVISIONS" ]; then
             log "  Migrations this release added:"
             printf '%s\n' "$ADDED_REVISIONS" | sed 's/^/    /'
         fi
         log ""
-        log "  Read the failed container's log first -- it says which step failed:"
+        log "  Read the failed containers' logs first -- the migrate container's"
+        log "  says which deploy step failed:"
         log "    ${failed_log}"
         log ""
         log "  If the log shows a failure a restart can clear -- the release was"
@@ -504,7 +645,7 @@ refuse_to_repin() {
         log "  ${new_short} cannot resolve that revision either, so its step 3"
         log "  did not write it: something other than this deploy moved the"
         log "  stamp.  The pin is left at ${new_short}; restoring the dump is the"
-        log "  way back.  The failed container's log: ${failed_log}"
+        log "  way back.  The failed containers' logs: ${failed_log}"
     fi
     log ""
     log "  Pre-deploy dump:"
@@ -512,65 +653,116 @@ refuse_to_repin() {
     log ""
     log "  DATA LOSS WARNING: restoring that dump discards everything written"
     log "  since it was taken, a few minutes ago.  In a budgeting app that is"
-    log "  real entries.  Dump the CURRENT state first so the window is"
-    log "  recoverable:"
-    log "    docker exec ${DB_CONTAINER} pg_dump -U ${DB_USER} -d ${DB_NAME} \\"
-    log "        -Fc >'${DUMP_PATH}.failed-state'"
+    log "  real entries.  The restore keeps the CURRENT state first, as a safety"
+    log "  dump beside the dump, and names it, so the window stays recoverable."
     log ""
-    log "  Then, to restore and return to ${old_short}:"
+    log "  To restore and return to ${old_short}, in this order:"
     log "    cd ${SHEKEL_DIR}"
-    log "    docker compose stop ${COMPOSE_SERVICE}   # FIRST: it re-migrates on every restart"
-    log "    docker exec -i ${DB_CONTAINER} pg_restore -U ${DB_USER} \\"
-    log "        -d ${DB_NAME} --clean --if-exists \\"
-    log "        --single-transaction --exit-on-error <'${DUMP_PATH}'"
+    log "    docker compose stop ${COMPOSE_SERVICE}   # FIRST: a live app writes during the restore"
     log "    sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=${old_ref}|' ${ENV_FILE}"
-    log "    docker compose up -d ${COMPOSE_SERVICE}"
+    log "    BACKUP_LOCAL_DIR='${BACKUP_DIR}' DB_CONTAINER=${DB_CONTAINER} \\"
+    log "        APP_CONTAINER=${CONTAINER_NAME} PGUSER=${DB_USER} PGDATABASE=${DB_NAME} \\"
+    log "        ${restore_script} '${DUMP_PATH}'"
     log ""
-    log "  --single-transaction --exit-on-error matter: without them a stream"
-    log "  that ends early leaves the database EMPTY after --clean has already"
-    log "  dropped everything, with no transaction to roll back (OPS/SH-01)."
-    log "  --clean also drops only what the archive knows about, so a table the"
-    log "  failed migration created survives and will collide on the retry:"
-    log "    docker exec ${DB_CONTAINER} psql -U ${DB_USER} -d ${DB_NAME} \\"
-    log "        -c '\\dt budget.*'"
+    log "  The pin goes back BEFORE the restore: the restore ends by starting the"
+    log "  app with docker compose, which runs the image .env pins, and"
+    log "  ${new_short} must never start on the restored database.  The restore"
+    log "  drops the app's schemas and restores the dump into them in ONE"
+    log "  transaction, so a table the failed migration made goes with them and"
+    log "  a restore that fails part way changes nothing.  It then hands every"
+    log "  object to the owner login and starts ${old_short}, its deploy first."
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and ${old_short} cannot resolve the schema the database is now at (${stamped_line}), so re-pinning cannot work. Pin left at ${new_short}. Read the failed container's log (${failed_log}) first.${restart_hint} Before any restore, run: docker compose stop ${COMPOSE_SERVICE} (it re-migrates on every restart). Dump: ${DUMP_PATH}"
+        "${new_short} did not come up and ${old_short} cannot resolve the schema the database is now at (${stamped_line}), so re-pinning cannot work. Pin left at ${new_short}. Read the failed containers' logs (${failed_log}) first.${restart_hint} Before any restore, run: docker compose stop ${COMPOSE_SERVICE} (a live app writes during the restore), then put the pin back, then run the restore the output names. Dump: ${DUMP_PATH}"
+    exit 1
+}
+
+refuse_layout() {
+    # The pre-flight found that the previous image cannot run under the
+    # compose files in place (`image_runs_this_layout`): their migrate service
+    # runs an entrypoint it does not hold, so a re-pin would fail its `up` and
+    # leave nothing serving.  The first release of card step#2166 is this
+    # case.  So the pin stays at the target, and the way back is named: the
+    # compose files the previous image ran under as well as its reference, and
+    # this script does not hold those files.  The stamp is re-read as on every
+    # failure path, for the one more thing the way back turns on: whether the
+    # previous image resolves it, or the dump must be restored first.
+    local why="$1" resolved=false stamped_line
+    # shellcheck disable=SC2310 ## the answer selects the text; both continue.
+    if repin_is_safe; then
+        resolved=true
+    fi
+    stamped_line=$(printf '%s' "$STAMPED_REVISIONS" | tr '\n' ' ')
+    save_failed_container_log
+    local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
+    log ""
+    log "REFUSING to roll back."
+    log "  ${why}"
+    log ""
+    log "  ${old_short} cannot run under the compose files in place: their migrate"
+    log "  service runs ${MIGRATE_ENTRYPOINT}, which ${old_short} does not hold,"
+    log "  so re-pinning it would bring nothing up.  The pin is left at ${new_short}."
+    log ""
+    log "  Failed containers' logs: ${failed_log}"
+    log ""
+    log "  Going back to ${old_short} takes the compose files it ran under as well"
+    log "  as its reference, and this script changes the pin alone:"
+    log "    ${old_ref}"
+    if $resolved; then
+        log "  The database is stamped at ${stamped_line}, which ${old_short}"
+        log "  resolves, so it needs no restore."
+    elif [ -z "$STAMPED_REVISIONS" ]; then
+        log "  The stamp could not be re-read, so whether ${old_short} resolves it is"
+        log "  UNKNOWN: read it before going back, and restore the dump first if"
+        log "  ${old_short} has no migration script for it."
+    else
+        log "  The database is stamped at ${stamped_line}, which ${old_short} has no"
+        log "  migration script for, so the dump must be restored before it starts."
+    fi
+    log ""
+    log "  Pre-deploy dump:"
+    log "    ${DUMP_PATH}"
+
+    ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
+        "${new_short} did not come up, and ${old_short} cannot run under the compose files in place (no ${MIGRATE_ENTRYPOINT}), so re-pinning cannot work. Pin left at ${new_short}. Going back takes ${old_short}'s compose files as well as its reference (${old_ref}). Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
     exit 1
 }
 
 # shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
 # run's, set by deploy/shekel-deploy.sh before any failure path can call this.
 refuse_unstoppable() {
-    # Ruling R-BAL119's refusal: the target image's container could not be
-    # stopped, so its entrypoint step 3 may still commit a migration and no
-    # stamp read is final yet.  Re-pinning on such a read can produce the F-8
-    # pair of dead containers, so the pin stays and the operator re-runs the
-    # decision once the container is down -- through this script's
-    # --rollback, with the previous pin's full reference, whose pre-flight is
-    # the one place that question is asked before anything is written, and
-    # refuses up front, naming the restore, if the previous image cannot
-    # resolve the stamp.
+    # Ruling R-BAL119's refusal: the migrate container, still running the
+    # deploy, could not be stopped, so its step 3 may still commit a
+    # migration and no stamp read is final yet.  Re-pinning on such a read can
+    # produce the F-8 pair of dead containers, so the pin stays and the
+    # operator re-runs the decision once the container is down -- through this
+    # script's --rollback, with the previous pin's full reference, whose
+    # pre-flight is the one place that question is asked before anything is
+    # written, and refuses up front if the previous image cannot resolve the
+    # stamp, naming the restore, or cannot run under the compose files in
+    # place, naming those.  The app container never reaches here: it cannot
+    # move the stamp, so a stop of it that fails is a warning
+    # (ruling#3539, `stop_failed_container`).
     local why="$1"
     log ""
     log "REFUSING to roll back."
     log "  ${why}"
     log ""
-    log "  ${CONTAINER_NAME} could not be stopped, and it may be running"
-    log "  ${new_short}'s entrypoint step 3, which may still commit a migration:"
+    log "  ${MIGRATE_CONTAINER} could not be stopped, and it may be running"
+    log "  ${new_short}'s deploy, whose step 3 may still commit a migration:"
     log "  the stamp cannot be read as final.  The pin is left at ${new_short}."
     log ""
     log "  Stop it, then roll back through this script, whose pre-flight"
     log "  re-reads the stamp and refuses up front if ${old_short} cannot"
-    log "  resolve it:"
-    log "    docker stop ${CONTAINER_NAME}"
+    log "  resolve it or cannot run under the compose files in place:"
+    log "    docker stop ${MIGRATE_CONTAINER}"
     log "    $0 --rollback ${old_ref}"
     log ""
     log "  Pre-deploy dump:"
     log "    ${DUMP_PATH}"
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and its container could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${CONTAINER_NAME}, then run: shekel-deploy --rollback ${old_ref}. Dump: ${DUMP_PATH}"
+        "${new_short} did not come up and its deploy (${MIGRATE_CONTAINER}) could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${MIGRATE_CONTAINER}, then run: shekel-deploy --rollback ${old_ref}. Dump: ${DUMP_PATH}"
     exit 1
 }
 

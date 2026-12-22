@@ -1,6 +1,6 @@
 """Tests for the 858f569b2c17 "the old calibration table goes" migration.
 
-Plan step **salary:S11-d** (card plan#1155; rulings **R-SAL42** fork 9,
+Plan step **salary:S11-d** (card step#1155; rulings **R-SAL42** fork 9,
 **R-SAL124**, **R-SAL127**).  The revision refuses while a calibration the
 database still records has no pay stub on its date, prints each one's four
 taxes beside its stub's, and drops ``salary.calibration_overrides``; the same
@@ -642,7 +642,7 @@ class TestTheRehearsalMeasure:
         """A "yes" job: 2884.62 + 60.00 + 55.00 + 25.00 = 3024.62, so $2,999.62 then differs.
 
         The stub page's rule adds the after-tax earnings on such a job
-        (ruling R-SAL102); the stub's own ``totals.gross`` alone would read
+        (ruling R-SAL102); the stub's own ``totals.pay.gross`` alone would read
         $2,999.62 and agree.
         """
         db.session.execute(text(

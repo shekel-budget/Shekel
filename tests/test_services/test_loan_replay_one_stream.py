@@ -45,6 +45,12 @@ from types import SimpleNamespace
 import pytest
 
 from app.enums import InterestAccrualConventionEnum
+# Pylint: ``shekel-private-module-import`` -- the seam publishes its what-if over
+# a stored loan alone (``balance_at.loan_installments`` with an extra), so the
+# tests of an extra over a hand-stated stream reach the seam module that joins
+# it, as the contract line's own tests do (``test_the_contract_line``).
+# pylint: disable-next=shekel-private-module-import
+from app.services.balance_at._loan_stream import replayed_with
 from app.services.loan_ledger import (
     LoanCalendar,
     LoanCashEvent,
@@ -474,13 +480,18 @@ class TestTheFirstTrackingStartChargesTheMonthItLandsIn:
             assert [
                 _owed_on(walk, on) for on in (_STRADDLE_START, _STRADDLE_DUE)
             ] == [Decimal("24604.17"), Decimal("24206.69")]
-        # The what-if extra joins at a charge on or after the projection
-        # boundary only -- the day after the latest recorded fact, Mar 2 with
-        # the payment recorded, Feb 21 with it planned; February's
-        # installment is before it either way, so the re-charge carries none
-        # and "an extra $100 a month" leaves Mar 1's split as it is.
-        topped = replay_loan_stream(walk.stream, extra_per_period=Decimal("100.00"))
-        assert topped.payment_splits == walk.payment_splits
+        # "An extra $100 a month", tried out on the start's own day, joins the
+        # next bill not due yet (ruling#4952): Mar 1's when it is
+        # planned, once, whatever month the start charged again.  Recorded,
+        # Mar 1 is paid and the extra has no bill to join.
+        [topped] = replayed_with(
+            walk, Decimal("100.00"), _STRADDLE_START,
+        ).payment_splits
+        helping = Decimal("100.00") if projected else _ZERO
+        assert (topped.interest, topped.principal, topped.balance_after) == (
+            Decimal("102.52"), Decimal("397.48") + helping,
+            Decimal("24206.69") - helping,
+        )
 
     def test_a_start_on_an_installment_day_charges_that_installment(self):
         """Tracking from Feb 15 itself, no payment due that day; Mar 1's follows.
@@ -793,16 +804,14 @@ class TestAProjectionNeverPrecedesAFact:
             InterestAccrualConventionEnum.MONTHLY_1_12,
         ) == Decimal("48.00")
 
-    def test_the_extra_accrues_only_at_charges_after_the_facts(self):
+    def test_the_extra_joins_only_the_bills_after_the_facts(self):
         """"An extra $100 a month" never reprices a recorded month.
 
-        Charges Aug 1 and Sept 1 fall before the projection boundary (Sept 2,
-        the day after the last fact); October's falls after it.  The extra
-        accrues at a charge on or after the boundary only (plan step
-        recurrence:R16-c-2: one charge list, the boundary deciding; until then
-        it accrued at the separate PROJECTED charges), so with $100.00 a month
-        the recorded September payment is byte-identical to the no-extra walk,
-        and the October projection carries exactly one helping.
+        Charges Aug 1 and Sept 1 are the recorded September payment's;
+        October's is the projection's.  Read on Sept 1, the extra starts with
+        October's bill (ruling#4952), so with $100.00 a month the
+        recorded payment is byte-identical to the no-extra walk, and the
+        October projection carries exactly one helping.
         """
         stream = LoanEventStream(
             charges=[
@@ -815,7 +824,7 @@ class TestAProjectionNeverPrecedesAFact:
             projections=[_payment(date(2026, 10, 1), "500.00")],
         )
         plain = replay_loan_stream(stream)
-        topped = replay_loan_stream(stream, extra_per_period=Decimal("100.00"))
+        topped = replayed_with(plain, Decimal("100.00"), date(2026, 9, 1))
         assert topped.settled_splits == plain.settled_splits
         [projected] = topped.projected_splits
         # 500.00 + 100.00 - 48.00 interest on 9,600.00.
@@ -840,6 +849,7 @@ class TestTheOutcomeIsTheRecord:
             resets=[_reset(date(2026, 1, 1), "10000.00")],
             calendar=LoanCalendar(
                 origination_date=date(2026, 1, 1), payment_day=1,
+                term_months=period.term_months_at_start,
                 periods=[period], escrow_lines=[],
             ),
         )
@@ -850,6 +860,33 @@ class TestTheOutcomeIsTheRecord:
             _ZERO, Decimal("250.00"), _ZERO,
         )
         assert early.cash == Decimal("250.00")
+
+    def test_a_chargeless_payment_on_the_change_day_names_the_old_period(self):
+        """One payment has one rule: due the day a rate changes, it bills the old rate.
+
+        An early extra dated Jan 20 on a loan whose rate steps to 12% that
+        day names the period a charged payment due then would
+        (ruling#4832), and one dated Jan 21 the new one.
+        """
+        old = rate_period(_RATE, start_date=date(2026, 1, 1))
+        new = rate_period(Decimal("0.12"), start_date=date(2026, 1, 20))
+        stream = LoanEventStream(
+            charges=[_charge(date(2026, 3, 1))],
+            payments=[
+                _payment(date(2026, 1, 20), "250.00"),
+                _payment(date(2026, 1, 21), "250.00"),
+            ],
+            resets=[_reset(date(2026, 1, 1), "10000.00")],
+            calendar=LoanCalendar(
+                origination_date=date(2026, 1, 1), payment_day=1,
+                term_months=old.term_months_at_start,
+                periods=[old, new], escrow_lines=[],
+            ),
+        )
+        on_the_day, after_it = replay_loan_stream(stream).payment_splits
+        assert on_the_day.charge is None and after_it.charge is None
+        assert on_the_day.period is old
+        assert after_it.period is new
 
     def test_a_chargeless_payment_with_no_calendar_is_refused(self):
         """No period to name is an error, never a silent default."""

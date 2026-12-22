@@ -5,17 +5,12 @@ Shekel Budget App -- Paycheck engine: the LINES of a paycheck, priced.
 **R-SAL38**; ledger row **D59**): the per-paycheck :class:`_LineContext`
 every kind's pass shares, the pass itself (:func:`_priced_lines`, run once
 per kind, which every caller in the engine reaches through
-:func:`priced_kind`), a line's raw amount with its inflation escalation
+:func:`priced_lines`), a line's raw amount with its inflation escalation
 (:func:`_raw_line_amount`, :func:`_inflation_years`), and a capped line's own
 year-to-date (:func:`_cumulative_line_before`) -- the fourth of the package
 docstring's calendar questions, kept beside the lines it caps because it
-replays exactly what :func:`_raw_line_amount` applies to the live one.  The
-deduction passes are bundled by :func:`_compute_deductions`, the pre-tax
-kinds in the order the kind vocabulary states once
-(:data:`~app.services.paycheck_line_kinds.PRE_TAX_KINDS`); the taxable
-earning pass is :func:`priced_gross`, which is also the ONE producer of a
-paycheck's gross (below); the after-tax earning pass is
-:func:`priced_after_tax`.
+replays exactly what :func:`_raw_line_amount` applies to the live one.  What
+the lines ADD UP to is :func:`~._breakdown.pay_totals`' answer (step#2638).
 
 **Which paydays a line lands on is its RECURRENCE RULE's answer, since plan
 step salary:R15-b** (rulings **R-SAL3**, **R-SAL29**; ledger row **F-21**):
@@ -34,20 +29,17 @@ percentage EARNING is not circular, and the employer-contribution basis
 the percentage base was ``gross_biweekly``, which WAS base pay: byte-identical
 for every line that existed.
 
-**The gross has ONE producer, and the year-to-date cumulative replays it.**
-:func:`priced_gross` is base pay plus the taxable earning lines admitted on
-the payday; :func:`~._calendar_questions._get_cumulative_wages` sums the same
-function over the year's earlier paydays, so a taxable allowance paid in
-March is in the Social Security wage base by April rather than only on the
-paycheck it rode -- the shape :func:`_cumulative_line_before` has always had
-for a capped line (``CLAUDE.md`` rule 14: one walk).  **So do the
-all-payroll-taxes lines, since plan step salary:S11-e** (ruling
-**plan#2639**; ledger row **SAL-566**): the total sums each earlier payday's
-Social Security and Medicare wages, its gross less the
-:func:`~._breakdown.pre_fica_total` of the lines :func:`priced_kind` prices for
-that kind -- the call :func:`_compute_deductions` makes for the paycheck
-priced, and the total its tax reads -- so a Section 125 premium leaves the
-wage-base total as it leaves the paycheck's own tax.
+**The year's payroll-tax count prices each earlier payday through the same
+pass.**  :class:`~._stubs.YearToDate` (step#2637) prices each earlier
+payday's taxed lines through :func:`priced_lines` and adds them up with
+:func:`~._breakdown.pay_totals`, as the paycheck priced is, so a taxable
+allowance paid in March is in the year's Social Security by April rather
+than only on the paycheck it rode, an amount taxed and never paid to you is
+in it too (step#2638), and a Section 125 premium leaves the year's wages as
+it leaves the paycheck's own tax (plan steps salary:R18-b and
+**salary:S11-e**, **ruling#2639**) -- the shape
+:func:`_cumulative_line_before` has always had for a capped line
+(``CLAUDE.md`` rule 14: one walk).
 
 This leaf was ``_deductions.py`` until R18-b; it was split out of the
 one-module engine at plan step **salary:C12** (ledger row **P64**).  Imports
@@ -57,6 +49,7 @@ one-module engine at plan step **salary:C12** (ledger row **P64**).  Imports
 imports nothing of it, so reading it here makes no cycle either.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -64,12 +57,11 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import CalcMethodEnum, PaycheckLineKindEnum
 from app.services.pay_calendar import paydays_in_year_before
-from app.services.paycheck_line_kinds import PRE_TAX_KINDS
 from app.services.payroll_basis import PayrollBasis
 from app.utils.deduction_cap import cap_period_amount
 from app.utils.money import ZERO, round_money
 
-from ._breakdown import DeductionBreakdown, PricedLine, waterfall_gross
+from ._breakdown import PricedLine
 
 
 @dataclass(frozen=True)
@@ -83,10 +75,10 @@ class _LineContext:
     and it walks those prior paydays off the calendar the same value carries.
 
     ``_DeductionContext`` until plan step salary:R18-b, keyed by a
-    ``DerivedPeriod``; it is keyed by the PAYDAY now because the year-to-date
-    wage cumulative prices the taxable lines of paydays that are dates off
-    the calendar and not periods a caller holds, and the pass read nothing
-    of a period but its start.
+    ``DerivedPeriod``; it is keyed by the PAYDAY now because the year's
+    payroll-tax count prices the lines of paydays that are dates off the
+    calendar and not periods a caller holds, and the pass read nothing of a
+    period but its start.
 
     Attributes:
         basis: The owner's salary contract and pay calendar -- and, since plan
@@ -102,84 +94,33 @@ class _LineContext:
     base_biweekly: Decimal
 
 
-def priced_kind(ctx, kind: PaycheckLineKindEnum) -> list[PricedLine]:
-    """Price the lines of *kind* admitted on the payday: the one per-kind pass.
+def priced_lines(
+    ctx: _LineContext, kinds: Iterable[PaycheckLineKindEnum] = tuple(PaycheckLineKindEnum),
+) -> tuple[PricedLine, ...]:
+    """Price the lines admitted on the payday: the one pass, over every kind or some.
 
-    Every pass in the engine is this one: the gross (:func:`priced_gross`),
-    the deductions (:func:`_compute_deductions`), the after-tax earnings
-    (:func:`priced_after_tax`), and the all-payroll-taxes lines each earlier
-    payday the year-to-date wage total sums
-    (:func:`~._calendar_questions._get_cumulative_wages`, plan step
-    salary:S11-e).  The year-to-date prices that kind alone, because pricing
-    every deduction kind there would also replay each capped line's own
-    year-to-date for every earlier payday.  It makes the same call
-    :func:`_compute_deductions` makes for the paycheck priced, so the two
-    cannot disagree on what a payday's Social Security and Medicare wages
-    were.
-
-    Args:
-        ctx: The per-paycheck :class:`_LineContext`.
-        kind: The kind to price.
-
-    Returns:
-        The lines of that kind, in the profile's order.
-    """
-    return _priced_lines(ctx, ref_cache.paycheck_line_kind_id(kind))
-
-
-def priced_gross(ctx) -> tuple[list[PricedLine], Decimal]:
-    """Price the taxable earning lines and return them with the gross they make.
-
-    **The one producer of a paycheck's gross**: base pay plus every taxable
-    earning line admitted on the payday.  :func:`~._pricing.calculate_paycheck`
-    reads it for the paycheck it prices and
-    :func:`~._calendar_questions._get_cumulative_wages` for each earlier payday
-    of the year, so the two cannot disagree on what a payday's gross was.
+    Every pass in the engine is this one (step#2638, **ruling#5263**): the
+    paycheck priced takes EVERY kind, walking the enum, so a kind cannot be
+    left out of a paycheck by a caller that forgot it.  Each earlier payday
+    the year's payroll-tax count prices (:class:`~._stubs.YearToDate`,
+    step#2637) takes only the kinds a tax formula reads
+    (:data:`~app.services.paycheck_line_kinds.TAXED_KINDS`): it needs them
+    to charge the payday and to pick the pay stub that priced it, and no
+    tax reads a post-tax deduction or an after-tax earning.  A capped line
+    replays its own year-to-date for each earlier payday the count walks,
+    and the count walks each year once.
 
     Args:
         ctx: The per-paycheck :class:`_LineContext`.
+        kinds: The kinds to price; every kind by default.
 
     Returns:
-        ``(taxable lines, gross)`` -- the lines in the profile's order, and
-        ``ctx.base_biweekly`` plus their sum.
+        The lines, in the order of *kinds* (the waterfall's) and the
+        profile's order within a kind.
     """
-    taxable = priced_kind(ctx, PaycheckLineKindEnum.TAXABLE_EARNING)
-    return taxable, waterfall_gross(
-        ctx.base_biweekly, sum((line.amount for line in taxable), ZERO),
-    )
-
-
-def priced_after_tax(ctx) -> list[PricedLine]:
-    """Price the after-tax earning lines admitted on the payday.
-
-    Args:
-        ctx: The per-paycheck :class:`_LineContext`.
-
-    Returns:
-        The after-tax earning lines, in the profile's order.
-    """
-    return priced_kind(ctx, PaycheckLineKindEnum.AFTER_TAX_EARNING)
-
-
-def _compute_deductions(ctx):
-    """Compute the pre- and post-tax deduction lines for a paycheck.
-
-    Runs :func:`priced_kind` once per deduction kind using the shared
-    :class:`_LineContext`, returning the lines bundled in a
-    :class:`DeductionBreakdown`: both pre-tax kinds in its ``pre_tax`` list,
-    in the order :data:`~app.services.paycheck_line_kinds.PRE_TAX_KINDS`
-    states (the all-payroll-taxes lines first, plan step salary:S11-e), and
-    the post-tax lines in ``post_tax``.
-
-    Args:
-        ctx: The per-paycheck :class:`_LineContext`.
-
-    Returns:
-        DeductionBreakdown with the pre- and post-tax line items.
-    """
-    return DeductionBreakdown(
-        pre_tax=[line for kind in PRE_TAX_KINDS for line in priced_kind(ctx, kind)],
-        post_tax=priced_kind(ctx, PaycheckLineKindEnum.POST_TAX_DEDUCTION),
+    return tuple(
+        line for kind in kinds
+        for line in _priced_lines(ctx, ref_cache.paycheck_line_kind_id(kind))
     )
 
 
@@ -219,7 +160,7 @@ def _priced_lines(ctx, kind_id):
         if not ctx.basis.line_applies_on(line, ctx.payday):
             continue
 
-        amount = _raw_line_amount(
+        before_cap = amount = _raw_line_amount(
             line, ctx.base_biweekly, ctx.payday, profile, pct_id
         )
 
@@ -244,10 +185,36 @@ def _priced_lines(ctx, kind_id):
             name=line.name, amount=amount,
             target_account_id=getattr(line, "target_account_id", None),
             paycheck_line_id=getattr(line, "id", None),
+            over_cap=before_cap - amount,
             paycheck_line_kind_id=kind_id,
         ))
 
     return priced
+
+
+def line_per_paycheck(basis: PayrollBasis, line, payday: date) -> Decimal:
+    """Return what *line* is set to come to per paycheck, before its yearly cap.
+
+    The amount a page states as "what you put in each paycheck"
+    (task#4916, ruling#4915), so it does not fall to nothing on the
+    paychecks after the year's cap is reached, nor on one the line skips: the
+    line's amount at *payday*'s pay, spread over the paychecks its rule skips
+    (:meth:`~app.services.payroll_basis.PayrollBasis.line_per_paycheck`).
+
+    Args:
+        basis: The profile's :class:`~app.services.payroll_basis.PayrollBasis`.
+        line: One of its payroll lines.
+        payday: The payday whose pay it is read at.
+
+    Returns:
+        The per-paycheck figure, at full precision where a rule spreads it;
+        the caller rounds.
+    """
+    amount = _raw_line_amount(
+        line, basis.base_pay_on(payday).per_paycheck, payday, basis.profile,
+        ref_cache.calc_method_id(CalcMethodEnum.PERCENTAGE),
+    )
+    return basis.line_per_paycheck(line, amount, payday)
 
 
 def _raw_line_amount(line, base_biweekly, payday, profile, pct_id):
@@ -301,8 +268,8 @@ def _raw_line_amount(line, base_biweekly, payday, profile, pct_id):
 def _cumulative_line_before(line, ctx, pct_id):
     """Sum a line's raw amounts for this year's earlier paydays.
 
-    Mirrors :func:`~._calendar_questions._get_cumulative_wages` (the FICA
-    wage-base precedent): walk the calendar's paydays for this year before
+    The FICA wage-base precedent's shape (the year's wage replay until
+    step#2637): walk the calendar's paydays for this year before
     ``ctx.payday``, skip the ones where the line is not taken (its rule's
     answer, the same read the live line makes), and sum each applicable
     payday's raw amount -- recomputing that paycheck's base pay through
@@ -317,8 +284,8 @@ def _cumulative_line_before(line, ctx, pct_id):
     **The paydays come from ``ctx.basis.calendar``** since plan step
     **balance:X-bh-1**, through
     :func:`~app.services.pay_calendar.paydays_in_year_before` -- the same
-    producer :func:`~._calendar_questions._get_cumulative_wages` reads, so the
-    two cumulatives cannot be summing different years of the same owner.  It
+    producer :class:`~._stubs.YearToDate` walks, so the two cumulatives
+    cannot be summing different years of the same owner.  It
     was ``ctx.all_periods``, where a partial-context caller under-counted the
     cumulative and DEFERRED the cap, so the deduction went on being charged
     after it should have stopped.

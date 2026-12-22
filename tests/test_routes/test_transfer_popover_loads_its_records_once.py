@@ -7,7 +7,7 @@ withdrawal caption, and read them for the figures too until plan step
 ``X-bi-6-4c-3`` the figures and the caption each called
 ``transfer_legs.covering_movements_by_leg``, so one render ran the join twice;
 the route now loads the records once for every reader
-(``routes/transfers/forms.get_full_edit``) -- since ruling **plan#1984** into
+(``routes/transfers/forms.get_full_edit``) -- since **ruling#1984** into
 the transfer's own side lists (``transfer_legs.preload_side_records``), which
 each side's record is read off, where it built a map beside them.
 
@@ -45,7 +45,7 @@ def test_the_popover_loads_the_legs_records_once(
         )
         open_books_before_the_first_assertion(db.session, savings)
         xfer = create_transfer(
-            seed_user, db.session, seed_user["account"], savings,
+            seed_user, seed_user["account"], savings,
             seed_periods_today[3], amount=Decimal("300.00"),
         )
         db.session.commit()

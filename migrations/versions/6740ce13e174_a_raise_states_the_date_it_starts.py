@@ -1,16 +1,16 @@
 """a raise states the date it starts
 
-Plan step **salary plan#3048** (task "A raise states the date it starts"),
-rulings **plan#3090** ("A raise states the date it starts; a recurring raise
-repeats on that date") and **plan#3094** ("The raise's month and year columns
+Plan step **salary step#3048** (task "A raise states the date it starts"),
+**ruling#3090** ("A raise states the date it starts; a recurring raise
+repeats on that date") and **ruling#3094** ("The raise's month and year columns
 are deleted once copied into its start date").
 
-Review: Josh, 2026-11-09 (ruling plan#3094: "Yes, delete them once they're
+Review: Josh, 2026-11-09 (ruling#3094: "Yes, delete them once they're
 copied").
 
 **Why the day matters now.**  The developer's employer pays each paycheck for
-a two-week period, each weekday at the pay in force that day (ruling
-**plan#3089**), so the day a raise starts moves money: a raise from Monday
+a two-week period, each weekday at the pay in force that day
+(**ruling#3089**), so the day a raise starts moves money: a raise from Monday
 07-06 instead of Wednesday 07-01 leaves three more of a straddling paycheck's
 ten weekdays at the old pay.  A raise stated only a MONTH, which the engine
 read as its 1st, so a mid-month raise could not be stored at all.
@@ -161,7 +161,7 @@ def refuse_raises_off_the_first(bind) -> None:
         raise RuntimeError(
             f"Cannot downgrade: {len(rows)} salary raise(s) start on a day "
             f"other than the 1st ({named}), and the month-and-year columns "
-            "this downgrade restores cannot hold a day (ruling plan#3090).  "
+            "this downgrade restores cannot hold a day (ruling#3090).  "
             "Re-date each to the 1st of its month, or delete it, first."
         )
 

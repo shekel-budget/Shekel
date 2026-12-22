@@ -57,7 +57,7 @@ class TestRecordsBalanceAt:
             periods = all_periods(user_id)
             day = last_covered_day(periods[1])
 
-            assert balance_at.records_balance_at(account, ctx, day) == (
+            assert balance_at.records_balance_at(account, ctx, day).balance == (
                 balance_at.cash_balance_at(account, ctx, day)
             )
 
@@ -78,7 +78,7 @@ class TestRecordsBalanceAt:
             day = last_covered_day(periods[1])
 
             create_settled_cash_transaction(
-                seed_user, db.session, periods[1], Decimal("125.00"),
+                seed_user, periods[1], Decimal("125.00"),
                 account=account, name="Recorded spend",
                 settled_on=periods[1].start_date,
             )
@@ -86,7 +86,7 @@ class TestRecordsBalanceAt:
 
             before = balance_at.records_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
-            )
+            ).balance
 
             anchor_service.apply_anchor_true_up(
                 account=account, new_balance=before + Decimal("625.00"),
@@ -100,7 +100,7 @@ class TestRecordsBalanceAt:
                 before + Decimal("625.00")
             )
             # ... and the records are unmoved by it, which is the whole rule.
-            assert balance_at.records_balance_at(account, ctx, day) == before
+            assert balance_at.records_balance_at(account, ctx, day).balance == before
 
     def test_the_first_assertion_of_a_day_is_the_one_that_answers(
         self, app, db, seed_user, seed_periods_today,
@@ -120,7 +120,7 @@ class TestRecordsBalanceAt:
 
             records = balance_at.records_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
-            )
+            ).balance
 
             for balance in (Decimal("900.00"), Decimal("800.00"),
                             Decimal("700.00")):
@@ -130,7 +130,7 @@ class TestRecordsBalanceAt:
                 db.session.commit()
                 assert balance_at.records_balance_at(
                     account, balance_at.BalanceContext.build(user_id), day,
-                ) == records
+                ).balance == records
 
             # Non-vacuity: the declarations really did land and really did move
             # the account's balance, so the constant above is a property of this
@@ -222,7 +222,7 @@ class TestCashAnchorHistory:
             periods = all_periods(user_id)
 
             create_settled_cash_transaction(
-                seed_user, db.session, periods[1], Decimal("125.00"),
+                seed_user, periods[1], Decimal("125.00"),
                 account=account, name="Recorded spend",
                 settled_on=periods[1].start_date,
             )
@@ -339,7 +339,7 @@ class TestCashAnchorHistory:
             # books can hold.
             with pytest.raises(ValidationError):
                 create_settled_cash_transaction(
-                    seed_user, db.session, periods[0], Decimal("300.00"),
+                    seed_user, periods[0], Decimal("300.00"),
                     account=later, is_income=True, name="Pre-opening income",
                     settled_on=periods[0].start_date,
                 )
@@ -351,7 +351,7 @@ class TestCashAnchorHistory:
                 observed_on=periods[2].start_date,
             )
             create_settled_cash_transaction(
-                seed_user, db.session, periods[3], Decimal("300.00"),
+                seed_user, periods[3], Decimal("300.00"),
                 account=later, is_income=True, name="Income after the books",
                 settled_on=periods[3].start_date,
             )
@@ -383,7 +383,7 @@ class TestCashAnchorHistory:
             # Non-vacuity: the row's two cells ARE the walk's own figures,
             # read back rather than recomputed here.
             walk = cash_ledger.walk_cash_ledger(later.id, ctx.scenario_id)
-            booked = assertion_corrections(walk)[-1]
+            booked = assertion_corrections(walk, None)[-1]
             assert booked.balance_before == Decimal("3046.58")
             assert booked.delta == Decimal("-300.00")
             assert walk.opening.opening_equity == Decimal("2746.58")

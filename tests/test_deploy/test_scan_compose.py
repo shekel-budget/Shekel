@@ -1,17 +1,18 @@
-"""The daily image scan's scanner, ``docker-compose.scan.yml`` (rulings plan#3704, plan#3706,
-plan#3708, plan#3875, plan#3876): Grype by tag and digest, holding the saved app image read-only
-and the one file it writes its catalog to, and nothing else of the host, its database
+"""The daily image scan's scanner, ``docker-compose.scan.yml`` (ruling#3704, ruling#3706,
+ruling#3708, ruling#3875, ruling#3876): Grype by tag and digest, holding the saved app image
+read-only and the one file it writes its catalog to, and nothing else of the host, its database
 downloaded fresh into a tmpfs on every run and refused when stale; and the probe, the image's
 own python, holding nothing of the host and on no network.
 
 Text-based, as the base compose file's hardening tests are (``test_container_hardening.py``):
 the file is parsed, never run.  What Grype does under these settings was measured on the
-rootless daemon 2026-11-13 (plan#3715): a run on a real image's file exits 0 with its JSON on
-standard output; an update source it cannot reach, a database older than the age allowed, a
-file that is no image and an unset ``SCAN_IMAGE`` each exit 1 with nothing there.  And
-2026-11-13 (plan#3798): the scanner writes its catalog into the file it is handed, made 0666
+rootless daemon 2026-11-13 (task#3715), and again at v0.122.1 2026-12-16 (task#4736): a run
+on a real image's file exits 0 with its JSON on standard output; an update source it cannot
+reach, a database older than the age allowed, a file that is no image and an unset
+``SCAN_IMAGE`` each exit 1 with nothing there.  And
+2026-11-13 (task#3798): the scanner writes its catalog into the file it is handed, made 0666
 for it, and the probe runs production's image loaded there, making no network: then by the
-image's id, since ruling plan#4274 by a name of the run's own.
+image's id, since ruling#4274 by a name of the run's own.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCAN_COMPOSE = REPO_ROOT / "docker-compose.scan.yml"
 
-#: Grype's ``-nonroot`` image by its ``v``-spelled tag and its digest (ruling plan#3706).
+#: Grype's ``-nonroot`` image by its ``v``-spelled tag and its digest (ruling#3706).
 GRYPE_PIN = re.compile(r"anchore/grype:v[0-9]+(?:\.[0-9]+)*-nonroot@sha256:[0-9a-f]{64}")
 #: Where the scanner reads the saved image, and where it writes its catalog: its two mounts.
 IMAGE_MOUNT = {
@@ -37,7 +38,7 @@ CATALOG_MOUNT = {
     "source": "${SCAN_CATALOG:?SCAN_CATALOG must name the file the scanner writes its catalog to}",
     "target": "/scan/catalog.json",
 }
-#: The database settings, each written so no refusal rests on a default (ruling plan#3708).
+#: The database settings, each written so no refusal rests on a default (ruling#3708).
 DATABASE = {
     "GRYPE_DB_CACHE_DIR": "/tmp/grype-db",
     "GRYPE_DB_AUTO_UPDATE": "true",
@@ -68,7 +69,7 @@ def _scan() -> dict:
 class TestTheScannerHoldsOnlyTheImageItReads:
     """The scanner runs Grype's own image and holds the saved app image, read-only, and the
     one file it writes its catalog to, and no other part of the host: no Docker socket, no
-    secret, no port (rulings plan#3706, plan#3875)."""
+    secret, no port (ruling#3706, ruling#3875)."""
 
     def test_it_runs_grype_s_nonroot_image_by_tag_and_digest(self) -> None:
         """The image line pins Grype's ``-nonroot`` variant by tag and digest, its project
@@ -105,7 +106,7 @@ class TestTheScannerHoldsOnlyTheImageItReads:
 class TestTheDatabaseIsFreshAndAStaleOneIsRefused:
     """Grype downloads its database each run into a tmpfs, so no run reads one an earlier
     run left, and refuses one built more than 120 hours ago or one it could not check for a
-    newer one (ruling plan#3708)."""
+    newer one (ruling#3708)."""
 
     def test_every_database_setting_is_written_in_the_file(self) -> None:
         """The environment is exactly the database settings, each its value."""
@@ -120,9 +121,9 @@ class TestTheDatabaseIsFreshAndAStaleOneIsRefused:
 
 class TestTheProbeHoldsNothingOfTheHost:
     """The probe runs the image the scan loaded, by the name ``SCAN_PROBE`` hands it, one of
-    the run's own (ruling plan#4274), as its own python, on no network, holding no mount, no
+    the run's own (ruling#4274), as its own python, on no network, holding no mount, no
     variable, no secret and no port, hardened and capped as the scanner is, as the image's own
-    non-root user (ruling plan#3876)."""
+    non-root user (ruling#3876)."""
 
     def test_it_runs_the_loaded_image_s_own_python(self) -> None:
         """Its image is the one the scan names; its entrypoint the image's python, isolated

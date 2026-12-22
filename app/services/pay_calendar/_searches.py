@@ -258,7 +258,7 @@ def period_by_id(
     lookup started resolving an id back to a derived period; plan step C2-f3c
     deleted that caller, since the generation seam carries the derived period on
     the placement; and **plan step C4-a-1 put a per-row caller back** --
-    ``balance_at._cash_fold._cash_plan``, through
+    ``balance_at._cash_plan._cash_plan``, through
     :meth:`~._calendar.PayCalendar.require_period`, resolves every
     still-projected row's span here.
 
@@ -342,7 +342,7 @@ class FiledRow:
     **What a crossed pair COSTS, measured rather than assumed, because the
     first draft of this paragraph overstated it** (adversarial design review,
     2026-08-31).  That draft said a wrong period here "moves money to another
-    day", citing ``balance_at._cash_fold._cash_plan`` feeding the answer into
+    day", citing ``balance_at._cash_plan._cash_plan`` feeding the answer into
     :meth:`~._derive.DerivedPeriod.attribution_day` -- which dates a projected
     row on the daily balance line.  **Those are two different call sites.**
     ``_cash_plan`` reads ``txn.pay_period_id`` and ``txn.id`` off one object on
@@ -358,9 +358,8 @@ class FiledRow:
     of settle checkboxes belongs to, on a screen whose instruction is "tick
     everything your statement shows" -- a mislabelled block is a wrong input to
     a money decision, not a wrong figure.  And the crossing becomes
-    unconstructible for the NEXT caller: ``budget.journal_entries`` carries a
-    ``pay_period_id`` too and plan step ``pay_calendar:C7`` opens it, and a
-    caller that holds ids rather than a row is exactly where this shape
+    unconstructible for the NEXT caller: a caller that holds ids rather than a
+    row is exactly where this shape
     reappears -- next time possibly at a site that computes.
 
     **The fields are KEYWORD-ONLY, and that is the guarantee rather than a
@@ -370,8 +369,8 @@ class FiledRow:
     object and cannot cross it.
 
     **It carries the TABLE because more than one names a pay period.**
-    ``budget.transactions``, ``budget.transfers`` and ``budget.journal_entries``
-    all hold a ``pay_period_id``, and the refusal below has to say which row it
+    ``budget.transactions`` and ``budget.transfers`` both hold a
+    ``pay_period_id``, and the refusal below has to say which row it
     is talking about: the id spaces overlap, so "id=5" without a table sends a
     reader to the wrong row.  The message said ``transaction`` outright until
     C4-a-5 gave the recurrence conflict chooser -- which builds rows for
@@ -464,8 +463,9 @@ def require_period(
     * **A picture assembled from more than one moment** -- balance finding
       **N-358**, owned by ``balance:X-i5``.  ``balance:X-i3-a`` binds a GET to
       ``REPEATABLE READ, READ ONLY`` and leaves every other method at
-      ``READ COMMITTED``, which the posting reconciles' lock-then-reread
-      depends on.  **How exposed a caller is depends on the ORDER of its own
+      ``READ COMMITTED``, which the writes the owner's lock serialises
+      depend on (their read under the lock must see the winner's rows,
+      :mod:`app.db_transaction`).  **How exposed a caller is depends on the ORDER of its own
       two reads -- whether it derives its calendar before or after it loads the
       row -- so each states its own** rather than inheriting a sentence from
       here.  What is NOT the rule is "a GET is one snapshot": ``/grid`` and
@@ -539,8 +539,10 @@ def materialised_periods(
     """Return the periods of *periods* a foreign key can point at.
 
     **The single "is this period SAVED" rule**, shared by
-    :meth:`PayCalendar.filing_period` -- which must answer a row
-    ``journal_entries.pay_period_id`` can name -- and by
+    :meth:`PayCalendar.filing_period` -- which must answer a period a
+    foreign key can point at (:meth:`app.services.ledger_lines.LedgerLine
+    .filed_period_id`; a stored ``journal_entries.pay_period_id`` until
+    task#3133) -- and by
     :meth:`PayCalendar.saved`, whose window keys the balance seam's per-period
     maps by ``budget.pay_periods.id``.  Two implementations of the predicate
     would be two answers to "which of these periods exists in the table", and

@@ -285,7 +285,7 @@ class TestClassifyPeriodLock:
     ):
         """The seeded first paycheck holds Checking's $1000.00 opening: no lock.
 
-        ``LEDGER_POSTINGS``, deleted at plan task plan#2777 (ruling plan#2782),
+        ``LEDGER_POSTINGS``, deleted at task#2777 (ruling#2782),
         locked it.  ``as_of`` is set before the bootstrap period ends so the
         historical check does not pre-empt the answer.
         """
@@ -446,8 +446,8 @@ class TestTheDoorsDecideOnTheOwnersDay:
     sites deciding something against the user's CALENDAR on ``date.today()``,
     and said each needed its own ruling; the developer ruled the owner's civil
     day on 2026-08-19, at plan step C2-f3b, which is the step that made the
-    argument required.  Both compose files pin ``TZ: America/New_York``, so the
-    two clocks agree in the deployed container -- this grades the rule where the
+    argument required.  The image pins ``TZ=America/New_York``, so the two
+    clocks agree in the deployed container -- this grades the rule where the
     pin does not reach (CI, a script, a bare ``flask run``).
     """
 

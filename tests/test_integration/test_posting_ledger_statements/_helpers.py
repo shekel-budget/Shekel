@@ -11,10 +11,10 @@ from typing import NamedTuple
 from app.enums import LedgerAccountClassEnum
 from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
-from app.services import account_posting_service, ledger_report_service
+from app.services import ledger_report_service
+from app.services.balance_at import BalanceContext
 
 from tests._ledger_reads import scenario_lines, trial_balance
-from tests._stored_ledger import entries_violating_balance
 from tests._test_helpers import observed_day_of
 
 
@@ -23,6 +23,13 @@ from tests._test_helpers import observed_day_of
 # from the C9 service suite's convention so a "full position" sheet is stable
 # regardless of when CI runs (account openings carry the server-now civil date).
 _ALL_ACTIVITY = date.max
+
+# The day every reader in this package reads on.  Each statement stops at its
+# reader's day (ruling#4580, task#4583), and the fixtures settle their
+# activity in a clean year far ahead (:data:`_Y`) and at most into early 2100, so
+# the reader is pinned after all of it: a statement here sees what its fixture
+# put there, whatever day CI runs.
+_READ_ON = date(2100, 12, 31)
 
 
 # The clean year every hand-computed calendar fixture pins its settles into:
@@ -50,8 +57,8 @@ _Y = 2099
 #: The day every account these fixtures create is OPENED on -- the first of
 #: :data:`_Y`, so an opening precedes every settle the fixtures pin and a
 #: settle therefore rides ON TOP of it rather than being absorbed.  Passed to
-#: the account factory explicitly, never re-stamped afterwards: the factory
-#: posts the opening's anchor correction keyed on this day.
+#: the account factory explicitly, which dates the origination assertion on
+#: it; the worked-out ledger books the opening's correction on that day.
 _FIXTURE_OPENING = date(_Y, 1, 1)
 
 
@@ -80,14 +87,14 @@ def _noon(year: int, month: int, day: int) -> datetime:
 #
 # These re-derive each statement figure from scratch so the oracle is a genuine
 # second opinion: the balance-sheet totals are re-summed by chart CLASS off the
-# worked-out read (``tests/_ledger_reads.py``, plan step plan#2913; a different
+# worked-out read (``tests/_ledger_reads.py``, step#2913; a different
 # path than the reader's per-source attribution), signed by a test-local
 # debit-normal set, with retained earnings derived here -- so a bug in the
 # reader's attribution or presentation cannot reproduce these numbers.  A bug in
 # the lines themselves it shares, and the source tables grade those.
 
 # The accounting sign convention, restated INDEPENDENTLY of
-# ``ref_cache.ledger_class_is_debit_normal`` (which the reader signs by): a
+# ``LedgerAccountClassEnum.is_debit_normal`` (which the reader signs by): a
 # debit-normal class presents its debit-positive net as-is, a credit-normal
 # class presents the negated net.  Asset and Expense are debit-normal; Liability,
 # Income, and Equity are credit-normal.
@@ -199,7 +206,7 @@ def _windowed_equity_corrections(
     falls in ``[first_day, last_day]``, summed as their debit nets and NEGATED
     into natural (credit-normal) terms -- the articulation identity's
     "windowed equity corrections" term, computed here from the worked-out lines
-    so the articulation test relates three independently-obtained quantities.
+    so the articulation test relates three separately-folded quantities.
     Equity lines are only sourceless corrections (dated by ``entry_date``), so an
     entry-date fold is the correct window.
 
@@ -222,8 +229,7 @@ def _windowed_equity_corrections(
 
 
 def _assert_ledger_self_consistent() -> None:
-    """Assert every stored entry balances and the read's trial balance is zero."""
-    assert entries_violating_balance() == []
+    """Assert the read's trial balance is zero."""
     assert trial_balance(_db.session) == Decimal("0")
 
 
@@ -232,43 +238,26 @@ def _assert_ledger_self_consistent() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _origin_instant(account) -> datetime:
-    """Return the factory origination row's stored assertion instant (aware UTC).
-
-    The one instant a test cannot choose (the origination ``created_at`` is the
-    INSERT's server ``now()``); a fixture's pinned true-up instants are built
-    relative to it, in whole DAYS, so the civil-day partition is deterministic.
-    """
-    row = (
-        _db.session.query(AccountAnchorHistory)
-        .filter_by(account_id=account.id)
-        .order_by(AccountAnchorHistory.created_at, AccountAnchorHistory.id)
-        .first()
-    )
-    created_at = row.created_at
-    if created_at.tzinfo is None:
-        return created_at.replace(tzinfo=timezone.utc)
-    return created_at.astimezone(timezone.utc)
-
-
 def _true_up_at(account, balance, created_at) -> None:
-    """Assert a controlled true-up and reconcile it (the chokepoint's two steps).
+    """Assert a controlled true-up at a pinned instant.
 
     The deterministic stand-in for ``anchor_service.apply_anchor_true_up``: it
-    appends the ``AccountAnchorHistory`` row + ``current_anchor_balance`` cache at
-    a PINNED ``created_at`` and drives the SAME all-scenarios reconcile the
-    true-up chokepoint calls.  Pinning the instant is what makes the moment
-    partition exact -- ``apply_anchor_true_up`` stamps ``created_at = now()``,
-    which cannot be placed between two synthetic settles; the C5/C8 suites use
-    the same affordance for the same reason.  The chokepoint itself is covered
-    end to end by ``test_account_posting_service.py``; this oracle validates the
-    resulting statements against an independent second opinion.
+    appends the ``AccountAnchorHistory`` row at a PINNED ``created_at``, and the
+    worked-out ledger books the true-up from that row when read.  Pinning the
+    instant is what makes the moment partition exact --
+    ``apply_anchor_true_up`` stamps ``created_at = now()``, which cannot be
+    placed between two synthetic settles; the C5/C8 suites use the same
+    affordance for the same reason.  The corrections themselves are graded on
+    the worked-out read in
+    ``tests/test_services/test_ledger_lines/test_an_accounts_corrections/``;
+    this oracle validates the resulting statements against an independent
+    second opinion.  *It also drove the stored ledger's all-scenarios
+    reconcile, as the chokepoint did, until task#3132 (the
+    chokepoint's went at task#3076).*
 
-    The account is re-fetched into the CURRENT session first: the ``seed_user``
-    fixture object is attached to the fixture-setup session, so mutating its
-    ``current_anchor_balance`` cache on the fixture reference alone would not
-    persist (the test body runs under a fresh app-context session).  Re-fetching
-    keeps the cache write faithful to how production stages a true-up.
+    The account is re-fetched into the CURRENT session first, a habit from the
+    ``current_anchor_balance`` cache this once wrote (deleted at plan step
+    X-f1c3c); only its id is read now.
     """
     account = _db.session.get(Account, account.id)
     row = AccountAnchorHistory(
@@ -285,9 +274,6 @@ def _true_up_at(account, balance, created_at) -> None:
     )
     _db.session.add(row)
     _db.session.flush()
-    account_posting_service.sync_account_anchor_postings_all_scenarios(
-        account.id,
-    )
 
 
 def _find_line(lines, label):
@@ -304,9 +290,14 @@ def _labels(lines):
     return [line.label for line in lines]
 
 
+def _statement_pass(user_id):
+    """Return the read pass a Statements route builds, pinned to :data:`_READ_ON`."""
+    return BalanceContext.build(user_id, as_of=_READ_ON)
+
+
 def _reader_bs(user_id, as_of=_ALL_ACTIVITY):
     """Return the reader's balance sheet (default full position)."""
-    return ledger_report_service.compute_balance_sheet(user_id, as_of)
+    return ledger_report_service.compute_balance_sheet(_statement_pass(user_id), as_of)
 
 
 def _checking_at_its_opening(user_id):

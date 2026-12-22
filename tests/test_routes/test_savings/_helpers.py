@@ -27,15 +27,11 @@ def _create_savings_account(
             $5,000.00).  Pass an explicit value when the test
             assertion depends on a non-default anchor; this routes
             through ``account_service.create_account`` so the dated
-            ``AccountAnchorHistory`` SoT (E-19, Commit 4) and the
-            cache columns agree from t0.  Required by Commit 6:
-            ``cash_ledger.resolve_anchor`` reads history, so
-            mutating only the cache columns after creation no longer
-            propagates to ``/savings``.
-        anchor_period_id: Pay period to anchor the new account
-            against.  ``None`` falls back to
-            ``account_service.resolve_anchor_period_id`` (the
-            user's earliest pay period at create time).
+            ``AccountAnchorHistory`` SoT (E-19, Commit 4) holds it from
+            t0.  Required by Commit 6: ``cash_ledger.resolve_anchor``
+            reads history, so mutating only the cache columns after
+            creation stopped propagating to ``/savings`` (the columns
+            went with ruling R-EH).
 
     Returns:
         Account: the new savings account, COMMITTED.  Committed rather than
@@ -88,11 +84,11 @@ def _create_small_loan(seed_user, name="Test Loan",
     Routes through the ONE shared loan builder
     (:func:`tests._test_helpers.create_loan_account`), whose defaults are this
     loan: an Auto Loan originated 2026-01-01 with payment_day 1, so remaining
-    months is comfortably positive (~21 from April 2026).  The factory opens
-    the loan's genesis posting ledger in the same transaction as its
-    ``LoanParams``, exactly as ``loan.create_params`` does in production; the
-    hand-rolled block this replaced never did, so these cards rendered a loan
-    in a state production cannot produce.
+    months is comfortably positive (~21 from April 2026).  The factory writes
+    the loan as ``loan.create_params`` does in production.  *The hand-rolled
+    block this replaced never opened the stored ledger's genesis postings,
+    which the factory did until task#3132, so these cards rendered a
+    loan in a state production could not produce.*
     """
     return create_loan_account(
         seed_user, db.session, name=name, principal=principal,

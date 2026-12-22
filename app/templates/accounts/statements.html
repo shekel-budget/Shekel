@@ -19,11 +19,12 @@
    like it reconciled would be read as having reconciled; one that claimed it
    changed nothing while a rule moved money would be worse.
 
-   Context (accounts.statements): account, sources (the adapters with a
-   parser), span (RecordedSpan), imports (StatementImport, newest first),
-   lines (BankStatementLine, newest posted day first), filed_by_rules
-   (AcceptedGroup, the acts a standing rule performed, newest first) and
-   filed_limit (how many of them this card shows). #}
+   Context (accounts.statements): account, sources (the adapters whose files
+   are for this kind of account, possibly none), span (RecordedSpan), imports
+   (ImportPage: one page of ImportRecord, newest first, and how many imports
+   and pages there are), lines (BankStatementLine, newest posted day first),
+   filed_by_rules (AcceptedGroup, the acts a standing rule performed, newest
+   first) and filed_limit (how many of them this card shows). #}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
@@ -103,6 +104,7 @@
     <div class="card h-100">
       <div class="card-header"><i class="bi bi-upload"></i> Import a statement</div>
       <div class="card-body">
+        {% if sources %}
         <form method="post"
               action="{{ url_for('accounts.import_statement', account_id=account.id) }}"
               enctype="multipart/form-data">
@@ -115,27 +117,20 @@
               <option value="{{ source.value }}">{{ source.label }}</option>
               {% endfor %}
             </select>
-            {# **It said "with the running-balance column included" as though
-               that were a requirement, and it is not one.**  A file carrying no
-               balance column imports fine -- 376 lines of the developer's own
-               2026-08-20 export did, with `carries_running_balance` false and
-               the self-check simply not run.  Saying "included" sent them
-               hunting an export option their bank had been failing to produce
-               for a month, to satisfy a rule the importer does not enforce.
-               State what the column BUYS and let the owner decide. #}
-            <div class="form-text">
-              Export your transactions as CSV. If your bank offers a
-              <strong>running-balance</strong> column, include it: it is what
-              lets the import check the file against itself, so a missing line
-              is caught. Without it the import still works, and that check is
-              simply not available.
-            </div>
+            {# Each source brings its own words: what one bank's file holds is
+               not what another's does, so a sentence written here would be
+               wrong for one of them. #}
+            {% for source in sources %}
+            <div class="form-text">{{ source.download_note }}</div>
+            {% endfor %}
           </div>
 
           <div class="mb-3">
             <label for="statement_file" class="form-label">Statement file</label>
             <input class="form-control" type="file" id="statement_file"
-                   name="statement_file" accept=".csv,text/csv" required>
+                   name="statement_file"
+                   accept="{{ sources | map(attribute='file_types') | unique | join(',') }}"
+                   required>
           </div>
 
           <button type="submit" class="btn btn-primary">
@@ -149,6 +144,14 @@
           recognised and left alone, and the import reports how many it already
           knew.
         </p>
+        {% else %}
+        {# A debt that is not a card.  The door refuses every file for one, so
+           a form here would offer a choice with no right answer. #}
+        <p class="text-muted mb-0">
+          There is no file to import for this account. The app can read a bank
+          account's statement and a credit card's, and this account is neither.
+        </p>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -158,33 +161,41 @@
     <div class="card h-100">
       <div class="card-header"><i class="bi bi-bank"></i> What the bank has told us</div>
       <div class="card-body">
-        {% if span.line_count %}
+        {% if span.runs %}
         <div class="row text-center g-2 mb-3">
           <div class="col-4">
             <div class="fs-4 font-mono">{{ span.line_count }}</div>
             <div class="text-muted small">lines recorded</div>
           </div>
           <div class="col-4">
-            <div class="fs-6 font-mono">{{ span.first_day }} <span class="text-muted">to</span></div>
-            <div class="fs-6 font-mono">{{ span.last_day }}</div>
+            {# One line for each stretch the files declare, so days nobody
+               imported between two of them are never shown as covered. #}
+            {% for first_day, last_day in span.runs %}
+            <div class="fs-6 font-mono">{{ first_day }} <span class="text-muted">to</span> {{ last_day }}</div>
+            {% endfor %}
             <div class="text-muted small">covering</div>
           </div>
           <div class="col-4">
             <div class="fs-4 font-mono">{{ money(span.net_amount) }}</div>
-            <div class="text-muted small">net over that span</div>
+            <div class="text-muted small">net of those lines</div>
           </div>
         </div>
         {% else %}
         <p class="text-muted mb-0">
-          Nothing recorded yet. Import a statement to give this account its
-          first record of what the bank actually did.
+          Nothing recorded yet.{% if sources %} Import a statement to give this
+          account its first record of what the bank actually did.{% endif %}
         </p>
         {% endif %}
 
-        {% if imports %}
+        {% if imports.records %}
+        {# EVERY IMPORT IS ON A PAGE (step#1241, finding#1458).  The heading
+           said "20 most recent" and the table stopped there, while the import
+           refusals sent the owner to an import that was often older than
+           that.  It says how many there are and which page this is, and the
+           page links under the table reach every one. #}
         <h6 class="text-muted text-uppercase small mt-3">
           Imports
-          <span class="text-body-secondary text-lowercase">-- 20 most recent, newest first</span>
+          <span class="text-body-secondary text-lowercase">-- {{ imports.import_count }}, newest first{% if imports.page_count > 1 %}; page {{ imports.number }} of {{ imports.page_count }}{% endif %}</span>
         </h6>
         <div class="table-responsive">
           <table class="table table-sm align-middle mb-0">
@@ -195,12 +206,18 @@
                 <th scope="col">Covers</th>
                 <th scope="col">Bank said</th>
                 <th scope="col" class="text-end">New</th>
-                <th scope="col" class="text-end">In file</th>
+                {# The lines this file showed that are still recorded
+                   (ImportRecord.line_count). It read "In file" until
+                   step#1241, which made it false: a line removed on its own
+                   takes its sighting from every import that showed it, so
+                   this count drops below what the file held. #}
+                <th scope="col" class="text-end"
+                    title="Recorded lines this file shows. A line removed on its own is no longer counted.">Lines</th>
                 <th scope="col"><span class="visually-hidden">Delete</span></th>
               </tr>
             </thead>
             <tbody>
-              {% for row in imports %}
+              {% for row in imports.records %}
               <tr>
                 <td class="text-nowrap">{{ row.created_at | local_datetime }}</td>
                 <td class="text-truncate stmt-file-name">{{ row.file_name }}</td>
@@ -231,17 +248,18 @@
                      listing both -- the sentence bank_import:X-gr had to
                      write while the release stored nothing (R-BI6).  The
                      cause reads NULL only once the import responsible has
-                     been deleted, and the sentence says that instead. #}
+                     been deleted, or for a line removed on its own
+                     (step#1241), and the sentence names both instead. #}
                   <span class="badge text-bg-warning"
-                        title="This figure had been placed on {{ row.balance.release.placed_on }} and was released on {{ row.balance.release.released_at | local_datetime }}: {% if row.balance.release.by_file_name %}the import of &quot;{{ row.balance.release.by_file_name }}&quot; recorded a line on {{ row.balance.release.lines_changed_from }}, which this placement had been worked out without{% else %}the recorded lines from {{ row.balance.release.lines_changed_from }} changed and the import responsible has since been deleted{% endif %}. A later import can place a balance again.">released</span>
+                        title="This figure had been placed on {{ row.balance.release.placed_on }} and was released on {{ row.balance.release.released_at | local_datetime }}: {% if row.balance.release.by_file_name %}the import of &quot;{{ row.balance.release.by_file_name }}&quot; recorded a line on {{ row.balance.release.lines_changed_from }}, which this placement had been worked out without{% else %}the recorded lines from {{ row.balance.release.lines_changed_from }} changed and the import responsible has since been deleted, or a line recorded on {{ row.balance.release.lines_changed_from }} was removed on its own{% endif %}. A later import can place a balance again.">released</span>
                   {% else %}
                   <span class="text-muted">as of {{ row.balance.stated_on }}</span>
                   <br>
-                  {# Never placed, and since balance:X-bj-1 the ONLY state
-                     that reaches this branch: a released placement is told
-                     apart above.  So the sentence states the one cause. #}
+                  {# Never placed: a released placement is told apart above.
+                     The map is keyed by what the stored import still says of
+                     the cause, and holds one sentence for each. #}
                   <span class="badge text-bg-warning"
-                        title="No day holds this figure: no day this file covers reconciled it with what was already recorded before the file's first day. A later import can place a balance again.">not placed</span>
+                        title="{{ not_placed_copy[row.balance.finding] }}">not placed</span>
                   {% endif %}
                   {% else %}
                   <span class="text-muted">no balance stated</span>
@@ -274,7 +292,10 @@
                    Both come from the ONE read the act counts with
                    (ImportRemovalPreview.anchors / .merchants), which is what
                    stops a confirmation counting differently from the act it
-                   confirms. #}
+                   confirms.
+                   The ACTION carries this page's number (step#1241), so the
+                   delete comes back to this page, or to the last one when the
+                   delete has emptied this one. #}
                 <td class="text-end">
                   {% if row.removes.blocked %}
                   <div class="small text-warning-emphasis mb-1">
@@ -288,7 +309,7 @@
                   </div>
                   {% endif %}
                   <form method="post" class="d-inline"
-                        action="{{ url_for('accounts.delete_statement_import', account_id=account.id) }}"
+                        action="{{ url_for('accounts.delete_statement_import', account_id=account.id, page=imports.number) }}"
                         data-confirm="{% if row.removes.blocked %}This delete is REFUSED right now and will change nothing: {{ row.removes.blocked }}{% else %}Delete the import of &quot;{{ row.file_name }}&quot;? This removes {{ row.removes.lines }} bank line(s) the app has on record{% if row.matches_affected %}, and undoes {{ row.matches_affected }} accepted match(es) so their rows can be matched again{% endif %}{% if row.removes.rows %}. It also DESTROYS {{ row.removes.rows }} row(s) created from those lines, worth {{ money(row.removes.cash) }} of money the app currently records{% endif %}{% if row.removes.skips %}. It also forgets {{ row.removes.skips }} line(s) you had SKIPPED, so re-importing this span will ask about those again{% endif %}{% if row.removes.anchors %}. It also RELEASES the checked balance {{ row.removes.anchors }} other import(s) had placed on these lines, so the account holds no checked balance from them until a later import places one{% endif %}{% if row.removes.merchants %}. It also forgets {{ row.removes.merchants }} merchant(s) nothing else names and you have stated no rule for{% endif %}. Settle dates a match already corrected are NOT changed. To get the lines back you would import the file again.{% endif %}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="import_id" value="{{ row.import_id }}">
@@ -304,6 +325,19 @@
             </tbody>
           </table>
         </div>
+        {% if imports.page_count > 1 %}
+        <nav aria-label="Pages of imports, newest first">
+          <ul class="pagination pagination-sm flex-wrap mt-2 mb-0">
+            {% for number in range(1, imports.page_count + 1) %}
+            {% if number == imports.number %}
+            <li class="page-item active"><span class="page-link" aria-current="page">{{ number }}</span></li>
+            {% else %}
+            <li class="page-item"><a class="page-link" href="{{ url_for('accounts.statements', account_id=account.id, page=number) }}">{{ number }}</a></li>
+            {% endif %}
+            {% endfor %}
+          </ul>
+        </nav>
+        {% endif %}
         {# IT SAID "not what the app decided" until plan step bank_import:X-gr
            (finding BI-487), and that was false since ruling R-GG: a row the
            review CREATED from one of these lines goes with the line, which
@@ -422,6 +456,9 @@
 {% endif %}
 
 {# ── The lines themselves ──────────────────────────────────────────── #}
+{# Each posted day links to the page of that day's recorded lines
+   (step#1241), where each line shows the imports that show it and has its
+   own Remove. #}
 {% if lines %}
 <div class="card mt-3">
   <div class="card-header">
@@ -442,7 +479,10 @@
       <tbody>
         {% for line in lines %}
         <tr>
-          <td class="text-nowrap font-mono small">{{ line.posted_on }}</td>
+          <td class="text-nowrap font-mono small">
+            <a href="{{ url_for('accounts.statement_lines', account_id=account.id, day=line.posted_on.isoformat()) }}"
+               title="Every line recorded on {{ line.posted_on }}, each with its own Remove">{{ line.posted_on }}</a>
+          </td>
           <td class="small">{{ line.description }}</td>
           <td class="text-muted small">{{ line.source_category or '--' }}</td>
           <td class="text-end font-mono">{{ money(line.amount) }}</td>

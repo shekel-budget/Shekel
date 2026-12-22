@@ -178,7 +178,7 @@ def test_nothing_after_the_settle_moves_what_a_loan_payment_paid(
     * the valuation the calendar's day cells index for a transfer leg
       (``cash_ledger.contributions_by_key``), asked of the PAID Feb 1
       payment's leg on the loan, still reads 1,499.10: it fails when
-      ``contribution_of`` stops asking the record first
+      ``_contribution_of`` stops asking the record first
       (``fixed_contribution`` of the leg's parent skipped) and reads the
       plan's 1,599.10;
     * the repeat click is answered 200: it fails when the transfer
@@ -197,7 +197,7 @@ def test_nothing_after_the_settle_moves_what_a_loan_payment_paid(
 
     The third check grades that shared valuation, not the calendar's use
     of it: the calendar draws the checking side's leg, and a swap at its
-    call site (``calendar_service._contributions`` asking
+    call site (``calendar_items._figures`` asking
     ``amounts_by_key``) shows the paid payment there at 1,599.10 with
     this case green.  ``test_calendar_service/test_edge_cases_and_transfers.py``'s
     ``test_a_settled_leg_is_a_paid_cell_worth_its_record`` catches that
@@ -407,7 +407,7 @@ def test_each_payments_cash_is_its_own_installments_pi(
 
     Finding **N-40**, closed structurally at plan step X-au-g-2b.  The
     derivation resolved ONE ``loan_resolver.compute_monthly_payment_baseline(...,
-    as_of)`` (deleted at plan task plan#3498) per loan per read pass and added
+    as_of)`` (deleted at task#3498) per loan per read pass and added
     it to every shadow alike, while the escrow
     in the same sum already resolved on each shadow's own due date.  So a loan
     whose payment recasts mid-horizon priced every projected installment at the
@@ -420,10 +420,13 @@ def test_each_payments_cash_is_its_own_installments_pi(
         period 1 P&I = 1,500.00 (the lender's recorded recast)
         escrow       = 3600 / 12 = 300.00
 
-        installment before 2026-04-01 -> 1,199.10 + 300.00 = 1,499.10
-        installment on/after it       -> 1,500.00 + 300.00 = 1,800.00
+        installment on/before 2026-04-01 -> 1,199.10 + 300.00 = 1,499.10
+        installment after it             -> 1,500.00 + 300.00 = 1,800.00
 
-    Both figures must appear, and the split must fall on the recast date.  A
+    The installment due ON the recast date bills the old payment
+    (ruling#4832: it covers the month before the change); it billed the new one
+    until then.  Both figures must appear, and the split must fall on the
+    recast date.  A
     fixture whose payments all landed on one side of the boundary would assert
     the same thing about a producer that read one clock, which is why the
     boundary itself is asserted rather than the figures alone.
@@ -469,9 +472,10 @@ def test_each_payments_cash_is_its_own_installments_pi(
         assert set(priced.values()) == {Decimal("1499.10"), Decimal("1800.00")}, (
             f"the fixture did not straddle the recast: {sorted(priced.items())}"
         )
+        assert date(2026, 4, 1) in priced, "no payment is due on the recast day"
         for due, cash in priced.items():
             expected = (
-                Decimal("1800.00") if due >= date(2026, 4, 1)
+                Decimal("1800.00") if due > date(2026, 4, 1)
                 else Decimal("1499.10")
             )
             assert cash == expected, (

@@ -1,7 +1,7 @@
 """What the reconcile act sheet classes: the two exports, and the days left apart.
 
 The INPUT half of :mod:`reconcile_act_sheet` (plan step **balance:X-bk-2**,
-plan#1192, task plan#2372), split from it on its seam because the two stood at
+step#1192, task#2372), split from it on its seam because the two stood at
 1,132 lines together: this asks the import what SECU's export would add --
 the import's own decision, read without performing it -- reads Capital One's
 export by its header, and gathers every books day the import leaves apart with
@@ -247,9 +247,8 @@ def _day(raw: str, where: str) -> date:
 def read_card_export(payload: bytes) -> "list[CardLine]":
     """Return the lines of Capital One's CSV export.
 
-    **Read here because the app has no Capital One adapter yet**: the card has
-    no Shekel account to import into until the card arc gives it one
-    (``statement_import._adapters``), and this reads the file only to class
+    **The app's own Capital One reader reads the OFX**
+    (``statement_import._capital_one_ofx``); this reads the CSV, only to class
     Checking's movements against it.
 
     Args:

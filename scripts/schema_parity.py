@@ -1,6 +1,6 @@
 """The one comparison of the schema the migration chain builds with the one the models build.
 
-Finding plan#1858.  A database comes to head two ways: the deploy and the test template replay the
+finding#1858.  A database comes to head two ways: the deploy and the test template replay the
 Alembic chain, and ``scripts/init_database.py`` builds a fresh one from the MODELS and stamps head.
 The two must agree, or a fresh install holds a schema production does not, and a later migration
 written against production's (dropping a key by its name, re-cutting a CHECK) fails on it or does
@@ -12,7 +12,7 @@ Alembic's ``compare_metadata`` cannot be the comparison.  It reads neither a CHE
 index's predicate (measured: ``TestTheTables`` in
 ``tests/test_models/test_a_transfer_side_s_payment_hangs_off_the_transfer.py``), and it matches a
 foreign key by its columns, not its name (migration ``b4b588a49a0c``'s docstring; and
-``pay_entries``' key, named apart on the two sides until plan#1858, passed
+``pay_entries``' key, named apart on the two sides until finding#1858, passed
 ``tests/test_models/test_pay_entries_migration.py``'s comparison of that table).  So the models
 are BUILT, each model schema into a scratch schema of its own through ``schema_translate_map``,
 and PostgreSQL's own definitions of both builds are compared: what it would print for each
@@ -35,7 +35,7 @@ NOT compared, each for a stated reason:
   the nullability itself.
 * Triggers, constraint triggers and functions: no model declares one.  The infrastructure
   modules attach them on both paths, and :func:`scripts._template_checks.template_checks`
-  counts every family but the posting and opening triggers (finding BAL-542).
+  counts every family but the opening triggers (finding BAL-542).
 * Sequences as objects of their own, column order, comments, grants and storage parameters: none
   is a rule a row is held to.  A serial's sequence IS compared by name, through its column's
   default (``nextval('<schema>.<sequence>'::regclass)``), so a table renamed while its sequence

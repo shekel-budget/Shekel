@@ -10,12 +10,12 @@ anchor, and a loan payment's own due date in contract time
 and every other question about a loan's installment grid, is
 :mod:`app.services.installment_calendar`'s.
 
-Sits above :mod:`._legs`, which owns *which rows are this account's payments*:
-:func:`_settled_payment_due_dates` reads that partition and nothing there reads
-back.  The two were one 1,054-line module until plan step **balance:X-bl-2a**
-pushed it past pylint's 1,000-line ceiling, and the cut is the seam that step
-created rather than the line count: a contractual fact about a loan and a query
-for its payment rows are two questions, and only the second grew.
+Sits beside :mod:`._legs`, which owns *which rows are this account's payments*,
+and neither reads the other.  The two were one 1,054-line module until plan step
+**balance:X-bl-2a** pushed it past pylint's 1,000-line ceiling, and the cut is
+the seam that step created rather than the line count: a contractual fact about
+a loan and a query for its payment rows are two questions, and only the second
+grew.
 
 A LEAF: it imports models, the pure engine primitives and the shared balance
 predicates -- never another loan service.  Flask-isolated, reads only, no
@@ -46,8 +46,6 @@ from app.services.rate_period_engine import due_after_anchor
 from app.services.transfer_legs import TransferLeg
 from app.utils.dates import anchor_chronology_key
 
-from ._legs import settled_income_legs
-
 # the ``(anchor_date, created_at, event_id)`` chronology's second term --
 # exactly as the stored origination row (created at loan setup, before any
 # true-up) did.
@@ -69,10 +67,12 @@ class LoanAnchorFact:
     """One dated balance assertion for a loan, as plain data.
 
     The single anchor shape BOTH anchor consumers walk (the read switch's
-    final commit): the genesis posting walk derives its opening / true-up
-    corrections from these, and the loan resolver's replay fallback consumes
-    them as its duck-typed anchor events (it reads ``anchor_date`` /
-    ``anchor_balance`` / ``created_at`` / ``event_id``, all here).  Three
+    final commit): the loan walk (``loan_ledger.walk_loan_ledger``) derives
+    its opening / true-up corrections from these, and the loan resolver
+    starts a view-less contract line from the latest of them (it reads its
+    ``anchor_date`` and ``anchor_balance``, ``loan_resolver._payoff``); the
+    resolver's replay fallback consumed them as duck-typed anchor events
+    until plan step recurrence:R16-e deleted it.  Three
     provenances:
 
     * **The origination anchor is SYNTHESIZED from the immutable
@@ -97,8 +97,8 @@ class LoanAnchorFact:
       is a separate ESTIMATED tier).
     * **A user true-up is a real stored fact** (the ``user_trueup``
       :class:`LoanAnchorEvent` the balance-edit flow appends): the operator's
-      dated balance assertion, the source document the self-healing TRUEUP
-      correction is derived from and re-derived against.  Also an
+      dated balance assertion, the source document the loan ledger's TRUEUP
+      correction is worked out from on every read.  Also an
       ``is_opening=False`` assertion (``is_tracking_start=False``).
 
     Attributes:
@@ -185,8 +185,8 @@ def load_loan_anchor_facts(params: LoanParams) -> list[LoanAnchorFact]:
     * **It is ONE statement, not a rule each consumer re-derives.**  This list
       had no ``ORDER BY`` and its two consumers each broke a tie their own way:
       the fold's walk (:func:`app.services.loan_ledger.walk_loan_ledger`) reset
-      at the LAST of a tie, the resolver
-      (:func:`app.services.loan_resolver.select_latest_anchor`) took ``max()``,
+      at the LAST of a tie, the resolver (``loan_resolver.select_latest_anchor``,
+      deleted at task#4165 with its last reader gone) took ``max()``,
       the FIRST -- so on a full tie carrying two balances they were GUARANTEED to
       name opposite rows, and which row each named was whatever PostgreSQL
       returned.  Finding **N-133 / R1** ruled this same question on the cash
@@ -208,7 +208,7 @@ def load_loan_anchor_facts(params: LoanParams) -> list[LoanAnchorFact]:
 
     A door over :func:`_merged_anchor_facts`, the merge, which the owner's
     load (:func:`._records.load_loan_records`) runs over statements it
-    loaded for every loan at once (plan task plan#2649).
+    loaded for every loan at once (task#2649).
 
     Args:
         params: The loan's :class:`LoanParams` row (supplies the account id
@@ -281,7 +281,7 @@ def load_standing_loan_assertions(account_id: int) -> list[LoanAnchorFact]:
     spelling of the chronology key; it now reads this order.
 
     A door over :func:`_standing_assertions_by_account`, the one query, which
-    the owner's load runs over every loan at once (plan task plan#2649).
+    the owner's load runs over every loan at once (task#2649).
 
     Args:
         account_id: The loan account whose statements to load.
@@ -360,11 +360,13 @@ def synthesize_origination_anchor(params: LoanParams) -> LoanAnchorFact:
     the loader sorts (plan step X-an-b) rather than prepending, so position is a
     consequence of the data, and every ``is_opening`` reader in ``app/`` already
     scans for the flag.  This function
-    stays the loan's ONE definition of the origination anchor, reused there and by
-    the callers that need JUST it -- the contractual back-projection that fills a
-    tracking-start loan's pre-tracking months
-    (:func:`app.services.balance_at._resolution.contractual_schedule_from_origination`)
-    seeds from origination alone, without the loan's true-up assertions.
+    stays the loan's ONE definition of the origination anchor, reused there.  The
+    from-origination contractual schedule
+    (``balance_at._resolution.contractual_schedule_from_origination``) read it
+    alone, without the loan's true-up assertions, until plan step
+    recurrence:R16-f deleted that schedule (ruling#4107); the contract from
+    origination reads the opening off the loan's stream instead
+    (:func:`app.services.balance_at._loan_stream.origination_contract_line`).
 
     The synthesized origination carries :data:`_ORIGINATION_CREATED_AT` (the
     earliest possible instant) and :data:`_ORIGINATION_EVENT_ID` (below every
@@ -396,31 +398,33 @@ def synthesize_origination_anchor(params: LoanParams) -> LoanAnchorFact:
     )
 
 
-def _rate_change_records_from(
-    rate_history_records: list,
+def rate_change_records(
+    rate_history: list[RateHistory],
 ) -> list[RateChangeRecord] | None:
-    """Convert loaded RateHistory rows to the engine's RateChangeRecord feed.
+    """Return the rate-change feed a loan's :class:`RateHistory` rows state.
 
-    The pure (no-DB) half of rate-change loading, shared by
-    :func:`app.services.loan_payment_service.load_loan_context` (which also
-    keeps the raw ORM rows for its ``rate_history`` display field) and
-    :func:`load_rate_changes` (which needs only the feed), so the two cannot
-    drift on how a :class:`RateHistory` row maps to a
-    :class:`RateChangeRecord`.  Returns ``None`` -- not an empty list -- for no
-    rows: the resolver treats ``None`` and an empty feed identically (an
-    origination-row-less loan is unresolvable), and the explicit ``None``
-    keeps the established contract a loan with no RateHistory has no feed at
-    all.
+    THE one mapping of a stored rate row onto the record a loan's rate periods
+    are built from (:func:`app.services.loan_ledger.resolve_periods`).  It
+    takes the rows and loads none, so whoever holds them
+    (:attr:`app.services.loan_ledger.LoanContract.rate_history`, and the
+    owner's one load of every loan's records,
+    :func:`app.services.loan_loaders.load_loan_records`) maps the very rows it
+    shows.  *A loader of the feed alone stood beside it
+    (``load_rate_changes``), which read the rows a second time in a pass that
+    held them, until plan step recurrence:R16-f (finding **REC-559**).*
+
+    Returns ``None`` -- not an empty list -- for no rows: a loan with no rate
+    history has no feed at all, and the period builder refuses it.
 
     Args:
-        rate_history_records: The loan's :class:`RateHistory` ORM rows (any
-            order; each exposes ``effective_date`` / ``interest_rate`` /
-            optional ``monthly_pi``).
+        rate_history: The loan's :class:`RateHistory` rows, in any order
+            (:func:`load_rate_history`).
 
     Returns:
-        The :class:`RateChangeRecord` list, or ``None`` when there are no rows.
+        The :class:`RateChangeRecord` list in the rows' order, or ``None``
+        when there are no rows.
     """
-    if not rate_history_records:
+    if not rate_history:
         return None
     return [
         RateChangeRecord(
@@ -431,27 +435,26 @@ def _rate_change_records_from(
                 if rh.monthly_pi is not None else None
             ),
         )
-        for rh in rate_history_records
+        for rh in rate_history
     ]
 
 
-def load_rate_history(account_id: int) -> list:
+def load_rate_history(account_id: int) -> list[RateHistory]:
     """Load an account's raw :class:`RateHistory` rows, newest first.
 
-    The one query definition behind EVERY rate-history consumer: the
-    feed-only loader (:func:`load_rate_changes`),
-    :func:`app.services.loan_payment_service.load_loan_context`, which keeps
-    the raw ORM rows for its ``rate_history`` display field alongside the
-    mapped feed -- so the two cannot drift on how a loan's rate history is
-    read (ordering, soft-delete handling) -- and, since plan step
-    credit_card:CC-3, the card's :func:`app.services.card_apr.load_card_aprs`,
-    which maps the same rows to the card's own record instead of the loan
-    engine's feed.  The table is account-scoped, not loan-scoped
+    The one query definition behind EVERY rate-history consumer: a read pass's
+    one load of a loan's contract
+    (:attr:`app.services.loan_ledger.LoanContract.rate_history`), which the
+    loan page shows as it stands and the loan's rate periods are built from
+    (:func:`rate_change_records`), and the card's
+    :func:`app.services.card_apr.load_card_aprs`, which maps the same rows to
+    the card's own record instead of the loan engine's feed (plan step
+    credit_card:CC-3).  The table is account-scoped, not loan-scoped
     (:mod:`app.models.loan_features`), and so is this read; which KIND of
     account the rows belong to is the caller's question.
 
     A door over :func:`_rate_history_by_account`, the one query, which the
-    owner's load runs over every loan at once (plan task plan#2649).
+    owner's load runs over every loan at once (task#2649).
 
     Args:
         account_id: The account whose rate history to load.
@@ -492,31 +495,6 @@ def _rate_history_by_account(
     return rows
 
 
-def load_rate_changes(account_id: int) -> list[RateChangeRecord] | None:
-    """Load a loan's rate-change feed (origination row plus any ARM adjustments).
-
-    Queries the account's :class:`RateHistory` rows (newest first, the same
-    order :func:`app.services.loan_payment_service.load_loan_context` uses)
-    and maps them to the engine's :class:`RateChangeRecord` feed via
-    :func:`_rate_change_records_from`.  The standalone loader for callers that
-    need ONLY the feed -- the Build-Order Step 4 split walk
-    (:func:`app.services.loan_ledger.compute_loan_payment_splits`)
-    builds the loan's rate periods from it via
-    :func:`app.services.loan_resolver.resolve_periods` -- without paying for
-    the rest of ``load_loan_context``'s escrow work (its payment list and
-    contractual P&I went at plan task plan#3388).
-
-    Args:
-        account_id: The loan account whose rate history to load.
-
-    Returns:
-        The :class:`RateChangeRecord` list (newest first), or ``None`` when the
-        loan carries no :class:`RateHistory` row (an origination-row-less,
-        unresolvable loan -- the resolver raises on such a feed).
-    """
-    return _rate_change_records_from(load_rate_history(account_id))
-
-
 def load_loan_params(account_id: int) -> LoanParams | None:
     """Load a loan account's :class:`LoanParams` row, or None.
 
@@ -550,8 +528,8 @@ def load_loans_params(account_ids: Collection[int]) -> dict[int, LoanParams]:
     ``Account.loan_params`` as the session loaded it -- a relationship already
     loaded is not re-read by a later query, so an account whose terms were
     loaded as ``None`` before a ``LoanParams`` row naming it was written by its
-    ``account_id`` (the loan setup route does) would walk to nothing (finding
-    plan#2691).  A query by id reads the row the session holds, its pending
+    ``account_id`` (the loan setup route does) would walk to nothing
+    (finding#2691).  A query by id reads the row the session holds, its pending
     write flushed first.  No statement when *account_ids* is empty.
 
     Args:
@@ -571,50 +549,21 @@ def load_loans_params(account_ids: Collection[int]) -> dict[int, LoanParams]:
     }
 
 
-def load_all_loan_account_ids() -> list[int]:
-    """Return every configured loan account's id, ascending (all owners).
-
-    The account id of every :class:`LoanParams` row -- one per amortizing loan,
-    across all owners.  A loan can carry a Build-Order Step 4 split correction
-    only once it has a :class:`LoanParams` row (:func:`load_loan_params`;
-    :func:`app.services.loan_ledger.compute_loan_payment_splits` returns
-    ``[]`` otherwise), so this is exactly the set the one-time historical backfill
-    (:func:`app.services.loan_posting_service.backfill_all_loan_postings`)
-    iterates.  Deliberately NOT user-scoped: it is a system / deploy-time sweep
-    over every owner's loans -- like the Step-2 / Step-3 settled-row backfills --
-    and each posted correction still carries its own owner (its loan
-    account's, resolved per loan by ``_posting_reconcile.filing_calendar_for``;
-    a payment split's per-loan ledgers are its transfer's owner's, read
-    through its leg, which ``fk_transfers_owner_to_account`` holds equal), so
-    no row is mis-attributed.
-
-    Returns:
-        The loan account ids, ascending (``account_id`` is unique per
-        :class:`LoanParams`, so already distinct); empty on a loan-free database.
-    """
-    rows = (
-        db.session.query(LoanParams.account_id)
-        .order_by(LoanParams.account_id)
-        .all()
-    )
-    return [account_id for (account_id,) in rows]
-
-
 def load_loan_account_ids_for_user(user_id: int) -> list[int]:
     """Return the given user's configured loan account ids, ascending.
 
-    The per-OWNER counterpart to :func:`load_all_loan_account_ids`: every
-    :class:`LoanParams` row whose account belongs to *user_id*, joined through
-    :class:`~app.models.account.Account`.  Where the all-owners sweep backs the
-    system / deploy-time backfill
-    (:func:`app.services.loan_posting_service.backfill_all_loan_postings`), this
-    scoped set backs a PER-USER re-sync: ``pay_period_admin`` calls it (via
-    :func:`app.services.loan_posting_service.resync_user_loan_postings`, from
-    ``_refile_ledger``) to rebuild only one user's loan genesis postings after a
-    reset's wipe or a "Remove earlier paychecks" delete (plan step
+    Every :class:`LoanParams` row whose account belongs to *user_id*, joined
+    through :class:`~app.models.account.Account`.  Its all-owners counterpart
+    backed the deploy-time backfill until task#3077 deleted both.
+    The loan form's destination locks read it
+    (``routes._loan_destination._loan_destination_lock_set``).  It also backed
+    a PER-USER re-sync (``loan_posting_service.resync_user_loan_postings``),
+    which ``pay_period_admin._refile_ledger`` called until task#3076
+    to rebuild only one user's loan genesis postings after a reset's wipe or a
+    "Remove earlier paychecks" delete (plan step
     ``pay_calendar:C21``) -- the period CASCADE (``journal_entries.pay_period_id
-    ON DELETE CASCADE``) disposes THIS user's loan opening / true-up entries
-    along with the periods, so each stays inside its own single-user
+    ON DELETE CASCADE``) disposed THIS user's loan opening / true-up entries
+    along with the periods, so each stayed inside its own single-user
     transaction rather than reconciling every owner's loans.
 
     Args:
@@ -650,7 +599,7 @@ def load_escrow_lines(account_id: int) -> list:
     loader, one source of truth, no separate active/all split.
 
     A door over :func:`_escrow_lines_by_account`, the one query, which the
-    owner's load runs over every loan at once (plan task plan#2649).
+    owner's load runs over every loan at once (task#2649).
 
     Args:
         account_id: The loan account whose escrow lines to load.
@@ -675,8 +624,8 @@ def _escrow_lines_by_account(
     total: the escrow route keeps at most one ACTIVE line per name and
     account (:class:`~app.models.escrow_line.EscrowLine`), so a removed line
     and an active one can share a name, and a query over many loans need not
-    break that tie as a query over one did.  It was the bare ``name`` until plan task
-    plan#2649.
+    break that tie as a query over one did.  It was the bare ``name`` until
+    task#2649.
 
     Args:
         account_ids: The loan accounts whose escrow lines to load.
@@ -711,7 +660,7 @@ def installment_for(
 
     Extracted so a payment that does not EXIST yet can be keyed on the same rule
     as one that does.  The transfer write boundary
-    (:func:`app.services.transfer_service._loan_posting._reject_payment_before_origination`,
+    (:func:`app.services.transfer_service._validation._reject_payment_before_origination`,
     plan step C9b) must decide "which installment would this be?" before any row
     is written, and a guard keying on a rule of its own would refuse a different
     set of payments than the fold erases -- the boundary-predicate drift this
@@ -747,7 +696,7 @@ def precedes_origination(params: LoanParams, installment: date) -> bool:
     the fold -- it splits against a running balance of zero and the
     origination anchor resets over it -- while the cash side still debits the
     funding account.  The write door refuses it
-    (``transfer_service._loan_posting._reject_payment_before_origination``).
+    (``transfer_service._validation._reject_payment_before_origination``).
 
     **It is the post-anchor boundary applied to the loan's FIRST assertion,
     and is spelled through it** (ruling **R-R72**,
@@ -785,7 +734,7 @@ def loan_payment_due_date(
     contractual day.  The due date is read by the fold's event stream
     (:func:`app.services.loan_ledger.loan_event_stream`),
     the payment-history table
-    (:func:`app.services.loan_posting_service.confirmed_loan_payment_history`),
+    (:func:`app.services.loan_walk_reads.confirmed_loan_payment_history`),
     the forward plan's PLANNED tier and the settled-payment guards below, so no
     two of them can disagree on a payment's due date.
 
@@ -866,9 +815,10 @@ def loan_payment_due_date(
     (``loan_ledger.replay_loan_events``) orders on that date and applies its
     strict ``anchor_date < due_date`` post-anchor boundary against it, and the
     interval it falls in names the charge it clears -- so moving it moves the
-    POSTED balance.  Any writer of
-    ``due_date`` must therefore follow it with a posting reconcile --
-    ``transfer_service._POSTING_RELEVANT_FIELDS`` is what enforces that.
+    loan's balance, which every reader works out from it as it stands.  A
+    writer of ``due_date`` had to follow it with a posting reconcile, which
+    ``transfer_service._POSTING_RELEVANT_FIELDS`` enforced, until
+    task#3075 deleted the stored ledger's transfer doors.
 
     Its ``pay_period`` is read on EVERY call since the derivation moved into the
     shared :func:`installment_for` (previously only the no-``due_date`` branch
@@ -895,96 +845,3 @@ def loan_payment_due_date(
     return installment_for(
         shadow.due_date, shadow.pay_period.start_date, payment_day,
     )
-
-
-def _settled_payment_due_dates(
-    account_id: int, scenario_id: int,
-) -> list[date]:
-    """Return the monthly due dates of a loan's SETTLED payments (shared derivation).
-
-    The settled-payment-due-date derivation behind
-    :func:`latest_settled_payment_due_date` (the escrow effective-date guard),
-    built on the same :func:`settled_income_legs` set and the same
-    :func:`loan_payment_due_date` per-payment rule the fold's event stream walks --
-    so the guard, the walk, and the Schedule A interest merge
-    (:func:`app.services.balance_at.loan_interest_in_year`, which derives its
-    settled slots from that same fold walk) provably agree on WHICH payments are
-    settled and on each one's due date.  Each settled payment's leg is dated by
-    :func:`loan_payment_due_date` (its parent's stored ``due_date``, falling
-    back to a derivation from its pay-period start).  It also served
-    ``earliest_settled_payment_due_date``, the tracking-start door's ordering
-    guard, until plan step ``recurrence:R20`` deleted that refusal (ruling
-    **R-R72** part 3) and the loader with it.
-
-    Args:
-        account_id: The loan account whose settled payments to scan.
-        scenario_id: The budget scenario to scope to.
-
-    Returns:
-        The settled payments' due dates (unordered), or ``[]`` for an unconfigured
-        loan (no :class:`LoanParams`, hence no ``payment_day``) or one with no
-        settled payment.
-    """
-    params = load_loan_params(account_id)
-    if params is None:
-        return []
-    return [
-        loan_payment_due_date(leg, params.payment_day)
-        # ``options=()``: this reads each leg's parent's stored due date and
-        # its pay period, and the producer loads the period itself.  It paid
-        # for the amount model's five-chain eager set until plan step
-        # balance:X-bl-2a made the load the caller's statement.
-        for leg in settled_income_legs(
-            account_id, scenario_id, options=(),
-        )
-    ]
-
-
-def latest_settled_payment_due_date(
-    account_id: int, scenario_id: int,
-) -> date | None:
-    """Return the latest settled payment's monthly DUE date, or ``None``.
-
-    The forward-only boundary the escrow effective-date guard validates against: a
-    new or edited escrow version must take effect STRICTLY AFTER this date, or it
-    would retroactively change an already-settled payment's escrow split and desync
-    it from the cash frozen at settlement.  A version at ``effective_date > this``
-    cannot be the greatest ``effective_date <= due date`` for any settled payment,
-    so no settled split moves.
-
-    Keys on the payment's DUE date -- contract time (ruling D5, finding N-34).
-    The fold's walk (:func:`app.services.loan_ledger.walk_loan_ledger`) and the
-    settle-time cash freeze
-    (:func:`app.services.cash_ledger._loan_installment._installment_cash`)
-    resolve each payment's escrow on the installment whose interval that date
-    falls in (ruling **R-R104**): the due date itself for a payment due on the
-    contractual day, an EARLIER date for one due off it.  So the bound is SAFE
-    -- no version it admits can reach a settled split -- and over-refuses a
-    version effective between an off-day payment's installment and its due
-    date (finding **REC-544**).  It is the SAME
-    :func:`_settled_payment_due_dates` derivation the fold walks, so the escrow
-    guard, the walk, and the tax figure provably agree on each payment's date.
-
-    **A pay-period-start boundary is what this must not be:** a period begins up
-    to ~2 weeks before the installment it pays, so a version effective inside
-    that window clears a period-start guard yet still governs the settled
-    payment's split.
-
-    NOTE: point-in-time -- scans only payments settled at call time.  A payment
-    settled LATER against an earlier installment is not seen by a guard that ran
-    before it; a settled payment's escrow is additionally frozen by
-    capture-on-settle
-    (amount rule 4, via :func:`app.services.cash_ledger.amounts_by_key`).
-
-    Args:
-        account_id: The loan account whose settled payments to scan.
-        scenario_id: The budget scenario to scope to (the baseline, where the
-            recorded payments live).
-
-    Returns:
-        The greatest due date over the loan's settled payments, or ``None``
-        when the loan is unconfigured (no :class:`LoanParams`) or has no settled
-        payment.
-    """
-    due_dates = _settled_payment_due_dates(account_id, scenario_id)
-    return max(due_dates) if due_dates else None

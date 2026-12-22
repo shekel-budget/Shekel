@@ -26,7 +26,10 @@ shape was already there --
   screen renders from those sums.  It does not;
 * :mod:`._removals` -- what removing each purchase would withdraw from the
   statement matches, the purchase list's captions (plan step
-  ``credit_card:CC-5-4a-5``).  It reads and never writes.
+  ``credit_card:CC-5-4a-5``).  It reads and never writes;
+* :mod:`._details` -- what one new purchase says, and which account that
+  names (the CC tick's card since task#2930).  It reads and never
+  writes.
 
 -- and the arrow runs ONE way, ``_doors`` reading the reductions in
 :mod:`._sums` and ``_sums`` reading nothing back.  (It named
@@ -48,8 +51,8 @@ Architecture:
     database transaction boundary.
 """
 
+from ._details import EntryDetails
 from ._doors import (
-    EntryDetails,
     _resolve_owner_id,
     create_entry,
     delete_entry,
@@ -57,7 +60,7 @@ from ._doors import (
     resolve_owner_id,
     update_entry,
 )
-from ._refusals import deleted_row_purchase_refusal, removal_refusal
+from ._refusals import closed_purchases_refusal, deleted_row_purchase_refusal
 from ._removals import (
     PurchaseControls,
     PurchaseRemoval,
@@ -80,6 +83,7 @@ __all__ = [
     "EntryDetails",
     "build_entry_lists_dict",
     "build_entry_sums_dict",
+    "closed_purchases_refusal",
     "compute_entry_sums",
     "CHARGE",
     "REFUND",
@@ -95,7 +99,6 @@ __all__ = [
     "PurchaseRemoval",
     "purchase_controls",
     "purchase_removals",
-    "removal_refusal",
     "resolve_owner_id",
     "update_entry",
 ]

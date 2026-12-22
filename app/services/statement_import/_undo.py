@@ -1,4 +1,8 @@
-"""The ONE door that undoes an import, and the only thing here that DESTROYS.
+"""The ONE door that undoes an import.
+
+**One of the two doors in this package that DESTROY**: its sibling
+:func:`~._line_removal.remove_line` removes one recorded line (step#1241), in
+this door's order and through the same three doors it calls.
 
 Recording what a bank said is append-only everywhere else in this package, and
 deliberately so: an observation quietly rewritten is what ruling **R-FL** exists
@@ -88,12 +92,12 @@ from decimal import Decimal
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.merchant import Merchant
 from app.models.statement_import import StatementImport
 from app.services.statement_match import release_match
 
-from ._anchor import release_anchors_from
+from ._anchor import LineChange, release_anchors_from
 from ._identity import forget_identity_if_last
+from ._merchants import forget_merchants
 from ._reads import (
     lines_by_import,
     matches_by_import,
@@ -131,9 +135,10 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
         lines_removed: Bank lines this import ALONE had sighted, and which
             went with it (plan step ``bank_import:X-f6b-1``, ruling
             **R-BI10**).  A line another import also sighted stays, whichever
-            of the two showed it first, because a line lives while any
-            sighting does.  *It read "lines this import had FIRST recorded"
-            until that step*, when a line belonged to one import.
+            of the two showed it first, because an import's delete takes a
+            line only with its last sighting.  *It read "lines this import
+            had FIRST recorded" until that step*, when a line belonged to one
+            import.
         matches_released: Accepted matches that named at least one of those
             lines.  Each is released whole, so a match spanning two imports
             frees the other import's lines back to unexplained as well.
@@ -146,7 +151,8 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
             count**, because this is the one field on this receipt that says
             the act moved money at all.
         anchors_released: OTHER imports' balance anchors this delete withdrew
-            by removing the lines they rested on -- this import's own level,
+            by removing a line from a day they were worked out over
+            (:class:`~._balance.Placement`) -- this import's own level,
             if it placed one, cascades with it and is not counted.  Reported
             rather than silent because an account that had a checked bank
             balance and now has none is a change the owner should see stated,
@@ -160,8 +166,9 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
             reason to remember -- the ones this import's lines alone named and
             no standing rule is about
             (:func:`~._reads.orphan_merchants_by_import`), deleted by
-            :func:`_forget_merchants`.  Previewed on the confirmation from
-            that same read since plan step ``bank_import:X-gr``.
+            :func:`~._merchants.forget_merchants`.  Previewed on the
+            confirmation from that same read since plan step
+            ``bank_import:X-gr``.
         skips_forgotten: Decisions that a line was explained by nothing, which
             went with the lines they were about (plan step
             ``bank_import:X-gj-4a``, ruling **R-JG**).  **Counted rather than
@@ -228,67 +235,6 @@ class _Doomed:
         )
 
 
-def _forget_merchants(account_id: int, merchant_ids: "list[int]") -> int:
-    """Delete the merchants this delete has left nothing with a reason to remember.
-
-    Plan step ``bank_import:X-gd-1``, on an adversarial security review of
-    2026-08-25.  A merchant is created by an import and is deliberately NOT
-    removed with the lines that named it: a stated answer must stay readable
-    and restatable after its lines are gone, which is the property that retired
-    ``statable_merchants``' second derivation.  **That reason is about
-    ANSWERED merchants, and only those.**  A merchant with no surviving line
-    AND no stated answer preserves nothing -- ``merchant_section`` does not
-    render it, no rule is keyed on it, and nothing else can reach it.
-
-    **Without this the table has no ceiling at all**, which is precisely the
-    hazard ``_stating._refuse_unknown_merchants`` was written for and which
-    moved one table over when the rule's key became a foreign key: an owner
-    uploading a file naming N unseen merchants and then deleting the import
-    reclaims the lines and keeps the merchants, permanently, once per upload.
-    The identity reclamation beside it
-    (:func:`~._identity.forget_identity_if_last`) makes the same trade for the
-    same reason.
-
-    **WHICH merchants is :func:`~._reads.orphan_merchants_by_import`'s
-    answer, read before the rows go, and this function only deletes** (plan
-    step ``bank_import:X-gr``, finding **BI-490**).  It swept the table for
-    *whatever is orphaned now* until that step, which the confirmation could
-    preview only by a second derivation agreeing with it under an invariant;
-    deleting the list the one read named is what makes the confirmation and
-    the receipt the same count over the same stored state.  What separates
-    the two evaluations is the window between the page's GET and this POST,
-    and it fails CLOSED: a sighting recorded or a rule stated for a listed
-    merchant in that window makes this DELETE raise under the two ``NO
-    ACTION`` foreign keys, and the door rolls the whole delete back with its
-    "nothing was changed" sentence -- where the sweep would have succeeded
-    with a count the confirmation never showed.  It still runs AFTER the
-    import and its sightings are gone, because a sighting names its merchant
-    under ``fk_statement_line_sightings_merchant_account`` (ruling
-    **R-BI16**) and would refuse the delete while it stood.
-
-    Args:
-        account_id: The account the merchants belong to.  The ids are this
-            account's by construction -- the read groups this account's
-            sightings and a sighting's merchant is held to its account -- so
-            the filter is the scope every destructive statement here carries
-            rather than a control a case could fire.
-        merchant_ids: The merchants to delete, from the read.
-
-    Returns:
-        How many were removed, for the receipt.
-    """
-    if not merchant_ids:
-        return 0
-    return (
-        db.session.query(Merchant)
-        .filter(
-            Merchant.account_id == account_id,
-            Merchant.id.in_(merchant_ids),
-        )
-        .delete(synchronize_session=False)
-    )
-
-
 def _owned_import(
     import_id: int, owner_id: int, account_id: int,
 ) -> StatementImport:
@@ -348,7 +294,6 @@ def _release_matches(
         ValidationError: From a release -- a match gone since it was read, or
             one whose created row the owner has edited.  It takes the whole
             delete with it rather than leaving an import half undone.
-        PostingError: From reversing a created row's postings.
     """
     # The SAME read the page previews with, so a confirmation cannot count
     # differently from the act it confirms.
@@ -396,7 +341,7 @@ def delete_import(
     statement_import = _owned_import(import_id, owner_id, account_id)
     doomed = _Doomed.of(statement_import)
 
-    # Counted, and the EARLIEST day among them taken, before the cascade
+    # Counted, and the days they post on taken, before the cascade
     # removes them: what an anchor rests on is the lines themselves, so the
     # release below is keyed on the days that actually go rather than on this
     # import's declared window.  The lines that go are the ones this import
@@ -407,8 +352,8 @@ def delete_import(
     # 2026-08-16 export took a good anchor with it while deleting 0 lines.
     # **The SAME read the page previews with**
     # (:func:`~._reads.lines_by_import`), for the reason the two reads below
-    # give: the confirmation keys its preview of the release on this day, and
-    # a second spelling of it here could disagree.
+    # give: the confirmation keys its preview of the release on these days,
+    # and a second spelling of them here could disagree.
     owned = lines_by_import(account_id).get(import_id)
     # **Decided BEFORE the rows go, from the ONE read the confirmation
     # previews with** (:func:`~._reads.orphan_merchants_by_import`); deleted
@@ -432,8 +377,9 @@ def delete_import(
 
     # **Every anchor this delete undercuts is withdrawn BEFORE the rows go,
     # naming this import as the cause**, because an anchor is a conclusion
-    # drawn from lines at or before its own day and those lines are about to
-    # go.  Before the release existed, a later overlapping import kept its
+    # drawn from the lines on the days that were imported when it was worked
+    # out (**ruling#4890**), and lines on some of them are about to go.
+    # Before the release existed, a later overlapping import kept its
     # span and its anchor while the evidence beneath it vanished, so the
     # coverage test reported "covered" over a `$150.00` hole -- reproduced
     # through these very doors by an adversarial review, 2026-08-23.  Since
@@ -445,10 +391,15 @@ def delete_import(
     # level is excluded by name -- the SAME expression the confirmation
     # previewed with rather than its equivalent by ordering (plan step
     # ``bank_import:X-gr``, finding **BI-490**).  That own level goes with
-    # the import by cascade, as a placement is the file's conclusion.
+    # the import by cascade, as a placement is the file's conclusion.  **Every
+    # day is passed, as the recording door does**: an earlier placement may
+    # rest on the last of them and not the first.
     anchors_released = (
         0 if owned is None
-        else release_anchors_from(account_id, owned.earliest, import_id)
+        else release_anchors_from(account_id, LineChange(
+            days=owned.days,
+            import_id=import_id,
+        ))
     )
     db.session.flush()
 
@@ -470,7 +421,7 @@ def delete_import(
     db.session.expire_all()
 
     identity_forgotten = forget_identity_if_last(account_id, doomed.source_id)
-    merchants_forgotten = _forget_merchants(account_id, orphaned)
+    merchants_forgotten = forget_merchants(account_id, orphaned)
     db.session.flush()
 
     return ImportRemoval(

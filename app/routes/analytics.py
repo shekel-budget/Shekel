@@ -31,15 +31,14 @@ from app.utils.digit_strings import integer_arg
 from app.extensions import db
 from app.models.account import Account
 from app.models.pay_period import PayPeriod
-from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
 from app.services import (
     calendar_service,
     ledger_report_service,
     spending_report_service,
     tax_report_service,
-    tax_withholding_service,
 )
+from app.services.balance_at import BalanceContext
 from app.services.calendar_service import CalendarAccountNotResolvableError
 from app.services.pay_calendar import calendar_for
 
@@ -217,9 +216,10 @@ def calendar_tab():
         )
         return _render_month_view(data, year, month, low_balance, today)
     except CalendarAccountNotResolvableError:
-        # F-2: same contract as the CSV branch above -- 404 matches the
-        # project security rule ("404 for both 'not found' and 'not
-        # yours'", app/utils/auth_helpers.py).
+        # F-2: 404 matches the project security rule ("404 for both 'not
+        # found' and 'not yours'", app/utils/auth_helpers.py).  It named a
+        # CSV branch above as sharing it until task#3529; plan step
+        # P-AN4 had removed that export.
         abort(404)
 
 
@@ -229,11 +229,11 @@ def taxes_tab():
     """HTMX partial: the Taxes tab (refund hero, W-2 preview, Schedule A).
 
     Renders :func:`app.services.tax_report_service.compute_tax_report` for
-    one tax year: the refund hero band with rate/timing chips, the YTD
-    checkpoint card (the T-P2 partial, wired to the primary profile), the
-    assumptions card, the derivation ledger, the hybrid W-2 preview, and
-    the Schedule A check.  A user with no baseline scenario or no active
-    salary profile gets the empty state.
+    one tax year: the refund hero band with rate/timing chips, the
+    year-to-date card (each job's measured figures, linked to the pay stub
+    they were read from, step#2637), the assumptions card, the derivation
+    ledger, the hybrid W-2 preview, and the Schedule A check.  A user with
+    no baseline scenario or no active salary profile gets the empty state.
 
     Query parameters:
         year: Tax year (default: the display-timezone current year),
@@ -281,25 +281,12 @@ def taxes_tab():
             available_years=available_years,
         )
 
-    # The checkpoint card partial's contract (T-P2): the owned profile for
-    # its form action plus the year's latest checkpoint.  The report's
-    # primary_profile_id carries the service-resolved primary so the
-    # primary-profile rule is not re-derived here.
-    profile = db.session.get(SalaryProfile, report.primary_profile_id)
-    checkpoint = tax_withholding_service.latest_checkpoint(
-        report.primary_profile_id, year,
-    )
     return render_template(
         "analytics/_taxes.html",
         report=report,
         year=year,
         available_years=available_years,
         display=analytics_view.build_taxes_display(report),
-        profile=profile,
-        checkpoint=checkpoint,
-        errors={},
-        save_error=None,
-        form_values={},
     )
 
 
@@ -352,7 +339,8 @@ def spending_tab():
         window_type="month", month=month, year=year,
     )
     report = spending_report_service.compute_spending_report(
-        current_user.id, window, user_settings=current_user.settings,
+        BalanceContext.build(current_user.id), window,
+        user_settings=current_user.settings,
     )
 
     return render_template(
@@ -428,8 +416,8 @@ def income_statement_tab():
     those reads defaulted to ``date.today()``, which is the process clock;
     ``display_today()`` is the clock the user's own screen is in and the one
     ``routes/_period_options.period_move_options`` already uses for the same
-    question.  The two agree only because both compose files pin
-    ``TZ: America/New_York`` (the 2026-06-12 parity audit's finding M01), so
+    question.  The two agree only because the image pins
+    ``TZ=America/New_York`` (the 2026-06-12 parity audit's finding M01), so
     this removes a dependence on a deployment setting rather than a live
     defect -- and it fixes CI, a script and a bare ``flask run`` on a
     non-Eastern host, where the pin does not reach.
@@ -472,7 +460,11 @@ def income_statement_tab():
     # that reads no pay-period data at all.  The ORDER is kept on its first
     # reason -- the wasted derivation -- which never depended on that row.
     today = display_today()
-    calendar = calendar_for(current_user.id)
+    # One read pass, on the owner's day: its calendar is the ``<select>``'s and
+    # the statement's, a card's books are its fold's, and the statement stops
+    # at its day (ruling#4580, task#4583).
+    balance_ctx = BalanceContext.build(current_user.id, as_of=today)
+    calendar = balance_ctx.calendar()
 
     window_type, period_id, month, year = _resolve_window_params(
         calendar, today,
@@ -480,9 +472,7 @@ def income_statement_tab():
     window = ledger_report_service.StatementWindow(
         window_type=window_type, period_id=period_id, month=month, year=year,
     )
-    report = ledger_report_service.compute_income_statement(
-        current_user.id, calendar, window,
-    )
+    report = ledger_report_service.compute_income_statement(balance_ctx, window)
 
     periods = calendar.saved()
     available_years = _get_available_years(calendar, today.year)
@@ -513,8 +503,8 @@ def balance_sheet_tab():
     this half active.
 
     Query parameters:
-        as_of: ISO date (YYYY-MM-DD); defaults to today and is clamped to
-            [2000-01-01, today].
+        as_of: ISO date (YYYY-MM-DD); defaults to the owner's today
+            (``display_today()``) and is clamped to [2000-01-01, today].
 
     A direct (non-HTMX) request renders the shell with the Statements tab
     active (D13), which then auto-loads the Statements pill's income-statement
@@ -526,10 +516,13 @@ def balance_sheet_tab():
     if shell is not None:
         return shell
 
-    today = date.today()
+    # The owner's civil day (ruling R-M), not the process clock this read until
+    # task#4583: the as-of picker stops at it, and so does the ledger the
+    # sheet folds (ruling#4580).
+    today = display_today()
     as_of = _resolve_as_of_param(request.args.get("as_of"), today)
     report = ledger_report_service.compute_balance_sheet(
-        current_user.id, as_of,
+        BalanceContext.build(current_user.id, as_of=today), as_of,
     )
 
     return render_template(

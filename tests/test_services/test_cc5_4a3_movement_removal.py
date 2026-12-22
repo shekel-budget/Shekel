@@ -4,7 +4,9 @@ Ruling **R-CC54** (developer 2026-09-22), its first part: *"ONE act takes a
 payment or purchase off the books: it reverses its ledger, takes it out of any
 match (withdrawing a match left with nothing and saying which bank line that
 freed), then deletes it.  Every door calls it, including the popover's two
-paths."*  Finding **CC-358** is the door that did not: the status seam deleted
+paths."*  (Its ledger reversal went with the stored ledger's doors at
+task#3097; the worked-out ledger holds nothing of a deleted movement.)
+Finding **CC-358** is the door that did not: the status seam deleted
 a matched payment on a ``$0.00`` or ``purchases`` record and asked no match,
 so the act kept its bank line alone -- the review screen called the line
 unexplained, the day drill-down called it matched, and matching it again raised
@@ -64,6 +66,7 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     an_import,
 )
+from tests._legacy_credit import plant_old_credit, plant_old_flagged_purchase
 
 
 def _day(seed_user):
@@ -450,7 +453,7 @@ class TestEveryDoorWithdrawsTheActItself:
             )
             db.session.flush()
             a_later_period(seed_user)
-            credit_workflow.mark_as_credit(source.id, seed_user["user"].id)
+            plant_old_credit(source)
             db.session.commit()
             payback = credit_workflow.get_active_payback(source.id)
             line = _line(seed_user, "-200.00", "CARD PAYMENT")
@@ -486,7 +489,7 @@ class TestEveryDoorWithdrawsTheActItself:
                 observed_on=seed_user["bootstrap_period"].start_date,
             )
             xfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], Decimal("500.00"),
             )
             db.session.commit()
@@ -524,10 +527,10 @@ class TestEveryDoorWithdrawsTheActItself:
             db.session.commit()
             a_later_period(seed_user)
             db.session.commit()
-            purchase = entry_service.create_entry(
+            purchase = plant_old_flagged_purchase(
                 envelope.id, seed_user["user"].id, entry_service.EntryDetails(
                     figure=typed(Decimal("60.00")), description="Kroger",
-                    purchased_on=_day(seed_user), is_credit=True,
+                    purchased_on=_day(seed_user),
                 ),
             )
             db.session.commit()
@@ -589,7 +592,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
             observed_on=seed_user["bootstrap_period"].start_date,
         )
         xfer = create_transfer(
-            seed_user, db.session, seed_user["account"], savings,
+            seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], Decimal("500.00"),
         )
         db.session.commit()
@@ -708,7 +711,7 @@ class TestTheRemovedMovementLeavesItsParentsLoadedList:
                 observed_on=seed_user["bootstrap_period"].start_date,
             )
             xfer = create_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], Decimal("500.00"),
             )
             db.session.commit()

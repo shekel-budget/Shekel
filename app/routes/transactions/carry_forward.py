@@ -244,13 +244,13 @@ def carry_forward(period_id):
     # Pylint: ``duplicate-code`` -- the commit + ``NotFoundError`` -> 404 /
     # ``ValidationError`` -> rollback -> 400 translation below is generic
     # Flask error-handling boilerplate that also appears in
-    # ``mutations.unmark_credit`` (and ~3 other route files), but the two
+    # ``credit.unmark_credit`` (and ~3 other route files), but the two
     # routes are unrelated -- a period-batch carry-forward vs a single-row
     # credit unmark -- and differ in everything around it (StaleData
     # handling, the ``count`` return value, the success body), so a shared
     # wrapper would over-couple them (coding-standards rule 13).  One-sided
     # ``duplicate-code`` disable (see plan.md Phase 3 split-trap notes);
-    # ``mutations.unmark_credit`` stays un-disabled.
+    # ``credit.unmark_credit`` stays un-disabled.
     # pylint: disable=duplicate-code
     try:
         count = carry_forward_service.carry_forward_unpaid(
@@ -270,11 +270,12 @@ def carry_forward(period_id):
         db.session.expire_all()
         return _redrawn(period_id, exc.facts)
     except ValidationError as exc:
-        # Refused by the envelope branch (a corrupt multi-row target state), or
+        # Refused by the envelope branch (a corrupt multi-row target state), by a
+        # placed row with nowhere to land (``_context._discrete_dates``), or
         # -- since plan step C9b -- by ruling R-C, when a carried loan payment's
         # destination period would place its installment at or before the loan's
         # origination, where the fold would erase it.  Rollback so no source row
-        # is left settled and no target row is left bumped (batch atomicity per
+        # is left settled and no row is left linked or created (batch atomicity per
         # docs/carry-forward-aftermath-implementation-plan.md).
         db.session.rollback()
         return str(exc), 400

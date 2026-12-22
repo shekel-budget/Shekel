@@ -28,6 +28,7 @@ from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._cards import parked_card
 from app.services.statement_match._panel import (
     AddAct,
+    AddTab,
     MatchCandidates,
 )
 from app.services.statement_match._placement import placements_for
@@ -54,6 +55,7 @@ from ._builders import (
     an_import,
     an_unexplained_outflow,
     the_merchant_id,
+    the_accounts,
 )
 
 #: What SECU files a card payment under, which ruling **R-GJ** reads.
@@ -67,16 +69,15 @@ def _cards(seed_user):
         seed_user: The seeded user bundle.
 
     Returns:
-        A ``(cards, candidates)`` pair -- the cards in section order, and the
-        index they were built from, so a case can assert the two agree.
+        A ``(cards, candidates)`` pair -- the cards in section order, and a
+        function from one card's line to the rows its MATCH pane may offer.
     """
     scope = a_scope(seed_user)
     review = review_set(scope)
-    candidates = MatchCandidates.of(scope, review)
     sections = to_explain_sections(review)
     return (
         [card for section in sections for card in section.cards],
-        candidates,
+        lambda line: MatchCandidates.of(scope, review, line),
     )
 
 
@@ -155,14 +156,22 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         assert card.panel.add.destinations == ()
         assert card.panel.add.placement is None
 
-    def test_the_two_predicates_PARTITION_the_enum(self):
-        """Neither arm may be silently added to.
+    @pytest.mark.parametrize("act", tuple(AddAct))
+    def test_the_predicates_PARTITION_the_enum(self, act):
+        """No act may be silently added.
 
-        The template renders one arm each with no ``else``, so a third act
-        added without a pane would render NOTHING -- which is why the
-        partition is graded here rather than trusted.
+        The template renders one arm each with no ``else``, so an act added
+        without a pane would render NOTHING -- which is why the partition is
+        graded here rather than trusted.  *There were two until
+        task#5052 gave a credit card's cash back a pane of its own.*
         """
-        assert set(AddAct) == {AddAct.PURCHASE, AddAct.INCOME}
+        tab = AddTab(
+            act=act, destinations=(), placement=None, records_a_refund=False,
+            income_category=None,
+        )
+        assert [
+            tab.records_a_purchase, tab.records_income, tab.credits_this_card,
+        ].count(True) == 1
 
     def test_a_line_ruling_R_GJ_bars_has_no_ADD_ACT_AT_ALL(
         self, app, db, seed_user,
@@ -183,7 +192,6 @@ class TestTheADDVerbSaysWHICHActItPerforms:
 
         scope = a_scope(seed_user)
         review = review_set(scope)
-        candidates = MatchCandidates.of(scope, review)
         # pylint: disable-next=shekel-private-module-import
         from app.services.statement_match._cards import parked_card
         card = parked_card(review, review.parked[0])
@@ -350,7 +358,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
 
         cards, candidates = _cards(seed_user)
         labels = {
-            row.label for row in candidates.for_line(cards[0].line)
+            row.label for row in candidates(cards[0].line).in_period
         }
         assert cards[0].line.line_id == line.id, (
             "the deposit is not the first card, so this asks about the wrong "
@@ -373,8 +381,8 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         not hold.
 
         **The second bank line is what makes the case real rather than
-        arranged**: the pass offers only rows inside the span its statements
-        cover (``_rows_the_bank_never_showed``), so a row in a period no
+        arranged**: the pass offers a PLANNED row only inside the span its
+        statements cover (``_held_rows``), so one in a period no
         statement reaches is a candidate NOWHERE -- and a case that skipped
         the line would have been asserting against that bound instead of
         against this one.
@@ -402,9 +410,11 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
             card for card in cards if card.line.amount > 0
         )
         on_the_card = {
-            row.label for row in candidates.for_line(deposit.line)
+            row.label for row in candidates(deposit.line).in_period
         }
-        found = {row.label for row in candidates.matching("Rogue")}
+        found = {
+            row.label for row in candidates(deposit.line).matching("Rogue")
+        }
 
         assert "Rogue Equipment Payback" not in on_the_card
         assert "Rogue Equipment Payback" in found
@@ -415,9 +425,10 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         """An owner knows a row by its money as often as by its name."""
         self._a_deposit_and_two_rows(seed_user, db)
 
-        _, candidates = _cards(seed_user)
+        cards, candidates = _cards(seed_user)
+        offered = candidates(cards[0].line)
 
-        assert {row.label for row in candidates.matching("2473.38")} == {
+        assert {row.label for row in offered.matching("2473.38")} == {
             "Data Manager",
         }
 
@@ -425,10 +436,11 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         """An empty search is not a search; the caller renders the period."""
         self._a_deposit_and_two_rows(seed_user, db)
 
-        _, candidates = _cards(seed_user)
+        cards, candidates = _cards(seed_user)
+        offered = candidates(cards[0].line)
 
-        assert candidates.matching("") == ()
-        assert candidates.matching("   ") == ()
+        assert offered.matching("") == ()
+        assert offered.matching("   ") == ()
 
     def test_the_index_answers_for_EVERY_line_the_page_cards(
         self, app, db, seed_user,
@@ -456,7 +468,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
 
         assert cards
         for card in cards:
-            assert candidates.for_line(card.line) is not None
+            assert candidates(card.line).in_period is not None
 
 
 class TestARuleNamesTheDestinationTheCardChose:
@@ -532,8 +544,10 @@ class TestARuleNamesTheDestinationTheCardChose:
         since leaf 7b-3 of balance:X-bi-7b** -- the shape the app writes --
         where it was a legacy link-less row: such a row has no definition
         for a rule to name, so the round trip does not hold for it and the
-        family's cutover is what gives it one (the legacy case is graded in
-        ``test_rules`` as NOT reused).
+        family's cutover is what gives it one.  The legacy case is graded in
+        ``test_rules.test_what_a_rule_places``, where a new-envelope answer
+        records into such a row of its name
+        (``test_a_LEGACY_link_less_envelope_of_that_name_HERE_is_recorded_into``).
         """
         envelope = a_one_off_envelope(seed_user, name="Amazon")
         a_merchant(seed_user, "Amazon")
@@ -551,9 +565,7 @@ class TestARuleNamesTheDestinationTheCardChose:
         )
         db.session.commit()
 
-        view = RuleView.build(
-            seed_user["user"].id, seed_user["account"].id,
-        )
+        view = RuleView.build(the_accounts(seed_user))
         placement = placements_for(
             merchant_id, view, list(scope.destinations),
         )
@@ -696,13 +708,13 @@ class TestTheSKIPVerbIsLitAndShutWhereTheDoorWouldRefuse:
         # proposed" is trivially true when there is nothing to propose
         # against, so this case is worthless unless the counterpart the tier
         # would have paired is demonstrably in the pass.  *A first version
-        # wrote ``review.unmatched_rows or review.parked``, which
+        # wrote ``review.held_rows.unexplained or review.parked``, which
         # short-circuits on the parked list asserted three lines down and so
         # graded nothing about the row at all.*  Named by adversarial review
         # 2026-09-05.
         assert any(
             row.cash_amount == Decimal("-793.23")
-            for row in review.unmatched_rows
+            for row in review.held_rows.unexplained
         ), "the purchase row the tier would have paired is not in the pass"
         assert not any(
             one.lines[0].line_id == line.id for one in review.proposals

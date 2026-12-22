@@ -21,14 +21,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
-
 from tests.test_deploy._compose import (
     BASE_COMPOSE,
     NGINX_TEST_IMAGE,
     committed_services,
-    production_compose_environment,
-    render_production_compose,
+    load_compose,
+    rendered_text,
     service,
 )
 
@@ -113,7 +111,8 @@ class TestDeployFilesExist:
 
     def test_shared_vhost_targets_app_container(self) -> None:
         """deploy/nginx-shared/conf.d/shekel.conf must proxy to the
-        shekel-prod-app container on the homelab network on port 8000.
+        shekel-prod-app container on port 8000, over the shekel-frontend
+        bridge the two share.
         """
         assert SHARED_VHOST_CONF.is_file(), (
             f"shared shekel.conf missing at {SHARED_VHOST_CONF}; "
@@ -254,14 +253,9 @@ class TestDeployComposeParses:
         if not _docker_available():
             pytest.skip("docker not available; cannot run docker compose config")
 
-        result = render_production_compose(production_compose_environment())
-        assert result.returncode == 0, (
-            "docker compose config failed for the merged base + "
-            "shared-mode override:\n"
-            f"  stdout: {result.stdout}\n"
-            f"  stderr: {result.stderr}"
-        )
-        merged = result.stdout
+        # Placeholders for the required variables, and no .env:
+        # tests/test_deploy/_compose.py's production_compose_environment says why each.
+        merged = rendered_text(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE)
         # Behavioural assertions on the merged result -- catches a
         # silently-malformed override that parses but does not have
         # the intended effect.
@@ -297,25 +291,18 @@ class TestDeployComposeParses:
             "that deploy/docker-compose.prod.yml parks the nginx "
             "service in the 'disabled' profile"
         )
-        # Sanity check: app and db survived the merge (we did not
-        # accidentally filter them).
+        # Sanity check: app, migrate and db survived the merge (we did
+        # not accidentally filter them).
         assert "\n  app:" in merged
+        assert "\n  migrate:" in merged
         assert "\n  db:" in merged
 
         # Re-run with the disabled profile activated to confirm the
         # nginx service definition is otherwise still attached to the
         # override (catches the regression where someone deletes the
         # nginx block entirely instead of disabling its profile).
-        # COMPOSE_PROFILES is compose's own spelling of ``--profile``.
-        with_disabled = production_compose_environment()
-        with_disabled["COMPOSE_PROFILES"] = "disabled"
-        result_with_profile = render_production_compose(with_disabled)
-        assert result_with_profile.returncode == 0, (
-            "docker compose config (with --profile disabled) failed:\n"
-            f"  stdout: {result_with_profile.stdout}\n"
-            f"  stderr: {result_with_profile.stderr}"
-        )
-        with_profile = result_with_profile.stdout
+        with_profile = rendered_text(
+            BASE_COMPOSE, PROD_COMPOSE_OVERRIDE, profiles=("disabled",))
         assert "\n  nginx:" in with_profile, (
             "nginx service is missing entirely from the merged compose "
             "even with --profile disabled -- the override should disable "
@@ -330,11 +317,11 @@ class TestDeployComposeParses:
 class TestWudWatchesTheProductionContainers:
     """WUD, the homelab's update watcher, watches only a container labelled ``wud.watch=true``
     (opt-in since 2026-07-04), so these labels are what make it report an update to the
-    database, Valkey or the app (ruling plan#3725): by tag and by digest, as Postgres's
+    database, Valkey or the app (ruling#3725): by tag and by digest, as Postgres's
     ``18-alpine`` and Valkey's exact tags are rebuilt in place, and the app's ``latest`` moves
     with every build."""
 
-    #: The services ruling plan#3725 has WUD watch.
+    #: The services ruling#3725 has WUD watch.
     WATCHED = ("db", "valkey", "app")
 
     def test_each_is_watched_by_tag_and_by_digest(self) -> None:
@@ -347,17 +334,16 @@ class TestWudWatchesTheProductionContainers:
     def test_the_production_override_leaves_their_labels(self) -> None:
         """The production override sets no labels on them, so none of the base's is replaced
         when compose merges the two on the host."""
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            override = yaml.safe_load(fh)["services"]
+        override = load_compose(PROD_COMPOSE_OVERRIDE)["services"]
         for name in self.WATCHED:
             assert "labels" not in override.get(name, {}), name
 
 
 class TestTheHostScanSkipsTheAppImage:
-    """Shekel's own daily image scan scans the image production's app container runs (rulings
-    plan#3817, plan#3820), so the host's general scan (``/opt/docker/scripts/scan-images.sh``,
+    """Shekel's own daily image scan scans the image production's app container runs
+    (ruling#3817, ruling#3820), so the host's general scan (``/opt/docker/scripts/scan-images.sh``,
     outside this repository) skips a running container carrying :attr:`LABEL` and scans every
-    other (ruling plan#4275).  Production's app is the one service of any compose file to carry
+    other (ruling#4275).  Production's app is the one service of any compose file to carry
     it: Shekel's scan reads that image alone, so the database's, Valkey's and nginx's images,
     and those of the containers the dev compose file starts, stay the host scan's.  The scan
     compose file's containers run on the developer's rootless daemon, which the host scan,

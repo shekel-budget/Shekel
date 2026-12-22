@@ -23,10 +23,10 @@ class TestTheSettleFreezeIsTheSERVICEs:
     ):
         """One-click Paid books `$1,499.10`, not the stale `$1.00`.
 
-        The rule's whole point: an auto-derived loan payment's stored estimate
-        is the creation-time escrow, and what actually leaves checking is the
-        live P&I + escrow-as-of on the shadow's own DUE date -- the same figure
-        the genesis split subtracts, so ``cash == split`` holds by construction.
+        The rule's whole point: what leaves checking for an auto-derived loan
+        payment is the live P&I + escrow-as-of on the installment its due date
+        pays, not the creation-time escrow a shadow stored -- the figure the
+        genesis split subtracts, so ``cash == split`` holds by construction.
 
         Each side is read as the transfer and its side's record, where it was
         read off its twin row (ruling R-BAL167 class 1, plan step
@@ -99,18 +99,19 @@ class TestTheSettleFreezeIsTheSERVICEs:
     def test_an_ECHOED_prefill_is_not_written(
         self, app, db, seed_user, seed_periods,
     ):
-        """Submitting exactly what the row would book leaves the column NULL.
+        """Submitting exactly what the row would book is not recorded as typed.
 
         The reconcile panel PREFILLS its amount box, so every correctable row
-        on the form posts a figure whether the user touched it or not.  Writing
-        an untouched echo would populate a column that is NULL on all 17 settled
-        transfer shadows in production and destroy the only signal that says a
-        human read one off a statement.
+        on the form posts a figure whether the user touched it or not.  Taking
+        an untouched echo as typed would destroy the only signal that says a
+        human read one off a statement: the figure's source since plan step
+        X-au-c3, a column NULL on all 17 settled transfer shadows in production
+        before it (measured 2026-08-12).
 
         Graded on a NON-loan transfer, where the row books its own estimate:
-        the echo is the estimate, and the column must stay NULL.  Each side is
-        read as the transfer and its side's record, not its twin row (ruling
-        R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
+        the echo is the estimate, recorded on the ``resolved`` source and never
+        as typed.  Each side is read as the transfer and its side's record, not
+        its twin row (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
             xfer = _plain_transfer(seed_user, seed_periods)
@@ -213,14 +214,14 @@ class TestTheSettleFreezeIsTheSERVICEs:
     ):
         """The freeze is ONE-SHOT, and a stale tab must not move money.
 
-        ``done -> done`` is a legal identity transition, so a replayed POST from
-        a page left open reaches the service again.  The capture is gated on the
-        shadow still being Projected, and the dispatch runs BEFORE the status is
-        applied so a genuine first settle still sees that -- but a re-settle
-        resolves to nothing and the recorded cash stands, even after the loan's
-        escrow moves underneath it.  Each side is read as the transfer and its
-        side's record, not its twin row (ruling R-BAL167 class 1, plan step
-        balance:X-bi-6-4d-2).
+        ``done -> done`` is a legal identity transition, so a replayed POST
+        from a page left open reaches the service again.  The settle runs only
+        on a move INTO the settled band (its capture was gated on the shadow
+        being Projected until plan step X-au-g-2c-2), and a settled transfer
+        answers from its own figure, so a re-settle writes nothing and the
+        recorded cash stands, even after the loan's escrow moves underneath it.
+        Each side is read as the transfer and its side's record, not its twin
+        row (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
             xfer = _derived_loan_transfer(seed_user, seed_periods)
@@ -254,9 +255,10 @@ class TestTheSettleFreezeIsTheSERVICEs:
     ):
         """The panel's figure and the booked figure come from one expression.
 
-        ``transaction_service.settle_amount`` of the leg's transfer is what the
-        reconcile panel renders, and the dispatch books it: one function since
-        ruling plan#1983's settle fold, which deleted the leg's twin
+        The settle composition's answer for the leg's transfer
+        (``transaction_service.settle_amounts_by_key``) is what the reconcile
+        panel renders, and the dispatch books it: one function since
+        ruling#1983's settle fold, which deleted the leg's twin
         ``leg_settle_amount``.  A panel showing
         one number beside a verb that books another is this arc's own root cause
         1 applied to a screen.
@@ -265,15 +267,18 @@ class TestTheSettleFreezeIsTheSERVICEs:
         ``balance:X-bi-6-4d-2``, which prices a leg off its transfer and its
         side's record instead; the offer is asked of the from-side LEG and the
         booking read off that side's record (ruling R-BAL167 class 1, plan
-        step balance:X-bi-6-4d-2).
+        step balance:X-bi-6-4d-2).  The offer is asked of the settle's set
+        door, ``settle_amounts_by_key``, with the leg a set of one since
+        step#4093 (ruling#4123: callers price a set); it asked
+        ``settle_amount`` of the leg's parent until then.
         """
         with app.app_context():
             xfer = _derived_loan_transfer(seed_user, seed_periods)
             leg = _side_leg(xfer.id, xfer.from_account_id)
 
-            offered = transaction_service.settle_amount(
-                parent_of(leg), amount_basis_for(leg),
-            )
+            offered = transaction_service.settle_amounts_by_key(
+                [leg], amount_basis_for(leg),
+            )[leg.cell_key]
             assert offered == _LIVE_PITI
 
             transfer_service.update_transfer(

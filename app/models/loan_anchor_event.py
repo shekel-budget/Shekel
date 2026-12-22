@@ -18,8 +18,8 @@ Two row provenances are recorded via the ``source_id`` FK into
   they are value-identical append-only history, kept, never read.
 * ``user_trueup`` -- appended by the loan dashboard's balance-edit
   flow (Commit 16, decision D-C) whenever the operator asserts a new
-  dated balance: the operator's SOURCE DOCUMENT, from which the genesis
-  ledger's self-healing TRUEUP correction is derived and re-derived.
+  dated balance: the operator's SOURCE DOCUMENT, from which the loan
+  ledger's TRUEUP correction is worked out on every read (``ledger_lines``).
   Mirrors the checking-account ``AccountAnchorHistory``
   UX so the mental model is consistent across account types.
 
@@ -37,7 +37,7 @@ Duplicate-submit prevention follows the :class:`AccountAnchorHistory`
 precedent, and since ruling **R-EQ** (plan step X-f1c4b) that precedent is a
 WRITE-DOOR rule rather than a unique index: an event is appended only when it
 differs from the event that already governs its source.  See
-:func:`app.services.loan_anchor_service._append_loan_anchor_and_sync` for the rule
+:func:`app.services.loan_anchor_service._append_loan_anchor_and_commit` for the rule
 and the ``__table_args__`` comment below for what the deleted index could not
 express.
 """
@@ -120,7 +120,7 @@ class LoanAnchorEvent(AccountScopedMixin, CreatedAtMixin, db.Model):
         # correcting it earlier on the same recording day, and the write was
         # rejected while the route flashed "already recorded".  The rule now
         # lives at the write door
-        # (``loan_anchor_service._append_loan_anchor_and_sync``), which compares the
+        # (``loan_anchor_service._append_loan_anchor_and_commit``), which compares the
         # submission against the event that GOVERNS for its own source and so
         # answers exactly.
         #

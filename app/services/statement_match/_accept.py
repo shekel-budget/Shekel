@@ -162,7 +162,9 @@ from app.utils.log_events import (
 
 from ._candidates import matched_subjects
 from ._creations import CreatedSubject
+from ._made_transfers import MadeTransfers
 from ._moving import move_members
+from ._paying_day import paying_days
 from ._offers import (
     CandidateRow,
     MatchDays,
@@ -174,14 +176,14 @@ from ._variance import (
     mint,
     reject_unrecordable,
 )
-from ._resolve import load_lines, resolve_rows
+from ._resolve import resolve_lines, resolve_rows
 from ._scope import ReviewScope
 from ._submission import MatchSubmission
 from ._valuation import (
     recorded_leg_payment,
     repriced,
     settlement_candidate,
-    settlement_price,
+    settlement_prices,
 )
 
 _logger = logging.getLogger(__name__)
@@ -368,7 +370,10 @@ def _record(
     arm's container is one of those without being a member -- naming an
     envelope beside its own purchase would count the same money twice, and a
     row holding a purchase is worth ``$0.00`` to the offer, so no act can
-    name one (ruling **R-BAL81**).
+    name one (ruling **R-BAL81**).  A created TRANSFER (task#5267) is
+    recorded as the transfer and named as the payment its side's settle
+    wrote on this account, as a minted residual is recorded as its row and
+    named as its payment.
 
     **It takes the SCOPE rather than an owner and an account**, which is the
     correction :func:`record_match` above it already made and this function was
@@ -433,13 +438,22 @@ def _record(
         db.session.add(StatementMatchCreation(
             match_id=match.id,
             account_id=account_id,
+            user_id=scope.owner_id,
             transaction_id=(
                 subject.row_id if subject.kind is RowKind.TRANSACTION else None
             ),
             transaction_entry_id=(
                 subject.row_id if subject.kind is RowKind.PURCHASE else None
             ),
+            # A transfer the Transfer button made (task#5267): a LEG is keyed
+            # by its transfer's id (:class:`~._subjects.RowKind`).
+            transfer_id=(
+                subject.row_id if subject.kind is RowKind.LEG else None
+            ),
             created_version_id=subject.version_id,
+            # Its definition's revision too, which only a transfer carries
+            # (task#5699, :class:`~._creations.CreatedSubject`).
+            created_definition_version_id=subject.definition_version_id,
         ))
     db.session.flush()
     return match
@@ -512,7 +526,7 @@ def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
             "that books a figure, and the offer set never names a row whose "
             "settle books nothing."
         )
-    amount = settlement_price(movement, scope.basis)
+    amount = settlement_prices([movement], scope.basis)[movement.id]
     recorded = (
         None if amount is None
         else settlement_candidate(
@@ -619,8 +633,18 @@ def record_match(
     days is checked against the day the account's books open
     (:meth:`~._scope.ReviewScope.reject_line_before_books_open`, plan step
     **balance:X-f3c-2b-2b**), which is the one refusal a settle door cannot
-    make for it; and only then does any settle door run.  The order the
-    MEMBERS move in is :func:`~._moving.move_members`'.
+    make for it; then the paychecks this act places by, each of which can
+    refuse: a minted residual's, and that of a transfer the Transfer button
+    made, which matching its paying account's line moves (ruling#5260,
+    :mod:`._paying_day`); and only then does any settle door run.  The order
+    the MEMBERS move in is :func:`~._moving.move_members`'.
+
+    **A transfer the Transfer button made is read once, before any write**
+    (:class:`~._made_transfers.MadeTransfers`): its record says where the
+    transfer moves, and once the act's last write is done the record is
+    RESTAMPED at the revision this match left the transfer, where it was
+    still current (ruling#5259), so the undo does not read this match's own
+    writes as the owner's edit.
 
     **A GROUP's difference is a MEMBER this function mints**, not an exception
     to the balance it checks (plan step ``bank_import:X-f6d-4``, ruling
@@ -674,9 +698,6 @@ def record_match(
         ValidationError: On any of this function's refusals or a settle door's.
             A 400: every one of them is reachable by an ordinary owner working
             from a stale page.
-        PostingError: From a ledger reconcile, on a broken invariant.  Fails
-            loud rather than rendering as a designed refusal, and in a batch it
-            fails the WHOLE request rather than one item (:mod:`._batch`).
     """
     lines, rows = content.lines, content.rows
     _reject_empty_side(lines, rows)
@@ -751,8 +772,17 @@ def record_match(
         if landing.mints_a_row and sides.difference
         else None
     )
+    # **Where a transfer the Transfer button made MOVES, resolved here for the
+    # residual's reason** (ruling#5260): matching the paying account's line
+    # moves such a transfer to the paycheck holding that line's day, and that
+    # lookup can refuse too, as an argument resolved before ``move_members``
+    # writes anything.  Its record is read BEFORE the writes, which is when
+    # whether its revision is still current can be told.
+    made = MadeTransfers.among(scope, rows)
 
-    moved = move_members(scope, rows, landing, days)
+    moved = move_members(
+        scope, rows, landing, days, paying_days(scope, made, days),
+    )
     # **AFTER the member rows have moved, and that ordering is deliberate.**
     # A settle verb can still refuse -- a future day, a posting day before its
     # purchase -- and a row minted before one did would be a record of money
@@ -793,6 +823,8 @@ def record_match(
         ),
         applied_by_rule=applied_by_rule,
     )
+    # AFTER the act's last write, so the revision recorded holds all of it.
+    made.restamp()
 
     accepted = AcceptedMatch(
         match_id=match.id,
@@ -853,15 +885,15 @@ def accept_match(
 
     Raises:
         ValidationError: On any refusal of this door's or a settle door's.
-        PostingError: From a ledger reconcile, on a broken invariant.
     """
     matched = matched_subjects(scope.account_id)
     return record_match(
         scope,
         MatchContent(
-            lines=load_lines(
-                scope.account_id, submission.line_ids, matched,
-                for_write=True,
+            # The lines AS THE SCREEN SHOWED THEM (ruling **R-BI14**): the
+            # locked read, then the reviewed day reconciled against it.
+            lines=resolve_lines(
+                submission, scope.account_id, matched, for_write=True,
             ),
             rows=resolve_rows(submission, scope, matched),
             # **Nothing, and that is the form door's whole character**: it

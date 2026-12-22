@@ -98,11 +98,11 @@ def _build_derived_loan_transfer(
     can prove the live override, not the stated price, drives the
     result.
 
-    The loan is built by the shared :func:`create_loan_account` factory, so it
-    carries the genesis posting ledger every production loan-write path opens in
-    the same transaction as the ``LoanParams`` insert (``routes/loan/params.py``)
-    -- a hand-rolled ``LoanParams`` insert would leave it on the no-ledger
-    fallback production never takes.
+    The loan is built by the shared :func:`create_loan_account` factory, which
+    writes the rows every production loan-write path writes
+    (``routes/loan/params.py``).  *It also opened the loan's genesis postings in
+    the stored ledger until task#3132, which a hand-rolled
+    ``LoanParams`` insert did not.*
     """
     user = seed_user["user"]
     scenario_id = seed_user["scenario"].id
@@ -186,8 +186,8 @@ def _side_leg(transfer_id, account_id):
     record hangs off the TRANSFER and nothing keeps a twin's status or figure,
     so a settled side is the transfer's status and the side's record, where
     these cases read the twin row until then.  ``test_transfer_settle_freeze/``
-    imports it.  The leg reads its record off the transfer's list since ruling
-    **plan#1984** and can no longer be handed one, so the independent SQL over
+    imports it.  The leg reads its record off the transfer's list since
+    **ruling#1984** and can no longer be handed one, so the independent SQL over
     the side links (``transfer_side_record``, never ``transfer_legs``' own
     read) stays as a check on that read rather than as its source.
     """

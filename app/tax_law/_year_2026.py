@@ -8,16 +8,16 @@ which taxed up to $25 of a head of household's income at 24% that the law
 taxes at 32%: $2.00 a year once taxable income passes $201,775 (finding
 **salary:SAL-577**).
 
-**2026 states no withholding figure** (ruling plan#3213): Pub 15-T (2026)
+**2026 states no withholding figure** (ruling#3213): Pub 15-T (2026)
 withholds on the return's standard deduction -- Worksheet 1A line 1g's $8,600
 ($12,900 jointly) plus the annual table's zero-rate row, $7,500 ($19,300
 jointly, $15,550 head of household) -- and Form W-4 (2026) Step 3 claims the
 return's $2,200 a qualifying child, so a 2026 paycheck withholds on the
 figures below.  (Pub 15-T's ladder for married filing separately is the
-single filer's, which the law does not state: finding plan#3243.)
+single filer's, which the law does not state: finding#3243.)
 
 North Carolina's standard and child deductions are the unindexed tables in
-:mod:`app.tax_law._north_carolina`, graded there; step plan#3346 re-checks
+:mod:`app.tax_law._north_carolina`, graded there; step#3346 re-checks
 them against the 2026 Form D-401 instructions when NCDOR posts them.
 """
 
@@ -51,6 +51,9 @@ SOURCES = (
     "Carolina flat rate 3.99% in 2026)",
     "N.C.G.S. 105-153.5(a)(1) and (a1) (North Carolina standard and child "
     "deductions)",
+    "NCDOR NC-30, 2026 Income Tax Withholding Tables and Instructions for "
+    "Employers, Sections 13 and 27 (North Carolina withholding: 4.09%, "
+    "$12,750 or $19,125, $2,500 an NC-4 allowance)",
 )
 
 _FEDERAL = {

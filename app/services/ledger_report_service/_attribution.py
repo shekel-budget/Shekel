@@ -8,22 +8,32 @@ automatically (the income net over a window equals the equity delta between the
 bounding balance sheets, with no reconciliation code).
 
 **The ledger is the one worked out from the records** (balance:X-ew's second
-leaf, plan task plan#2771): every :class:`~app.services.ledger_lines.LedgerLine`
+leaf, task#2771): every :class:`~app.services.ledger_lines.LedgerLine`
 of the owner's baseline (:func:`app.services.ledger_lines.worked_out_lines`),
-each an amount on a chart account, filed in a paycheck and dated by a civil
-day.  The stored journal (``budget.journal_entries`` and its postings) is still
-written while it lives, and nothing here reads it; X-ew's third leaf deletes it.
+each an amount on a chart account, dated by a civil day and carrying the
+paycheck its record names.  **Both statements stop at the read pass's day**
+(ruling#4580, :func:`read_statement_ledger`): the ledger holds a card's
+plan items on their dates, past or future, and a statement says what has
+happened.  The stored journal (``budget.journal_entries``
+and its postings) was written no more after task#3133 deleted its
+writers, and X-ew's third leaf (step#2915) dropped its tables.
 
 **The reader contract (M3), restated over lines.**
 
 * **Whole entries in** (C-1): every leg of one booking shares its line's
   paycheck and its day -- a movement's two legs its parent's paycheck and its
   own ``settled_on``, a correction's legs the ``(kind, paycheck, day)`` its
-  target is keyed by -- so a window by paycheck or by day takes a booking
+  target is keyed by, an opening's or true-up's paycheck ``None`` and filed
+  by that shared day -- so a window by paycheck or by day takes a booking
   whole or not at all, and the trial balance closes over every window.
-* **A pay-period window takes the lines filed in that paycheck** (C-2): a
-  movement's its parent's paycheck, a correction's by its day on the owner's
-  calendar as it is read (ruling plan#2519).
+* **A pay-period window takes the lines filed in that paycheck** (C-2,
+  :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`): a
+  movement's its parent's paycheck, a loan payment split's its payment's, an
+  opening's or true-up's by its day on the owner's calendar as the window
+  asks (ruling#2519).  Only that window asks a calendar to file a line
+  (finding#2875), so the balance sheet reads an owner whose calendar
+  could file nothing, unless they hold a card: its books are its fold's,
+  which places its plan on the calendar (task#4583).
 * **A calendar window and an as-of date take the lines by their day** (C-3):
   a movement's ``settled_on``, which IS the owner's civil day (the decided L9
   rule -- an 8:05pm-Eastern Dec-31 settle attributes to Dec 31, not the Jan 1
@@ -35,7 +45,7 @@ written while it lives, and nothing here reads it; X-ew's third leaf deletes it.
 * **Natural-balance presentation** (C-4, :func:`present_natural`) and the
   closing lines derived, never booked (C-5, :mod:`._balance_sheet`).
 
-**Sections and labels are the worked-out chart's** (ruling plan#2518): a line's
+**Sections and labels are the worked-out chart's** (ruling#2518): a line's
 class is its key's (:attr:`~app.services.ledger_lines.ChartKey.ledger_class`),
 and its label :func:`app.services.ledger_lines.chart_label` on the live record
 -- so a renamed account relabels its counter and loan lines, and a deleted
@@ -45,15 +55,15 @@ category's lines, whose rows read no category, are the Uncategorized bucket's.
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app import ref_cache
 from app.enums import LedgerAccountClassEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
+from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import (
     ChartKey,
     LedgerLine,
@@ -61,8 +71,6 @@ from app.services.ledger_lines import (
     chart_record_type,
     worked_out_lines,
 )
-from app.services.pay_calendar import PayCalendar
-from app.services.scenario_resolver import require_baseline_scenario
 
 from ._types import StatementLine, StatementSection
 
@@ -75,7 +83,7 @@ class StatementLedger:
 
     Attributes:
         lines: Every :class:`~app.services.ledger_lines.LedgerLine` of the
-            owner's baseline scenario.
+            owner's baseline scenario dated on or before the pass's day.
         labels: Each chart key a line is booked on, mapped to the label a
             statement shows for it, from its live record.
     """
@@ -84,21 +92,28 @@ class StatementLedger:
     labels: dict[ChartKey, str]
 
 
-def read_statement_ledger(
-    user_id: int, calendar_source: Callable[[], PayCalendar],
-) -> StatementLedger:
-    """Return *user_id*'s worked-out baseline ledger and its chart's labels.
+def read_statement_ledger(ctx: BalanceContext) -> StatementLedger:
+    """Return the pass's owner's worked-out baseline ledger through its day, labelled.
 
     The one read both statements make: the baseline scenario's lines
-    (:func:`app.services.ledger_lines.worked_out_lines`), then one load of the
-    accounts and one of the categories their keys name, each scoped to the
-    owner, to label them (:func:`_chart_labels`).
+    (:func:`app.services.ledger_lines.worked_out_lines`) dated on or before the
+    pass's day, then one load of the accounts and one of the categories their
+    keys name, each scoped to the owner, to label them (:func:`_chart_labels`).
+
+    **Each statement stops at today, and this is where** (ruling#4580,
+    task#4583).  The ledger holds a card's plan items on their dates whatever
+    the day, so a statement reading it whole would count a card bill dated next
+    week as spent: $60.00 on the Visa dated Dec 20 is in no statement read on
+    Dec 15, and in December's read on Dec 21.  Stated once, here, so neither
+    statement can read past the day, nor a statement added later.  A booking's
+    lines share one day, so the cut takes each booking whole and the tie-out
+    stays closed.  The balance sheet's as-of date is clamped to the same day by
+    its route.
 
     Args:
-        user_id: The owner whose ledger to read.
-        calendar_source: Answers the owner's
-            :class:`~app.services.pay_calendar.PayCalendar`, asked by the read
-            only when a correction is to be filed.
+        ctx: The read pass the route built on the owner's civil day
+            (``display_today()``, ruling R-M), pinning the owner, the baseline
+            and today.
 
     Returns:
         The :class:`StatementLedger`.
@@ -106,15 +121,12 @@ def read_statement_ledger(
     Raises:
         BaselineMissingError: The owner has no baseline scenario, so there is
             no ledger to read (from
-            :func:`app.services.scenario_resolver.require_baseline_scenario`).
-        PayCalendarError: A correction is to be filed and the owner's
-            calendar cannot file it (from the read).
+            :attr:`~app.services.balance_at.BalanceContext.scenario_id`).
     """
-    scenario = require_baseline_scenario(user_id)
-    lines = worked_out_lines(user_id, scenario.id, calendar_source)
+    lines = [line for line in worked_out_lines(ctx) if line.entry_date <= ctx.as_of]
     return StatementLedger(
         lines=lines,
-        labels=_chart_labels(user_id, {line.key for line in lines}),
+        labels=_chart_labels(ctx.user_id, {line.key for line in lines}),
     )
 
 
@@ -206,7 +218,8 @@ def present_natural(
 ) -> Decimal:
     """Return a debit-positive net as its natural-balance value (C-4).
 
-    The reader-contract C-4 presentation rule: a debit-normal class (Asset,
+    The reader-contract C-4 presentation rule: a debit-normal class
+    (:attr:`~app.enums.LedgerAccountClassEnum.is_debit_normal`: Asset,
     Expense) presents its debit-positive net as-is; a credit-normal class
     (Liability, Income, Equity, Unrealized) presents the NEGATED net, so a
     revenue, liability, equity or unrealized-change line reads positive when the
@@ -226,13 +239,8 @@ def present_natural(
 
     Returns:
         The natural-balance value as a ``Decimal``.
-
-    Raises:
-        RuntimeError: If the ref cache is not initialized.
     """
-    if ref_cache.ledger_class_is_debit_normal(
-        ref_cache.ledger_account_class_id(ledger_class),
-    ):
+    if ledger_class.is_debit_normal:
         return debit_net
     return _ZERO_MONEY - debit_net
 

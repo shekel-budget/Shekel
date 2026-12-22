@@ -7,13 +7,20 @@ A RELEASE withdraws one bank level from the level relation without editing it
 
 **What a release is.**  A bank level
 (:class:`~app.models.account.AccountAnchorHistory` with a
-``statement_import_id``) is a conclusion solved from the lines recorded at or
-before its own day.  Recording a line at or before that day means the level was
-solved without it; deleting an import means the lines it was solved against
-are gone.  Either event withdraws the conclusion -- the import package calls it
-*releasing an anchor* -- and both were reproduced as silently wrong openings
-(``$150.00`` on the delete path) before the release existed
-(``statement_import._anchor.release_anchors_from``).
+``statement_import_id``) whose file does not state its day is a conclusion
+solved from the lines recorded over the unbroken stretch of days leading up to
+its own that were imported when it was worked out
+(``statement_import._balance.Placement``).  Recording a line
+inside that stretch means the level was solved without it; deleting an import,
+or removing one line on its own (step#1241), means lines it was solved against
+are gone.  Each event withdraws the conclusion -- the import package calls it
+*releasing an anchor* -- and the first two were reproduced as silently wrong
+openings (``$150.00`` on the delete path) before the release existed
+(``statement_import._anchor.release_anchors_from``).  A line outside the
+stretch withdraws nothing, and neither does one on a day imported later, though
+no gap is left between the two (**ruling#4869** and **ruling#4890**).  **A level
+whose file states its own day is never released** (**ruling#5117**): it was
+solved from no line.
 
 **Why it is its own relation and not a row in the level relation.**  The level
 relation is append-only at the database tier (rulings **R-HY**, **R-IC**), so
@@ -36,11 +43,17 @@ levels ask one LEFT JOIN (``statement_import._balance.bank_levels``).
 level; the delete door names the DOOMED import before destroying it, so
 ``system.audit_log`` holds the cause even though the key's
 ``ON DELETE SET NULL (released_by_import_id)`` then nulls it here.  NULL
-therefore means exactly one thing: the import whose lines changed no longer
-exists -- a delete released this level, or the import that released it was
-itself deleted later -- and the badge says that rather than guessing.
-:attr:`lines_changed_from` is the earliest day whose lines changed, the one
-fact both release doors pass, and it stays whatever happens to the import.
+therefore means exactly one thing: what changed the lines no longer exists --
+a delete released this level, the import that released it was itself deleted
+later, or one line was removed on its own (step#1241), whose release names no
+import because no import goes: every one that showed the line stands, and a
+balance it placed over the line's day was worked out with a line that is gone.
+The badge says that rather than guessing.  That removal also takes the line's
+day out of what each such import covers (``budget.coverage_withdrawals``,
+**ruling#5438**), since a release cannot reach a balance whose file states its
+own day and that is walked across the day from the far side.
+:attr:`lines_changed_from` is the earliest day, of those the level rested on,
+whose lines changed, and it stays whatever happens to the import.
 
 **Append-only, with ONE admitted transition.**  The shared trigger
 ``budget.refuse_append_only_change`` (:mod:`app.append_only_infrastructure`)
@@ -89,15 +102,18 @@ class AnchorRelease(AccountScopedMixin, CreatedAtMixin, db.Model):
             cannot name another account's level.  CASCADE: a withdrawal goes
             with its level.
         released_by_import_id: The import whose fresh lines undercut the
-            level, or NULL once that import no longer exists (see the module
-            docstring for the two events NULL covers).  Composite with
+            level, or NULL once that import no longer exists or when one line
+            was removed on its own (see the module docstring for the three
+            events NULL covers).  Composite with
             ``account_id`` onto ``uq_statement_imports_id_account``; the
             column-subset ``SET NULL`` is what lets the key be composite at
             all, since a bare composite SET NULL would null ``account_id`` too
             and fail on NOT NULL.
-        lines_changed_from: The earliest day whose recorded lines changed --
-            the day the releasing door passed, whichever door it was.  What
-            the badge names when the import cannot be.
+        lines_changed_from: The earliest day, of those the level rested on,
+            whose recorded lines changed
+            (:meth:`~app.services.statement_import._anchor.LineChange
+            .undercuts_from`), whichever door changed them.  What the badge
+            names when the import cannot be.
     """
 
     __tablename__ = "anchor_releases"

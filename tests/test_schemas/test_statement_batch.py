@@ -475,7 +475,7 @@ class TestWhatTheDestinationSelectNAMES:
 class TestThePassIsBounded:
     """A crafted submission is bounded by nothing the screen is bounded by.
 
-    An import may carry 20,000 lines (``_secu_csv.MAX_LINES``), so an account
+    An import may carry 20,000 lines (``_payload.MAX_LINES``), so an account
     can in principle offer more acts than one request has time for: measured,
     an item costs about 43 ms against a 120 s gunicorn timeout.
 
@@ -584,8 +584,9 @@ class TestAMatchMayNameAsManyRowsAsThePassOFFERS:
     * the DOMAIN bound -- ``_resolve.resolve_rows`` looks every submitted row
       up in the pass's own offer set and refuses anything else by name, and
       ``load_lines`` does the same for lines.  Graded by
-      ``test_accept.TestEveryOtherRefusalFires`` (a cancelled row, a card
-      purchase, an unknown line, a row another match already claims);
+      ``test_accept.test_what_the_door_refuses.TestEveryOtherRefusalFires``
+      (a cancelled row, a card purchase, an unknown line, a row another match
+      already claims);
     * the RESOURCE bound -- ``MAX_CONTENT_LENGTH`` (524,288,
       ``app/config.py``), the ONE bound on a request body (ruling
       **R-BAL218**), refuses the body before this schema sees it, and
@@ -626,20 +627,21 @@ class TestAMatchMayNameAsManyRowsAsThePassOFFERS:
     def test_a_match_naming_more_than_a_hundred_LINES_loads_too(self):
         """Both lists carried the cap, so both are asserted.
 
-        ``line_ids`` is one member per card today, and
-        ``bank_import:X-gn`` is the step that lets a match name a second bank
-        line -- so a cap here would bound that step's own shape rather than
-        anything the wire carries now.
+        ``lines`` is one member per card today (each a reviewed-line token
+        since plan step ``bank_import:X-f6b-2``), and ``bank_import:X-gn``
+        is the step that lets a match name a second bank line -- so a cap
+        here would bound that step's own shape rather than anything the wire
+        carries now.
         """
         loaded = StatementBatchSchema().load({
             "matches": [{
-                "line_ids": [str(index) for index in
-                             range(1, self._PAST_THE_OLD_CAP + 1)],
+                "lines": [f"{index}:2026-06-10" for index in
+                          range(1, self._PAST_THE_OLD_CAP + 1)],
                 "rows": ["transaction:1:-1.00:1"],
             }],
         })
 
-        assert len(loaded["matches"][0]["line_ids"]) == self._PAST_THE_OLD_CAP
+        assert len(loaded["matches"][0]["lines"]) == self._PAST_THE_OLD_CAP
 
 
 class TestTheBatchSchemaRefusesWhatItDoesNotDeclare:

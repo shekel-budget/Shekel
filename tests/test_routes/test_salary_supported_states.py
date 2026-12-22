@@ -103,7 +103,9 @@ def _priced(profile, day):
 
 def _todays_figure(profile):
     """Today's paycheck for *profile*, the figure the Recurring and savings pages show."""
-    return todays_price(profile.template, BalanceContext.build(profile.user_id)).amount
+    return todays_price(
+        [profile.template], BalanceContext.build(profile.user_id),
+    )[profile.template].amount
 
 
 def _stored_profiles(user_id):
@@ -358,7 +360,7 @@ class TestTheEngine:
         """QQ was priced $0.00; now the refusal names the profile, its state and the law's.
 
         The law's two states read "NC and ZZ", the one wording of a list of
-        states (ruling plan#3202; "NC, ZZ" until then).
+        states (ruling#3202; "NC, ZZ" until then).
         """
         profile = make_salary_profile(
             seed_user, db.session, name="Day Job", pay=Decimal("3000.00"),

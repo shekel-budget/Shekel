@@ -1,6 +1,6 @@
 """A transfer side's record is read off its transfer's list for that side, and stored nowhere else.
 
-Ruling **plan#1984** (finding **BAL-649**, plan#1780): ``TransferLeg.record``
+**ruling#1984** (finding **BAL-649**, finding#1780): ``TransferLeg.record``
 was a field the loader filled, so ``None`` meant both "this side holds no
 record" and "the loader did not ask".  It is a property over the transfer's
 list for the side (``transfer_legs.side_movements``) since, so "not asked" is
@@ -50,7 +50,7 @@ class TestASideReadsItsRecordOffItsTransfer:
         A transfer Paid on 02-03 and reverted keeps each side's record,
         un-dated (ruling **R-BAL61**).  ``planned_transfer_legs`` emits its
         sides (the transfer is Projected) and pre-loads nothing; its
-        Checking side carried ``None`` until ruling plan#1984 -- the same
+        Checking side carried ``None`` until ruling#1984 -- the same
         value as a side holding no record -- and reads the kept record now,
         the one the independent SQL finds.
         """
@@ -87,7 +87,7 @@ class TestASideReadsItsRecordOffItsTransfer:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             planned = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -117,7 +117,7 @@ class TestThePreloadReadsEverySideInOneStatement:
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             planned = create_transfer(
-                seed_user, db.session, checking, savings, seed_periods[3],
+                seed_user, checking, savings, seed_periods[3],
                 amount=_AMOUNT,
             )
             db.session.commit()

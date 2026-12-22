@@ -49,7 +49,11 @@ from app.routes.accounts.difference import (
     DIFF_VERDICT_NAMES,
     difference_verdict,
 )
-from app.services import balance_at, outstanding_difference as service
+from app.services import (
+    balance_at,
+    liability_sign,
+    outstanding_difference as service,
+)
 from app.utils.auth_helpers import require_owner
 
 
@@ -103,10 +107,14 @@ def outstanding_context(
         ``DIFF_*`` names the difference's sign means), ``reconciliation``
         (the
         :class:`~app.services.outstanding_difference.SpanAgreement`, or
-        ``None`` when the account holds no recorded bank line at all),
+        ``None`` when no statement has been imported for the account at all),
         ``verdicts`` (the three names, so the template compares against THEM
-        rather than against re-typed literals), ``panel_id`` and
-        ``account_id``.
+        rather than against re-typed literals), ``owes`` (whether the account
+        is a debt, whose sentences say what is OWED;
+        :func:`app.services.liability_sign.asks_owed`), ``panel_id`` and
+        ``account_id``.  **The FIGURES stay held on a debt** (ruling
+        **R-CC57**): the cash page around this card shows a card's balance
+        negative when owed, and only the words differ.
 
         **``difference`` is ``None`` for an account this question does not
         apply to**, and the template renders nothing at all then: an account
@@ -126,11 +134,12 @@ def outstanding_context(
     return {
         "difference": resolved.difference,
         "verdict": difference_verdict(resolved.difference.amount),
-        # ``None`` when the account has no recorded bank line at all -- an
+        # ``None`` when no statement has been imported for the account -- an
         # absence rather than an empty comparison, and the card says so in its
         # own words rather than rendering a zero-of-zero tally.
         "reconciliation": resolved.reconciliation,
         "verdicts": DIFF_VERDICT_NAMES,
+        "owes": liability_sign.asks_owed(account.account_type),
         "panel_id": _panel_id(account.id),
         "account_id": account.id,
     }

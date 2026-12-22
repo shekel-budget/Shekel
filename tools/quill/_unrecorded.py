@@ -1,5 +1,5 @@
 """CI's landing check, its rule 9 (rulings ``balance:R-BAL362``, ``R-BAL364``, ``R-BAL400`` and
-``R-BAL401``, narrowed by plan#2351), as ``tools/quill/landing.py``'s module docstring states
+``R-BAL401``, narrowed by ruling#2351), as ``tools/quill/landing.py``'s module docstring states
 it: a change to what production runs must add, change or delete a ship marker, unless it
 moves pinned versions alone.
 
@@ -36,7 +36,7 @@ def _named(items: tuple[str, ...], joined: str) -> str:
 def _unversioned(landing: Landing,
                  changed: Mapping[str, tuple[str | None, str | None]]) -> tuple[str, ...]:
     """Why ``landing``, which changes production at ``changed`` (:func:`_production.changed`),
-    is no change that moves versions alone (ruling plan#2351), each as a clause; none when it
+    is no change that moves versions alone (ruling#2351), each as a clause; none when it
     is one: it changes no plan record (:attr:`landing.Landing.records`), and each path it
     changes there moves pinned versions alone, none across a major
     (:func:`_versions.unversioned`, the walk the daily update queue judges by too).
@@ -69,7 +69,7 @@ def refused(landing: Landing) -> list[str]:
     if not (reasons := _unversioned(landing, changed)):
         return []
     pinned = (f", and only a change that moves pinned versions alone, writing no plan record, "
-              f"lands with none (ruling plan#2351): here {_named(reasons, '; ')}"
+              f"lands with none (ruling#2351): here {_named(reasons, '; ')}"
               if any(map(_versions.pins_versions, changed)) else "")
     return [f"{landing.pull.head or 'a branch of another repository'} changes what production "
             f"runs ({_named(tuple(changed), ', ')}), but adds, changes or deletes no ship "

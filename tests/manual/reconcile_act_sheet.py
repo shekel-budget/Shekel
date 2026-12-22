@@ -1,8 +1,8 @@
 """Derive the ACT SHEET for the one-time reconcile of an account's bank history.
 
-Plan step **balance:X-bk-2** (plan#1192), its task plan#2372, on rulings
-**plan#2343** (the card days are the card step's, plan#2348), **plan#2359** (a
-Checking row on neither export never moved) and **plan#2426** (a row any
+Plan step **balance:X-bk-2** (step#1192), its task#2372, on
+**ruling#2343** (the card days are the card step's, step#2348), **ruling#2359** (a
+Checking row on neither export never moved) and **ruling#2426** (a row any
 Capital One charge could be is kept as card spending).  The reconcile's acts
 are written from the disagreement list
 (:func:`app.services.outstanding_difference.disagreement_list`), and this
@@ -13,12 +13,12 @@ lands in exactly one class, with the act that answers it --
   the Reconcile page (after the import, for a line only the export holds);
 * **TRANSFER** -- a line whose amount a transfer carries, matched to it;
 * **CARD** -- a Capital One payment line, a CC Payback row, or a row a Capital
-  One charge could be: named, and left for plan#2348;
+  One charge could be: named, and left for step#2348;
 * **NEVER MOVED** -- a row neither export could be: the row cancelled, or its
   envelope line deleted.
 
-**Generous about the card and strict about cancelling, on purpose** (ruling
-plan#2426).  Cancelling is the act that moves money, so a row is cancelled
+**Generous about the card and strict about cancelling, on purpose**
+(ruling#2426).  Cancelling is the act that moves money, so a row is cancelled
 only when nothing on either export could be it; keeping a row moves nothing
 and leaves it for the card step, which builds the card from Capital One's own
 history.  So a charge within the Reconcile page's near bound KEEPS a row even
@@ -26,9 +26,9 @@ where the row names no store -- weaker evidence than the page asks before it
 proposes a MATCH (``statement_match._near``), because a match moves money and
 keeping a row does not.
 
-**The import the done test waits on is part of the list.**  plan#1192's done
-test is read after an import covering the latest balance's day (ruling
-plan#2343), so the books days no import covers yet are classed too, against
+**The import the done test waits on is part of the list.**  step#1192's done
+test is read after an import covering the latest balance's day
+(ruling#2343), so the books days no import covers yet are classed too, against
 the lines only the SECU export holds -- found by the import's own pairing
 (:func:`reconcile_inputs.fresh_lines`), and the export must cover every
 such day.  Gathering those days and naming their movements is
@@ -95,7 +95,7 @@ from reconcile_inputs import (
 
 
 #: How far before a row a Capital One charge it could be may be dated: the
-#: "two months" of ruling plan#2426, as two 31-day months so the window spans
+#: "two months" of ruling#2426, as two 31-day months so the window spans
 #: any two calendar months.  Measured on the 2026-10-30 copy: the oldest charge
 #: a row was recorded for is 29 days old (a Walmart order bought 03-13 and
 #: recorded with the 04-10 payment), the classes are the same at every window
@@ -115,7 +115,7 @@ CARD_QUIET_STRETCH = timedelta(days=31)
 #: The act each class performs, in the words the sheet prints.
 CANCEL_ROW = "cancel row"
 DELETE_ENVELOPE_LINE = "delete envelope line"
-LEFT_FOR_THE_CARD_STEP = "named; left for plan#2348"
+LEFT_FOR_THE_CARD_STEP = "named; left for step#2348"
 
 
 @dataclass
@@ -311,7 +311,7 @@ def _adding_up(
 ) -> "tuple[int, ...] | None":
     """Return the fewest charges of *pool* adding up to *owed*, two or more.
 
-    "Same-store charges adding up to it" (ruling plan#2426): a subset within
+    "Same-store charges adding up to it" (ruling#2426): a subset within
     the near bound of the figure, searched whole rather than capped at a
     size, so no group a row could be is missed.  In cents, so the sums kept
     are bounded by the figure itself; the bound's ends round INWARD, so a sum
@@ -353,7 +353,7 @@ def _charge_options(
 ) -> "list[tuple[tuple[bool, bool, int, int], tuple[int, ...]]]":
     """Return every charge, or same-store group, *row* could be, best first.
 
-    Ruling plan#2426: a charge within the near bound of its figure, dated in
+    ruling#2426: a charge within the near bound of its figure, dated in
     the :data:`CARD_LOOKBACK` before it; or charges at a store the row names
     adding up to it.  Best is a charge at a store the row names, then an
     exact figure, then fewer charges, then the nearest.
@@ -402,7 +402,7 @@ def _card_purchases(
 ) -> "list[Row]":
     """Class the rows a Capital One charge could be; return the rest.
 
-    One charge explains one row (ruling plan#2426): the CC Paybacks claim
+    One charge explains one row (ruling#2426): the CC Paybacks claim
     theirs first -- each is card spending by its own link whatever it finds --
     then the other rows, those whose best charge names their store first,
     then exact before near, then the row with fewer choices.  A greedy claim
@@ -457,11 +457,11 @@ def derive(
     """Return the act sheet for *account*: every classed movement, by class.
 
     The classes are taken in an order, and the order is the rulings': the
-    CARD items by their own facts first, because ruling plan#2343 makes every
+    CARD items by their own facts first, because ruling#2343 makes every
     card day the card step's whatever else it could be matched to; then the
     SECU side -- a transfer, then a line on another day -- because a line the
     bank posted is stronger evidence than a charge on another account; then
-    the card charges (ruling plan#2426); and NEVER MOVED is what is left.
+    the card charges (ruling#2426); and NEVER MOVED is what is left.
 
     **Each pass takes only what the ones before it left**, so no movement can
     land in two classes: the partition is the order, and what no pass takes
@@ -492,7 +492,7 @@ def derive(
         sheet, lines, [row for row in rows if row.payback_for is None],
         [
             candidate for candidate in statement_match.ReviewScope.build(
-                account.user_id, account.id,
+                ctx, account.id,
             ).candidates.rows
             if candidate.kind is statement_match.RowKind.LEG
         ],
@@ -722,8 +722,8 @@ def main() -> None:
                 print(f"  {sentence}", file=sys.stderr)
             raise SystemExit(1)
         written = document(sheet, {
-            "sheet": "reconcile act sheet, plan#2372 (rulings plan#2343, "
-                     "plan#2359, plan#2426)",
+            "sheet": "reconcile act sheet, task#2372 (ruling#2343, "
+                     "ruling#2359, ruling#2426)",
             "database": args.clone,
             "account": {"id": account.id, "name": account.name},
             "read_as_of": ctx.as_of.isoformat(),

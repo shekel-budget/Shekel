@@ -83,11 +83,13 @@ path-scoped must-knows; a fact lives in one tier and the other tiers point at it
 
 - **Pylint compliance is mandatory.** Run `pylint app/ --fail-on=E,F` after every change. Do not
   decrease the current score.
+
 - **Fix Pylint violations, do not suppress them.** The only acceptable `# pylint: disable=` is for
   genuine false positives. When truly necessary, it must: (a) be scoped to one line, (b) name the
   specific rule, and (c) carry a why-comment in the standard location and format below. NEVER use
   `# pylint: disable=all`. (Presence, location, and rule-naming are enforced by the
   `shekel-disable-rationale` checker.)
+
 - **Disable why-comment: standard location and format.** Every disable's rationale is greppable via
   the `Pylint:` marker (`grep -rn "Pylint:" app/`). Where the rationale lives depends on what the
   directive is attached to:
@@ -104,16 +106,21 @@ path-scoped must-knows; a fact lives in one tier and the other tiers point at it
   count-based smells (`too-many-*`) and omitted where there is no count (e.g. `broad-except`). The
   `shekel-disable-rationale` checker enforces marker presence, location, and rule-naming; the
   `(<count>/<limit>)` shape is a documented convention, not machine-checked.
+
 - **A module at the 1,000-line ceiling is SPLIT, not exempted.** `max-module-lines` is pylint's own
   default -- it is set in no config file here -- and the `C0302` refusal is the notice: the session
   whose commit breaks a module is the session that splits it. A module-level `too-many-lines`
   disable is NOT available, whatever rationale it carries. The RATING is blind to this, since one
   `C0302` across ~500 modules still rounds to 10.00/10, so the signal is pylint's exit code (bit 16)
   and never the score. Ruling `balance:R-IR`, 2026-09-01.
+
 - **snake_case** for all variables, functions, modules, and database columns.
+
 - **No unused imports.** Fix immediately.
+
 - **Import organization.** Three sections separated by blank lines: standard library, third-party,
   local application. Alphabetical within each section.
+
 - **Do not defer essential work as "future improvements."** If a user can hit an edge case with the
   feature as implemented, handle it now. Only genuinely out-of-scope features belong in a "future
   improvements" suggestion.
@@ -222,8 +229,8 @@ canonical table list lives in `app/audit_infrastructure.py:AUDITED_TABLES`.
 - **Add the table to `AUDITED_TABLES`, then re-run `flask db upgrade`.** The rebuild migration's
   idempotent `DROP TRIGGER IF EXISTS` + `CREATE TRIGGER` pair attaches the audit trigger on the next
   upgrade. The deploy's trigger-count check (`app.audit_infrastructure.require_audit_triggers`,
-  inside entrypoint step 3's one transaction) refuses the deploy, committing nothing, if the count
-  is short of `EXPECTED_TRIGGER_COUNT`.
+  inside `scripts/deploy.sh` step 3's one transaction) refuses the deploy, committing nothing, if
+  the count is short of `EXPECTED_TRIGGER_COUNT`.
 - **Never write directly to `system.audit_log`.** All rows must come through
   `system.audit_trigger_func`, which captures `app.current_user_id`, `db_user`, and `executed_at`
   via session-local state. Direct INSERTs from application code would bypass the user-id capture and

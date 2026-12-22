@@ -1,4 +1,5 @@
 {% from "_money_macros.html" import money %}
+{% from "_balance_question.html" import balance_question_fields %}
 {% from "_withdrawal_macros.html" import frees_lines, page_refusal_banner, shown_line_ids %}
 {# Transfer full edit popover -- renders inside #txn-popover container.
    Contains amount, status, category, notes, and quick status action buttons.
@@ -9,6 +10,7 @@
    ``routes._render_helpers.transfer_budgets``; ``settled`` and ``retained``
    come from ``transfer_settlement_amounts``.  Two producers rather than one
    because the quick edit renders a plan and no record.
+   ``balance_question`` is ``transfer_service.balance_question``'s answer.
    Optional: leg_account_id -- when opened from a transfer LEG's grid cell
    (plan step balance:X-bi-6-1, ruling R-BAL87: the account that leg is on),
    the form and the quick buttons target that cell,
@@ -115,7 +117,14 @@
     <div class="row g-2 mb-2">
       <div class="col">
         <label class="form-label mb-0 small">Amount</label>
-        <input type="number" step="0.01" min="0.01" name="amount"
+        {#- ``min`` is $0.00, the schema's bound on what this box may post
+            (task#3699, finding#3028): a card's worked-out payment with
+            nothing to pay renders $0.00 here, and a box under its own floor
+            blocks every Save of the form.  A $0.00 TYPED over another figure
+            reaches the door, which refuses it with its own words
+            (``routes/transfers/_gates._reject_a_typed_amount_of_nothing``). -#}
+        <input type="number" step="0.01" min="0" name="amount"
+               id="transfer-amount-{{ xfer.id }}"
                value="{{ budgets[xfer.id] }}"
                class="form-control form-control-sm"
                placeholder="Amount"
@@ -207,6 +216,9 @@
       </div>
       {% endif %}
     </div>
+    {% if balance_question %}
+    {{ balance_question_fields(balance_question, "balance_answer", "transfer-amount-" ~ xfer.id) }}
+    {% endif %}
 
     {# The figure a re-settle will RE-BOOK, on the surface that tells the user to
        revert (plan step X-au-c3, developer 2026-08-17).  This card's own notice
@@ -217,7 +229,7 @@
        honours (``status_seam.honoured_correction`` of the transfer, its one
        figure, via ``transaction_service.retained_amount(xfer)`` through
        ``routes._render_helpers.transfer_settlement_amounts``; the verb reads
-       it off the transfer, ruling plan#1983), so what this promises
+       it off the transfer, ruling#1983), so what this promises
        and what a tick books cannot drift.  Read-only: the
        record has one write door, which is a settle. #}
     {% set will_book = retained[xfer.id] %}
@@ -262,9 +274,17 @@
        ``period_id`` rather than ``id``: the calendar distinguishes a paycheck
        a foreign key can point at from a span it merely projected, and only
        the first can be a ``pay_period_id``.  ``period_move_options`` offers
-       saved periods only, so every value here is an int. #}
+       saved periods only, so every value here is an int.
+
+       **A card's payoff row does not move: a later paycheck cancels it and
+       each unpaid one before that paycheck, and an earlier one is refused**
+       (ruling#4910).  ``payoff_moves`` is what the save would do for each
+       paycheck offered, in the transfer door's own words, and the one for the
+       paycheck picked is shown before the save:
+       ``static/js/pay_period_caption.js`` only picks which.  Empty for any
+       other transfer, so no caption renders. #}
     {% if periods %}
-    <div class="mb-2">
+    <div class="mb-2"{{ ' data-pay-period-captions' if payoff_moves and not locked else '' }}>
       <label class="form-label mb-0 small">Pay Period</label>
       <select name="pay_period_id" class="form-select form-select-sm"
               {{ 'disabled' if locked else '' }}>
@@ -274,6 +294,14 @@
         </option>
         {% endfor %}
       </select>
+      {% if payoff_moves and not locked %}
+      <div aria-live="polite">
+        {% for period_id, move in payoff_moves.items() %}
+        <div class="form-text small{{ ' text-danger' if move.refused else '' }}"
+             data-for-pay-period="{{ period_id }}" hidden>{{ move.says }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
     </div>
     {% endif %}
 
@@ -308,14 +336,15 @@
        **A generated transfer's due date is its DEFINITION's** (plan step
        balance:X-au-f, finding BAL-476).  ``due_date`` is a member of
        ``transfer_recurrence.DerivedTransferFields``, so generation computes it
-       from the rule and the period and every regeneration rewrites it -- an
-       edit here never survived a later template save.  Since X-au-f it is also
+       from the rule and the period and every regeneration that reaches the row
+       rewrites it -- an edit here never survived a later template save on a row
+       carrying no hold.  Since X-au-f it is also
        the date the transfer's PRICE is resolved on (amount rule 3), so
        CLEARING it leaves a row no rule can price: the parent-transfer render
        sites (every caller of ``_render_helpers.transfer_budgets``) carry no
        ``AmountUnresolvable`` handler, which on the
        transaction side was measured taking out the grid, the dashboard and the
-       companion from one row.  ``routes/transfers/mutations
+       companion from one row.  ``routes/transfers/_gates
        ._reject_generated_due_date_edit`` is the backstop for a crafted request
        or a stale form; this is what stops the form offering the act at all.
 
@@ -334,14 +363,20 @@
        clearable input it always had: an empty submit there loads as an
        explicit None (TransferUpdateSchema strip_empty_strings maps "" to None
        for nullable fields) and clears the transfer's due date, which both
-       legs read. #}
+       legs read.
+
+       **Into a card a move leaves a repeating transfer's date the owner's**, a
+       standing one's (ruling#2991) and that of the card's worked-out payment
+       on its due dates (ruling#4823; ``card_today.date_left_by_a_move``): its
+       box opens, and
+       it may move but not clear. #}
     <div class="mb-2">
       <label class="form-label mb-0 small">Due Date</label>
-      {% if not xfer.recurs %}
+      {% if not xfer.recurs or date_left_by_a_move %}
       <input type="date" name="due_date"
              value="{{ xfer.due_date.isoformat() if xfer.due_date is not none else '' }}"
              class="form-control form-control-sm"
-             {{ 'required' if xfer.is_placed else '' }}
+             {{ 'required' if xfer.is_placed or date_left_by_a_move else '' }}
              {{ 'disabled' if locked else '' }}>
       {% else %}
       <div class="form-control form-control-sm bg-body-secondary">
@@ -372,7 +407,9 @@
        untouched Save is an echo and states nothing.  A side BORROWING the other
        side's day renders EMPTY with the borrowed day in its caption (ruling
        R-BAL164), so typing any day there -- the borrowed one included -- makes
-       it that side's own; leaving it empty keeps it following.  A side with no
+       it that side's own; leaving it empty keeps it following.  A card's side
+       with none keeps the payment's own date (ruling#4906), and follows a
+       day typed in the other side's box.  A side with no
        caption holds no day (a ``$0.00`` close moved nothing); typing one there
        records it.
 

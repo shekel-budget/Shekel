@@ -14,10 +14,10 @@ def enable_mfa(db_session, user_id, backup_codes=()):
 
     A FRESH secret per call, so two users (or two tests) never share a
     replay-prevention step.  The one enrolment of a test account: the private
-    copies nine files carried before plan#2173 wrote it here are gone
-    (plan#3600).
+    copies nine files carried before step#2173 wrote it here are gone
+    (task#3600).
 
-    **Every shared test owner is made with two-factor** (plan#3600): the
+    **Every shared test owner is made with two-factor** (task#3600): the
     fixture that creates it calls this, as production holds an account without
     it at setup.  The shared companion, ``seed_companion``, is made without it,
     as her owner makes her.  So a test calls this for her, for an account it
@@ -263,7 +263,8 @@ def rhythm_of(cadence_days, shift=BusinessDayShiftEnum.NONE):
     ``FixedDays(None)`` -- a fixed-days cadence with NO day count, which is
     what the "absent cadence" refusal cases mean by absence; a bare ``None``
     where the VALUE should be is a different state with its own test
-    (``test_pay_calendar_derivation.TestTheCadenceIsAValueOfAKnownKind``).
+    (``TestTheCadenceIsAValueOfAKnownKind``, in
+    ``test_pay_calendar_derivation/test_what_the_derivation_refuses.py``).
 
     Args:
         cadence_days: Days between the paydays.

@@ -1,22 +1,21 @@
-"""C-37's internal TLS tests (F-154): the prod override's Postgres TLS and the app's DATABASE_URL,
-the entrypoint's DB_SSLMODE, the cert script, deploy/postgres/ and its .gitignore entries, and
-the merged compose config.
+"""C-37's internal TLS tests (F-154): the prod override's Postgres TLS and the TLS mode of the
+app's and the migrate service's connections, the cert script, deploy/postgres/ and its .gitignore
+entries, and the merged compose config.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
-from tests.test_deploy._compose import production_compose_environment, render_production_compose
+from tests.test_deploy._compose import BASE_COMPOSE, load_compose, rendered
 
 from ._helpers import (
     PROD_COMPOSE_OVERRIDE,
-    ENTRYPOINT,
     GENERATE_CERT_SCRIPT,
     POSTGRES_DIR,
     POSTGRES_README,
@@ -40,8 +39,7 @@ class TestProdComposeOverridePostgresTLS:
     @classmethod
     def parsed(cls) -> dict:
         """Return the parsed prod override document."""
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+        return load_compose(PROD_COMPOSE_OVERRIDE)
 
     @pytest.fixture(scope="class")
     @classmethod
@@ -57,7 +55,7 @@ class TestProdComposeOverridePostgresTLS:
 
         The base ``docker-compose.yml`` has no command override on
         the db service; without this layer, the postgres process
-        starts with the image default (``ssl=off``) and DATABASE_URL's
+        starts with the image default (``ssl=off``) and every URL's
         ``?sslmode=require`` fails at every connect.
         """
         db = parsed["services"]["db"]
@@ -176,148 +174,54 @@ class TestProdComposeOverridePostgresTLS:
         )
 
 
-class TestProdComposeOverrideAppDatabaseUrl:
-    """The override repins the app service's DATABASE_URL with
-    ``?sslmode=require`` so the SQLAlchemy engine refuses any
-    connection the server cannot upgrade to TLS.  Audit finding
-    F-154 / Commit C-37.
+class TestProdComposeOverrideConnectionTLS:
+    """The override gives the two services that log in to the database
+    the TLS mode each entrypoint builds its URL with, ``DB_SSLMODE``,
+    and libpq's own default, ``PGSSLMODE``, so the SQLAlchemy engine and
+    every ``psql`` refuse any connection the server cannot upgrade to
+    TLS.  Audit finding F-154 / Commit C-37.
+
+    No service is given a database URL to override: the web
+    entrypoint builds the web login's (``DATABASE_URL_APP``) and the
+    migrate service's the owner's (``DATABASE_URL``), each from
+    ``DB_SSLMODE`` (``scripts/_entrypoint_lib.sh``, whose URL is graded
+    in ``test_entrypoints.py``).
     """
 
     @pytest.fixture(scope="class")
     @classmethod
     def parsed(cls) -> dict:
         """Return the parsed prod override document."""
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+        return load_compose(PROD_COMPOSE_OVERRIDE)
 
-    def test_app_database_url_requires_ssl(self, parsed: dict) -> None:
-        """The app service's DATABASE_URL must end in
-        ``?sslmode=require`` (or carry it as a non-trailing query
-        parameter).
-        """
-        env = parsed["services"]["app"].get("environment") or {}
-        database_url = env.get("DATABASE_URL")
-        assert database_url, (
-            "deploy/docker-compose.prod.yml services.app.environment "
-            "does not override DATABASE_URL (audit F-154): the base "
-            "file's plaintext URL would survive the merge"
-        )
-        # The URL must include a sslmode=require parameter.  Accept
-        # ?sslmode=require, &sslmode=require, or sslmode=require as
-        # the last param.
-        assert "sslmode=require" in database_url, (
-            f"deploy/docker-compose.prod.yml services.app.environment"
-            f".DATABASE_URL does not request sslmode=require (audit "
-            f"F-154): {database_url!r}"
-        )
-
-    def test_app_db_sslmode_env_var_set(self, parsed: dict) -> None:
-        """``DB_SSLMODE=require`` is consumed by entrypoint.sh when
-        constructing DATABASE_URL_APP (the least-privilege role's
-        URL).  Without this var, the runtime app would connect under
-        the owner role's TLS-enabled URL but the gunicorn process
-        would re-export DATABASE_URL_APP without the sslmode flag,
+    @pytest.mark.parametrize("service_name", ("app", "migrate"))
+    def test_db_sslmode_env_var_set(self, parsed: dict, service_name: str) -> None:
+        """``DB_SSLMODE=require`` is what the service's entrypoint
+        appends as ``?sslmode=`` to the URL it builds: without it the
+        web login's URL, or the owner's, would connect without TLS,
         defeating the C-37 fix at the very last hop.
         """
-        env = parsed["services"]["app"].get("environment") or {}
+        env = parsed["services"][service_name].get("environment") or {}
         assert env.get("DB_SSLMODE") == "require", (
-            f"deploy/docker-compose.prod.yml services.app.environment"
-            f".DB_SSLMODE is not 'require' (audit F-154): "
-            f"{env.get('DB_SSLMODE')!r}.  entrypoint.sh's "
-            f"DATABASE_URL_APP construction reads this env var."
+            f"deploy/docker-compose.prod.yml services.{service_name}"
+            f".environment.DB_SSLMODE is not 'require' (audit F-154): "
+            f"{env.get('DB_SSLMODE')!r}.  The entrypoint's URL "
+            f"construction reads this env var."
         )
 
-    def test_app_pgsslmode_env_var_set(self, parsed: dict) -> None:
-        """``PGSSLMODE=require`` is the standard libpq env var.
-
-        Every ``psql`` call in entrypoint.sh (init_db.sql apply,
-        role provisioning) reads this env var for its connection.
-        (The audit-trigger check left the shell for step 3's one
-        transaction at plan step balance:X-cv; it connects through
-        ``DATABASE_URL``, whose ``sslmode`` the test above pins.)
-        Setting it once on the app
-        service means we do not have to thread ``--set
-        sslmode=require`` through every psql invocation.
+    @pytest.mark.parametrize("service_name", ("app", "migrate"))
+    def test_pgsslmode_env_var_set(self, parsed: dict, service_name: str) -> None:
+        """``PGSSLMODE=require`` is the standard libpq env var: the
+        mode of every libpq connection that names none.  On migrate,
+        that is the deploy's ``psql`` (``scripts/deploy.sh``'s schemas
+        and grants), which takes no URL; on both, the entrypoint's wait
+        for the server (``pg_isready``).
         """
-        env = parsed["services"]["app"].get("environment") or {}
+        env = parsed["services"][service_name].get("environment") or {}
         assert env.get("PGSSLMODE") == "require", (
-            f"deploy/docker-compose.prod.yml services.app.environment"
-            f".PGSSLMODE is not 'require' (audit F-154): "
+            f"deploy/docker-compose.prod.yml services.{service_name}"
+            f".environment.PGSSLMODE is not 'require' (audit F-154): "
             f"{env.get('PGSSLMODE')!r}"
-        )
-
-
-class TestEntrypointHonoursDbSslmode:
-    """entrypoint.sh constructs DATABASE_URL_APP from individual
-    DB_* env vars just before exec'ing Gunicorn.  C-37 adds
-    DB_SSLMODE consumption to that construction so the runtime app
-    inherits the same TLS posture as the owner role.
-    """
-
-    @pytest.fixture(scope="class")
-    @classmethod
-    def text(cls) -> str:
-        """Return the entrypoint.sh source as a string."""
-        return ENTRYPOINT.read_text(encoding="utf-8")
-
-    def test_script_parses_cleanly(self) -> None:
-        """``bash -n`` accepts the script (no syntax errors)."""
-        result = subprocess.run(
-            ["bash", "-n", str(ENTRYPOINT)],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        assert result.returncode == 0, (
-            f"bash -n failed for {ENTRYPOINT}:\n"
-            f"  stdout: {result.stdout}\n  stderr: {result.stderr}"
-        )
-
-    def test_constructs_database_url_app_with_sslmode(
-        self, text: str
-    ) -> None:
-        """The DATABASE_URL_APP construction must reference
-        DB_SSLMODE.  We grep for the variable name and the
-        construction line.
-        """
-        assert "DB_SSLMODE" in text, (
-            "entrypoint.sh does not reference DB_SSLMODE -- the "
-            "DATABASE_URL_APP construction would emit a plaintext "
-            "URL even when the prod override sets DB_SSLMODE=require "
-            "(audit F-154)"
-        )
-        # The DATABASE_URL_APP export line must concatenate the
-        # ssl-mode query suffix.  The literal pattern allows for
-        # whitespace flexibility in the variable name expansion.
-        pattern = re.compile(
-            r"export\s+DATABASE_URL_APP=.*\$\{DB_SSLMODE_QUERY\}",
-        )
-        assert pattern.search(text) is not None, (
-            "entrypoint.sh's DATABASE_URL_APP export does not "
-            "concatenate DB_SSLMODE_QUERY -- the runtime URL would "
-            "lack the ?sslmode= suffix"
-        )
-
-    def test_db_sslmode_query_built_only_when_set(
-        self, text: str
-    ) -> None:
-        """The construction must guard against an unset DB_SSLMODE
-        so bundled-mode (without DB_SSLMODE) keeps emitting a
-        plaintext URL.  Mandatory ssl-mode in bundled mode would
-        break the README Quick Start, where postgres has no cert.
-        """
-        # A simple shape check: the script must use the ``${VAR:-}``
-        # idiom (or an explicit empty default) to test DB_SSLMODE
-        # before appending the query suffix.
-        pattern = re.compile(
-            r'if\s+\[\s+-n\s+"\$\{DB_SSLMODE:?-?\}"\s+\]',
-        )
-        assert pattern.search(text) is not None, (
-            "entrypoint.sh does not guard the DB_SSLMODE_QUERY "
-            "construction with a DB_SSLMODE non-empty check; "
-            "bundled-mode deployments without TLS would emit a "
-            "broken URL"
         )
 
 
@@ -348,7 +252,6 @@ class TestGenerateCertScript:
             f"{GENERATE_CERT_SCRIPT}"
         )
         # On POSIX systems os.access(X_OK) is the canonical check.
-        import os
         assert os.access(GENERATE_CERT_SCRIPT, os.X_OK), (
             "scripts/generate_pg_cert.sh is not executable; the "
             "operator would have to chmod +x it manually"
@@ -403,7 +306,6 @@ class TestGenerateCertScript:
         than a partial cert + chown failure.  We rely on the test
         environment NOT being uid 0 (standard CI / dev posture).
         """
-        import os
         if os.geteuid() == 0:
             pytest.skip(
                 "running as root; cannot exercise the non-root "
@@ -432,12 +334,16 @@ class TestGenerateCertScript:
 
     def test_validates_days_argument(self, tmp_path: Path) -> None:
         """``--days abc`` must fail with a clear error rather than
-        passing the bad value through to openssl."""
+        passing the bad value through to openssl.  The output folder
+        is the test's own, so a script that skipped the check could
+        write nothing into the checkout's deploy/postgres/."""
         result = subprocess.run(
             [
                 str(GENERATE_CERT_SCRIPT),
                 "--days",
                 "abc",
+                "--output-dir",
+                str(tmp_path),
             ],
             capture_output=True,
             text=True,
@@ -481,9 +387,10 @@ class TestGenerateCertScript:
 
 class TestPostgresDirectoryShape:
     """deploy/postgres/ exists in the repo as the bind-mount source
-    path for the cert/key.  The directory ships with only a README
-    (the cert/key are gitignored).  Audit finding F-154 / Commit
-    C-37.
+    path for the cert/key.  It ships with a README and the logins'
+    provisioning script (``provision_roles.sh``, ruling#3412 and
+    ruling#3413), never the cert/key, which are gitignored.  Audit finding
+    F-154 / Commit C-37.
     """
 
     def test_directory_exists(self) -> None:
@@ -595,13 +502,7 @@ class TestMergedComposeCarriesTLS:
             pytest.skip(
                 "docker not available; cannot run docker compose config"
             )
-        result = render_production_compose(production_compose_environment())
-        assert result.returncode == 0, (
-            f"docker compose config failed:\n"
-            f"  stdout: {result.stdout}\n"
-            f"  stderr: {result.stderr}"
-        )
-        return yaml.safe_load(result.stdout)
+        return rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE)
 
     def test_merged_db_command_runs_postgres_with_ssl_on(
         self, merged: dict
@@ -655,37 +556,26 @@ class TestMergedComposeCarriesTLS:
             f"{sources!r}"
         )
 
-    def test_merged_app_database_url_carries_sslmode(
-        self, merged: dict
+    @pytest.mark.parametrize("service_name", ("app", "migrate"))
+    def test_merged_service_carries_db_sslmode_and_pgsslmode(
+        self, merged: dict, service_name: str
     ) -> None:
-        """The merged app service must have DATABASE_URL with
-        ``?sslmode=require``.  Compose maps environment dicts by
-        key, so the override replaces the base file's plaintext
-        URL on this specific key without touching other env vars.
+        """The merged app and migrate services' environments carry
+        DB_SSLMODE and PGSSLMODE, so the URL each entrypoint builds
+        and every libpq connection naming no mode require TLS, and
+        neither is given a database URL the base file could leave in
+        plaintext.
         """
-        env = merged["services"]["app"].get("environment") or {}
-        database_url = env.get("DATABASE_URL")
-        assert database_url, (
-            "merged app service has no DATABASE_URL after override"
-        )
-        assert "sslmode=require" in database_url, (
-            f"merged app DATABASE_URL does not request sslmode=require"
-            f": {database_url!r}"
-        )
-
-    def test_merged_app_carries_db_sslmode_and_pgsslmode(
-        self, merged: dict
-    ) -> None:
-        """The merged app service environment must carry
-        DB_SSLMODE and PGSSLMODE so entrypoint.sh and every
-        psql call inherit the same TLS posture.
-        """
-        env = merged["services"]["app"].get("environment") or {}
+        env = merged["services"][service_name].get("environment") or {}
         assert env.get("DB_SSLMODE") == "require", (
-            f"merged app DB_SSLMODE != 'require': "
+            f"merged {service_name} DB_SSLMODE != 'require': "
             f"{env.get('DB_SSLMODE')!r}"
         )
         assert env.get("PGSSLMODE") == "require", (
-            f"merged app PGSSLMODE != 'require': "
+            f"merged {service_name} PGSSLMODE != 'require': "
             f"{env.get('PGSSLMODE')!r}"
+        )
+        assert "DATABASE_URL" not in env, (
+            f"merged {service_name} is given a DATABASE_URL; its "
+            f"entrypoint builds the one it connects by"
         )

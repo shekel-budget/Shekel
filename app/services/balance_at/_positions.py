@@ -6,8 +6,9 @@ dispatch reads: the event FOLD
 (:func:`app.services.balance_at._fold.fold_from_walk`) over the read pass's
 memoized TIMELINE -- the loan's recorded facts and its forward plan in ONE walk
 since plan step **recurrence:R16-c-1** (:mod:`._loan_stream`).  The seam's SCALAR
-(:func:`app.services.balance_at.balance_at`) and its LIABILITY band
-(:func:`app.services.balance_at.liability_owed_at_dates`) read it as of step C3b1;
+(:func:`app.services.balance_at.balance_at`) and its FORWARD view
+(:func:`app.services.balance_at.forward_balances`, the liability band's
+``liability_owed_at_dates`` until task#4146) read it as of step C3b1;
 the per-period map (:func:`app.services.balance_at._inputs._account_balance_map`'s
 CONFIGURED-LOAN branch) reads :func:`positions_period_map` as of step C3b3, so every
 loan balance surface -- point, band, and map -- now answers from this one
@@ -18,11 +19,11 @@ Before this the seam's past balance was a sum of POSTINGS (the genesis reader
 ``confirmed_loan_balance_at``, since DELETED at plan step E1e).  Here it is the
 fold over the loan's SOURCE events, which step B2 proves equal to the postings
 on every day (``tests/test_services/test_loan_fold_oracle.py``): the postings
-become a checked projection of the fold (asserted at write time since plan step
-E1a), not the answer to "what do I owe".  A loan whose POSTING ledger is missing
-(a cache miss) still folds correctly from its source facts, so the read is no
-longer an outage when the cache is cold -- it is a repairable inconsistency
-(B-8).
+become a checked projection of the fold (asserted at write time from plan step
+E1a until task#3093), not the answer to "what do I owe".  A loan
+whose POSTING ledger was missing (a cache miss) folded correctly from its
+source facts, so the read stopped being an outage when the cache was cold
+(B-8); no door writes that ledger since step#2914.
 
 **The future is the same fold, over the plan's outcomes behind the facts
 (step C6b, merged at recurrence:R16-c-1).**  The loan's
@@ -61,17 +62,33 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from collections import OrderedDict
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
+from app.models.loan_params import LoanParams
 
-from app.services.loan_ledger import PaymentOutcome
+from app.services import loan_resolver, rate_period_engine
+from app.services.loan_ledger import (
+    LoanLedgerWalk,
+    PaymentOutcome,
+    contract_line,
+)
 
-from ._context import BalanceContext
 from ._memoize import _memoize_once, require_scenario
 from ._fold import fold_from_walk
-from ._loan_stream import loan_timeline, what_if_timeline
-from ._plan_fold import is_retired, required_extra, timeline_payoff_date
+from ._loan_stream import (
+    loan_timeline,
+    new_loan_contract_line,
+    replayed_with,
+    what_if_timeline,
+)
+from ._plan_fold import required_extra
 from ._resolution import resolved_loan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 ZERO_MONEY = Decimal("0.00")
 
@@ -103,13 +120,16 @@ def window_sample_date(start_date: date, end_date: date, as_of: date) -> date:
     return end_date
 
 
-def _owed_from(account: Account, ctx: BalanceContext, caller: str) -> date:
-    """Return the loan's origination, refusing unless *account* is a configured loan.
+def _configured_params(
+    account: Account, ctx: BalanceContext, caller: str,
+) -> LoanParams:
+    """Return the loan's params, refusing unless *account* is a configured loan.
 
     The entry guard every producer in this module shares, so none restates the
-    "is this a configured loan" refusal, and the one date the retired
-    predicate needs beside the walk (:func:`._plan_fold.is_retired`).  It
-    replaced ``_forward_schedule`` / ``_forward_seed`` at plan step
+    "is this a configured loan" refusal: :func:`_owed_from` reads the loan's
+    origination off it, and :func:`loan_refinance_installments` the due day
+    and accrual convention a refinance keeps.  It replaced
+    ``_forward_schedule`` / ``_forward_seed`` at plan step
     recurrence:R16-c-1, which handed back the resolver bundle's
     ``projection_seed`` -- a balance the timeline no longer starts from --
     beside the same refusal.
@@ -120,7 +140,7 @@ def _owed_from(account: Account, ctx: BalanceContext, caller: str) -> date:
         caller: The public function's name, for the fail-loud message.
 
     Returns:
-        The loan's ``origination_date``.
+        The pass's resolution's :class:`~app.models.loan_params.LoanParams`.
 
     Raises:
         BaselineMissingError: When ``scenario`` is None (a ``ValueError``
@@ -136,7 +156,29 @@ def _owed_from(account: Account, ctx: BalanceContext, caller: str) -> date:
             f"dispatch degrades a non-loan account to the cash producer "
             f"(the cash fold) before reaching here."
         )
-    return resolved.params.origination_date
+    return resolved.params
+
+
+def _owed_from(account: Account, ctx: BalanceContext, caller: str) -> date:
+    """Return the loan's origination, refusing unless *account* is a configured loan.
+
+    The one date the retired predicate needs beside the walk
+    (:func:`._plan_fold.is_retired`), read off the shared guard
+    (:func:`_configured_params`).
+
+    Args:
+        account: The amortizing loan account.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
+        caller: The public function's name, for the fail-loud message.
+
+    Returns:
+        The loan's ``origination_date``.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    return _configured_params(account, ctx, caller).origination_date
 
 
 def _owed_from_gated(
@@ -349,34 +391,47 @@ def loan_payoff_date(
 
     The payoff-date sibling of :func:`positions`: it composes the SAME confirmed
     timeline :func:`positions` folds
-    (:func:`~._loan_stream.loan_timeline`) and reads the first projected
-    outcome whose balance reaches zero
-    (:func:`~app.services.balance_at._plan_fold.timeline_payoff_date`), so the
+    (:func:`~._loan_stream.loan_timeline`) and reads the projected payment
+    that pays the loan off, where the replay ends the walk
+    (:attr:`~app.services.loan_ledger.LoanLedgerWalk.payoff`), so the
     payoff is the date :func:`positions` shows the balance reaching ``0.00`` -- the
     chip, the equity chart, and the payoff cannot disagree about WHETHER the loan
     clears.  (They can differ on the DATE only in one rare edge: an overdue-but-
     projected installment that itself clears the loan folds at its past DUE date
-    here but its future EFFECTIVE date in :func:`positions`; see
-    :func:`~app.services.balance_at._plan_fold.timeline_payoff_date`.)  DERIVED, never
+    here but its future EFFECTIVE date in :func:`positions`: the payoff month
+    is the installment's own, in contract time.)  DERIVED, never
     stored: it replaces the persisted-from-a-blind-walk copies
     (``LoanState.payoff_date``, ``RecurrenceRule.end_date``) the arc retires (plan
     step C8).
 
-    It is a FOLD-TO-ZERO, not ``plan[-1].date``: the plan runs PAST the contractual
-    payoff (the ESTIMATED tail's extension), so a loan paying extra reaches zero at
-    an EARLIER installment, and this returns that earlier date.  **The baseline is
-    unmoved for a HEALTHY or OVERPAYING loan** -- the fold reaches zero at or before
-    the contractual last installment, the same date the engine's contractual
-    projection (``project_forward``) reports.  An UNDERPAYING loan gets a
-    slightly-LATER date -- the fold keeps paying the level payment past the
-    contractual date until it clears (the extension) -- where ``project_forward``
-    forces the contractual date via ``is_last_month`` (a phantom final payment); a
-    drift so severe it never clears within the extension folds to ``None``.  The
-    drift is what C7's payment-drift warning surfaces.
+    It is a FOLD-TO-ZERO, not ``plan[-1].date``: a recurring payment's plan runs
+    PAST the contractual payoff (its occurrences' window,
+    ``_plan._PAYOFF_EXTENSION_MONTHS`` installments past the contract's last), so a
+    loan paying extra reaches zero at an EARLIER installment, and this returns that
+    earlier date.  **The baseline is unmoved for a HEALTHY or OVERPAYING loan** --
+    the fold reaches zero at or before the contractual last installment, the same
+    date the loan's contract line ends on (the last of
+    :func:`loan_contract_installments`).  A loan whose recurring payment UNDERPAYS
+    gets a slightly-LATER date -- the fold keeps paying its occurrences past the
+    contractual date until it clears -- where the contract line closes the loan on
+    the term's last installment with whatever it then owes (a CLOSING payment,
+    :class:`~app.services.loan_ledger.ClosingCash`); a drift so severe it never
+    clears within the window folds to ``None``.  *The contract's date was the
+    amortization engine's own walk's, ``project_forward``, which forced it with a
+    phantom final payment (``is_last_month``), until plan step recurrence:R16-f
+    deleted that walk (ruling R-R53).*  The drift is what C7's payment-drift
+    warning surfaces.  A loan with NO recurring payment is planned as its
+    contract line, whose last installment closes it at maturity whatever it
+    owes then (**ruling#3982**), and a DERIVE-mode payment bills that
+    installment what closes the loan on its record (**ruling#3980**), so
+    a loan it pays as billed clears at maturity too: the later date, and
+    ``None``, are a stated payment's, or a derive-mode plan's that paid less
+    than the contract billed.
 
     ``None`` for a loan already retired (owing nothing at ``ctx.as_of`` -- no
-    forward crossing), negative amortization, or an underpayment too severe to clear within
-    the post-contractual extension.  The caller reads
+    forward crossing), negative amortization, an underpayment too severe to clear
+    within the window, or a loan with no recurring payment that its contract no
+    longer closes (its record past the term's last installment).  The caller reads
     :attr:`~app.services.balance_at.LoanFigures.is_retired` to tell the paid-off
     state (badge it) from the not-yet-cleared ones (recurrence stays indefinite).
 
@@ -386,8 +441,10 @@ def loan_payoff_date(
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
             -- its scenario scopes the resolution and plan, and its ``as_of`` is
             the projection's now (the ``max(due, as_of + 1d)`` clamp floor).
-        extra_monthly: A HYPOTHETICAL extra per accrual period on top of the
-            plan, the pay-off-sooner lever's what-if (plan step R7d-g-3).
+        extra_monthly: A HYPOTHETICAL extra a month on top of the plan, from
+            the next bill not due yet
+            (:func:`~._loan_stream.what_if_timeline`): the pay-off-sooner
+            lever's what-if (plan step R7d-g-3).
             ``0.00`` -- the default, and what every real read passes -- dates
             the plan as it stands; :func:`memoized_payoff` caches only that.
 
@@ -403,11 +460,9 @@ def loan_payoff_date(
             (the seam degrades a non-loan to the cash producer before reaching
             here).
     """
-    return timeline_payoff_date(
-        what_if_timeline(account, ctx, extra_monthly),
-        _owed_from(account, ctx, "loan_payoff_date"),
-        ctx.as_of,
-    )
+    _configured_params(account, ctx, "loan_payoff_date")
+    payoff = what_if_timeline(account, ctx, extra_monthly).payoff
+    return None if payoff is None else payoff.due_date
 
 
 def memoized_payoff(account: Account, ctx: BalanceContext) -> date | None:
@@ -425,8 +480,10 @@ def memoized_payoff(account: Account, ctx: BalanceContext) -> date | None:
 
     **The context receives no deriver (plan step D-ctx-b).**  Like the plan funnel,
     this FILLS a public pass-through cache rather than injecting the derivation into
-    a context method: :func:`loan_payoff_date` lives ABOVE the context, which cannot
-    import it back without inverting the dependency arrow (finding N-25).
+    a context method: :func:`loan_payoff_date` is the derivation's one home, and
+    the context holds only its storage.  *It also could not be otherwise until
+    task#4520 reversed the seam's import arrow: the context could not import
+    this module back without closing an import cycle (finding N-25).*
 
     Args:
         account: The loan account to derive the payoff for.  Must belong to
@@ -474,29 +531,196 @@ def loan_installments(
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
             -- its scenario scopes the resolution and plan, and its ``as_of``
             is the projection's now.
-        extra_monthly: A HYPOTHETICAL extra per accrual period on top of the
-            plan, for the lever's what-if
-            (:func:`~._loan_stream.what_if_timeline`).  ``0.00`` -- the
-            default -- is the plan as it stands.
+        extra_monthly: A HYPOTHETICAL extra a month on top of the plan, for
+            the lever's what-if (:func:`~._loan_stream.what_if_timeline`).
+            ``0.00`` -- the default -- is the plan as it stands.
 
     Returns:
         The timeline's projected :class:`~app.services.loan_ledger.PaymentOutcome`
-        list in walk order, running to the plan's post-contractual extension
-        (rows after the payoff carry a zero balance and pay nothing down).  EMPTY for a
-        loan already retired (owing nothing at ``ctx.as_of``): its plan's
-        payments would fold to refunds against nothing owed, and no surface
-        lists a payment a paid-off loan will not make -- the same guard
-        :func:`~._plan_fold.timeline_payoff_date` answers ``None`` under.
+        list in walk order, through the one that pays the loan off
+        (:attr:`~app.services.loan_ledger.PaymentOutcome.is_projected_payoff`),
+        or to the plan's end for a plan that never does: a recurring payment's
+        window past the contract, or the contract's last installment for a loan
+        with none.  EMPTY for a loan already retired (owing nothing at
+        ``ctx.as_of``), which has no payment left to make.  Both are the
+        replay's rule, that nothing is projected on a loan owing nothing
+        (finding **REC-539**), and no reader of this list states a stop.
 
     Raises:
         BaselineMissingError: When ``scenario`` is None (ruling R-BW).
         ValueError: When *account* is not a configured loan.
     """
-    owed_from = _owed_from(account, ctx, "loan_installments")
-    walk = what_if_timeline(account, ctx, extra_monthly)
-    if is_retired(walk, owed_from, ctx.as_of):
-        return []
-    return walk.projected_splits
+    _configured_params(account, ctx, "loan_installments")
+    return what_if_timeline(account, ctx, extra_monthly).projected_splits
+
+
+def _contract_line_for(
+    account: Account, ctx: BalanceContext, caller: str,
+) -> LoanLedgerWalk:
+    """Return *account*'s contract line as the read pass sees it, for *caller*.
+
+    :func:`~app.services.loan_ledger.contract_line` over the pass's recorded
+    facts, read on the pass's own as-of: the seam's ONE composition of it, so
+    the installments the loan page lists (:func:`loan_contract_installments`),
+    the raw target-date search (:func:`loan_contract_required_extra`) and the
+    line itself (:func:`loan_contract_line`) start from one line.
+
+    Args:
+        account: The amortizing loan account.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
+        caller: The public function's name, for the fail-loud message: a
+            refusal names the function that was asked, not this one.
+
+    Returns:
+        The contract line's :class:`~app.services.loan_ledger.LoanLedgerWalk`.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    _configured_params(account, ctx, caller)
+    return contract_line(ctx.loan_walk(account).stream, ctx.as_of)
+
+
+def loan_contract_line(
+    account: Account, ctx: BalanceContext,
+) -> LoanLedgerWalk:
+    """Return *account*'s CONTRACT line as the read pass sees it.
+
+    What the debt strategies start each loan from: they replay it with money
+    added to its bills (:mod:`app.services.debt_strategy_service`), so they
+    take the WALK rather than its outcomes, a replay needing the stream.  It
+    is the line :func:`loan_contract_installments` lists and
+    :func:`loan_contract_required_extra` searches over
+    (:func:`_contract_line_for`).
+
+    Not memoized: each reader asks once per request, and the facts walk it
+    extends is the pass's memo
+    (:meth:`~app.services.balance_at.BalanceContext.loan_walk`).
+
+    Args:
+        account: The amortizing loan account (the caller owns the ownership
+            check).
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
+            -- its scenario scopes the facts, and its ``as_of`` is the read an
+            installment due before it counts the day after.
+
+    Returns:
+        The contract line's :class:`~app.services.loan_ledger.LoanLedgerWalk`.
+        Its ``payoff`` is ``None`` when the contract bills nothing more: the
+        loan owes nothing, or its record already reaches past its term.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    return _contract_line_for(account, ctx, "loan_contract_line")
+
+
+def loan_contract_installments(
+    account: Account, ctx: BalanceContext,
+) -> list[PaymentOutcome]:
+    """Return what *account*'s CONTRACT still bills, one split per installment.
+
+    The loan page's contractual reference (plan step recurrence:R16-f, ruling
+    **R-R53**): the projected outcomes of the loan's contract line
+    (:func:`loan_contract_line`), the pass's recorded facts with
+    every installment after the record's last event paid at its level P&I and
+    escrow and the term's last closing the loan.  The pay-off-sooner lever's
+    "current plan vs. original" line, the band chart's contract end and the
+    refinance calculator's current side read it, so what the loan owes under
+    its contract and what its plan, its balance and its history say are one
+    fold over the same facts.  Until that step they read
+    ``loan_resolver.compute_payoff_scenarios``' ``original_forward``, a walk
+    of its own seeded from the confirmed view's balance.
+
+    Args:
+        account: The amortizing loan account (the caller owns the ownership
+            check).
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
+            -- its scenario scopes the facts, and its ``as_of`` is the read an
+            installment due before it counts the day after.
+
+    Returns:
+        The contract line's projected
+        :class:`~app.services.loan_ledger.PaymentOutcome` list in installment
+        order, through the one that pays the loan off: the term's last, which
+        closes whatever is left, or an earlier one for a loan its record paid
+        ahead.  So the last of a list that is not empty is always the payoff.
+        EMPTY for a loan whose record already reaches past its term, and for a
+        loan already retired (owing nothing at ``ctx.as_of``), as
+        :func:`loan_installments` is.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    return _contract_line_for(
+        account, ctx, "loan_contract_installments",
+    ).projected_splits
+
+
+def loan_refinance_installments(
+    account: Account, ctx: BalanceContext,
+    principal: Decimal, annual_rate: Decimal, term_months: int,
+) -> list[PaymentOutcome]:
+    """Return what a refinance of *account* into a new fixed-rate loan bills, per installment.
+
+    The refinance calculator's new side (plan step recurrence:R16-f, ruling
+    **R-R53**): a hypothetical loan lending *principal* at *annual_rate* over
+    *term_months*, originated on the pass's as-of, due on *account*'s own
+    day of the month and accruing under *account*'s own convention -- the
+    form asks for a new rate and term, not a new due day or a new note's
+    accrual rule, so the comparison holds both fixed (plan step
+    recurrence:R16-d) -- and escrowing nothing, as the comparison is of P&I.
+    It is the one replay over that loan's opening alone
+    (:func:`~._loan_stream.new_loan_contract_line`), the contract line
+    :func:`loan_contract_installments` reads for the current side, so the
+    two sides of the comparison are one replay over two loans' facts.
+    *It was ``amortization_engine.project_forward`` until this step, a walk
+    of its own started at the first installment after the first of the
+    process's month, beside a level payment derived a second time from the
+    same three figures.*
+
+    Made-up figures (ruling#4029's loan, as a refinance): $3,000.00 at
+    5% over three months, read Jan 15 on a loan due the 15th.  Feb 15 pays
+    $12.50 of interest and $995.84 of principal from the level $1,008.34,
+    Mar 15 $8.35 and $999.99, and Apr 15 closes the loan for $1,008.35, its
+    $1,004.17 and $4.18: $25.03 of interest in all.
+
+    Args:
+        account: The configured loan being refinanced (the caller owns the
+            ownership check); its due day and accrual convention are read.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
+            -- its ``as_of`` is the new loan's origination.
+        principal: What the new loan lends, above ``0.00``.
+        annual_rate: Its annual rate, a decimal fraction of at least ``0``.
+        term_months: How many installments its contract bills, at least 1.
+
+    Returns:
+        One :class:`~app.services.loan_ledger.PaymentOutcome` per
+        installment, from the first after the as-of through the term's last,
+        which closes the loan.  Each outcome's ``period`` is the new loan's
+        one rate period, whose ``period_pi`` is its level payment.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    params = _configured_params(account, ctx, "loan_refinance_installments")
+    return new_loan_contract_line(
+        rate_period_engine.LoanTerms(
+            origination_date=ctx.as_of,
+            original_principal=principal,
+            base_rate=annual_rate,
+            term_months=term_months,
+            is_arm=False,
+            arm_first_adjustment_months=None,
+            arm_adjustment_interval_months=None,
+            convention=loan_resolver.accrual_convention(params),
+        ),
+        params.payment_day,
+    ).projected_splits
 
 
 def loan_what_if_owed_at_dates(
@@ -507,12 +731,11 @@ def loan_what_if_owed_at_dates(
 
     The pay-off-sooner lever's preview line (plan step R7d-g-3): the same
     fold :func:`positions` runs (:func:`~._fold.fold_from_walk` over the
-    pass's timeline), replayed with *extra_monthly* added once per accrual
-    period behind the projection boundary
-    (:func:`~._loan_stream.what_if_timeline`).  With ``0.00`` it is
-    :func:`positions`' own answer on those dates, which is what makes the
-    preview and the projected line one walk apart by exactly the extra and
-    nothing else.
+    pass's timeline), replayed with *extra_monthly* added once a month from
+    the next bill not due yet (:func:`~._loan_stream.what_if_timeline`).
+    With ``0.00`` it is :func:`positions`' own answer on those dates, which is
+    what makes the preview and the projected line one walk apart by exactly
+    the extra and nothing else.
 
     Args:
         account: The amortizing loan account (the caller owns the ownership
@@ -520,7 +743,7 @@ def loan_what_if_owed_at_dates(
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
         dates: FORWARD dates -- every one after ``ctx.as_of``, since a past
             balance is the ledger's and no what-if changes it.
-        extra_monthly: The hypothetical extra per accrual period.
+        extra_monthly: The hypothetical extra a month.
 
     Returns:
         ``{date: balance owed}`` -- one cent-quantized ``Decimal`` per date.
@@ -567,12 +790,12 @@ def loan_required_extra(
 
     Returns:
         ``Decimal("0.00")`` when the current plan already clears the loan by
-        *target_date*, the searched per-MONTH extra when one exists (per ACCRUAL
-        PERIOD since plan step R16-a, which is the ``/mo`` the panel renders), or
-        ``None``
-        when the target is unreachable -- no planned payment lands by then (a past
-        target, or one before the next installment), or the search exhausted its
-        bound (see :func:`~app.services.balance_at._plan_fold.required_extra`).
+        *target_date*, the searched per-MONTH extra when one exists (the
+        ``/mo`` the panel renders), or ``None`` when the target is
+        unreachable -- no bill an extra can join is due by then (a past
+        target, or one before the next bill not due yet), or the search
+        exhausted its bound (see
+        :func:`~app.services.balance_at._plan_fold.required_extra`).
 
     Raises:
         ValueError: When ``scenario`` is None, or when *account* is not a
@@ -584,4 +807,71 @@ def loan_required_extra(
         _owed_from(account, ctx, "loan_required_extra"),
         ctx.as_of, target_date,
         lambda extra: what_if_timeline(account, ctx, extra),
+    )
+
+
+def loan_contract_required_extra(
+    account: Account, ctx: BalanceContext, target_date: date,
+) -> Decimal | None:
+    """Return the extra PER MONTH *account*'s CONTRACT needs to clear it by *target_date*.
+
+    The target-date calculator's RAW answer (finding F-27's "show both"): what
+    to add each month to the payments the contract bills, for a loan with no
+    plan of its own or beside the plan-aware :func:`loan_required_extra`.  It
+    is the same search (:func:`~app.services.balance_at._plan_fold.required_extra`)
+    over the loan's contract line (:func:`loan_contract_line`, the
+    pass's recorded facts, then every installment the contract still bills at
+    its level P&I and escrow, the term's last closing the loan), each probe
+    replaying that line's own stream with the candidate extra
+    (:func:`~._loan_stream.replayed_with`).  So the plan's answer and the
+    contract's are one search over one replay with two cash sources, and the
+    contract's answer starts where the loan's record stands, on the pass's
+    own as-of.
+
+    *It was ``amortization_engine.calculate_payoff_by_date`` until plan step
+    recurrence:R16-f (ruling R-R53): a bisection of the engine's own contract
+    walk, seeded at the balance on the process's day with the months the
+    calendar said were left, its first installment the one after the first of
+    that day's month whatever the record held.*
+
+    Made-up figures (ruling#4029's loan): $3,000.00 at 5% over three
+    months from Jan 15, nothing paid, read Feb 20, target Mar 15.  The
+    contract bills Feb 15's $1,008.34 the day after the read and closes the
+    loan Apr 15, so the target is met only if Mar 15's installment clears it.
+    The extra starts there, Feb 15 being overdue (ruling#4952), and
+    $1,004.17 is the least that does: Feb 15 pays $12.50 of interest and
+    $995.84 of principal, leaving $2,004.16, and Mar 15's $2,012.51 is that
+    and its $8.35 of interest.  A target before Mar 15 is ``None`` (no bill
+    an extra can join is due by then), and one on or after Apr 15 is
+    ``0.00``.
+
+    Args:
+        account: The amortizing loan account (the caller owns the ownership
+            check).
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`
+            -- its scenario scopes the facts, and its ``as_of`` is the read.
+        target_date: The date the user wants the loan retired by.
+
+    Returns:
+        :func:`~app.services.balance_at._plan_fold.required_extra`'s answer
+        over the contract line: ``Decimal("0.00")`` when the contract already
+        clears the loan by *target_date* (its last installment closes it, so
+        any target on or after that one) and for a retired loan, the searched
+        per-month extra when one exists, or ``None`` when no installment an
+        extra can join is due by *target_date* (a past target, one before the
+        next installment not due yet, or a record already past the term, which
+        leaves the contract nothing to bill).
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None (ruling R-BW).
+        ValueError: When *account* is not a configured loan.
+    """
+    contract = _contract_line_for(
+        account, ctx, "loan_contract_required_extra",
+    )
+    return required_extra(
+        contract,
+        _owed_from(account, ctx, "loan_contract_required_extra"),
+        ctx.as_of, target_date,
+        lambda extra: replayed_with(contract, extra, ctx.as_of),
     )

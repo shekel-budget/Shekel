@@ -11,13 +11,11 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.utils.dates import display_today
-from tests._ledger_parity import assert_ledger_parity
 from tests._ledger_reads import (
     account_net,
     linked_key_of,
     linked_net_by_date,
-    net_posted_by_day,
-    transfer_family_movement_ids,
+    net_booked_by_day,
 )
 from tests._test_helpers import (
     an_entered_day,
@@ -318,11 +316,11 @@ class TestTransferActualBox:
                 assert record.settled_on == day, (
                     "a figure correction moved the settle day"
                 )
-            assert net_posted_by_day(
-                transfer_family_movement_ids(xfer.id),
+            assert net_booked_by_day(
+                db.session, held.scenario_id,
             ) == {day: Decimal("214.37")}
             # Each LEG on its own account's ledger, signed as the ledger signs
-            # it (out of Checking negative, into Savings positive).  The family
+            # it (out of Checking negative, into Savings positive).  The per-day
             # read above keeps the LARGEST per-account residue, so a correction
             # booked on the from-side alone still reads $214.37 there.  Hand
             # arithmetic on the transfer's day: Checking -200.00 - 14.37 =
@@ -330,7 +328,7 @@ class TestTransferActualBox:
             # either ledger is dated that day: Checking's opening and
             # origination are dated in 2024 (the seed's bootstrap), and
             # Savings opened at $0.00, which books no entry, and asserts today.
-            # Not ``account_posting_total``: an assertion absorbs a movement
+            # Not ``account_net``: an assertion absorbs a movement
             # dated before it, so Savings, asserted today, totals $0.00
             # whatever its leg booked.
             scenario_id = seed_user["scenario"].id
@@ -345,7 +343,6 @@ class TestTransferActualBox:
                 ).get(day) == posted, (
                     f"the correction did not reach the leg on account {account_id}"
                 )
-            assert_ledger_parity(db.session, scenario_id)
 
     def test_an_ECHO_of_the_recorded_figure_records_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -542,13 +539,13 @@ class TestTransferActualBox:
                 assert transfer_side_figure(
                     db.session, xfer.id, account_id,
                 ) == Decimal("187.65")
-            assert net_posted_by_day(
-                transfer_family_movement_ids(xfer.id),
+            assert net_booked_by_day(
+                db.session, held.scenario_id,
             ) == {day: Decimal("187.65")}
             # Each LEG on its own account's ledger, signed as the ledger signs
             # it (out of Checking negative, into Savings positive).  The
             # figure read above asks the transfer's one figure once per side,
-            # and the family read keeps the LARGEST per-account residue, so it
+            # and the per-day read keeps the LARGEST per-account residue, so it
             # catches a to-side still booking the $200.00 plan only because
             # 200.00 > 187.65: a correction UP would hide the same defect
             # behind the from-side's larger figure.  Hand arithmetic on the
@@ -558,7 +555,7 @@ class TestTransferActualBox:
             # posting on either ledger is dated that day: Checking's opening
             # and origination are dated in 2024 (the seed's bootstrap), and
             # Savings opened at $0.00, which books no entry, and asserts
-            # today.  Not ``account_posting_total``: an assertion absorbs a
+            # today.  Not ``account_net``: an assertion absorbs a
             # movement dated before it, so Savings, asserted today, totals
             # $0.00 whatever its leg booked.
             for side, account_id, posted in (

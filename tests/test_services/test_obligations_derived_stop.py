@@ -26,7 +26,7 @@ commits the contract's level payment a month while it commits anything:
 :data:`_CONTRACT`.  **It read ``$200.00`` until plan step X-bp**, the fixture's
 stored snapshot, because the aggregator read the template's
 ``default_amount``; it prices a definition by the rule that prices its rows
-now (ruling plan#2693: "a tracking payment's figure follows the loan"), and
+now (ruling#2693: "a tracking payment's figure follows the loan"), and
 the money each case is about -- whether the payment is IN the total at all --
 is unchanged.  Today is frozen mid-2026 so the loan fixtures do not drift with
 the calendar, and every pass is pinned to a day the case names.
@@ -163,12 +163,12 @@ class TestADerivedStopLeavesTheObligationsTotal:
 
             # The day before: the loan still owes, so the payment commits.
             assert obligations_aggregator.template_monthly_or_none(
-                tpl, BalanceContext.build(owner, _CLEARED - timedelta(days=1)),
-            ) == _CONTRACT
+                [tpl], BalanceContext.build(owner, _CLEARED - timedelta(days=1)),
+            )[tpl] == _CONTRACT
             # The day it closed, and after: nothing is owed on or after it.
             assert obligations_aggregator.template_monthly_or_none(
-                tpl, on_close,
-            ) is None, (
+                [tpl], on_close,
+            )[tpl] is None, (
                 "a payment against a loan trued to zero today still counts as "
                 "a monthly commitment"
             )
@@ -204,8 +204,8 @@ class TestADerivedStopLeavesTheObligationsTotal:
             _cache_the_bound(tpl, date(2028, 5, 1), today)
 
             assert obligations_aggregator.template_monthly_or_none(
-                tpl, today,
-            ) is None, (
+                [tpl], today,
+            )[tpl] is None, (
                 "a cached 2028 payoff kept a loan cleared in June 2026 in the "
                 "committed total"
             )
@@ -251,14 +251,14 @@ class TestADerivedStopLeavesTheObligationsTotal:
             )
 
             assert obligations_aggregator.template_monthly_or_none(
-                tpl, before_the_stop,
-            ) == _CONTRACT, (
+                [tpl], before_the_stop,
+            )[tpl] == _CONTRACT, (
                 "a stop with an installment still owed before it dropped a "
                 "live loan payment out of the committed total"
             )
             assert obligations_aggregator.template_monthly_or_none(
-                tpl, after_the_stop,
-            ) is None, (
+                [tpl], after_the_stop,
+            )[tpl] is None, (
                 "a stop the owner authored, and the pass has passed, kept the "
                 "payment in the committed total"
             )

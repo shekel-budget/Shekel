@@ -17,6 +17,10 @@ offering the running-balance column on its standard download between the
 2026-07-19 and 2026-08-16 exports, so every file the app sees today takes that
 path.
 
+**Its DAYS are the one self-check no export option can drop**
+(:func:`verify_declared_days`): every reader declares which days its file
+answers for, so a line outside them is always a contradiction the door can see.
+
 **The header is not a substitute for this chain and never was** (ruling
 **R-FP**'s adapter question, 2026-08-16): a bank writes it as of the export
 INSTANT, so the developer's 2026-08-16 export reads ``$4,747.63`` -- 2026-08-13's
@@ -33,6 +37,68 @@ from __future__ import annotations
 from decimal import Decimal
 
 from ._errors import StatementIntegrityError, StatementParseError
+from ._line import ParsedStatement
+
+
+#: The years a statement can be from.  A day outside them was misread or edited
+#: in, and the ends of the calendar have no day before or after them, which the
+#: balance walk steps to: a line dated in the year 1 ended the import in an
+#: ``OverflowError`` (measured 2026-12-20).
+_STATEMENT_YEARS = range(1900, 2100)
+
+
+def verify_declared_days(parsed: ParsedStatement) -> None:
+    """Refuse a file whose lines fall outside the days it says it covers.
+
+    **The door's own check on what every reader hands it**
+    (**finding#3271**).  A file's declared window is what the import compares it
+    against: only lines recorded inside it are loaded
+    (``_plan._recorded_groups``), and only its days count as covered.  So a
+    line outside it was compared with nothing: one the app already held was
+    recorded a second time, or reached the database as an identity error, or
+    failed on its own held id with a ``KeyError``.  Each reader was trusted to
+    prevent that and nothing checked.
+
+    Both edges are INSIDE the window.  A window that ends before it begins
+    holds no day at all, so it is refused first, in its own words; the table
+    refuses it too (``ck_statement_imports_declared_ordered``), and that is
+    the backstop rather than the check.  A window outside
+    :data:`_STATEMENT_YEARS` is refused next.
+
+    A line's stated TRANSACTION day is not held to the window: a card swiped
+    on the last day of one statement posts in the next.
+
+    Args:
+        parsed: What the file states.
+
+    Raises:
+        StatementParseError: When the window is backwards or in no year a
+            statement can be from, or on the first line posted outside it.  A
+            parse refusal, because a file that contradicts itself about its
+            days was read wrongly or is defective, and nothing about the
+            account can repair that.
+    """
+    start, end = parsed.declared_start, parsed.declared_end
+    if end < start:
+        raise StatementParseError(
+            f"This file says it covers {start} to {end}, which ends before "
+            f"it begins.  Nothing was imported.  Download it from your bank "
+            f"again."
+        )
+    if start.year not in _STATEMENT_YEARS or end.year not in _STATEMENT_YEARS:
+        raise StatementParseError(
+            f"This file says it covers {start} to {end}, and no statement is "
+            f"from those years.  Nothing was imported.  Download it from your "
+            f"bank again."
+        )
+    for line in parsed.lines:
+        if not start <= line.posted_on <= end:
+            raise StatementParseError(
+                f"This file says it covers {start} to {end}, and it holds a "
+                f"line outside those days: {line.posted_on} "
+                f"'{line.description[:40]}' for {line.amount}.  Nothing was "
+                f"imported.  Download it from your bank again."
+            )
 
 
 def carries_running_balance(lines: list) -> bool:

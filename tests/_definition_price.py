@@ -1,6 +1,6 @@
 """A definition's stated price, as a test reads or posts it now that the series is its only home.
 
-Plan step ``balance:X-bp`` (card plan#1045, rulings R-IY and R-BAL16) dropped
+Plan step ``balance:X-bp`` (card step#1045, rulings R-IY and R-BAL16) dropped
 ``default_amount`` from both template tables: the copy of the newest price a
 definition's series states, which the write door kept in step.  An assertion
 that read the copy reads the series here instead, with its figure kept
@@ -41,7 +41,7 @@ def newest_price(template):
 def amount_box_payload(template):
     """The Amount key a definition's edit form posts, as the browser would.
 
-    Since plan step X-bp (ruling plan#2694) a definition whose amount is
+    Since plan step X-bp (ruling#2694) a definition whose amount is
     WORKED OUT -- a salary profile's, a loan payment that follows its loan --
     shows a line in place of the Amount box, and its update door refuses a
     typed amount, so a payload standing in for the browser posts the box only

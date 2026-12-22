@@ -16,6 +16,8 @@ boundaries that matter:
 - ``ROUND_CEILING`` sanctioned variant for the savings-goal case (named
   at the call site to make the deviation from default rounding
   explicit).
+- The whole-dollar variant North Carolina's withholding takes (NC-30,
+  step#2682), half a dollar up and written at the cent.
 - ``TypeError`` on ``float`` so callers cannot bypass the Decimal
   contract by accident.
 
@@ -26,7 +28,12 @@ from decimal import Decimal
 
 import pytest
 
-from app.utils.money import round_money, round_money_ceiling, round_money_floor
+from app.utils.money import (
+    round_money,
+    round_money_ceiling,
+    round_money_floor,
+    round_money_to_dollar,
+)
 
 
 class TestRoundMoney:
@@ -157,3 +164,30 @@ class TestRoundMoneyFloor:
         """
         with pytest.raises(TypeError, match="round_money_floor expects Decimal"):
             round_money_floor(2.34)
+
+
+class TestRoundMoneyToDollar:
+    """Hand-computed pins for the sanctioned ``round_money_to_dollar`` variant.
+
+    The whole-dollar rounding North Carolina's withholding takes, "the final
+    amount to the nearest whole dollar" (NC-30, step#2682), half a dollar up
+    and the dollar written at the cent as every money figure is.
+    """
+
+    def test_round_money_to_dollar_half_up_boundary(self):
+        """94.50 -> 95.00, where banker's rounding would give 94.00."""
+        assert round_money_to_dollar(Decimal("94.50")) == Decimal("95.00")
+
+    def test_round_money_to_dollar_below_half_goes_down(self):
+        """94.49 -> 94.00; 102.6433 (NC-30's 2026 single filer on $3,000.00) -> 103.00."""
+        assert round_money_to_dollar(Decimal("94.49")) == Decimal("94.00")
+        assert round_money_to_dollar(Decimal("102.6433")) == Decimal("103.00")
+
+    def test_round_money_to_dollar_is_written_at_the_cent(self):
+        """The dollar keeps two places, ``103.00`` and never ``103``: equal, but not one figure."""
+        assert str(round_money_to_dollar(Decimal("102.64"))) == "103.00"
+
+    def test_round_money_to_dollar_rejects_float(self):
+        """round_money_to_dollar(94.5) raises TypeError, as each sibling helper does."""
+        with pytest.raises(TypeError, match="round_money_to_dollar expects Decimal"):
+            round_money_to_dollar(94.5)

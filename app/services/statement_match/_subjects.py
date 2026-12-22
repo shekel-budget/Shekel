@@ -56,9 +56,10 @@ class RowKind(enum.Enum):
     **A LEG is one side of a still-planned TRANSFER, on the screen's
     account** (leaf ``balance:X-bi-6-4c-1``, rulings **R-BAL87**,
     **R-BAL159**): its figure is what settling the transfer would book on
-    this account (its transfer's ``transaction_service.settle_amount``,
-    :func:`~._settle_price.settle_price`), its clock is the
-    transfer's paycheck, and its door is the transfer's
+    this account (its transfer's answer from
+    ``transaction_service.settle_amounts_by_key``,
+    :func:`~._settle_price.settle_prices`), its clock is the transfer's
+    paycheck, and its door is the transfer's
     (``settle_transfer``).  It is keyed by the TRANSFER's id, not by the
     hidden shadow row the transfer service wrote on this account until plan
     step ``balance:X-bi-6-4d-2``:
@@ -84,7 +85,7 @@ class RowKind(enum.Enum):
     subject on either screen: the card's row-member key
     (``fk_statement_match_members_transaction_account``, dropped with its
     column at plan step ``credit_card:CC-5-4a-2``) refused a row on another
-    account, and checking's feed never shows the money.
+    account, and checking's statement never shows the money.
 
     **It is TAGGED by the reader that produced the candidate, never derived
     downstream**, which is the rule :class:`OfferKind` states one package over
@@ -121,14 +122,17 @@ class RowKind(enum.Enum):
 class CandidateRow:  # pylint: disable=too-many-instance-attributes
     """One app row a bank line could be, priced and dated as the app holds it.
 
-    Pylint: too-many-instance-attributes -- **thirteen fields because the
-    subject genuinely has thirteen**, not because the value wants splitting.
-    It describes ONE row drawn from either of two tables, for six consumers
+    Pylint: too-many-instance-attributes -- **the subject genuinely has this
+    many facts**, and the value does not want splitting.
+    It describes ONE row drawn from either of two tables, for seven consumers
     that each read a different subset: the proposer reads the amount, the days
     and whether the bank's own figure could be written here, the assignment
     reads the days, the screen reads the label and the kind, the accept door
     reads the kind, the id and the routing links, the unmatched-rows panel
-    reads the projection day, and :func:`~._submission.as_reviewed` reads
+    reads the projection day, the double-count safeguard
+    (:mod:`~._already_held`) reads the envelope's definition, the category
+    and whether the row is itself an envelope, and
+    :func:`~._submission.as_reviewed` reads
     the figure and the revision together.  ``TransferSpec`` carries the same
     disable for the same reason.  Two fields were MERGED rather than disabled around:
     ``earliest_day`` and ``expected_on`` were one fact for the only kind that
@@ -179,6 +183,28 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             re-derive that would be a second place for the partition to be
             stated.  For a LEG it is :attr:`row_id` again, the one value the
             leg's constructor reads both from.
+        other_account_id: The account at the transfer's OTHER end, for one
+            side of a transfer, else ``None``.  Carried so the TRANSFER door
+            can ask which of the transfers this account holds run between
+            the line's account and the one the owner named
+            (:class:`~._already_held.TransferHome`, ruling#5461), off the
+            row the offer set already priced.
+        other_side_matched: Whether a bank line on the OTHER account is
+            matched to the transfer's other side, for one side of a transfer;
+            ``False`` for every other row.  The transfer's one figure is then
+            a bank's already, so this side cannot take a different one
+            (:attr:`figure_is_correctable`): the two statements disagree, and
+            nothing here can say which is wrong.  Read in one statement per
+            offer set (:func:`~._leg_valuation.matched_elsewhere`).
+        into_a_liability: Whether this row is one side of a transfer whose
+            money goes INTO an account the owner owes on, a card or a loan
+            (:func:`~app.services.account_category.is_liability_account` of
+            its ``to_account``); ``False`` for every other row.  Carried
+            because a line the bank files as paying another account the
+            owner holds is suggested only such a side
+            (:func:`~._undisposed.inbox_partition`, ruling#5704,
+            ruling#5793), and the grid's badge asks that of rows it builds
+            without a session read per row.
         parent_id: The envelope a PURCHASE belongs to, or the row a
             SETTLEMENT is the payment of, else ``None`` -- a transaction IS a
             parent and names no other, and a leg's payment pays no row (its
@@ -189,6 +215,30 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             renders an Accept button that can never succeed.  For a
             SETTLEMENT it is the row whose door a match dates it through
             (:attr:`transaction_id`).
+        envelope_definition_id: The DEFINITION the envelope a PURCHASE is in
+            is a row of (``transactions.template_id``), which names that
+            envelope across pay periods where :attr:`parent_id` names one
+            period's row of it.  ``None`` for every other kind: a payment is
+            in no envelope, whatever row it pays.  ``None`` too for a
+            purchase whose parent names no definition.  Carried so the
+            double-count safeguard can ask whether a purchase sits inside the
+            envelope a merchant's rule files into (ruling
+            **bank_import:R-BI19**) of the row as it was read, rather than
+            asking the database for the parent again.
+        category_id: The category the books file this money under, or ``None``
+            where they file it under none: the row's own, its envelope's for a
+            PURCHASE, the row's it pays for a SETTLEMENT, and the transfer's
+            for a transfer's side.  Carried so a deposit an income rule
+            answers can be told from money the owner filed as something else
+            (:class:`~._already_held.IncomeHome`, ruling#5150).
+        is_envelope: Whether the row this candidate is, or is the payment of,
+            is an ENVELOPE: money set aside for purchases, which its
+            definition says (``Transaction.tracks_purchases``).  ``False`` for
+            a purchase, which is IN one, and for a transfer's side.  Only an
+            envelope holding no purchase is ever a candidate, since one
+            holding any is worth ``$0.00`` to the offer (ruling
+            **R-BAL81**).  See :attr:`is_planned_envelope`, the question its
+            one reader asks.
         period: The paycheck this row is BUDGETED in, as the calendar derived
             it -- a transaction's own, and for a purchase its envelope's.
             **Carried for BOTH kinds since plan step ``bank_import:X-gz``**
@@ -262,7 +312,13 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     states_own_figure: bool
     version_id: int
     transfer_id: "int | None" = None
+    other_account_id: "int | None" = None
+    other_side_matched: bool = False
+    into_a_liability: bool = False
     parent_id: "int | None" = None
+    envelope_definition_id: "int | None" = None
+    category_id: "int | None" = None
+    is_envelope: bool = False
     period: "DerivedPeriod | None" = None
     purchased_on: "date | None" = None
     settle_day_basis: "SettledDayBasisEnum | None" = None
@@ -288,6 +344,59 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         if self.kind is RowKind.SETTLEMENT:
             return self.parent_id
         return None
+
+    @property
+    def records_money_moved(self) -> bool:
+        """Return whether this row says money HAS moved, not that it will.
+
+        A purchase the owner logged, whatever its cash clock says, and any row
+        marked paid.  What is left is a PLAN: a bill, an envelope or a
+        transfer still projected, which asserts only the paycheck it is
+        budgeted in.  :func:`~._reads._held_rows` is the
+        reader, and why the two are asked about differently is its subject
+        (**ruling#4889**).
+
+        Returns:
+            ``True`` for a purchase and for a settled row of any kind.
+        """
+        return self.kind is RowKind.PURCHASE or self.is_settled
+
+    @property
+    def is_planned_envelope(self) -> bool:
+        """Return whether this row is money set aside and not yet spent.
+
+        An envelope nobody has bought anything from or marked paid: what it
+        holds is what its owner MEANT to spend, so it is not money the books
+        already hold (ruling **bank_import:R-BI19**).  One marked paid with no
+        purchase in it records money that did move.
+
+        **It is a narrower fact than** :attr:`records_money_moved` **being
+        false**, which a planned bill answers too.  A bill is one payment, so
+        a line near it may be that payment at another figure; an envelope is
+        set aside for any number of them.
+
+        Returns:
+            ``True`` for an envelope still Projected, whether it is offered
+            as the row or, on the account a reopened one was paid from, as
+            the undated payment it kept.
+        """
+        return self.is_envelope and not self.records_money_moved
+
+    def is_outside_its_paycheck(self, day: date) -> bool:
+        """Return whether *day* falls outside the paycheck this row is budgeted in.
+
+        Args:
+            day: The day to place, such as the purchase date a match would
+                write (:func:`~._offers.corrected_purchase_day`).  Moving a
+                purchase's date never moves the purchase: it stays in its
+                envelope, whose paycheck the new date may not be in.
+
+        Returns:
+            ``True`` where :attr:`period` is known and does not hold *day*.
+            ``False`` for a row whose paycheck the calendar could not name,
+            because nothing can be said about it.
+        """
+        return self.period is not None and not self.period.covers(day)
 
     @property
     def expected_on(self) -> "date | None":
@@ -343,7 +452,9 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
           a belief, so the projection is not consulted;
         * a PURCHASE settled by the RECONCILE PANEL spans ``purchased_on`` to
           ``settled_on``, because that day is a BOUND and not an observation --
-          see the measurement below.  A BILL ticked the same way keeps its
+          see the measurement below.  On a card the panel records the purchase
+          day itself, ``entered`` (task#2958), so it is a point there, as an
+          unticked purchase is.  A BILL ticked the same way keeps its
           point for now, which the same passage explains;
         * a PURCHASE is a point at ``purchased_on``.  Every purchase has one
           -- ``transaction_entries.purchased_on`` is NOT NULL -- so "undated"
@@ -479,21 +590,27 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         and it exists because two modules ask it** (plan step
         ``bank_import:X-f6d-1``).  Ruling **R-GD(a)** made the bank's figure
         the record, so a one-to-one match whose sides disagree is RECORDED
-        rather than refused -- but three row shapes are still refused, and a
+        rather than refused -- but two row shapes are still refused, and a
         proposer blind to them would offer a near miss whose Accept can never
         succeed.  That is the shape this package has now named five times.
 
         The two facts it reads are the row's own, and each is stated once:
 
-        * one side of a TRANSFER cannot be corrected alone -- a transfer is
-          one row, whose one figure both of its sides carry (the transfer
-          paragraph of ``CLAUDE.md``'s Architecture), so the correction is
-          to the TRANSFER.  :attr:`transfer_id` is that fact,
-          for a LEG and a leg's payment alike;
         * a row whose figure is not its own to state cannot be corrected at
           all, because the next sibling write reverts it (finding **N-252**).
           :attr:`states_own_figure` is that fact, and it is TWO published
-          predicates rather than one -- see that attribute.
+          predicates rather than one -- see that attribute;
+        * one side of a TRANSFER whose OTHER side a bank line on the other
+          account is matched to (:attr:`other_side_matched`).  A transfer is
+          one row, whose one figure both of its sides carry (the transfer
+          paragraph of ``CLAUDE.md``'s Architecture), so the bank's figure is
+          written to the TRANSFER, and both sides move with it.  That is
+          what a bank showing one side may do while nobody has read the
+          other's statement (ruling#5258: the line *is* that transfer, at the
+          bank's amount); once a statement has shown the other side, its
+          figure is a bank's too and this one disagrees with it.  Until
+          step#5047 every side of a transfer was refused here, and the owner
+          was sent to change the transfer and come back.
 
         **The refusals that are not here must not be**: a group's difference is
         the owner's to ACCEPT rather than any row's fault (nothing says WHICH
@@ -506,15 +623,14 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         deliberate: it stores its own figure and belongs to no transfer, so
         both terms already answer for it and a short-circuit on
         :attr:`kind` would be a second spelling that could disagree with the
-        first.  Ruling **R-GE** -- a statement's evidence justifies correcting
-        a SETTLED purchase's amount -- bounds that permission by the DOOR
-        rather than by the row, so nothing here narrows it either.
+        first.  One under a paid envelope is corrected like any other (rulings
+        **R-GE**, **ruling#4901**), so nothing here narrows it either.
 
         Returns:
             Whether :func:`~._variance._reject_uncorrectable_row` would let a
             differing figure through for this row.
         """
-        return self.transfer_id is None and self.states_own_figure
+        return self.states_own_figure and not self.other_side_matched
 
     @property
     def not_shown_alone(self) -> "NotShownAlone | None":
@@ -666,8 +782,15 @@ class Candidates:
             A held row nothing could price is among :attr:`unpriceable`
             instead, and one worth ``0.00`` is in neither, as a ``0.00`` row
             is offered nowhere (:func:`~._valuation.held_elsewhere_of`).
+        transfer_sides: The transfer sides among :attr:`rows`, in the order a
+            payment line is offered them
+            (:attr:`~._transfer_sides.TransferSides.rows`, task#5273).  The
+            producer's own value rather than a filter over :attr:`rows`, so the
+            Reconcile page and the grid's badge, which reads the sides alone,
+            propose a payment line against one statement of them.
     """
 
     rows: "list[CandidateRow]"
     unpriceable: "tuple[tuple[RowKind, int], ...]"
     held_elsewhere: "tuple[HeldElsewhere, ...]"
+    transfer_sides: "tuple[CandidateRow, ...]"

@@ -14,7 +14,6 @@ from app.models.interest_params import InterestParams
 from app.models.loan_params import LoanParams
 from app.models.ref import AccountType, TransactionType
 from app.models.savings_goal import SavingsGoal
-from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.models.user import User, UserSettings
 from app.utils.dates import display_today
@@ -25,7 +24,7 @@ from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     create_loan_account,
     loan_params_for,
-    make_every_period_rule,
+    make_expense_template,
     one_off_row_of,
 )
 
@@ -316,7 +315,7 @@ class TestAccountHardDelete:
     ):
         """A non-zero-anchor account holding nothing else is deleted.
 
-        Ruling plan#2784: the $5000 opening books both its halves on the
+        ruling#2784: the $5000 opening books both its halves on the
         account's own lines, so it goes with the account.
         """
         with app.app_context():
@@ -372,7 +371,7 @@ class TestAccountHardDelete:
     ):
         """C-5A.5-24: a configured loan holding only its opening is deleted.
 
-        Ruling plan#2784: a loan's opening and true-ups book on its own lines, so
+        ruling#2784: a loan's opening and true-ups book on its own lines, so
         they go with it, and its per-loan chart rows are cleared ahead of their
         RESTRICT key.
 
@@ -454,21 +453,18 @@ class TestAccountHardDelete:
         2026-09-13);
         ``test_accounts.test_hard_delete.TestHardDeleteAndTheAccountsDefinitions``
         grades that arm.  What this case grades is guard 3 itself.
+
+        The definition states its price, through the helper's ``set_amount``,
+        as every create path in ``app/`` does (ruling#4531).  It was built
+        with the model's constructor and no price, and the redirect lands on
+        /savings, whose Horizon prices it past the last saved paycheck: the
+        estimate refuses a definition with no price (``AmountUnresolvable``).
         """
         with app.app_context():
             savings = _create_savings_account(seed_user, db.session, name="Template Acct")
-            txn_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-
-            template = TransactionTemplate(
-                user_id=seed_user["user"].id,
-                account_id=savings.id,
-                category_id=seed_user["categories"]["Rent"].id,
-                transaction_type_id=txn_type.id,
-                name="Blocking Template",
+            make_expense_template(
+                db.session, seed_user, account=savings, name="Blocking Template",
             )
-            db.session.add(template)
-            db.session.flush()
-            make_every_period_rule(db.session, template)
             db.session.commit()
 
             resp = auth_client.post(

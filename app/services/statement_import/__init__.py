@@ -26,11 +26,18 @@ The public surface, and what each piece is for:
   is the WORDING the bank stated, reconciled a group at a time (plan step
   ``bank_import:X-f6a-4``).
 * :func:`verify_running_balance` -- the self-check a source with a running
-  balance affords, and the reason the CSV was chosen over the OFX.
+  balance affords.
+* :func:`available_sources` -- which of them the upload form offers for one
+  account: a card's file for a card, a bank account's for an account that is
+  not a debt.
 * :func:`plan_statement` -- that door's DECISION, every refusal included,
   returned as a :class:`StatementPlan` and read without performing it: what a
   file WOULD add, for a reader deriving the reconcile's acts on a copy before
-  any of them (plan step ``balance:X-bk-2``, plan#1192).
+  any of them (plan step ``balance:X-bk-2``, step#1192).
+* :class:`DayFinding` -- how the day of a file's own balance was reached, or why
+  the file has none.  A source that states that day has its balance placed there
+  (**ruling#5117**); one whose header is only the day of the export has it worked
+  out by :func:`resolve_anchor`.
 * :func:`record_statement` -- the one write door, performing that plan and
   returning :class:`ImportOutcome`.  A placed figure is a LEVEL row naming the import
   (plan step ``balance:X-bj-1``), and :func:`bank_levels` is the one read of
@@ -38,18 +45,28 @@ The public surface, and what each piece is for:
 * :class:`StatementImportError` and its subclasses -- every refusal the
   import door can raise, each refusing the whole file; a route catches the
   base and renders its message.  They stood in :mod:`app.exceptions` until
-  plan step plan#2232 moved them here verbatim (ruling **R-IR**), and then
-  added :class:`StatementLineIdsShareALine`, which never stood there.
-* :func:`delete_import` -- the one UNDO door, returning
-  :class:`ImportRemoval`, and the only thing in this package that destroys.
-  It is what finding **N-302** says a refusal owes (plan step
-  ``bank_import:X-f6a-4``): a restated line, or a first import that named the
-  wrong Shekel account, used to end that account's ability to import for good.
+  step#2232 moved them here verbatim (ruling **R-IR**), and then
+  added :class:`StatementLineIdsShareALine`, which never stood there.  The
+  three a recorded line stands behind share :class:`StatementLineInTheWay`,
+  whose day the import door leads to (step#1241).
+* :func:`delete_import` -- the UNDO door for a whole import, returning
+  :class:`ImportRemoval`.  It is what finding **N-302** says a refusal owes
+  (plan step ``bank_import:X-f6a-4``): a restated line, or a first import
+  that named the wrong Shekel account, used to end that account's ability to
+  import for good.
   It removes what the BANK said, and a settle day an accepted match wrote is
   the app's own record and stays -- but it MOVES MONEY where the review had
   CREATED a row from one of those lines (ruling **R-GG**): the row goes with
   the line, and the receipt says how many and how much.  *It said
   BALANCE-NEUTRAL until plan step ``bank_import:X-gr`` (finding **BI-487**).*
+* :func:`remove_line` -- the undo for ONE recorded line, returning
+  :class:`LineRemoval` (step#1241, ruling#5281): the repair a reworded line
+  owes, which a whole import's delete could reach only by deleting every
+  import that showed the line.  :func:`lines_posted_on` is the page of one
+  day's lines, each a :class:`RecordedLine` carrying what its removal would
+  take as :class:`LineRemovalPreview`, read by the page and by the door
+  alike.
+  These two doors are the only things in this package that destroy.
 
 **What the recorded lines are FOR is the steps after this one**, named here
 because the schema was designed for all four rather than for the first: the
@@ -61,13 +78,15 @@ difference at the cash cutover (``balance:X-f3c``).
 
 from ._adapters import parse_statement, supported_sources
 from ._anchor import (
+    CoverageGap,
+    DayFinding,
+    Disagreement,
     ImportedBalance,
     KnownOpening,
-    recorded_opening_before,
     release_anchors_from,
     resolve_anchor,
     solve_effective_day,
-    weaker_of,
+    window_opening,
 )
 from ._balance import (
     BankAnchor,
@@ -75,12 +94,13 @@ from ._balance import (
     Checkpoint,
     RecordedRun,
     bank_balance_on,
-    bank_daily_movements,
     bank_levels,
+    bank_record,
     covered_runs,
     fold_bank_balances,
 )
 from ._errors import (
+    StatementAccountKindMismatch,
     StatementAccountMismatch,
     StatementBalanceUnexplained,
     StatementImportError,
@@ -88,6 +108,7 @@ from ._errors import (
     StatementLineConflict,
     StatementLineIdMoved,
     StatementLineIdsShareALine,
+    StatementLineInTheWay,
     StatementParseError,
 )
 from ._integrity import (
@@ -106,14 +127,23 @@ from ._line import (
     pair_by_statement,
 )
 from ._reads import (
+    ImportPage,
     ImportRecord,
     ImportRemovalPreview,
     RecordedSpan,
     SourceOption,
     available_sources,
     import_history,
+    last_import_page,
     recent_lines,
     recorded_span,
+)
+from ._line_removal import (
+    LineRemoval,
+    LineRemovalPreview,
+    RecordedLine,
+    lines_posted_on,
+    remove_line,
 )
 from ._plan import StatementPlan, plan_statement
 from ._record import ImportOutcome, record_statement
@@ -123,17 +153,25 @@ __all__ = [
     "BankAnchor",
     "BankBalances",
     "Checkpoint",
+    "CoverageGap",
+    "DayFinding",
+    "Disagreement",
     "GroupPairing",
     "ImportOutcome",
     "ImportedBalance",
     "KnownOpening",
+    "ImportPage",
     "ImportRecord",
     "ImportRemovalPreview",
     "ImportRemoval",
     "KeyedLine",
+    "LineRemoval",
+    "LineRemovalPreview",
+    "RecordedLine",
     "RecordedRun",
     "RecordedSpan",
     "SourceOption",
+    "StatementAccountKindMismatch",
     "StatementAccountMismatch",
     "StatementBalanceUnexplained",
     "StatementImportError",
@@ -142,12 +180,13 @@ __all__ = [
     "StatementLineConflict",
     "StatementLineIdMoved",
     "StatementLineIdsShareALine",
+    "StatementLineInTheWay",
     "StatementParseError",
     "StatementPlan",
     "available_sources",
     "bank_balance_on",
-    "bank_daily_movements",
     "bank_levels",
+    "bank_record",
     "carries_running_balance",
     "covered_runs",
     "delete_import",
@@ -156,6 +195,8 @@ __all__ = [
     "group_indexes",
     "group_key",
     "import_history",
+    "last_import_page",
+    "lines_posted_on",
     "opening_balance",
     "pair_by_statement",
     "plan_statement",
@@ -163,12 +204,12 @@ __all__ = [
     "parse_statement",
     "recent_lines",
     "record_statement",
-    "recorded_opening_before",
     "recorded_span",
     "release_anchors_from",
+    "remove_line",
     "resolve_anchor",
     "solve_effective_day",
     "supported_sources",
     "verify_running_balance",
-    "weaker_of",
+    "window_opening",
 ]

@@ -1,6 +1,8 @@
-"""Controls for ``.github/actions/dockerfile-uv``: the one recipe for the uv binary CI runs.
+"""Controls for ``.github/actions/dockerfile-uv``, where CI takes the uv it runs, and for
+``scripts/dockerfile_uv.sh``, the one recipe it runs, as the local suite does
+(``scripts/test.sh``; ruling#4699).
 
-BuildKit exports the Dockerfile's ``uv`` stage to the runner (task plan#2484): the install
+BuildKit exports the Dockerfile's ``uv`` stage to the runner (task#2484): the install
 action takes every job's uv from it (:mod:`tools.ci.test_install_action`), and ci.yml's
 ``image`` job its uv for the package check (:mod:`tools.ci.test_ci_image`).  That the real
 export writes the binary the image's builder copies was measured 2026-11-01 on the rootless
@@ -11,6 +13,8 @@ export; and with two, ``--target uv`` and the builder's ``COPY --from=uv`` took 
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -19,11 +23,13 @@ from tools.ci import arcs
 from tools.ci.test_ci_workflow import _every_step, _run_step
 
 #: The action's directory, and the ``$/`` form GitHub loads it by from the running commit
-#: (ruling plan#2375).
+#: (ruling#2375).
 DIRECTORY = ".github/actions/dockerfile-uv"
 USES = f"$/{DIRECTORY}"
 #: The file that defines the action.
 ACTION_FILE = arcs.REPO / DIRECTORY / "action.yml"
+#: The recipe the action's step runs, from the checkout's root.
+SCRIPT = "scripts/dockerfile_uv.sh"
 
 
 def _action() -> dict:
@@ -83,11 +89,13 @@ class TestTheDockerfilesUvIsOneRecipe:
         assert callers == {("ci.yml", "image"), ("install-lock", 0)}
 
     def _export(self, tmp_path: Path, **env: str):
-        """RUN the step in a checkout directory: the result, what ``docker`` was asked, and
-        what the step wrote to its outputs."""
+        """RUN the step in a checkout directory holding the script: the result, what
+        ``docker`` was asked, and what the step wrote to its outputs."""
         work, bindir, temp = tmp_path / "work", tmp_path / "bin", tmp_path / "temp"
         for folder in (work, bindir, temp):
             folder.mkdir(parents=True)
+        (work / SCRIPT).parent.mkdir()
+        shutil.copy2(arcs.REPO / SCRIPT, work / SCRIPT)
         (bindir / "docker").write_text(self.DOCKER, encoding="utf-8")
         (bindir / "docker").chmod(0o755)
         log, output = tmp_path / "docker.log", tmp_path / "github_output"
@@ -123,3 +131,18 @@ class TestTheDockerfilesUvIsOneRecipe:
             result, calls, output = self._export(tmp_path / str(at), **env)
             assert result.returncode != 0, env
             assert len(calls) == 1 and output == "", env
+
+    def test_the_script_refuses_a_directory_that_is_not_an_absolute_path(self, tmp_path):
+        """The script changes to the checkout's root before it exports, so a relative path, or
+        none, would name another directory than its caller's: it exits 2, saying its usage,
+        and asks ``docker`` for nothing."""
+        (tmp_path / "docker").write_text(self.DOCKER, encoding="utf-8")
+        (tmp_path / "docker").chmod(0o755)
+        log = tmp_path / "docker.log"
+        for arguments in ([], [""], ["relative/uv"]):
+            result = subprocess.run(
+                [arcs.REPO / SCRIPT, *arguments], cwd=tmp_path, capture_output=True, text=True,
+                env={"PATH": f"{tmp_path}:/usr/bin:/bin", "LOG": str(log)}, check=False)
+            assert result.returncode == 2, result.stderr
+            assert "usage: " in result.stderr and "an absolute path" in result.stderr
+        assert not log.exists()

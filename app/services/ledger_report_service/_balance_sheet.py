@@ -9,27 +9,29 @@ A two-part tie-out reports whether the ledger closes: the presented
 accounting identity (Assets == Liabilities + Equity) AND the mechanical
 double-entry self-check (every included debit-positive line nets to zero).
 
-This is the POSTED ledger's statement.  It reflects only asserted anchor facts
-and settled activity; it excludes modeled growth / appreciation / interest
-between anchor true-ups -- that projection is Net Worth's job, via the
-``balance_at`` seam.  A future-dated opening (the rolling edge) is simply
-excluded from an as-of-today sheet, and because a booking's lines share one
-day, excluding one keeps the tie-out closed.  Reads the baseline scenario
+This is the books' statement.  It reflects asserted anchor facts, settled
+activity and a card's plan items counted from their dates (ruling#2926,
+task#4583), each through the as-of date and no later than today; it
+excludes modeled growth / appreciation / interest between anchor true-ups --
+that projection is Net Worth's job, via the ``balance_at`` seam.  A
+future-dated opening (the rolling edge) is simply excluded from an as-of-today
+sheet, and because a booking's lines share one day, excluding one keeps the
+tie-out closed.  Reads the baseline scenario
 only (R8 owns the multi-scenario policy); a user with no baseline is refused.
 Flask-isolated, read-only.
 """
 
 from datetime import date
 from decimal import Decimal
-from functools import partial
 
 from app.enums import LedgerAccountClassEnum
+from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import ChartKey
-from app.services.pay_calendar import calendar_for
 
 from ._attribution import (
     build_section,
     nets_by_key,
+    present_natural,
     read_statement_ledger,
     section_lines,
 )
@@ -45,8 +47,8 @@ _RETAINED_EARNINGS_LABEL = "Retained Earnings"
 _ACCUMULATED_VALUE_CHANGE_LABEL = "Accumulated Change in Value"
 
 
-def compute_balance_sheet(user_id: int, as_of: date) -> BalanceSheetReport:
-    """Return the confirmed-ledger balance sheet for a user as of a date.
+def compute_balance_sheet(ctx: BalanceContext, as_of: date) -> BalanceSheetReport:
+    """Return the confirmed-ledger balance sheet for the pass's owner as of a date.
 
     Folds every line of the owner's worked-out baseline ledger dated on or
     before *as_of* into per-key cumulative positions, sections them by
@@ -54,15 +56,21 @@ def compute_balance_sheet(user_id: int, as_of: date) -> BalanceSheetReport:
     earnings, and the accumulated change in value where there is one (ruling
     **R-FO**) -- and reports the two-part tie-out.
 
-    **It holds no pay calendar, so the read derives the owner's** when a
-    correction is to be filed (:func:`~app.services.pay_calendar.calendar_for`
-    bound to the owner, plan task plan#2771): its route renders no paycheck,
-    and an owner with no correction to file is asked no calendar.
+    **It asks no pay calendar for an owner holding no card**
+    (finding#2875): it folds each line by its key, day and amount, never its
+    paycheck, so such an owner holding a correction and no pay schedule gets a
+    sheet.  Until that finding the read filed every correction in a paycheck
+    and derived the owner's calendar to do it, so that owner got the
+    pay-calendar recovery page here.  A card's books are its fold's, which
+    places its plan on the calendar (task#4583).
 
     Args:
-        user_id: The owner whose balance sheet to compute.
-        as_of: The evaluation date; lines dated on or before it are folded
-            (a future-dated booking is excluded, whole).
+        ctx: The read pass the route built on the owner's civil day; the
+            ledger it reads stops at that day
+            (:func:`._attribution.read_statement_ledger`).
+        as_of: The evaluation date, on or before the pass's day (the route
+            clamps it there); lines dated on or before it are folded (a
+            future-dated booking is excluded, whole).
 
     Returns:
         The :class:`BalanceSheetReport`.
@@ -76,10 +84,8 @@ def compute_balance_sheet(user_id: int, as_of: date) -> BalanceSheetReport:
             X-v2's adversarial review; the same fabrication ruling R-CA deleted
             from the net-worth hero, one screen over).  A statement that cannot
             be produced is not a statement of zeros.
-        PayCalendarError: A correction is to be filed and the owner holds no
-            pay schedule, or no paycheck to file it in (from the read).
     """
-    ledger = read_statement_ledger(user_id, partial(calendar_for, user_id))
+    ledger = read_statement_ledger(ctx)
     cumulative = nets_by_key(
         line for line in ledger.lines if line.entry_date <= as_of
     )
@@ -200,15 +206,16 @@ def _closed_class_total(
     """Return the natural equity value of a class set closed into equity (C-5).
 
     The accumulated position of *closed_classes* through the as-of date, as
-    an equity line: the NEGATED cumulative debit net of every account in those
-    classes.  Income credits and Expense debits net to income, an unrealized
-    gain is a credit, and equity presents credit-normal -- so in both cases the
-    natural line is the negated debit net.  Computed, never booked; there are
-    no closing entries in this ledger.
+    an EQUITY line: the cumulative debit net of every account in those
+    classes, presented as Equity is (:func:`._attribution.present_natural`),
+    whatever the closed classes' own sides.  Income credits and Expense debits
+    net to income and an unrealized gain is a credit, so in both cases a
+    cumulative credit reads positive.  Computed, never booked; there are no
+    closing entries in this ledger.
 
     ONE function for both closing lines rather than one each: they differ only
-    in which classes they gather, and two copies of "negate the cumulative
-    debit net of these classes" is exactly the kind of duplicate the next
+    in which classes they gather, and two copies of "the cumulative debit net
+    of these classes, as equity" is exactly the kind of duplicate the next
     reporting class would triple.
 
     Args:
@@ -228,4 +235,4 @@ def _closed_class_total(
         ),
         _ZERO_MONEY,
     )
-    return _ZERO_MONEY - closed_debit
+    return present_natural(LedgerAccountClassEnum.EQUITY, closed_debit)

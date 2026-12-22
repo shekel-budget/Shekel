@@ -1,5 +1,6 @@
 {% from "_money_macros.html" import money %}
 {% from "analytics/_picker_macros.html" import period_picker %}
+{% from "grid/_grid_row_macros.html" import account_chip %}
 {# Month detail calendar -- the slice-1 flagship rebuild (analytics_audit.md,
    "Calendar rebuild decisions"), recomposed as a cockpit in S5 (P-AN3): one
    pulse canvas holding the balance hero (Balance today inside the current
@@ -17,9 +18,17 @@
    Basis honesty (P1 as-built decision 1): the balance figures (the hero,
    the "Month end" / "Month trough" chips, the strip line, and the day-cell
    balance hero) are the PROJECTED running basis that reconciles with the
-   grid; the So far / Remaining in-out pairs are the nominal flow fold shown
-   on the day cells. Captions mark the projected figures, and days after
-   today render the tilde + secondary-ink modeled treatment. #}
+   grid; the So far / Remaining in-out pairs are the day cells' flow fold. Captions mark the projected figures, and days after
+   today render the tilde + secondary-ink modeled treatment.
+
+   A row with money on another account (entry.other_accounts: a bill on the
+   card, or groceries partly bought on it, seen from checking) is drawn at
+   its whole figure with each such account's chip, the grid's one macro.
+   The figures here (the day's "+N more" net, So far, Remaining, and the
+   month and year totals) count what each row moved on the balance account
+   alone (ruling#3526 and ruling#4938), so a line and its day's total
+   can differ.  The tick and the badge are the status a row is DRAWN as:
+   Credit for one put on the card, as the grid draws it. #}
 
 {% set is_current_month = today.year == year and today.month == month %}
 {% set is_past_month = (today.year, today.month) > (year, month) %}
@@ -178,6 +187,7 @@
           {%- if entry.is_paid %}<i class="bi bi-check2" title="Paid"></i> {% endif -%}
           {{ entry.name }}
         </span>
+        {%- for other in entry.other_accounts %}{{ account_chip(other.name) }}{% endfor %}
         <span class="calendar-flow-amt font-mono {{ 'calendar-day-income' if entry.is_income else 'calendar-day-expense' }}">
           {{- money(entry.amount, cents=false) -}}
         </span>
@@ -245,13 +255,14 @@
       <tbody>
         {% for entry in day.entries %}
         <tr>
-          <td>{{ entry.name }}</td>
+          <td>{{ entry.name }}
+            {%- for other in entry.other_accounts %}{{ account_chip(other.name) }}{% endfor %}</td>
           <td class="text-muted">{{ entry.category_group|default("--", true) }}</td>
           <td class="text-end font-mono {{ 'calendar-day-income' if entry.is_income else 'calendar-day-expense' }}">
             {{ money(entry.amount) }}
           </td>
           <td><span class="badge {{ 'bg-success' if entry.is_paid else 'bg-secondary' }}">
-            {{ "Paid" if entry.is_paid else "Projected" }}
+            {{ entry.status_name }}
           </span></td>
         </tr>
         {% endfor %}

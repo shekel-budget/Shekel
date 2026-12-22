@@ -4,7 +4,7 @@ Shekel Budget App -- Test Fixtures
 Registers the suite's fixtures: a configured test app, a
 freshly-cloned per-test database, an authenticated client, and the
 data fixtures built on them.  Each is defined in a module beside this
-one and registered here by importing it by name (plan#3565): the app
+one and registered here by importing it by name (task#3565): the app
 and the per-test database in ``tests/_app_fixtures.py``, the seeded
 owner and its calendars in ``tests/_seed_owner_fixtures.py``, the
 other users in ``tests/_other_user_fixtures.py``, the rich datasets in
@@ -53,7 +53,7 @@ and the failures that decision produced; do not restore
 # * Production / ``_reject_sentinel`` defends read ``SECRET_KEY``
 #   with no fallback (audit finding F-016).
 # * ``app.config.BaseConfig.TOTP_ENCRYPTION_KEY`` reads the suite's
-#   one two-factor key (ruling plan#3890).
+#   one two-factor key (ruling#3890).
 #
 # Setting any of these env vars after the first ``from app import ...``
 # would leave the app pointed at a stale value.  So the two modules
@@ -80,7 +80,7 @@ os.environ.setdefault(
     "test-suite-fixed-key-not-used-in-production-do-not-deploy",
 )
 
-# The suite's ONE two-factor encryption key (ruling plan#3890), written here
+# The suite's ONE two-factor encryption key (ruling#3890), written here
 # for the reason SECRET_KEY is: ``app/config.py`` reads it at class-definition
 # time, as production's config does.  ``app.services.mfa_service`` reads the
 # environment at each call, so every build, test, worker and run holds this one
@@ -168,23 +168,29 @@ def pytest_make_collect_report():
     """Fail a collector whose tests or classes carry ``@pytest.mark.xdist_group``.
 
     The suite has no groups and runs under xdist's default scheduling
-    (plan#2954), so the marker would keep nothing together: a test that relied
+    (step#2954), so the marker would keep nothing together: a test that relied
     on it would fail only when the scheduler split it from its partner, which
-    is the failure pytest 9.2.0 caused (ruling plan#3768).  It is a tripwire,
+    is the failure pytest 9.2.0 caused (ruling#3768).  It is a tripwire,
     not a guarantee: nothing structural stops a new test sharing state, so the
     message says where each kind of state belongs instead.
 
-    **A collection error, not a usage error** (ruling plan#3814).  A
-    ``pytest.UsageError`` raised from ``pytest_collection_modifyitems`` says
-    nothing under xdist, measured 2026-11-13 on throwaway test files: pytest
-    calls ``pytest_collection_finish`` in a ``finally``, so the worker reports
-    its whole collection, then dies on the error, and the controller crashes on
-    xdist's own assertion naming one test.  A failed collection report is what
-    xdist forwards from a worker by design.  Measured the same day, this
-    wrapper's error printed under ``-n 0`` and ``-n 2`` and in shards 0/6 and
-    3/6, since collection comes before the shard narrows anything.  Under
-    xdist the other files' tests still run and the run ends red (exit 1), as for
-    any file that fails to collect; without it the run stops (exit 2).
+    **A collection error, not a usage error** (ruling#3814).  A failed
+    collection report is how pytest itself refuses a bad test definition, and
+    xdist forwards one from a worker by design, so the choice stands on an xdist
+    that carries a usage error back too (3.9.0, below).  This wrapper's error
+    prints under ``-n 0`` and ``-n 2`` and in shards 0/6 and 3/6, since
+    collection comes before the shard narrows anything: measured
+    2026-11-13 on pytest-xdist 3.8.0 and 2026-12-21 on 3.9.0.  Under xdist the
+    other files' tests still run and the run ends red (exit 1), as for any file
+    that fails to collect; without it the run stops (exit 2).  A
+    ``pytest.UsageError`` raised from ``pytest_collection_modifyitems`` stops
+    the run before any test, and on xdist 3.8.0 it said nothing, measured on
+    throwaway test files 2026-11-13 and again 2026-12-21: pytest calls
+    ``pytest_collection_finish`` in a ``finally``, so the worker reported its
+    whole collection, then died on the error, and the controller crashed on
+    xdist's own assertion naming one test (exit 3).  3.9.0 carries a worker's
+    usage error to the controller, which prints it and exits 4 (xdist's #109,
+    measured 2026-12-21).
 
     Each node is read through ``get_closest_marker``, which finds a mark set on
     it, its class, its module or one of its parameters.  pytest reads a class's
@@ -207,7 +213,7 @@ def pytest_make_collect_report():
     return pytest.CollectReport(
         report.nodeid,
         "failed",
-        "The suite has no xdist_group (plan#2954), so the marker on these "
+        "The suite has no xdist_group (step#2954), so the marker on these "
         "tests would keep nothing on one worker:\n  "
         + "\n  ".join(grouped)
         + "\nA test must hold no state another test reads: its rows in its "
@@ -280,7 +286,7 @@ def pytest_sessionfinish():
         ``docs/audits/test_improvements/per-worker-database-plan.md``
         Phase 3 for the broader context.  The connection is the one
         every clone and drop of the session went over
-        (``tests/_worker_database.py``, ruling plan#3900), and it is
+        (``tests/_worker_database.py``, ruling#3900), and it is
         closed here, after its last statement.
 
     Survives SIGKILL imperfectly: a process killed before this hook

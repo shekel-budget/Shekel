@@ -19,6 +19,7 @@ from app.schemas.validation._helpers import (
     reject_figure_without_its_rendered_companion,
 )
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
+from app.services.transfer_service import BalanceAnswer
 
 
 SAME_ACCOUNT_TRANSFER_MESSAGE: str = "From and To accounts must be different."
@@ -94,7 +95,7 @@ class TransferTemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     # :class:`~app.schemas.validation._recurrence.RecurrenceFormFieldsMixin`.
 
     # The pay period a NON-REPEATING transfer lands in
-    # (``_instances._materialize_one_time_transfer``), and the transfer form's
+    # (``_instances.create_one_time_transfer``), and the transfer form's
     # alone.  It is NOT a recurrence control and has not been one since plan
     # step R7b-4: it sat on the shared mixin while ONE ``<select>`` meant two
     # things -- "First paycheck" for a repeating definition and "Pay period"
@@ -180,6 +181,37 @@ class TransferCreateSchema(BaseSchema):
         _reject_same_account_transfer(data)
 
 
+class BalanceAnswerField(fields.Field):
+    """Whether a typed balance already includes a payment, as its radios post it.
+
+    Loads a :class:`~app.services.transfer_service.BalanceAnswer`, which spells the
+    value for the page too, so the balance asked about and the answer are one posted
+    value and cannot disagree (**ruling#5127**).
+    """
+
+    default_error_messages = {"invalid": "Say whether the balance already includes it."}
+
+    def _deserialize(self, value, attr, data, **kwargs):
+        """Return the answer *value* spells.
+
+        Args:
+            value: The submitted value.
+            attr: The field name being loaded (marshmallow's contract).
+            data: The whole payload being loaded (marshmallow's contract).
+            **kwargs: Unused; marshmallow's contract.
+
+        Returns:
+            The :class:`~app.services.transfer_service.BalanceAnswer`.
+
+        Raises:
+            ValidationError: When it spells none.
+        """
+        answer = BalanceAnswer.read(value) if isinstance(value, str) else None
+        if answer is None:
+            raise self.make_error("invalid")
+        return answer
+
+
 class TransferUpdateSchema(BaseSchema):
     """Validates PATCH data for updating a transfer (inline edit).
 
@@ -192,8 +224,18 @@ class TransferUpdateSchema(BaseSchema):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
+    # **Bounded at $0.00 and not above it, because a figure here may be an ECHO**
+    # (task#3699, finding#3028).  The popovers post the Amount box on
+    # every Save, and a card's worked-out payment with nothing to pay renders
+    # $0.00 there: a figure the app works out may be $0.00 (ruling#3854).
+    # This field's exclusive minimum refused that echo, so the row's notes, its
+    # status and its untouched Save all answered 422.  A figure a person TYPES
+    # must still be above $0.00, and whether it was typed has ONE producer,
+    # the door's (``routes._authored_figure.figure_was_authored``), which no
+    # schema imports, so that bound is graded there:
+    # ``routes/transfers/_gates._reject_a_typed_amount_of_nothing``.
     amount = fields.Decimal(
-        places=2, as_string=True, validate=validate.Range(min=0, min_inclusive=False)
+        places=2, as_string=True, validate=validate.Range(min=0),
     )
     # WHAT THE FORM SHOWED in the Amount box, posted back beside whatever came
     # out of it (ruling **R-JR**, plan step X-au-h).  The transfer twin of
@@ -222,8 +264,11 @@ class TransferUpdateSchema(BaseSchema):
     # which fails on the code that edit replaced.  What survives is the refusal
     # itself: this field still rejects ``"None"``, so a template that regressed
     # to the column would fail loudly at the door rather than silently.
+    #
+    # **$0.00 is a figure the form can show** (task#3699): a card's
+    # worked-out payment with nothing to pay, ``amount`` above says.
     amount_as_rendered = fields.Decimal(
-        places=2, as_string=True, validate=validate.Range(min=0, min_inclusive=False),
+        places=2, as_string=True, validate=validate.Range(min=0),
     )
 
     @validates_schema
@@ -236,6 +281,10 @@ class TransferUpdateSchema(BaseSchema):
         in either direction.
         """
         reject_figure_without_its_rendered_companion(data, "amount")
+    # Whether the card's typed balance already includes this payment, asked where
+    # another amount is typed over a payoff (ruling#5127).  Absent where the
+    # popup did not ask or nobody answered; the service refuses the second.
+    balance_answer = BalanceAnswerField()
     status_id = RowId()
     pay_period_id = RowId()
     name = fields.String(validate=validate.Length(max=200))

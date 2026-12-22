@@ -16,6 +16,7 @@ Federal withholding follows the IRS Publication 15-T Percentage Method:
 import logging
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.enums import TaxTypeEnum
 from app.services.exceptions import (
@@ -24,7 +25,10 @@ from app.services.exceptions import (
     InvalidGrossPayError,
     InvalidPayPeriodsError,
 )
-from app.utils.money import round_money
+from app.utils.money import round_money, round_money_to_dollar
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.services.tax_config_service import StateTaxRules
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +125,7 @@ def calculate_federal_withholding(gross_pay, pay_periods, bracket_set, w4=W4Inpu
     All monetary values must be Decimal.  Returns a Decimal rounded
     HALF_UP to two decimal places.
 
-    **It prices on the year's WITHHOLDING figures** (ruling plan#3213, plan
+    **It prices on the year's WITHHOLDING figures** (ruling#3213, plan
     step salary:X-at-7): ``bracket_set.withholding_rules``, which carries
     Pub 15-T's standard deduction and the W-4's credits where the year states
     figures other than the return's (:class:`app.tax_law.FederalRules` says
@@ -245,11 +249,11 @@ def _dependent_credits(bracket_set, qualifying_children, other_dependents):
 
     **Read with no default, so rules that state no credits raise
     ``AttributeError``** rather than price as a filer owed none.  The law's
-    per-status :class:`app.tax_law.FederalRules` states none since plan step
-    plan#3206 (the year states them once, ruling plan#3340), and a default of
+    per-status :class:`app.tax_law.FederalRules` states none since
+    step#3206 (the year states them once, ruling#3340), and a default of
     zero priced it with no credit at all: a 2027 head of household earning
     $80,000 with two children owed $6,244.00 on it where the law says
-    $1,644.00 (measured 2026-11-11, plan#3206's review).  The resolver's
+    $1,644.00 (measured 2026-11-11, step#3206's review).  The resolver's
     slice, :class:`app.services.tax_config_service.FederalTaxRules`, carries
     them.  The withholding formula refuses the same rules the same way, on
     ``withholding_rules``.
@@ -401,7 +405,7 @@ def calculate_annual_federal_liability(annual_wage_income, bracket_set, w4=W4Inp
     :func:`_dependent_credits` primitives, so there is a single bracket
     implementation.  It reads the RETURN's standard deduction and credits off
     ``bracket_set`` itself, where the withholding formula reads the year's
-    withholding figures (``bracket_set.withholding_rules``, ruling plan#3213):
+    withholding figures (``bracket_set.withholding_rules``, ruling#3213):
     in a year whose withholding documents print other figures than the
     return's, the two parting is the refund or balance due those documents
     leave.
@@ -540,31 +544,72 @@ def _refundable_actc(
 # ── State Tax ─────────────────────────────────────────────────────
 
 
-def calculate_state_tax(annual_gross, state_config, *, additional_deduction=ZERO):
-    """Calculate annual state income tax.
+def _taxes_income(state_config: "StateTaxRules | None") -> bool:
+    """Whether *state_config* is a state whose income tax a formula here prices.
 
-    **Two tax types are priced, and anything else is refused** (plan step
-    salary:X-at-3: the engine refuses "a flat state with no rate"; ruling
-    **salary:R-SAL78**).  A state with no income tax prices ``$0.00``; a flat-rate
-    state prices its rate on the base after its deductions.  Until X-at-3 a
-    flat-rate config with no rate, or a type no formula prices, fell through
-    to ``$0.00`` -- the silent figure finding **SAL-575** names.  The law
-    cannot hold either (:class:`app.tax_law.StateYearLaw` refuses both when it
-    loads); this refusal is what keeps the formula from answering for one
-    handed in from anywhere else.
+    The ONE ladder both state formulas climb first.  **Two tax types are
+    priced, and anything else is refused** (plan step salary:X-at-3: the
+    engine refuses "a flat state with no rate"; ruling **salary:R-SAL78**).
+    No rules at all -- a filing status the law does not model, since the
+    resolver refuses a state it does not list -- and a state with no income
+    tax price ``$0.00``; a flat-rate state is priced.  Until X-at-3 a type no
+    formula prices fell through to ``$0.00``, the silent figure finding
+    **SAL-575** names.  The law cannot hold one
+    (:class:`app.tax_law.StateYearLaw` refuses it when it loads); this
+    refusal is what keeps a formula from answering for one handed in from
+    anywhere else.
 
     Args:
-        annual_gross:  Total annual gross income (Decimal).
+        state_config: The year's state rules for the filer's status, or
+            ``None``.
+
+    Returns:
+        ``True`` for a flat-rate state, ``False`` for no rules or no income
+        tax.
+
+    Raises:
+        ValueError: *state_config* is of a tax type no formula here prices.
+    """
+    if state_config is None or state_config.tax_type is TaxTypeEnum.NONE:
+        return False
+    if state_config.tax_type is not TaxTypeEnum.FLAT:
+        raise ValueError(
+            f"no formula prices state tax type {state_config.tax_type.value}: "
+            f"only a flat rate or no income tax is priced"
+        )
+    return True
+
+
+def calculate_annual_state_liability(
+    annual_gross: Decimal,
+    state_config: "StateTaxRules | None",
+    *,
+    additional_deduction: Decimal = ZERO,
+) -> Decimal:
+    """Calculate the year's state income tax as the tax RETURN prices it.
+
+    The filing-time liability the Taxes tab's refund is measured against
+    (:func:`app.services.tax_liability_service.compute_annual_liability`, its
+    one caller), on the return's flat rate and standard deduction.  **It is
+    not what a paycheck withholds** (ruling#5239, step#2682): until then the
+    paycheck priced this figure spread over the year's paychecks, as a
+    federal paycheck priced the return's figures until ruling#3213;
+    :func:`calculate_state_withholding` is the employer's formula.
+
+        tax = max(annual_gross - standard deduction - additional_deduction, 0)
+              x flat rate, to the cent
+
+    Args:
+        annual_gross:  The year's state base (Decimal): wages plus W-4 Step
+                       4(a) income less pre-tax deductions, floored at zero
+                       by the caller.
         state_config:  The year's state rules for the filer's status
                        (:class:`app.services.tax_config_service.StateTaxRules`),
-                       or ``None`` when the law resolved none -- a filing
-                       status it does not model, since the resolver refuses a
-                       state it does not list -- which returns 0.
+                       or ``None`` when the law resolved none, which returns 0
+                       (:func:`_taxes_income`).
         additional_deduction:  A further deduction subtracted from the base
-            alongside the state standard deduction (the resolved NC per-child
-            deduction total -- T-P5).  Defaults to ``ZERO`` so the withholding
-            path (which does NOT apply the child deduction) is unchanged; the
-            liability service passes the resolved child-deduction total.
+            alongside the state standard deduction: the resolved NC per-child
+            deduction total (T-P5).  ``ZERO`` for a filer with none.
 
     Returns:
         Decimal -- annual state tax owed.
@@ -573,15 +618,8 @@ def calculate_state_tax(annual_gross, state_config, *, additional_deduction=ZERO
         ValueError: *state_config* is a flat-rate state's with no rate, or of
             a tax type no formula here prices.
     """
-    if state_config is None:
+    if not _taxes_income(state_config):
         return ZERO
-    if state_config.tax_type is TaxTypeEnum.NONE:
-        return ZERO
-    if state_config.tax_type is not TaxTypeEnum.FLAT:
-        raise ValueError(
-            f"no formula prices state tax type {state_config.tax_type.value}: "
-            f"only a flat rate or no income tax is priced"
-        )
     if state_config.flat_rate is None:
         raise ValueError(
             "a flat-rate state's rules state no rate, so its tax cannot be priced"
@@ -592,6 +630,108 @@ def calculate_state_tax(annual_gross, state_config, *, additional_deduction=ZERO
     taxable = annual_gross - std_ded - Decimal(str(additional_deduction))
     taxable = max(taxable, ZERO)
     return round_money(taxable * rate)
+
+
+@dataclass(frozen=True)
+class StateCertificate:
+    """The employee's state withholding certificate: North Carolina's Form NC-4.
+
+    Its two entries (step#2682), as the salary profile holds them:
+
+    * ``allowances``: line 1, or ``None`` when the employee gave the employer
+      no certificate (ruling#5241), which the state withholds under its own
+      rule (:attr:`app.tax_law.StateWithholding.no_certificate_status`) and
+      which 0 allowances under a head of household's status is not;
+    * ``additional_withholding``: line 2, the whole dollars added to each
+      paycheck's withholding (ruling#5240), ``0.00`` when none is asked.
+
+    ``additional_withholding`` is rebuilt from its string, as
+    :class:`W4Inputs` rebuilds its money fields, so a ``float`` never reaches
+    the Decimal constructor.
+
+    Attributes:
+        allowances: NC-4 line 1, or ``None`` for no certificate on file.
+        additional_withholding: NC-4 line 2, per paycheck.
+    """
+
+    allowances: int | None = None
+    additional_withholding: Decimal = ZERO
+
+    def __post_init__(self):
+        """Coerce the additional amount to a Decimal from its string."""
+        object.__setattr__(
+            self, "additional_withholding",
+            Decimal(str(self.additional_withholding)),
+        )
+
+
+def calculate_state_withholding(
+    taxable_pay: Decimal,
+    pay_periods: Decimal,
+    state_config: "StateTaxRules | None",
+    certificate: StateCertificate,
+) -> Decimal:
+    """Return one paycheck's state income tax withholding, as the employer withholds it.
+
+    **The state's own withholding method, not its return** (ruling#5239,
+    step#2682): North Carolina's is NCDOR NC-30's Annualized Method, the same
+    in its 2025, 2026 and 2027 booklets, priced on the figures the law states
+    for withholding (``state_config.withholding``,
+    :class:`app.services.tax_config_service.StateWithholdingRules`) and the
+    employee's certificate:
+
+        deduction  = the filing status's withholding standard deduction, or,
+                     with no certificate on file, the deduction of the status
+                     the state withholds under then (allowances 0)
+        annual     = taxable_pay x pay_periods
+        base       = max(annual - deduction - allowance x allowances, 0)
+        withheld   = base x withholding rate / pay_periods, to the whole
+                     dollar, half up (:func:`round_money_to_dollar`)
+                     + the certificate's additional amount
+
+    Rounded ONCE, at the end of the formula, as NC-30 rounds "the final
+    amount".  Example (made up, 2026, $3,000.00 taxable biweekly, married,
+    4 allowances): (78,000 - 12,750 - 10,000) x 4.09% / 26 = 86.91 -> $87.
+
+    Args:
+        taxable_pay: One paycheck's state taxable wages, its income-tax
+            wage: the money paid and every amount taxed and never paid to
+            you (step#2638), less the pre-tax deductions, floored at zero.
+        pay_periods: How many paychecks a year the rhythm in force on the
+            payday pays: what the pay is annualised by and divided back by.
+        state_config: The year's
+            :class:`app.services.tax_config_service.StateTaxRules` for the
+            filer's status, or ``None`` when the law resolved none
+            (:func:`_taxes_income`).
+        certificate: The employee's :class:`StateCertificate`.
+
+    Returns:
+        Decimal -- the paycheck's state withholding, whole dollars written at
+        the cent; ``0.00`` for no rules or a state with no income tax, where
+        nothing is withheld and so no additional amount either.
+
+    Raises:
+        ValueError: *state_config* is a flat-rate state's that states no
+            withholding figures, or of a tax type no formula here prices.
+    """
+    if not _taxes_income(state_config):
+        return round_money(ZERO)
+    rules = state_config.withholding
+    if rules is None:
+        raise ValueError(
+            f"{state_config.state_code}'s rules state no withholding figures, "
+            f"so a paycheck's state tax cannot be priced"
+        )
+    if certificate.allowances is None:
+        deduction = rules.no_certificate_deduction
+        allowances = 0
+    else:
+        deduction = rules.standard_deduction
+        allowances = certificate.allowances
+    annual = Decimal(str(taxable_pay)) * pay_periods
+    base = max(annual - deduction - rules.allowance * allowances, ZERO)
+    withheld = round_money_to_dollar(base * rules.rate / pay_periods)
+    return withheld + certificate.additional_withholding
 
 
 def resolve_child_deduction_per_child(agi, tiers):
@@ -634,101 +774,195 @@ def resolve_child_deduction_per_child(agi, tiers):
 # ── FICA ──────────────────────────────────────────────────────────
 
 
-def capped_social_security(gross, cumulative_wages, fica_config):
-    """Compute one period's Social Security tax with the wage-base cap enforced.
+@dataclass(frozen=True)
+class FicaYearToDate:
+    """What a calendar year's paychecks were charged before one of them.
 
-    Sole source of truth for SS arithmetic, which :func:`calculate_fica`
-    delegates to so the IRS invariant -- a worker's yearly SS never exceeds
-    `ss_wage_base * ss_rate` -- has one spelling.
+    The two yearly figures the payroll taxes are measured against (ruling
+    **ruling#5248**, step#2637).  **Social Security is counted in
+    TAX withheld**, because its yearly limit is a limit on the tax --
+    ``ss_rate x ss_wage_base`` -- and a year's withholding is exact where a
+    count of wages carries each paycheck's rounding.  **Medicare is counted
+    in WAGES**, because its surtax threshold is a wage figure.
 
-    Per-period SS is `ss_rate * gross`, accrued until the cumulative SS
-    collected reaches the statutory annual maximum, after which it is zero.
-    Expressed as one clamp:
+    Attributes:
+        social_security: The Social Security withheld before the paycheck.
+        medicare_wages: The Medicare wages paid before the paycheck.
+    """
 
-        statutory_max = ss_rate * ss_wage_base
-        period_ss     = ss_rate * gross
-        remaining     = statutory_max - ss_rate * cumulative_wages
-        ss            = max(0, min(period_ss, remaining))
+    social_security: Decimal
+    medicare_wages: Decimal
 
-    which is the classic three-branch cap (cumulative >= base -> 0; crossing
-    -> partial; under -> full `gross * ss_rate`), verified against the $312k
-    worked example: period 16 -> $279.00, period 17 -> $0.00.
 
-    **One rate since plan step salary:S11-c-2c.**  It took an ``ss_rate``
-    override for the pay-stub calibration, which applied one stub's
-    effective Social Security rate to every paycheck under the same cap.
-    That path is deleted (ruling **R-SAL100**): a paycheck's Social Security
-    is now its pay stub's figure corrected by the formulas, and the formulas
-    always price at the statutory rate.
+def social_security_rule(wages, fica_config):
+    """Return the Social Security rate on one paycheck's wages, at the cent.
+
+    What the rule charges before the yearly limit: ``round(ss_rate x
+    wages)``.  :func:`capped_social_security` adds the pay stub's steady
+    difference to it and then applies the limit, and the paycheck engine
+    reads it alone for a pay stub's own paycheck, whose printed figure less
+    this is the stub's steady difference.
 
     Args:
-        gross:            The Social Security wages for this pay period
-                          (NOT annualized): the gross less the lines that
-                          leave them (plan step salary:S11-e).
-        cumulative_wages: Year-to-date Social Security wages BEFORE this
-                          period.
-        fica_config:      The year's :class:`app.tax_law.FicaRules`, with
-                          `ss_rate` and `ss_wage_base`.  When None -- the
-                          law resolved no FICA year at all -- returns ZERO,
-                          mirroring `calculate_fica`'s None-fica handling.
+        wages: The Social Security wages for the pay period (NOT annualized).
+        fica_config: The year's :class:`app.tax_law.FicaRules`, or ``None``
+            when the law resolved no FICA year at all, which charges
+            ``$0.00``.
+
+    Returns:
+        Decimal: The rule's figure, quantised HALF_UP to two places.
+    """
+    if fica_config is None:
+        return round_money(ZERO)
+    return round_money(Decimal(str(fica_config.ss_rate)) * Decimal(str(wages)))
+
+
+def capped_social_security(wages, withheld_before, steady_difference, fica_config):
+    """Compute one period's Social Security tax, the yearly limit applied to the whole charge.
+
+    Sole source of truth for the Social Security a paycheck is charged,
+    which :func:`calculate_fica` delegates to, so the IRS invariant -- a
+    worker's yearly Social Security never exceeds ``ss_rate x ss_wage_base``
+    -- has one spelling.  **The limit binds last, to the whole charge, since
+    step#2637** (ruling#5248)::
+
+        rule      = round(ss_rate x wages)
+        limit     = ss_rate x ss_wage_base
+        ss        = max(0, min(rule + steady_difference, limit - withheld_before))
+
+    so a year's withholding ends at exactly the limit: the paycheck that
+    reaches it is charged what is left of it, and every later one
+    ``$0.00``.  Until then the limit was applied to the rule alone, on the
+    year's WAGES (``ss_rate x (ss_wage_base - cumulative_wages)``, rounded
+    once), and a pay stub's difference was added after it uncapped, so a
+    stub printing more than the rule carried that difference past the limit
+    (finding#2658), and the crossing paycheck's rounding left a year a few
+    cents over the limit or under it (ruling#5255, ruling#5328).
+
+    Args:
+        wages: The Social Security wages for this pay period (NOT
+            annualized): the gross and every amount taxed and never paid
+            to you (step#2638), less the lines that leave them (plan step
+            salary:S11-e).
+        withheld_before: The Social Security already withheld this calendar
+            year, before this paycheck
+            (:attr:`FicaYearToDate.social_security`).
+        steady_difference: What the pay stub that prices the paycheck prints
+            above the rule on its own wages, or below it when negative;
+            ``$0.00`` for a paycheck no stub prices.
+        fica_config: The year's :class:`app.tax_law.FicaRules`, with
+            ``ss_rate`` and ``ss_wage_base``.  When ``None`` -- the law
+            resolved no FICA year at all -- the rule is ``$0.00`` and no
+            limit is known, so the charge is the steady difference, floored.
 
     Returns:
         Decimal: SS tax for the period, quantised HALF_UP to two places.
     """
-    if fica_config is None:
-        return round_money(ZERO)
-
-    gross = Decimal(str(gross))
-    cumulative = Decimal(str(cumulative_wages))
-    rate = Decimal(str(fica_config.ss_rate))
-    ss_wage_base = Decimal(str(fica_config.ss_wage_base))
-
-    statutory_max = rate * ss_wage_base
-    period_ss = rate * gross
-    remaining = statutory_max - rate * cumulative
-    capped = max(min(period_ss, remaining), ZERO)
-    return round_money(capped)
+    charge = social_security_rule(wages, fica_config) + Decimal(str(steady_difference))
+    if fica_config is not None:
+        limit = Decimal(str(fica_config.ss_rate)) * Decimal(str(fica_config.ss_wage_base))
+        charge = min(charge, limit - Decimal(str(withheld_before)))
+    return round_money(max(charge, ZERO))
 
 
-def calculate_fica(annual_gross, fica_config, cumulative_wages=ZERO):
+def calculate_fica(wages, fica_config, year_to_date, steady_difference):
     """Calculate FICA taxes (Social Security + Medicare) for a pay period.
 
-    Handles the SS wage base cap and Medicare surtax threshold using
-    cumulative wages to track year-to-date totals.  The SS portion is
-    delegated to `capped_social_security`, the cap invariant's one spelling
-    (F-037 / CRIT-03).
+    Social Security is delegated to :func:`capped_social_security`, the
+    limit's one spelling (F-037 / CRIT-03), measured against the tax already
+    withheld; Medicare is the base rate on every dollar plus the surtax on
+    the wages above the threshold, measured against the wages already paid.
 
     Args:
-        annual_gross:     The Social Security and Medicare wages for this pay
-                          period (NOT annualized): the gross less the
-                          lines that leave them (plan step salary:S11-e).
-        fica_config:      The year's :class:`app.tax_law.FicaRules` (rates and thresholds).
-        cumulative_wages: Year-to-date Social Security and Medicare wages
-                          BEFORE this period.
+        wages:             The Social Security and Medicare wages for this
+                           pay period (NOT annualized): the gross and every
+                           amount taxed and never paid to you (step#2638),
+                           less the lines that leave them (plan step
+                           salary:S11-e).
+        fica_config:       The year's :class:`app.tax_law.FicaRules` (rates
+                           and thresholds), or ``None``: Medicare is then
+                           ``$0.00`` and Social Security as
+                           :func:`capped_social_security` states.
+        year_to_date:      The :class:`FicaYearToDate` before this period.
+        steady_difference: The pay stub's Social Security difference
+                           :func:`capped_social_security` adds to the rule.
 
     Returns:
         dict with keys: ss, medicare, total (all Decimal).
     """
+    wages = Decimal(str(wages))
+    ss_tax = capped_social_security(
+        wages, year_to_date.social_security, steady_difference, fica_config,
+    )
     if fica_config is None:
-        return {"ss": ZERO, "medicare": ZERO, "total": ZERO}
+        return {"ss": ss_tax, "medicare": ZERO, "total": ss_tax}
 
-    gross = Decimal(str(annual_gross))
-    cumulative = Decimal(str(cumulative_wages))
+    cumulative = Decimal(str(year_to_date.medicare_wages))
     medicare_rate = Decimal(str(fica_config.medicare_rate))
     surtax_rate = Decimal(str(fica_config.medicare_surtax_rate))
     surtax_threshold = Decimal(str(fica_config.medicare_surtax_threshold))
 
-    ss_tax = capped_social_security(gross, cumulative, fica_config)
-
     # Medicare -- base rate on all income + surtax above threshold
-    medicare_tax = round_money(gross * medicare_rate)
+    medicare_tax = round_money(wages * medicare_rate)
 
-    if cumulative + gross > surtax_threshold:
+    if cumulative + wages > surtax_threshold:
         if cumulative >= surtax_threshold:
-            surtax_income = gross
+            surtax_income = wages
         else:
-            surtax_income = (cumulative + gross) - surtax_threshold
+            surtax_income = (cumulative + wages) - surtax_threshold
         medicare_tax += round_money(surtax_income * surtax_rate)
 
     total = ss_tax + medicare_tax
     return {"ss": ss_tax, "medicare": medicare_tax, "total": total}
+
+
+def medicare_wages_of_year_to_date(medicare, fica_config):
+    """Return the Medicare wages a year's Medicare withheld stands for: the rule run backwards.
+
+    A pay stub prints the year's Medicare WITHHELD, and the surtax threshold
+    is a figure of WAGES (:class:`FicaYearToDate`), so the paycheck engine
+    measures a stub's year-to-date Medicare in the wages that, charged by
+    :func:`calculate_fica`'s rule, withhold it (step#2637, ruling#5247).
+    The base rate ``r`` covers every dollar and the surtax ``s`` the
+    dollars above the threshold ``T``, so with ``y`` the Medicare withheld::
+
+        y <= r x T:   wages = y / r
+        y >  r x T:   wages = T + (y - r x T) / (r + s)
+
+    Made-up, at 1.45%, 0.9% and ``$200,000.00``: ``$2,755.00`` stands for
+    ``$190,000.00`` and ``$4,075.00`` for ``200,000 + 1,175 / 2.35% =
+    $250,000.00``.  A year withheld a paycheck at a time carries each
+    paycheck's rounding to the cent, so the wages found can differ from
+    the wages paid by that rounding's worth: half a cent at 1.45% is about
+    34 cents of wages.
+
+    **Above the line no priced figure depends on which wages it names**:
+    ``y / r`` puts the year past the threshold too, and past it every
+    dollar takes the surtax, so a paycheck is priced alike either way.  The
+    upper branch keeps :attr:`FicaYearToDate.medicare_wages` the wages it
+    says it is, and only this function's own tests grade it (measured
+    2026-12-21: with the base rate alone above the line, every test of a
+    stub's year to date passed but this function's own).
+
+    Args:
+        medicare: The Medicare withheld, a year's to date.
+        fica_config: The year's :class:`app.tax_law.FicaRules`, or ``None``
+            when the law resolved no FICA year at all.
+
+    Returns:
+        Decimal: The wages, at full precision; ``$0.00`` when the law
+        prices no Medicare (no FICA rules, or a base rate of zero, which
+        :class:`app.tax_law.FicaRules` admits), since no figure then stands
+        for any wages.
+    """
+    if fica_config is None or Decimal(str(fica_config.medicare_rate)) == ZERO:
+        return ZERO
+    medicare = Decimal(str(medicare))
+    rate = Decimal(str(fica_config.medicare_rate))
+    threshold = Decimal(str(fica_config.medicare_surtax_threshold))
+    at_threshold = rate * threshold
+    if medicare <= at_threshold:
+        return medicare / rate
+    return threshold + (
+        (medicare - at_threshold) / (rate + Decimal(str(fica_config.medicare_surtax_rate)))
+    )

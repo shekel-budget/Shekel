@@ -1,0 +1,11 @@
+# Shekel CI: looks each day at how old the stored Debian packages are (shekel-ci-debian-age.service).
+[Unit]
+Description=Shekel CI: how old the stored Debian packages are, daily
+
+[Timer]
+# Not Persistent=: a look missed while this host was off would come at boot, before the filler has
+# had its turn, and call packages old that are about to be fetched.
+OnCalendar=*-*-* 09:00:00
+
+[Install]
+WantedBy=timers.target

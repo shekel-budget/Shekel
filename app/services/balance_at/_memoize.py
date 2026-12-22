@@ -2,10 +2,11 @@
 Shekel Budget App -- the balance seam's two read-pass PRIMITIVES.
 
 The store-once rule behind every account-keyed derivation a read pass holds
-(:func:`_memoize_once`) and the fail-loud no-baseline guard at every seam
-entry's door (:func:`require_scenario`).  Both take the pass
+(:func:`_memoize_once`, over the owner binding :func:`require_own_account`
+states) and the fail-loud no-baseline guard at every seam entry's door
+(:func:`require_scenario`).  Each takes the pass
 (:class:`~app.services.balance_at._context.BalanceContext`) as an argument
-and neither is a method of it, which is what let them move here whole.
+and none is a method of it, which is what let them move here whole.
 
 **They lived at the bottom of ``_context.py`` until plan step
 recurrence:R7d-f-2** (ruling **R-R75**, developer 2026-09-12).  That module
@@ -21,11 +22,11 @@ methods cannot leave it without inheritance.  Nothing changed in the move: the t
 bodies and their docstrings are the ones the functions carried, with the
 cross-references re-pointed at the sibling they now describe from outside.
 
-Imports ``_context`` for TYPE CHECKING only, so the seam's internal DAG keeps
-the arrow one way: ``_context`` imports this module at runtime (its
-``loan_walk`` and ``scenario_id`` call the two primitives), and this module
-imports no sibling at runtime -- it joins ``_fold`` and
-``_asset_contributions`` at the floor.
+Imports ``_context`` for TYPE CHECKING only, as every seam module does since
+task#4520 (``_context``'s class docstring): ``_context`` imports this
+module at runtime (its ``loan_walk`` and ``scenario_id`` call the two
+primitives), and this module imports no sibling at runtime, so it sits at the
+floor with the others the package docstring's census names.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
@@ -42,9 +43,11 @@ if TYPE_CHECKING:
     # names).
     from ._context import BalanceContext
 
-# What a memo cache's derivation yields.  The five account-keyed caches
+# What a memo cache's derivation yields.  The account-keyed caches
 # (:attr:`~._context.BalanceContext.loans` / :attr:`~._context.BalanceContext.plans` /
-# :attr:`~._context.BalanceContext.payoffs`, and the private ``_walks`` / ``_cash_folds``)
+# :attr:`~._context.BalanceContext.payoffs` /
+# :attr:`~._context.BalanceContext.contribution_inputs`, and the private
+# ``_records`` / ``_walks`` / ``_timelines`` / ``_cash_folds``)
 # differ only in this type, so :func:`_memoize_once` is generic over it and
 # there is ONE store-once mechanism rather than a copy per cache.
 _Derived = TypeVar("_Derived")
@@ -65,6 +68,8 @@ def _memoize_once(
     :attr:`~._context.BalanceContext.plans`;
     :func:`~app.services.balance_at._positions.memoized_payoff` fills
     :attr:`~._context.BalanceContext.payoffs`;
+    ``_inputs._contribution_inputs_for_accounts`` fills
+    :attr:`~._context.BalanceContext.contribution_inputs`;
     :func:`~app.services.balance_at._cash_fold.assembled_fold` fills
     the private ``_cash_folds``; and :meth:`~._context.BalanceContext.loan_walk`
     fills its own private ``_walks``).  They share this rather than each carrying
@@ -87,10 +92,10 @@ def _memoize_once(
     did not remove -- taking the ``Account`` narrowed the primitive, so those
     two can no longer adopt it.  Neither is per-account, so neither is a
     pairing a caller can state at all.  **One per-loan memo is not created
-    here**: the loan calendars the pass's walk and its amount basis share
-    (plan step recurrence:R25), keyed by a bare loan id as the pricer's own
-    memo was before it, holding contract terms and no balance; the context's
-    docstring says how each of its two readers is bound.
+    here**: the loans' contracts and records
+    (:class:`~app.services.loan_ledger.LoanCalendars`, plan step
+    recurrence:R25), keyed by a bare loan id as the amount basis's loan pricer
+    asks; the context's docstring says how each of its readers is bound.
 
     **Membership, never truthiness.**  The check is ``account.id not in cache``, not a
     truthiness test on the value, because a derivation may have a legitimately
@@ -126,7 +131,8 @@ def _memoize_once(
 
     See :class:`~._context.BalanceContext` for why four of these caches are PUBLIC
     pass-through state the seam fills, while the WALK memo beside them is a
-    private method (the dependency arrow, finding N-25).
+    private method (it derives from a module below the seam, which ``_context``
+    imports outright).
 
     Args:
         ctx: The read pass the derivation is being memoized on -- the owner
@@ -143,6 +149,27 @@ def _memoize_once(
     Raises:
         ForeignAccountError: When *account* does not belong to ``ctx.user_id``.
     """
+    require_own_account(ctx, account)
+    if account.id not in cache:
+        cache[account.id] = build()
+    return cache[account.id]
+
+
+def require_own_account(ctx: "BalanceContext", account: Account) -> None:
+    """Raise :class:`~app.exceptions.ForeignAccountError` unless *ctx*'s owner holds *account*.
+
+    The binding :func:`_memoize_once` states, for it and for the one per-loan
+    derivation that is not memoized through it: a loan's contract
+    (:meth:`~._context.BalanceContext.loan_contract`), which the pass already
+    holds in the memo its loan pricer shares, keyed by a bare loan id.
+
+    Args:
+        ctx: The read pass.
+        account: The account the pass was handed.
+
+    Raises:
+        ForeignAccountError: When *account* does not belong to ``ctx.user_id``.
+    """
     if account.user_id != ctx.user_id:
         raise ForeignAccountError(
             f"read pass for user {ctx.user_id} was handed account "
@@ -155,9 +182,6 @@ def _memoize_once(
             f"owner, or resolve the account through this owner's resolver "
             f"(app.services.account_resolver)"
         )
-    if account.id not in cache:
-        cache[account.id] = build()
-    return cache[account.id]
 
 
 def require_scenario(ctx: "BalanceContext") -> None:
@@ -189,8 +213,8 @@ def require_scenario(ctx: "BalanceContext") -> None:
     N-107); that made the callers agree on the QUESTION while they still
     disagreed on the ANSWER, so the property is gone with them.
 
-    **The callers that keep their own handling say why at the guard**
-    (ruling R-BY):
+    **The two callers ruling R-BY let keep their own handling are both
+    gone:**
 
     * ``loan_recurrence_sync.sync_recurring_payment_bounds`` -- a WRITER,
       running mid-mutation, UNTIL plan step R7d-g.  A raise there would have
@@ -202,11 +226,14 @@ def require_scenario(ctx: "BalanceContext") -> None:
       writers, and the START-only sync that survives
       (:func:`app.services.loan_recurrence_sync.sync_loan_payment_start`)
       builds no pass, so this carve-out is spent.
-    * :func:`app.services.balance_at.liability_owed_at_dates` -- the ONE seam
-      entry that does not run this guard at all, because a missing baseline
-      there is not an error but the degenerate case of its own rule (no loan is
-      resolvable and no plan can be folded, so every liability holds flat); its
-      docstring owns that rationale.
+    * ``liability_owed_at_dates`` -- the ONE seam entry that did not run this
+      guard at all, UNTIL task#4146.  It held every liability flat at
+      what it owed today on the ground that a missing baseline there was the
+      degenerate case of its own rule rather than an error.  No page reached
+      that state, because the page's other balance reads refuse first, so its
+      successor :func:`app.services.balance_at.forward_balances` runs this
+      guard like every other entry (ruling#4136), and this carve-out is
+      spent too.
 
     Args:
         ctx: The read pass's :class:`~._context.BalanceContext`.
@@ -221,7 +248,6 @@ def require_scenario(ctx: "BalanceContext") -> None:
             "none, so no balance can be answered for them. Every owner gets one "
             "at registration (registration_service.register_user) and nothing deletes "
             "one, so reaching this means the data was changed outside the app: "
-            "POST /grid/create-baseline repairs it, together with both posting "
-            "ledgers",
+            "POST /grid/create-baseline repairs it",
             user_id=ctx.user_id,
         )

@@ -1,8 +1,8 @@
 """The WRITE doors: what a user may do to one purchase, and what follows.
 
 ``entry_service``'s CRUD half -- the guards a mutation must pass, the three
-doors themselves (create, update, delete), the owner resolution they share, and
-the re-derivation every one of them triggers.  What a set of purchases ADDS UP
+doors themselves (create, update, delete) and the owner resolution they
+share.  What a set of purchases ADDS UP
 TO, and the screen contexts built from those sums, is the sibling leaf
 (:mod:`._sums`); the arrow runs one way -- this module reads
 the reductions in :mod:`._sums`, and that module reads nothing here.
@@ -16,41 +16,37 @@ Architecture:
 """
 
 import logging
-from dataclasses import dataclass
 from datetime import date
 
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.user import User
 from app import ref_cache
 from app.exceptions import NotFoundError, ValidationError
-from app.services import match_press, match_withdrawal, movement_removal, posting_service
+from app.services import match_press, match_withdrawal, movement_removal
 from app.services.entry_credit_workflow import (
     payback_a_removal_deletes,
     sync_entry_payback,
     x_press_for_payback,
 )
-from app.services.movement_account import admitted_movement_account_id
+from app.services.movement_account import re_point_movement
 from app.services.owned_transaction import load_owned_transaction
-from app.services.settle_day import (
-    SettleDay,
-    record_settle_day,
-    recorded_settle_day,
+from app.services.settle_day import record_settle_day, recorded_settle_day
+from app.services.entry_service._details import (
+    EntryDetails,
+    move_press,
+    purchase_account_id,
+    settle_day_after_move,
+    tick_edit,
 )
-from app.services.stated_figure import StatedFigure
 from app.services.entry_service._sums import credit_total_moves
 from app.services.entry_service._refusals import (
-    _reject_flag_beside_another_account,
+    _reject_closed_purchases,
     _reject_future_posting_day,
     _reject_future_purchase_date,
     _reject_zero_amount,
-    _reject_settled_addition,
     _reject_settled_before_purchase,
-    _reject_settled_parent,
-    _reject_settled_removal,
     _reject_settlement_record,
-    cost_fields_changing,
     deleted_row_purchase_refusal,
 )
 from app.utils.balance_predicates import is_cancelled
@@ -72,87 +68,20 @@ from app.utils.log_events import (
 
 logger = logging.getLogger(__name__)
 
-# Fields that can be updated on an entry via update_entry().  Two of them are
-# VALUES rather than columns -- ``figure`` (the amount and who wrote it) and
-# ``settle_day`` (the day and how it is known) -- and the door writes each
-# through the one writer of its pair.
+# Fields that can be updated on an entry via update_entry().  Four of them are
+# VALUES rather than columns -- ``figure`` (the amount and who wrote it),
+# ``settle_day`` (the day and how it is known), and the CC tick with its pick
+# (:data:`_TICK_FIELDS`) -- and the door writes each through its one writer.
 _UPDATABLE_FIELDS = frozenset({
-    "figure", "description", "purchased_on", "settle_day", "is_credit",
+    "figure", "description", "purchased_on", "settle_day",
+    "on_card", "card_account_id",
 })
 
-
-def _resync_after_entry_change(txn: Transaction) -> None:
-    """Reconcile an envelope's postings after an entry change.
-
-    **It writes no figure, and losing that half is plan step X-au-c3's doing.**
-    It re-derived ``actual_amount = sum(entries)`` for a settled envelope, and a
-    settled row stores no figure at all -- its amount IS the sum of its
-    entries, answered on read by ``row_valuation.settled_figure`` (the
-    envelope's since X-au-c3, every settled row's since ``balance:X-bi-4b-1``,
-    and the row's own figure columns gone at ``X-bi-4b-2``).  A stored copy is
-    what needed a reconciler; with the copy gone the reconciler has nothing
-    left to reconcile, and the entries and the figure they add up to cannot
-    drift because there is only one of them.
-
-    **Its whole gate was ``if settled and txn.entries``, and BOTH halves of that
-    gate are gone.**  The figure it would have written no longer exists to
-    write, and the ``settled`` half stopped being a question this function may
-    ask: a settled parent DOES reach here, through the one entry edit
-    :func:`_reject_settled_parent` admits on such a row -- recording the day
-    the bank took a purchase -- and re-dating that purchase's cash is the whole
-    point of the reconcile below.  Two defects went with the deleted arm:
-
-      * deleting the LAST purchase from a settled envelope left the previous
-        figure standing -- deliberately, because rewriting the close to ``$0.00``
-        looked worse than a stale number.  That state is unreachable now for a
-        different reason than when this was written: it said *the delete is
-        refused*, and plan step ``bank_import:X-f6f`` admits one where removing
-        the purchase cannot change what the row's own close booked.  What makes
-        the stale figure impossible is that there is no stored figure left to go
-        stale -- a settled row answers ``Sigma(entries)``, so one closed
-        empty answers ``$0.00`` because that is what its records say;
-      * adding a purchase to a settled row whose figure was a HUMAN's correction
-        overwrote that correction with the entry sum.  That cannot happen now
-        for two independent reasons: the hook is gone, and
-        :func:`_reject_settled_addition` admits an add only on a settled row
-        holding no covering movement -- one whose entries ARE its record, so
-        there is no stated figure for a human to have corrected.  Ruling
-        **R-FB**'s rule -- a figure somebody read off a statement is a fact --
-        finally holds on this path too.
-
-    What remains is the ledger reconcile (Build-Order Step 3).  An entry mutation
-    changes what the row's family has posted: recording a posting day makes
-    that purchase a dated leg of its own, clearing one reverses it, flipping
-    an entry to or from credit posts or reverses its leg, and an amount edit
-    re-prices a dated one.  The row itself books nothing (plan step
-    ``balance:X-bi-4a``, ruling **R-BAL80**), so a purchase with no day moves
-    nothing in the ledger -- it is in flight in the projection instead.
-
-    **It is UNGATED since plan step X-f3b, and that is ruling R-FM.**  It ran
-    only on the settled band, on the premise that "a Projected envelope has no
-    postings" -- false once a purchase carrying a recorded bank posting day
-    books its own leg whatever its envelope's status is.  One call reconciles
-    the whole family, so this door needs no second list of what changed; on a
-    Projected row with no posted purchases it reads an empty ledger and writes
-    nothing.
-
-    Does NOT commit -- the calling service function owns the session boundary
-    (the reconcile flushes but does not commit, matching this module's
-    contract).
-
-    **The reconcile takes no ``settled`` flag since plan step
-    ``balance:X-bi-4a``.**  It took one through ``X-bi-3e``, read off the ROW
-    rather than hardcoded ``False`` -- a choice that paid for itself when the
-    developer's 2026-08-17 ruling widened this door to admit a posting-day
-    edit on a settled row, whose own leg a hardcoded ``False`` would have
-    silently stopped booking.  The flag chose the row's OWN target, and a row
-    has none now: a movement posts iff it is dated under a contributing
-    parent, which the reconcile reads off each movement.
-
-    Args:
-        txn: The parent envelope transaction whose entries changed.
-    """
-    posting_service.sync_transaction_postings(txn)
+# The CC tick and its "Which card" pick (task#3142): what they ask
+# is ``_details.tick_edit``'s, and the door writes it as a MOVE of the
+# purchase's account (``movement_account.re_point_movement``) or, on an old
+# flagged line, as its flag coming off -- never as columns of these names.
+_TICK_FIELDS = frozenset({"on_card", "card_account_id"})
 
 
 def resolve_owner_id(user_id: int) -> int:
@@ -189,138 +118,10 @@ def resolve_owner_id(user_id: int) -> int:
 _resolve_owner_id = resolve_owner_id
 
 
-@dataclass(frozen=True)
-class EntryDetails:
-    """The content of a purchase entry -- the add-purchase form's inputs.
-
-    The user-supplied fields of a :class:`TransactionEntry` (what was
-    bought, how much, when, and whether paid by credit card), bundled so
-    ``create_entry`` takes them as one cohesive argument distinct from the
-    routing/ownership context (the parent transaction and the acting user).
-
-    Fields:
-        figure:      What the purchase cost and WHO WROTE the figure, as one
-            :class:`~app.services.stated_figure.StatedFigure` (plan step
-            **X-bi-3e-1**, ruling **R-BAL69**): ``typed`` from the add-purchase
-            form, ``observed`` from ``statement_match._create._born_purchase``,
-            where the bank line IS the figure.  Its amount is SIGNED --
-            POSITIVE for a charge and NEGATIVE for a REFUND (ruling
-            **bank_import:R-II**).  **It said *Positive* until plan step
-            ``bank_import:X-gj-2b-3``, and its own caller contradicted it**:
-            the born-purchase builder passes ``-Decimal(str(line.amount))``,
-            which for a merchant credit is negative.  What refuses a negative
-            is the hand-entry FORM (``EntryCreateSchema``'s ``Range(min=0.01)``),
-            where a typed negative is a typo -- not this value, and not the
-            table, whose only rule is ``<> 0``
-            (:func:`~._refusals._reject_zero_amount`).
-        description: Store name or brief note (1--200 chars).
-        purchased_on: Date the purchase HAPPENED.  Backdating is ordinary; a
-            date after the user's today is refused (ruling R-M, see
-            :func:`_reject_future_purchase_date`).
-        is_credit:   Whether this was paid with a credit card -- the CHEAT's
-            flag, kept until ``CC-7`` for the legacy lines that carry it.  A
-            purchase that names an ``account_id`` other than its row's says
-            the same thing properly and may not carry the flag too
-            (:func:`~._refusals._reject_flag_beside_another_account`).
-
-        settle_day: The day the BANK took the money and HOW that day is
-            known (:class:`app.services.settle_day.SettleDay`), when the caller
-            already knows it, else ``None`` -- which is the state every
-            hand-typed purchase is born in.  The one caller that supplies one
-            is ``statement_match._create.create_purchase_from_line``, and its
-            basis is always ``observed``: the bank line IS why the purchase
-            exists.
-
-        account_id: The account the purchase's money MOVED THROUGH (plan step
-            ``credit_card:CC-5-2``, ruling **R-CC15**; the movement folds on
-            its own account, **R-BAL75**), or ``None`` for its row's -- where
-            the row is EXPECTED to be paid from, which is every purchase's
-            account until a card exists and the one every caller but the
-            add-purchase form states.  A card swipe in a checking envelope
-            names the card here: the envelope's spend grows by the purchase
-            whatever account it moved through, checking's fold sees nothing
-            on that day, and the card's fold sees the swipe.  The door gates
-            it against the ROW's owner, never the caller (a companion records
-            the purchase on the owner's card, ruling **R-CC11**), and admits
-            exactly what the picker offers -- the row's own account or a
-            member of the owner's cash-flow set (ruling **R-CC37**; see
-            :func:`_purchase_account_id`).
-
-    **The posting day was deliberately NOT here until plan step
-    ``bank_import:X-f6a-3b``, and the premise that kept it out was true only of
-    the doors that existed then.**  It read: *the day the bank took the money is
-    an observation, and at the moment a purchase is recorded there is nothing to
-    have observed.*  That is exactly right for the add-purchase form, and false
-    for a purchase created FROM a bank statement line -- there the observation is
-    what caused the record to exist, and it is the more reliable of the two days
-    (**R-FW**).
-
-    Recording it here rather than through a follow-up :func:`update_entry` is
-    the difference between one act and two: the second call would re-run
-    ``sync_entry_payback`` and the posting reconcile against an intermediate
-    state in which a purchase the bank has already taken looks outstanding, and
-    it would leave that state committed if anything after it refused.
-    """
-
-    figure: StatedFigure
-    description: str
-    purchased_on: date
-    is_credit: bool = False
-    settle_day: SettleDay | None = None
-    account_id: int | None = None
-
-
-def _purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
-    """Return the account the new purchase's money moved through, gated.
-
-    Plan step ``credit_card:CC-5-2``, the FIRST door that writes a movement
-    onto another account than its row's (ruling **R-BAL76** dropped the key
-    that forbade it at ``CC-5-1``).  ``None`` is the row's own account --
-    today's behaviour for every caller, and the add-purchase form's when the
-    owner has no card (ruling **R-CC34**: the picker renders only when there
-    is a choice).
-
-    **The gate itself is**
-    :func:`app.services.movement_account.admitted_movement_account_id`
-    **since plan step ``CC-5-3``**: the ONE spelling of which accounts a
-    movement under a row may name (rulings **R-CC37** / **R-CC39** -- the
-    row's own, or a member of the ROW OWNER's cash-flow set, the tuple every
-    picker renders from), shared with the settle verb's tender so the two
-    doors cannot part.  Its argument -- the owner gate over ``txn.user_id``
-    (ruling **R-CC11**), the 404, the two refusals and why the books boundary
-    is not asked there -- is that module's docstring; this door's own half is
-    the ``None`` arm.  The review of this leaf's first cut found the door
-    admitting every non-loan account under a docstring that claimed parity
-    with the picker; the grid half (the second commit of CC-5-2) made the
-    predicate one function rather than two spellings that agreed, and
-    ``CC-5-3`` moved it out of this module rather than copy it for the
-    second door.
-
-    Args:
-        txn: The parent row, already proven the caller's.
-        details: The submission; ``details.account_id`` is what is gated.
-
-    Returns:
-        The ``budget.accounts.id`` to write onto the purchase.
-
-    Raises:
-        NotFoundError: The account does not exist or is not the ROW's owner's.
-        ValidationError: The account is archived, or is neither the row's own
-            nor a member of the owner's cash-flow set.
-    """
-    if details.account_id is None:
-        return txn.account_id
-    return admitted_movement_account_id(
-        txn, details.account_id, movement="purchase",
-    )
-
-
 def create_entry(
     transaction_id: int,
     user_id: int,
     details: EntryDetails,
-    *,
-    press: match_press.Press | None = None,
 ) -> TransactionEntry:
     """Create a new purchase entry against a transaction.
 
@@ -332,28 +133,31 @@ def create_entry(
         transaction_id: Parent transaction ID.
         user_id: The creating user's ID (owner or companion).
         details: :class:`EntryDetails` -- the purchase content (the figure
-            with who wrote it, description, purchased_on, is_credit, and the
-            posting day -- with the basis that says how it is known -- where
-            the caller already has one).
-        press: The save's press, for the payback sync, the one place an add
-            frees a line: an owner's over nothing named (finding **CC-381**),
-            a companion's ``OwnerOnly`` (ruling **R-CC132**, plan step
-            CC-5-4a-5).
+            with who wrote it, description, purchased_on, the account or the
+            CC tick, and the posting day -- with the basis that says how it is
+            known -- where the caller already has one).
+
+    **It takes no press since task#2930**: an add freed a line only
+    by deleting a CC Payback (a card refund bringing the card total to zero,
+    finding **CC-381**'s add half), and a purchase this door writes carries no
+    CC flag, so it cannot move the card total and the payback sync has
+    nothing to do for it.
 
     Returns:
         The newly created TransactionEntry (flushed, id available).
 
     Raises:
         NotFoundError: Transaction not found or not accessible by this
-            user; or ``details.account_id`` names no account of the ROW's
-            owner (:func:`_purchase_account_id`).
+            user; or ``details.account_id`` or the picked card names no
+            account of the ROW's owner (:func:`~._details.purchase_account_id`).
         ValidationError: Transaction deleted, not entry-capable, is a
             transfer, is income, or has a blocked status (Cancelled, Credit, the archive, or
             a settled row whose figure is not its purchases -- see
-            :func:`_reject_settled_addition`); the account is archived or a
-            loan, or the ``CC`` flag is set beside an account other than the
-            row's; or a purchase day in the future, a posting day in the
-            future, or a posting day before the purchase day.
+            :func:`~._refusals.closed_purchases_refusal`); the account is archived or a
+            loan, the tick names no card or sits beside an account other than
+            the row's (:func:`~._details.purchase_account_id`); or a purchase day in the
+            future, a posting day in the future, or a posting day before the
+            purchase day.
     """
     owner_id = resolve_owner_id(user_id)
 
@@ -439,27 +243,17 @@ def create_entry(
         details.settle_day.day if details.settle_day is not None else None
     )
 
-    # A SETTLED parent is the third refusal, and it is finding **N-229**: an
-    # entry on such a row used to be accepted, persisted, and silently inert --
-    # the actual was not recomputed (that half graded ``is_done``) while the
-    # postings were reconciled anyway (that half graded the settled BAND).
-    # **Its own rule since plan step X-f6a-3b**: a new purchase against a row
-    # whose figure IS its purchases is what a bank statement evidences, where a
-    # row storing a fixed figure cannot record one at all.
-    _reject_settled_addition(txn)
+    # A settled row that records one fixed figure takes no purchase; a paid
+    # envelope whose purchases are its figure does (**ruling#4901**).
+    _reject_closed_purchases(txn)
 
     # WHICH ACCOUNT the money moved through, gated against the ROW's owner
-    # (plan step ``credit_card:CC-5-2``; the rule and its refusals are
-    # :func:`_purchase_account_id`'s).  After the row guards, so the row's
-    # own refusals keep their order, and before the content guards, because a
-    # foreign account is a bad REFERENCE and answers 404 where the content
-    # rules answer with a message.  The flag beside it is refused by the same
-    # test both purchase doors apply: a purchase on another account already
-    # says how it was paid.
-    account_id = _purchase_account_id(txn, details)
-    _reject_flag_beside_another_account(
-        details.is_credit, account_id, txn.account_id,
-    )
+    # (plan step ``credit_card:CC-5-2``; the CC tick's card since
+    # task#2930; the rule and its refusals are :func:`~._details.purchase_account_id`'s).
+    # After the row guards, so the row's own refusals keep their order, and
+    # before the content guards, because a foreign account is a bad REFERENCE
+    # and answers 404 where the content rules answer with a message.
+    account_id = purchase_account_id(txn, details)
 
     # Content guard, after the ownership and transaction guards so a
     # non-owner still gets the 404 rather than a validation message that
@@ -497,7 +291,8 @@ def create_entry(
         amount=details.figure.amount,
         description=details.description,
         purchased_on=details.purchased_on,
-        is_credit=details.is_credit,
+        # No ``is_credit``: the column's default, ``False``, because this door
+        # writes no CC flag since task#2930 (``EntryDetails``).
         # WHO WROTE the figure, stated by the caller with the figure itself
         # (plan step **X-bi-3e-1**, ruling **R-BAL61**): the form says a
         # person did, the born-purchase builder says the bank did.  It was
@@ -525,15 +320,15 @@ def create_entry(
         transaction_id=transaction_id,
         entry_id=entry.id,
         amount=str(details.figure.amount),
-        is_credit=details.is_credit,
         # WHICH account the money moved through (plan step CC-5-2): a receipt
         # naming the row alone cannot tell a checking debit from a card
-        # swipe, and the two move different balances.
+        # swipe, and the two move different balances.  A CC tick is logged
+        # as the card it filed the purchase on.
         account_id=account_id,
         # The posting day is logged because a purchase BORN with one has
-        # already moved money: it books its own dated cash leg at the reconcile
-        # below, where a purchase born without one holds its envelope's budget
-        # back instead.  A receipt that named only the amount could not tell
+        # already moved money: it is a dated cash movement of its own, where a
+        # purchase born without one holds its envelope's budget back
+        # instead.  A receipt that named only the amount could not tell
         # the two apart.
         settled_on=(
             posting_day.isoformat() if posting_day is not None else None
@@ -547,21 +342,29 @@ def create_entry(
         ),
     )
 
-    # Only a CREDIT purchase carrying money moves the envelope's credit sum
-    # (finding **N-323**); a debit purchase, or a zero-amount one, cannot.
-    sync_entry_payback(
-        transaction_id, owner_id,
-        moves_credit_total=bool(details.is_credit and details.figure.amount),
-        press=press,
-    )
-    _resync_after_entry_change(txn)
+    # **No payback sync** (task#2930, ruling#2888): a
+    # purchase on the card is owed ON the card, which checking pays through
+    # the card's payoff row, and this door writes no CC flag, so the
+    # envelope's card total (the flagged lines alone) cannot move.
+    #
+    # **The row's ``entries`` are expired here, which the sync did for this
+    # door until then.**  The purchase was written by its foreign key, not
+    # appended to the collection, so a collection this request already loaded
+    # (the ownership read, a caller's earlier walk) does not hold it, and
+    # every later reader of ``txn.purchases`` in the request would miss it.
+    # Measured at task#2930 with the sync call gone and no expiry:
+    # 11 tests across ``test_covering_movement``, ``test_statement_match`` and
+    # ``test_mark_paid_entries`` read the row without its new purchase (an
+    # envelope closed empty, then given one, still summed $0.00), the count
+    # the task's review re-measured.
+    db.session.expire(txn, ["entries"])
 
     return entry
 
 
 def _posting_day_after(
     entry: TransactionEntry, valid_updates: dict,
-) -> "date | None":
+) -> date | None:
     """Return the posting day *entry* would carry once *valid_updates* is applied.
 
     The RESULT the update door's two day rules are checked on: the submitted
@@ -590,8 +393,20 @@ def update_entry(
 ) -> TransactionEntry:
     """Update an existing entry.
 
-    Allowed fields: figure, description, purchased_on, settle_day, is_credit.
-    Re-validates ownership on the entry's own owner column.
+    Allowed fields: figure, description, purchased_on, settle_day, on_card,
+    card_account_id.  Re-validates ownership on the entry's own owner column.
+
+    **``on_card`` is the CC tick and ``card_account_id`` its pick**
+    (task#3142, ruling#2888): changing the tick MOVES the purchase -- onto
+    the owner's card, back to its row's account, or to another card -- through
+    the one write of a movement's account
+    (``movement_account.re_point_movement``): the day it ends with graded on
+    the new account's books, every match naming it withdrawn under *press*,
+    its clearing link released.  The posting day the save left unmoved goes
+    with the old account (``_details.settle_day_after_move``).  An old flagged
+    line keeps its CC flag while ticked and loses it when un-ticked, through
+    the payback sync below; no write puts the flag on.  What the tick asks is
+    ``_details.tick_edit``'s.
 
     **``figure`` is the figure AND who wrote it** (plan step **X-bi-3e-1**,
     ruling **R-BAL69**): a :class:`~app.services.stated_figure.StatedFigure`,
@@ -625,25 +440,27 @@ def update_entry(
         press: The save's press over the lines the edit form's CC caption
             named (plan step
             ``credit_card:CC-5-4a-5``, ruling **R-CC80**), or a companion's
-            ``OwnerOnly`` (ruling **R-CC132**), for the payback sync -- the
-            one place this door can free a line.
+            ``OwnerOnly`` (ruling **R-CC132**), for the two places this door
+            can free a line: the tick's move (the purchase's own matches,
+            task#3142) and the payback sync (an old flagged line's
+            un-tick, the payback's).
         **kwargs: Fields to update (must be a subset of allowed fields).
 
     Returns:
         The updated TransactionEntry.
 
     Raises:
-        NotFoundError: Entry not found or not accessible.
+        NotFoundError: Entry not found or not accessible, or the picked card
+            is not an account of the row's owner.
         ValidationError: If no valid fields provided, unknown fields are
             passed, the entry is a row's or a transfer's payment record
             rather than a purchase (:func:`~._refusals._reject_settlement_record`,
-            asked first), or the parent row has SETTLED and this update touches
-            anything that changes what the row cost
-            (:func:`_reject_settled_parent`).  An update touching only
-            ``settle_day`` is admitted on a settled parent: it records when
-            the bank took the purchase, not how much of it moved.  Flipping
-            ``is_credit`` ON for a purchase whose account is not its row's is
-            refused (:func:`~._refusals._reject_flag_beside_another_account`).
+            asked first), or the parent row has settled at a fixed figure
+            (:func:`~._refusals.closed_purchases_refusal`), the CC tick's
+            move included.  The tick's own refusals (``_details.tick_edit``),
+            and a moved day the new account's books do not reach.
+        PageOutOfDate: When the save frees other bank lines than *press*'s
+            page named.
     """
     unknown = set(kwargs) - _UPDATABLE_FIELDS
     if unknown:
@@ -680,40 +497,28 @@ def update_entry(
     # row's purchases are closed -- and that refusal reads the parent ROW,
     # which a transfer's payment record will not have.
     _reject_settlement_record(entry)
-    # A settled row's purchases are closed to RE-PRICING (finding **N-229**),
-    # and this is the door that passes what it was actually asked to write:
-    # a submission touching only ``settle_day`` records when the bank took the
-    # purchase and is admitted, where anything cost-bearing is refused.
-    # Checked after ownership so a non-owner still gets the 404 rather than a
-    # message confirming the row exists, exactly as the create door orders its
-    # guards.  Only a PURCHASE reaches it, and the one door that writes a
+    # The rule the other two doors ask (**ruling#4901**), after ownership
+    # so a non-owner still gets the 404 rather than a message confirming the
+    # row exists.  Only a PURCHASE reaches it, and the one door that writes a
     # purchase (:func:`create_entry`) writes it under a row, never a shadow.
-    # **Ruling R-GE**: a statement's evidence may re-cost a settled
-    # purchase, and what bounds the permission is the FIGURE's own stated
-    # source rather than a flag (it was the settle day's basis beside the
-    # figure until plan step X-bi-3e-1) -- stated once, beside the constant
-    # it narrows (:func:`cost_fields_changing`).
-    _reject_settled_parent(
-        entry.transaction, cost_fields_changing(valid_updates),
+    _reject_closed_purchases(entry.transaction)
+    # **What the CC tick asks of this purchase** (task#3142,
+    # ruling#2888; :func:`~._details.tick_edit`): a MOVE onto the card, back to
+    # the row's account or to another card, an old flagged line's flag coming
+    # off, or nothing.  After the closed-purchases refusal, which closes the
+    # tick on a row settled at a fixed figure, as every purchase edit there
+    # (ruling#4901), and before the content guards, because a card that
+    # is not the row owner's is a bad REFERENCE (404), as at the add door.
+    # The flag is never written ON: no door has written it since
+    # task#2930, and the refusal of a flag beside another account that stood
+    # here guarded the one act that created that pair.
+    tick = tick_edit(
+        entry, valid_updates.get("on_card"), valid_updates.get("card_account_id"),
     )
-    # **Does this write flip the flag ON?**  Stated ONCE for its two readers
-    # (the refusal here and ``releases_the_link`` below): a submission that
-    # sets ``is_credit`` True on a purchase that did not carry it.
-    flips_the_flag_on = bool(
-        valid_updates.get("is_credit", False) and not entry.is_credit
-    )
-    # The same test the create door applies, on the ACT: a purchase on another
-    # account than its row's already says how it was paid, so the flag may not
-    # be flipped ON beside it (plan step ``credit_card:CC-5-2``).  The account
-    # itself is not an updatable field, so only the flag can move the pair
-    # here -- and only a flip to True is the act that creates it.  A stored
-    # flag beside a differing account is NOT refused: a legacy flagged line
-    # sits on the account its row named when it was recorded, and since ruling
-    # **R-CC36** the row may move on without it, so the edit form (which posts
-    # the flag on every submit) must still re-describe or re-date that line.
-    _reject_flag_beside_another_account(
-        flips_the_flag_on, entry.account_id, entry.transaction.account_id,
-    )
+    if tick.account_id is not None:
+        # The posting day the move leaves, BEFORE the two day rules below, so
+        # they are checked on the result (``_details.settle_day_after_move``).
+        valid_updates["settle_day"] = settle_day_after_move(entry, valid_updates)
 
     # The same boundary the create door applies, and only when the caller is
     # actually moving the date -- a partial update that leaves ``purchased_on``
@@ -740,16 +545,40 @@ def update_entry(
     # would otherwise carry through -- of which production has none.
     _reject_future_posting_day(resulting_posting_day)
 
-    # The two edits that make a recorded clearing fact FALSE.  Both release it
-    # below; see the comment there for why releasing rather than refusing.
+    # The edit that makes a recorded clearing fact FALSE: the day moving.  It
+    # releases it below; see the comment there for why releasing rather than
+    # refusing.  A move releases it too, in the one write of the account.
     releases_the_link = (
         "settle_day" in valid_updates
         and resulting_posting_day != entry.settled_on
-    ) or flips_the_flag_on
+    )
     # Read BEFORE the loop below, because the loop is what makes ``entry`` the
-    # after-state.
-    moves_credit_total = credit_total_moves(entry, valid_updates)
-    for field, value in valid_updates.items():
+    # after-state; the flag after the save is the tick's to say.
+    moves_credit_total = credit_total_moves(
+        entry, valid_updates, flag_after=tick.flag,
+    )
+    # **The tick's MOVE, before the loop** (task#3142): through the
+    # one write of a movement's account, which grades the day the purchase
+    # ends with on the new account's books, withdraws every match naming it
+    # under the save's press (the edit form named those lines first, ruling
+    # **R-CC80**, and posts them back, **R-CC127**) and releases its clearing
+    # link.  Before the loop, so the posting day the loop writes is written
+    # against the account the purchase is on (``record_settle_day`` reads the
+    # column).  CC-380's case: a tick on a purchase matched to a checking line
+    # moves it onto the card and frees that line, where it was admitted with
+    # the match standing.
+    if tick.account_id is not None:
+        re_point_movement(
+            entry, tick.account_id, day=resulting_posting_day,
+            press=move_press(press, entry),
+        )
+    # The tick and its pick are written above, as the move, and below, as the
+    # flag, so the loop writes the rest.
+    written = {
+        field: value for field, value in valid_updates.items()
+        if field not in _TICK_FIELDS
+    }
+    for field, value in written.items():
         # Two keys are VALUES rather than columns, and each is written through
         # the one writer of its pair.  ``settle_day`` is the day AND the basis
         # that says how the day is known, and
@@ -780,6 +609,9 @@ def update_entry(
             )
             continue
         setattr(entry, field, value)
+    # An old flagged line un-ticked loses its flag; the payback sync below
+    # then deletes or re-prices its envelope's CC Payback, as it always has.
+    entry.is_credit = tick.flag
     # **Moving the posting day RELEASES the clearing fact** (plan step X-f3a-1,
     # ruling **R-FL**).  ``reconciled_by_id`` records that a named statement was
     # seen to show this purchase ON that day; a user moving the day is
@@ -814,15 +646,14 @@ def update_entry(
     # <the stored pair>`` would compare the BASIS too and release on a
     # confirmation.
     #
-    # **Flipping a purchase to CARD releases it too, and that arm is a 500 fix**
-    # (found by X-f3b's trace, 2026-08-15).  A card purchase never touches this
-    # account, so ``ck_transaction_entries_card_purchase_clears_nowhere``
-    # refuses the pair -- and this door wrote the flag without touching the
-    # link, so PATCHing ``is_credit`` on a purchase the reconcile panel had
-    # ticked raised an unhandled ``IntegrityError``.  Reproduced on a production
-    # clone against entry 87.  Releasing is the same answer for the same reason:
-    # the user is correcting the observation, not confirming it, and the two
-    # facts must not be left to disagree -- here they could not even be stored.
+    # **Putting a purchase on the CARD released it too, and that arm was a 500
+    # fix** (found by X-f3b's trace, 2026-08-15): the flag flipped on beside a
+    # standing link, which ``ck_transaction_entries_card_purchase_clears_nowhere``
+    # refuses, raised an unhandled ``IntegrityError`` (reproduced on a
+    # production clone against entry 87).  No door flips the flag on since
+    # task#3142, and the tick's move releases the link in the one write
+    # of the account (``movement_account.re_point_movement``), for the same
+    # reason: a statement of the old account never showed money on the new one.
     if releases_the_link:
         entry.reconciled_by_id = None
     db.session.flush()
@@ -837,6 +668,10 @@ def update_entry(
         # Sorting fields_changed keeps the structured log deterministic
         # so dashboards can group by it without ordering noise.
         fields_changed=sorted(valid_updates.keys()),
+        # WHICH account the purchase is on after the edit, as the add door
+        # logs it: a CC tick can move it (task#3142), and a receipt
+        # naming only the fields could not tell a move from a re-tick.
+        account_id=entry.account_id,
     )
 
     sync_entry_payback(
@@ -844,7 +679,6 @@ def update_entry(
         moves_credit_total=moves_credit_total,
         press=press,
     )
-    _resync_after_entry_change(entry.transaction)
 
     return entry
 
@@ -875,11 +709,9 @@ def delete_entry(
 
     Raises:
         NotFoundError: Entry not found or not accessible.
-        ValidationError: If removing this purchase would change what a settled
-            parent's own close BOOKED (:func:`_reject_settled_removal`) -- an
-            undated debit under a settled row, a row recording a stored figure,
-            or an archived one -- or a companion's press would free a line
-            (ruling **R-CC132**).
+        ValidationError: If the parent row has settled at a fixed figure
+            (:func:`~._refusals.closed_purchases_refusal`), or a companion's
+            press would free a line (ruling **R-CC132**).
         PageOutOfDate: When the press would free other bank lines than
             *press*'s page named.
     """
@@ -893,19 +725,10 @@ def delete_entry(
     if entry.owner_id != owner_id:
         raise NotFoundError(f"Entry {entry_id} not found.")
 
-    # **A settled row's close may not be re-priced by a removal, and whether
-    # this removal would re-price it is arithmetic** (plan step
-    # ``bank_import:X-f6f``, ruling **R-GG**).  This passed
-    # ``_COST_BEARING_FIELDS`` to ``_reject_settled_parent`` until then, which
-    # refused EVERY removal from a settled row -- the exact inverse of an
-    # addition ruling **R-FX** admits on the same row, and the reason 103
-    # purchases a statement pass created in error had no door that removes
-    # one (finding **N-333**).  ``_reject_settled_removal`` weighs what the
-    # close actually booked instead.
     # The row's own payment record is withdrawn by a REVERT, never here (plan
     # step **X-bi-3a**); named first, so the refusal says which act owns it.
     _reject_settlement_record(entry)
-    _reject_settled_removal(entry.transaction)
+    _reject_closed_purchases(entry.transaction)
 
     txn = entry.transaction
     transaction_id = entry.transaction_id
@@ -915,15 +738,14 @@ def delete_entry(
     # it.
     removed_credit = bool(entry.is_credit and entry.amount)
     # Off the books through the ONE act every door that removes a movement
-    # calls (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**): its OWN
-    # cash leg reversed while ``journal_entries.transaction_entry_id`` still
-    # links it (ruling **R-FM**, plan step X-f3b; that key is ON DELETE SET
-    # NULL), then out of the matches naming it -- a bank line matched to this
-    # purchase is no longer explained by it once it goes, so an act left
-    # naming no app row is withdrawn and the line is unexplained again
-    # (developer ruling 2026-08-25, plan step ``bank_import:X-gb``) -- then
-    # deleted out of its envelope's ``entries``, and the anchor corrections
-    # re-checked once it is gone (ruling **plan#2564**).  Its PARENT is untouched:
+    # calls (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**): out of
+    # the matches naming it -- a bank line matched to this purchase is no
+    # longer explained by it once it goes, so an act left naming no app row
+    # is withdrawn and the line is unexplained again (developer ruling
+    # 2026-08-25, plan step ``bank_import:X-gb``) -- then deleted out of its
+    # envelope's ``entries``.  The act reversed its stored cash leg first and
+    # re-checked the anchor corrections after until task#3097.  Its
+    # PARENT is untouched:
     # removing one purchase leaves the envelope and every other purchase in it
     # asserting exactly what they did.  The X names the line first since plan
     # step ``credit_card:CC-5-4a-5`` (ruling **R-CC80**, closing finding
@@ -933,9 +755,8 @@ def delete_entry(
     # ``credit_card:CC-5-4a-5``): the act grades "the WHOLE set one press
     # removes" against what the X named, and on the envelope's account a
     # second act would meet the first's line and refuse the press as out of
-    # date.  The row delete takes its payback chain so; the act reverses the
-    # payback's movements with the purchase and re-checks the anchors once
-    # after both are gone (ruling **plan#2564**), and the sync below deletes
+    # date.  The row delete takes its payback chain so; the act takes the
+    # payback's movements off with the purchase, and the sync below deletes
     # the payback ROW, by the same arithmetic.
     doomed = payback_a_removal_deletes(txn, {entry.id})
     movements, leaving = [entry], ()
@@ -961,7 +782,6 @@ def delete_entry(
         transaction_id, owner_id, moves_credit_total=removed_credit,
         press=press,
     )
-    _resync_after_entry_change(txn)
 
     return transaction_id
 

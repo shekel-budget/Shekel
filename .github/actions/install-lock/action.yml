@@ -1,10 +1,10 @@
 # Shekel Budget App -- a job's Python and packages, from uv.lock
 #
 # Every workflow job that runs Python on the runner takes it from here
-# (ruling balance:R-BAL294, plan#1027) but the update alert, which installs
-# nothing so a failed install cannot stop it (plan#2481); the two jobs that
-# build the app image (ci.yml's ``image`` and the release's) run Python only
-# inside it.  tools/ci/test_ci_workflow.py's INSTALLS and RUNNER_PYTHON hold
+# (ruling balance:R-BAL294, ruling#1027) but the update alert, which installs
+# nothing so a failed install cannot stop it (task#2481); the release's job
+# that builds the app image runs no Python on the runner.
+# tools/ci/test_ci_workflow.py's INSTALLS and RUNNER_PYTHON hold
 # which job is which.  uv installs the interpreter ``.python-version`` names
 # and the packages ``uv.lock`` pins, every file checked against its sha256
 # (``--locked`` also refuses a lock that no longer matches pyproject.toml),
@@ -14,9 +14,9 @@
 # version of its own.
 #
 # UV IS THE DOCKERFILE'S.  The first step below takes the binary its ``uv``
-# stage holds from .github/actions/dockerfile-uv, the one recipe for it, which
-# ci.yml's ``image`` job calls too: CI and the image's build run one uv
-# binary, and no third-party action installs it.
+# stage holds from .github/actions/dockerfile-uv, which ci.yml's ``image`` job
+# calls too: CI and the image's build run one uv binary, and no third-party
+# action installs it.
 #
 # THE INTERPRETER IS uv's OWN BUILD OF CPYTHON (``UV_PYTHON_PREFERENCE``
 # below): the newest release of ``.python-version``'s minor that this uv
@@ -26,12 +26,12 @@
 # FROM tags, which tests/test_deploy/test_image_supply_chain/test_dockerfile.py
 # holds to ``.python-version``); the patch releases can differ.
 #
-# NO WORKFLOW RESTORES A CACHE (ruling plan#2471).  Any job on main can
+# NO WORKFLOW RESTORES A CACHE (ruling#2471).  Any job on main can
 # write main's Actions cache, whatever its token's permissions, and package
 # code runs there on every push and schedule: CI's jobs and the release's
 # tax-law check on each push to main, and the calendar sweep, the tax-law
-# watch and the dependency update on their schedules, the Monday refresh's
-# ``uv lock`` building source packages (.github/workflows/updates.yml).  A
+# watch and the dependency update on their schedules, the Monday refresh
+# building the lock's source packages (.github/workflows/updates.yml).  A
 # cache restored from that scope would hand the bytes that code left to the
 # run restoring it, a pull request's, a queue group's or the release's.  So
 # uv's cache here is a directory of the job's own under ``RUNNER_TEMP``,
@@ -64,13 +64,13 @@ runs:
 
     # pyproject.toml's ``require-build-hashes`` refuses a source build whose
     # build tools no hash covers (its ``build-constraint-dependencies``, which
-    # uv records in the lock; ruling plan#2494) in this sync, which reads its
+    # uv records in the lock; ruling#2494) in this sync, which reads its
     # settings.  An install set not named here fails.
     #
     # The PATH line is the one zizmor's github-env check flags: from this
     # file it cannot see what triggers the workflows that call the action,
     # and a PATH write is dangerous only under ``pull_request_target`` or
-    # ``workflow_run``.  It is ignored on that step alone (ruling plan#2376),
+    # ``workflow_run``.  It is ignored on that step alone (ruling#2376),
     # and tools/ci/test_ci_workflow.py refuses any workflow that calls this
     # action under either trigger, so the reason is checked, not only stated.
     # The directories written are the workspace's own venv and the one the

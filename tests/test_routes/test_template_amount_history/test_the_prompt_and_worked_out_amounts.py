@@ -32,9 +32,9 @@ from tests._test_helpers import (
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
+from tests._form_controls import enabled_form_controls
 
 from ._helpers import (
-    _enabled_form_controls,
     _template_with_history,
     _transfer_template,
 )
@@ -206,7 +206,7 @@ class TestTheConflictChooserRoundTrip:
 class TestTheChooserAsksWhetherThePriceHistoryChanged:
     """The hand-edited prompt asks when the edit changed the price HISTORY.
 
-    Plan step X-bp (plan#1045), an edge case decided under ruling R-BAL207.
+    Plan step X-bp (step#1045), an edge case decided under ruling R-BAL207.
     The prompt was gated on ``default_amount`` moving -- the NEWEST stated
     price -- and named that figure.  The newest price is not what an edit
     changes when a later price is already scheduled: a price stated under it
@@ -221,7 +221,7 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
     writes, so its edit never asks.  That replaces the salary-only flag the
     update route passed, which never covered the loan payment: its edit
     asked about a figure no row reads.  Each case posts what that form
-    emits, which since the same step is no Amount at all (ruling plan#2694:
+    emits, which since the same step is no Amount at all (ruling#2694:
     a worked-out definition's form shows a line, not a box, and a typed
     amount is refused, :class:`TestAWorkedOutAmountIsShownNotTyped`).
     """
@@ -387,7 +387,7 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
 class TestAWorkedOutAmountIsShownNotTyped:
     """A worked-out definition's edit page names its source, with no Amount box.
 
-    Plan step X-bp, ruling plan#2694, fixing finding plan#2689.  A salary
+    Plan step X-bp, ruling#2694, fixing finding#2689.  A salary
     profile's definition and a loan payment that follows its loan were shown
     an Amount box prefilled from the stored copy, or from a history they
     held from before (a paycheck priced before its profile named it, a
@@ -432,8 +432,8 @@ class TestAWorkedOutAmountIsShownNotTyped:
     def _assert_the_line(self, body, template, sentence, dormant):
         """The page shows *sentence* with today's figure, and no box."""
         today = todays_price(
-            template, BalanceContext.build(template.user_id),
-        ).amount
+            [template], BalanceContext.build(template.user_id),
+        )[template].amount
         assert today != Decimal(dormant), (
             "precondition: today's figure is not the dormant history's"
         )
@@ -534,12 +534,12 @@ class TestAWorkedOutAmountIsShownNotTyped:
 class TestTheBoxIsReadOnTheOwnersDay:
     """The Amount box is read on the day a save with a blank date restates it.
 
-    Plan#2732 (Review A of plan#2686, finding 1).  A save that leaves "Amount
+    task#2732 (Review A of task#2686, finding 1).  A save that leaves "Amount
     effective from" blank restates the box on the owner's day,
     ``display_today()``, and the history panel names Current and Scheduled by
     that day too; the read pass's day is the process clock's
     (``BalanceContext.build``).  The box was read on the pass's day from
-    plan#2698 until plan#2732, so where the process day ran ahead of the
+    task#2698 until task#2732, so where the process day ran ahead of the
     owner's, a rise scheduled for the owner's tomorrow prefilled the box and
     a plain rename restated it as of the owner's today.
     :meth:`TestTheConflictChooserRoundTrip.test_a_scheduled_rise_survives_a_rename_end_to_end`
@@ -662,9 +662,9 @@ class TestTheBoxIsReadOnTheOwnersDay:
 
 
 class TestTheBoxLeavesOutAStandingExtra:
-    """A manual loan payment's Amount box is its stated price alone (plan#2740).
+    """A manual loan payment's Amount box is its stated price alone (task#2740).
 
-    Review B of plan#2686, finding 3.  ``edit_form_amount`` prefills the box
+    Review B of task#2686, finding 3.  ``edit_form_amount`` prefills the box
     from the payment's price history, never with the standing extra
     (``loan_payment_settings.extra_principal``) added, because saving the box
     restates it and amount rule 4 adds the extra on top of the stated price
@@ -723,7 +723,7 @@ class TestTheBoxLeavesOutAStandingExtra:
 
             resp = auth_client.post(
                 f"/transfers/{tid}",
-                data=_enabled_form_controls(body, f"/transfers/{tid}"),
+                data=enabled_form_controls(body, f"/transfers/{tid}"),
             )
 
             assert resp.status_code == 302
@@ -736,5 +736,5 @@ class TestTheBoxLeavesOutAStandingExtra:
             # Amount rule 4's manual arm: $500.00 stated + $100.00 extra =
             # $600.00 leaves checking.
             assert todays_price(
-                saved, BalanceContext.build(saved.user_id),
-            ).amount == Decimal("600.00")
+                [saved], BalanceContext.build(saved.user_id),
+            )[saved].amount == Decimal("600.00")

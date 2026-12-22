@@ -164,12 +164,21 @@ An effective date that precedes an already-settled payment would retroactively c
 `escrow_monthly_as_of`, desyncing it from the cash that already froze at settlement (Sec. 5.2). So:
 
 > **Guard:** a new, edited, OR deleted escrow version's `effective_date` must be strictly after the
-> **due date** of the loan's latest **settled** payment.
+> latest **installment** a **settled** payment was charged for.
 
-**As built, corrected TWICE -- the second correction REVERSES the first.** The boundary is the
-greatest **due date** over settled payments -- `loan_loaders.latest_settled_payment_due_date`, built
-on the same `_settled_payment_due_dates` derivation the tracking-start guard reads, so the two agree
-both on "which payments are settled" and on each one's date.
+**As built, corrected THREE times; the third is what stands** (plan step `recurrence:R16-f`,
+ruling#3990, finding **REC-544**). The boundary is the latest `charge_date` the loan's walk recorded
+against a settled payment -- `LoanLedgerWalk.last_settled_charge_date`, read off the page's own
+walk -- so the guard stops exactly where the splits stop reading escrow. For a payment due on the
+loan's day that installment is its due date; for one due off it, the installment is earlier: due Mar
+10 on a loan due the 22nd, the boundary is Feb 22 and a Mar 1 version is accepted. An installment
+closed at `$0.00` ahead of its day bounds the guard from that installment's own day, when the walk
+first holds it.
+
+**The second correction** (balance-arc step C2b) had made the boundary the greatest **due date**
+over settled payments (`loan_loaders.latest_settled_payment_due_date`, deleted at R16-f). Ruling
+R-R104 then priced and charged a payment on the installment its due date falls in, so the due date
+became wider than the split, and refused versions no split reads.
 
 *The first as-built wording said the opposite*: the greatest `pay_period.start_date`
 (`latest_settled_payment_period_start`), on the grounds that the split (`_walk._replay_events`) and
@@ -180,10 +189,9 @@ start contradicts ruling D5 ("the split inputs -- ordering, rate, AND escrow -- 
 date"), and step C2b re-keyed the split, the forward plan, and the live-cash derivation onto the
 installment's due date. A period-start boundary is now strictly too permissive: a pay period begins
 up to ~2 weeks before the installment it pays, so a version effective inside that window cleared the
-old guard and still governed the settled payment's split. The due-date boundary is not
-over-conservative -- it is exactly the date the split reads. The guard applies uniformly to
-add-line, add-version, edit (both the version's current and new date), delete-version, AND the
-line-level remove (its tombstone lands at today, so today must clear the boundary).
+old guard and still governed the settled payment's split. The guard applies uniformly to add-line,
+add-version, edit (both the version's current and new date), delete-version, AND the line-level
+remove (its tombstone lands at today, so today must clear the boundary).
 **The boundary can be in the FUTURE** -- an EARLY-settled payment (settled before its pay period
 begins) puts it after today; an adversarial review caught that the two delete paths originally
 guarded only on "today" and could corrupt a paid-ahead payment's split. The route rejects a
@@ -497,8 +505,8 @@ ranges), with the documented caveat that a post-upgrade merge is not losslessly 
    operator-facing effective-date field, the forward-only guard (Sec. 4.2 as-built:
    `latest_settled_payment_period_start`, keyed on the pay-period start, boundary-can-be-future,
    applied to every write path incl. both deletes and the line remove -- **re-keyed onto the
-   installment's DUE date as `latest_settled_payment_due_date` by balance-arc step C2b / finding
-   N-34; see Sec. 4.2's second correction**), and -- per the operator's scope choice -- the
+   installment's DUE date by balance-arc step C2b / finding N-34, and onto the installment the walk
+   charged by `recurrence:R16-f`; see Sec. 4.2**), and -- per the operator's scope choice -- the
    loan-detail escrow card rebuilt into a per-line **version-history drawer**:
    `escrow_calculator.build_escrow_card` (reuses `resolve_active_lines` + `build_escrow_display`, so
    the cent-allocation invariant holds; shows not-yet-active lines so a scheduled line never

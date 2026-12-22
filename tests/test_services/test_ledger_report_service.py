@@ -1,19 +1,19 @@
 """Service tests for the confirmed-ledger reporting statements (Step 5, C9).
 
 Hand-computed income statements and balance sheets over controlled fixtures,
-each produced through the REAL go-forward primitives (``create_account`` fires
-the opening sync; ``create_settled_cash_transaction`` /
-``create_settled_transfer`` settle through the status seam + posting builder),
-so every reconciled figure was posted exactly as production posts it.  The
-expected numbers are the test author's arithmetic over the seeded anchors and
-amounts, owing nothing to the reader under test.
+each produced through the REAL go-forward primitives (``create_account``
+records the opening; ``create_settled_cash_transaction`` /
+``create_settled_transfer`` settle through the status seam and
+``transfer_service``), so every settled figure is read off records the real
+doors wrote.  The expected numbers are the test author's arithmetic over the
+seeded anchors and amounts, owing nothing to the reader under test.
 
 Scope is the reporting SERVICE (``ledger_report_service``), which reads the
-ledger worked out from the records since plan task plan#2771: the reader
+ledger worked out from the records since task#2771: the reader
 contract over its lines (whole bookings, by their civil day; pay-period
 windows by the paycheck a line is filed in), the natural-balance presentation
-and derived retained earnings, the two-part balance-sheet tie-out, the labels
-of the worked-out chart, and that a planted stored entry moves no statement.
+and derived retained earnings, the two-part balance-sheet tie-out, and the
+labels of the worked-out chart.
 The exhaustive cross-year / loan / articulation oracle is Commit 13's
 ``tests/test_integration/test_posting_ledger_statements/`` package.
 
@@ -30,23 +30,18 @@ import sqlalchemy as sa
 
 from app.exceptions import BaselineMissingError
 
-from app.enums import LedgerAccountKindEnum, PostingKindEnum, PostingSourceEnum
+from app.models.account import AccountAnchorHistory
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
 from app.services import ledger_report_service
 from app.services.ledger_report_service import StatementWindow
-from app.services.pay_calendar import calendar_for
 from app.utils.dates import pay_period_range_label
-from tests._stored_ledger import (
-    ledger_account_of_kind,
-    linked_ledger_account,
-)
+from tests._ledger_reads import route_pass
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
     create_settled_transfer,
     last_covered_day,
-    make_balanced_entry,
 )
 
 # A far-future as-of that folds every posted source into the balance sheet,
@@ -76,8 +71,8 @@ _RIDES_ON_TOP = date(2025, 6, 1)
 
 #: The day accounts these fixtures create are OPENED on -- before
 #: :data:`_RIDES_ON_TOP`, so the settle rides on top of the opening.  Passed to
-#: the factory rather than re-stamped, because it posts the opening's anchor
-#: correction keyed on this day.
+#: the factory, which dates the origination assertion on it; the worked-out
+#: ledger books the opening's correction on that day.
 _OPENED_BEFORE = date(2025, 1, 1)
 
 
@@ -124,26 +119,26 @@ class TestIncomeStatementCalendarWindow:
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
             create_settled_cash_transaction(
-                seed_user, db.session, period, Decimal("2000.00"),
+                seed_user, period, Decimal("2000.00"),
                 account=checking, is_income=True,
                 category=seed_user["categories"]["Salary"],
                 settled_on=date(2026, 3, 10),
             )
             create_settled_cash_transaction(
-                seed_user, db.session, period, Decimal("300.00"),
+                seed_user, period, Decimal("300.00"),
                 account=checking,
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(2026, 3, 15),
             )
             create_settled_cash_transaction(
-                seed_user, db.session, period, Decimal("50.00"),
+                seed_user, period, Decimal("50.00"),
                 account=checking, category=None,
                 settled_on=date(2026, 3, 20),
             )
             db.session.commit()
 
             report = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=3, year=2026),
+                route_pass(user_id), StatementWindow("month", month=3, year=2026),
             )
 
             assert report.window_label == "March 2026"
@@ -179,26 +174,29 @@ class TestIncomeStatementCalendarWindow:
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
             create_settled_cash_transaction(
-                seed_user, db.session, period, Decimal("300.00"),
+                seed_user, period, Decimal("300.00"),
                 account=checking,
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(2026, 3, 15),
             )
             create_settled_cash_transaction(
-                seed_user, db.session, period, Decimal("800.00"),
+                seed_user, period, Decimal("800.00"),
                 account=checking, category=seed_user["categories"]["Rent"],
                 settled_on=date(2026, 4, 15),
             )
             db.session.commit()
 
+            # Read after both: each statement stops at its reader's day
+            # (ruling#4580), and this package's clock stands at 2026-03-20.
+            read_on = date(2026, 12, 31)
             march = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=3, year=2026),
+                route_pass(user_id, read_on), StatementWindow("month", month=3, year=2026),
             )
             assert _labels(march.expense.lines) == ["Family: Groceries"]
             assert march.expense.total == Decimal("300.00")
 
             year = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2026),
+                route_pass(user_id, read_on), StatementWindow("year", year=2026),
             )
             assert year.window_label == "2026"
             assert _labels(year.expense.lines) == [
@@ -231,29 +229,70 @@ class TestIncomeStatementPayPeriodWindow:
             db.session.flush()
 
             create_settled_cash_transaction(
-                seed_user, db.session, period1, Decimal("100.00"),
+                seed_user, period1, Decimal("100.00"),
                 account=checking,
                 category=seed_user["categories"]["Groceries"],
             )
             create_settled_cash_transaction(
-                seed_user, db.session, period2, Decimal("200.00"),
+                seed_user, period2, Decimal("200.00"),
                 account=checking, category=seed_user["categories"]["Rent"],
             )
             db.session.commit()
 
             first = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id),
+                route_pass(user_id),
                 StatementWindow("pay_period", period_id=period1.id),
             )
             assert _labels(first.expense.lines) == ["Family: Groceries"]
             assert first.expense.total == Decimal("100.00")
 
             second = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id),
+                route_pass(user_id),
                 StatementWindow("pay_period", period_id=period2.id),
             )
             assert _labels(second.expense.lines) == ["Home: Rent"]
             assert second.expense.total == Decimal("200.00")
+
+    def test_a_true_up_falls_in_the_paycheck_its_day_files_in(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A Money Market trued up $1,000.00 -> $1,015.01 on Feb 3: that paycheck's.
+
+        The true-up's ``1,015.01 - 1,000.00 = 15.01`` books on the account's
+        Interest Income line (ruling R-FO), and its line names no paycheck, so
+        the window files it by its day (finding#2875,
+        :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`): Feb 3
+        is inside the paycheck of Jan 30 - Feb 12, whose window reads it, and
+        the paycheck before it reads none.  It opened Jan 5, in the first
+        paycheck, which books only to equity.
+        """
+        with app.app_context():
+            user_id = seed_user["user"].id
+            account = create_account_of_type(
+                seed_user, db.session, "Money Market", "Filed MM",
+                anchor_balance=Decimal("1000.00"), observed_on=date(2026, 1, 5),
+            )
+            trued_on = date(2026, 2, 3)
+            db.session.add(AccountAnchorHistory(
+                account_id=account.id, anchor_balance=Decimal("1015.01"),
+                observed_on=trued_on, recorded_on=trued_on,
+            ))
+            db.session.commit()
+            filed_in, before = seed_periods[2], seed_periods[1]
+            assert filed_in.start_date <= trued_on <= last_covered_day(filed_in)
+
+            report = ledger_report_service.compute_income_statement(
+                route_pass(user_id),
+                StatementWindow("pay_period", period_id=filed_in.id),
+            )
+            assert _labels(report.income.lines) == ["Filed MM -- Interest Income"]
+            assert report.income.total == Decimal("15.01")
+
+            earlier = ledger_report_service.compute_income_statement(
+                route_pass(user_id),
+                StatementWindow("pay_period", period_id=before.id),
+            )
+            assert not earlier.income.lines
 
 
 # ---------------------------------------------------------------------------
@@ -278,21 +317,24 @@ class TestDisplayTimezoneAttribution:
         with app.app_context():
             user_id = seed_user["user"].id
             create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("500.00"), account=seed_user["account"],
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(2026, 12, 31),
             )
             db.session.commit()
 
+            # Read after it: each statement stops at its reader's day
+            # (ruling#4580), and this package's clock stands at 2026-03-20.
+            read_on = date(2027, 1, 1)
             in_2026 = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2026),
+                route_pass(user_id, read_on), StatementWindow("year", year=2026),
             )
             assert in_2026.expense.total == Decimal("500.00")
             assert _labels(in_2026.expense.lines) == ["Family: Groceries"]
 
             in_2027 = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2027),
+                route_pass(user_id, read_on), StatementWindow("year", year=2027),
             )
             assert not in_2027.expense.lines
             assert in_2027.expense.total == Decimal("0.00")
@@ -340,8 +382,7 @@ class TestThePeriodLabelCannotNameAnotherOwnersPeriod:
             assert db.session.get(PayPeriod, victim_period.id) is not None
 
             report = ledger_report_service.compute_income_statement(
-                attacker,
-                calendar_for(attacker),
+                route_pass(attacker),
                 StatementWindow("pay_period", period_id=victim_period.id),
             )
 
@@ -365,8 +406,7 @@ class TestThePeriodLabelCannotNameAnotherOwnersPeriod:
         with app.app_context():
             own = seed_periods[0]
             report = ledger_report_service.compute_income_statement(
-                seed_user["user"].id,
-                calendar_for(seed_user["user"].id),
+                route_pass(seed_user["user"].id),
                 StatementWindow("pay_period", period_id=own.id),
             )
             assert report.window_label == pay_period_range_label(
@@ -383,7 +423,7 @@ class TestIncomeStatementValidationAndEmpty:
         with app.app_context():
             with pytest.raises(ValueError, match="Invalid window_type"):
                 ledger_report_service.compute_income_statement(
-                    seed_user["user"].id, calendar_for(seed_user["user"].id),
+                    route_pass(seed_user["user"].id),
                     StatementWindow("weekly"),
                 )
 
@@ -392,7 +432,7 @@ class TestIncomeStatementValidationAndEmpty:
         with app.app_context():
             with pytest.raises(ValueError, match="period_id is required"):
                 ledger_report_service.compute_income_statement(
-                    seed_user["user"].id, calendar_for(seed_user["user"].id),
+                    route_pass(seed_user["user"].id),
                     StatementWindow("pay_period"),
                 )
 
@@ -401,7 +441,7 @@ class TestIncomeStatementValidationAndEmpty:
         with app.app_context():
             with pytest.raises(ValueError, match="month and year"):
                 ledger_report_service.compute_income_statement(
-                    seed_user["user"].id, calendar_for(seed_user["user"].id),
+                    route_pass(seed_user["user"].id),
                     StatementWindow("month", year=2026),
                 )
 
@@ -430,8 +470,7 @@ class TestIncomeStatementValidationAndEmpty:
             user_id = bare_user_with_cadence["user"].id
             with pytest.raises(BaselineMissingError):
                 ledger_report_service.compute_income_statement(
-                    user_id,
-                    calendar_for(user_id),
+                    route_pass(user_id),
                     StatementWindow("year", year=2026),
                 )
 
@@ -473,14 +512,14 @@ class TestTransfersNeverInIncomeStatement:
             db.session.commit()
 
             income = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=_RIDES_ON_TOP.year),
+                route_pass(user_id), StatementWindow("year", year=_RIDES_ON_TOP.year),
             )
             assert not income.income.lines
             assert not income.expense.lines
             assert income.net_income == Decimal("0.00")
 
             sheet = ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
+                route_pass(user_id), _ALL_ACTIVITY,
             )
             assert _find_line(
                 sheet.assets.lines, "Checking",
@@ -511,7 +550,7 @@ class TestBalanceSheetPosition:
         """
         with app.app_context():
             sheet = ledger_report_service.compute_balance_sheet(
-                seed_user["user"].id, _ALL_ACTIVITY,
+                route_pass(seed_user["user"].id), _ALL_ACTIVITY,
             )
             assert _find_line(
                 sheet.assets.lines, "Checking",
@@ -547,19 +586,19 @@ class TestBalanceSheetPosition:
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
             create_settled_cash_transaction(
-                seed_user, db.session, period, Decimal("2000.00"),
+                seed_user, period, Decimal("2000.00"),
                 account=checking, is_income=True,
                 category=seed_user["categories"]["Salary"],
             )
             create_settled_cash_transaction(
-                seed_user, db.session, period, Decimal("300.00"),
+                seed_user, period, Decimal("300.00"),
                 account=checking,
                 category=seed_user["categories"]["Groceries"],
             )
             db.session.commit()
 
             sheet = ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
+                route_pass(user_id), _ALL_ACTIVITY,
             )
             assert _find_line(
                 sheet.assets.lines, "Checking",
@@ -592,7 +631,7 @@ class TestBalanceSheetPosition:
             db.session.commit()
 
             sheet = ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
+                route_pass(user_id), _ALL_ACTIVITY,
             )
             assert _find_line(
                 sheet.liabilities.lines, "Rewards Card",
@@ -619,7 +658,7 @@ class TestBalanceSheetPosition:
         with app.app_context():
             user_id = seed_user["user"].id
             create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("100.00"), account=seed_user["account"],
                 category=seed_user["categories"]["Groceries"],
                 settled_on=_RIDES_ON_TOP,
@@ -627,7 +666,7 @@ class TestBalanceSheetPosition:
             db.session.commit()
 
             before = ledger_report_service.compute_balance_sheet(
-                user_id, _RIDES_ON_TOP - timedelta(days=1),
+                route_pass(user_id), _RIDES_ON_TOP - timedelta(days=1),
             )
             assert _find_line(
                 before.assets.lines, "Checking",
@@ -635,7 +674,7 @@ class TestBalanceSheetPosition:
             assert before.tie_out.in_balance is True
 
             on_day = ledger_report_service.compute_balance_sheet(
-                user_id, _RIDES_ON_TOP,
+                route_pass(user_id), _RIDES_ON_TOP,
             )
             assert _find_line(
                 on_day.assets.lines, "Checking",
@@ -668,12 +707,12 @@ class TestBalanceSheetPosition:
         with app.app_context():
             with pytest.raises(BaselineMissingError):
                 ledger_report_service.compute_balance_sheet(
-                    bare_user["user"].id, _ALL_ACTIVITY,
+                    route_pass(bare_user["user"].id), _ALL_ACTIVITY,
                 )
 
 
 # ---------------------------------------------------------------------------
-# 7. Labels from the worked-out chart (ruling plan#2518)
+# 7. Labels from the worked-out chart (ruling#2518)
 # ---------------------------------------------------------------------------
 
 
@@ -683,15 +722,16 @@ class TestDisplayLabels:
     def test_category_rename_reflected_live(self, app, db, seed_user):
         """Renaming a live category updates the line label (renames reflect).
 
-        A $100 Groceries expense posts to the "Family: Groceries" category
-        ledger account.  Renaming the category's item to "Snacks" makes the
-        income-statement line read the LIVE ``category.display_name`` -->
-        "Family: Snacks", not the "Family: Groceries" snapshot.
+        A $100 Groceries expense books on the Groceries category's line.
+        Renaming the category's item to "Snacks" makes the income-statement
+        line read the LIVE ``category.display_name`` --> "Family: Snacks", not
+        the "Family: Groceries" a stored chart row's name snapshot held (the
+        worked-out chart keeps no snapshot, ruling#2518).
         """
         with app.app_context():
             user_id = seed_user["user"].id
             create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("100.00"), account=seed_user["account"],
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(2026, 3, 15),
@@ -705,7 +745,7 @@ class TestDisplayLabels:
             db.session.commit()
 
             report = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=3, year=2026),
+                route_pass(user_id), StatementWindow("month", month=3, year=2026),
             )
             assert _labels(report.expense.lines) == ["Family: Snacks"]
             assert report.expense.total == Decimal("100.00")
@@ -715,7 +755,7 @@ class TestDisplayLabels:
     ):
         """A $100.00 row under a category that is then deleted: Uncategorized.
 
-        Ruling plan#2518: the chart is worked out from the records, so a line
+        ruling#2518: the chart is worked out from the records, so a line
         is booked on its row's category as the row holds it today.  A
         category's delete SET-NULLs the row's ``category_id``, so the row's
         line is the owner's Uncategorized Expense bucket's -- where a stored
@@ -740,7 +780,7 @@ class TestDisplayLabels:
             db.session.add(doomed)
             db.session.flush()
             txn = create_settled_cash_transaction(
-                seed_user, db.session, seed_user["bootstrap_period"],
+                seed_user, seed_user["bootstrap_period"],
                 Decimal("100.00"),
                 category=seed_user["categories"]["Groceries"],
                 settled_on=date(2026, 3, 15),
@@ -750,7 +790,7 @@ class TestDisplayLabels:
             march = StatementWindow("month", month=3, year=2026)
 
             control = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), march,
+                route_pass(user_id), march,
             )
             assert _labels(control.expense.lines) == ["Chart: Doomed"]
 
@@ -762,80 +802,12 @@ class TestDisplayLabels:
             assert deleted == 1
 
             report = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), march,
+                route_pass(user_id), march,
             )
             assert _labels(report.expense.lines) == ["Uncategorized Expense"]
             assert report.expense.total == Decimal("100.00")
             # The line moved between two Expense keys, so the sheet's
             # retained earnings, and its tie-out, are untouched.
             assert ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
+                route_pass(user_id), _ALL_ACTIVITY,
             ).tie_out.in_balance is True
-
-
-# ---------------------------------------------------------------------------
-# 8. The statements read the worked-out ledger, never the stored journal
-# ---------------------------------------------------------------------------
-
-
-class TestAPlantedStoredEntryMovesNoStatement:
-    """A journal entry the records do not hold is no line of any statement.
-
-    The statements read the ledger worked out from the records (plan task
-    plan#2771), so an entry written into the stored journal by hand -- one
-    no record books -- moves no figure.  These two shapes are the two the
-    store's reader once had rules for: a SOURCELESS entry of a correction
-    kind, which it counted at its ``entry_date``, and a purchase-kind entry
-    whose movement link a hard delete SET-NULLed (residue), which it dropped.
-    """
-
-    @pytest.mark.parametrize("source_kind,posting_kind", [
-        (PostingSourceEnum.LOAN_PAYMENT, PostingKindEnum.PRINCIPAL),
-        (PostingSourceEnum.PURCHASE, PostingKindEnum.EXPENSE),
-    ])
-    def test_the_balance_sheet_is_unmoved(
-        self, app, db, seed_user, source_kind, posting_kind,
-    ):
-        """A $100.00 entry, Checking to its opening counter: nothing moves.
-
-        The seeded Checking opens at $1,000.00.  The planted entry's legs
-        are -$100.00 on Checking's stored row and +$100.00 on its opening
-        counter's, which a reader of the store would show as Checking
-        $900.00 (the store's reader did, for the correction kind).  The
-        sheet reads Checking $1,000.00 and is the same report before and
-        after, so the entry reached no figure.  The CONTROL: the entry is
-        really in the store, its two legs netting $0.00.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            checking = seed_user["account"]
-            before = ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
-            )
-
-            entry = make_balanced_entry(
-                db.session, seed_user,
-                from_ledger_id=linked_ledger_account(
-                    db.session, checking.id,
-                ).id,
-                to_ledger_id=ledger_account_of_kind(
-                    db.session, checking.id,
-                    LedgerAccountKindEnum.ANCHOR_EQUITY,
-                ).id,
-                amount=Decimal("100.00"),
-                source_kind=source_kind,
-                posting_kind=posting_kind,
-            )
-            assert entry.transaction_entry_id is None
-            assert sorted(leg.amount for leg in entry.postings) == [
-                Decimal("-100.00"), Decimal("100.00"),
-            ]
-
-            after = ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
-            )
-            assert _find_line(
-                after.assets.lines, "Checking",
-            ).amount == Decimal("1000.00")
-            assert after == before
-            assert after.tie_out.in_balance is True

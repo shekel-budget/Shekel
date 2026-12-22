@@ -31,31 +31,38 @@ out, no Flask import.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import Decimal
 
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 
-from ._candidates import matched_subjects, unmatched_rows
+from ._candidates import matched_subjects, unclaimed, unmatched_rows
 from ._destinations import current_destinations
 from ._offers import (
     BankLine,
     CandidateRow,
     MatchProposal,
+    as_bank_line,
 )
 from ._already_held import (
-    ArrivalsAlreadyHeld,
-    arrivals_already_held,
+    AlreadyHeld,
+    EnvelopeHome,
+    HeldRow,
+    HeldRows,
+    IncomeHome,
+    already_held,
 )
 from ._bars import BarredLine, MerchantAnswers
+from ._container import MintedEnvelopes
+from ._creations import IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
 from ._leftovers import CreatableLine, RecordableInflow, leftovers
 from ._propose import propose
 from ._scope import ReviewScope
 from ._section import MerchantSection
-from ._undisposed import inbox_partition
+from ._transfer_ends import TransferEnds
+from ._undisposed import HoldingTest, inbox_partition
 from ._verdict import ruled
 
 
@@ -84,15 +91,17 @@ class CardSubject:
 class ReviewSet:  # pylint: disable=too-many-instance-attributes
     """Everything the review screen needs, in one value.
 
-    Pylint: too-many-instance-attributes (11/7) -- **eleven because the
-    screen renders eleven distinct things**, not because the value wants
+    Pylint: too-many-instance-attributes (12/7) -- **twelve because the
+    screen renders twelve distinct things**, not because the value wants
     splitting.  Nine are cards the owner reads and acts in;
     :attr:`declined_lines` annotates two of them; and
-    :attr:`account_payments` is neither -- it is a pass-level MERCHANT set,
+    :attr:`answers` is neither -- it is a pass-level fact about MERCHANTS,
     carried here because the question it answers is asked of every CARD and
     cannot be answered from any of the lists (its own entry below argues the
-    placement).  *This said NINE over eight cards, and was already wrong by
-    one at plan step ``bank_import:X-gj-4c``, which added ``answered_never``
+    placement).  :attr:`transfer_ends` is the twelfth, a pass-level fact
+    about the owner's ACCOUNTS asked of every card for the same reason
+    (task#5274 of step#5047).  *This said NINE over eight cards, and was already wrong by
+    one at plan step ``bank_import:X-gj-4c``, which added :attr:`add_shut`
     without re-counting; ``X-gj-4b`` added the eleventh.*  Re-counted off the
     field block rather than incremented, which is the discipline
     :class:`~._leftovers.Leftovers` states for its own count and this file did
@@ -127,15 +136,20 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         proposals: What the app believes goes with what, best first.
         unmatched: Bank lines inside the pay calendar that no proposal
             explains, ascending by day.
-        unmatched_rows: The app's OWN rows that no proposal explains, over the
-            span the recorded statements cover -- ruling **R-FP**'s other side,
+        held_rows: The app's OWN rows that no accepted match claims, each with
+            the line a proposal here names it for
+            (:class:`~._already_held.HeldRows`): every one that RECORDS money
+            moving, whatever its day (**ruling#4889**), and each PLAN inside
+            the span the recorded statements cover.  The ones no proposal
+            names either (:attr:`~._already_held.HeldRows.unexplained`) are
+            ruling **R-FP**'s other side,
             and the more valuable half for a budget: a row the bank never
             showed *and would have shown separately* is a payment the records
             claim happened and the bank did not make.  **That qualifier is
             load-bearing and was missing until plan step ``bank_import:X-gc``**;
             :attr:`~._subjects.CandidateRow.not_shown_alone` is where the screen
             withdraws the claim for a row whose money the bank accounts for
-            through some other row, and the membership of this list is
+            through some other row, and the membership of that list is
             deliberately unchanged by it -- it is also the hand-build form's
             row-picker, and ruling **R-GJ** leaves the group match as a parked
             card payment's only arm.  They are
@@ -151,7 +165,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             GROUP and to the create door as something to RECORD, because those
             are different acts on the same fact and the owner is the one who
             knows which it is.  **INFLOWS ARE PRESENT, and which ones is
-            :func:`~._rules.pipeline_for`'s answer rather than the sign's**
+            :func:`~._bars.line_pipeline`'s answer rather than the sign's**
             (ruling **bank_import:R-II**, plan step
             ``bank_import:X-gj-2b-2``).  This held only outflows while
             ``ck_transaction_entries_positive_amount`` said ``amount > 0`` and
@@ -159,9 +173,10 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             ``amount <> 0`` now, so a merchant credit IS a purchase the table
             can hold -- a NEGATIVE one, against the container that merchant's
             rule names -- and the inflows here are exactly the ones a container
-            answer claims.  Every other inflow is in
+            answer claims, and on a credit card one no answer does
+            (ruling#5048).  Every other inflow is in
             :attr:`recordable_inflows`.  **A line that ruling R-GJ bars is not
-            here** -- it is in :attr:`parked` or :attr:`answered_never` -- so
+            here** -- it is in :attr:`parked` or :attr:`add_shut` -- so
             this list is exactly the lines a create control may be rendered
             for, and the screen cannot render one for a line the door would
             refuse.  *That was one list until plan step
@@ -184,14 +199,17 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             second is a disposition.  A line carrying BOTH bars is here, since
             the money did move between two of the owner's accounts whatever
             else they said about it.
-        answered_never: The unmatched lines barred ONLY by the owner's own
-            *never a purchase* answer (:class:`~._bars.BarredLine`, ruling
-            **bank_import:R-JH**, plan step ``bank_import:X-gj-4c``).  **Inbox
-            work, and that is the whole of the ruling**: the answer shuts the
-            ADD door and claims nothing about what the line IS, since a
-            paycheck is not a purchase either -- so these are rendered under
-            *Nothing suggested* keeping MATCH, rather than filed as though the
-            owner had disposed of them.  A SUBSET of ``unmatched`` like the
+        add_shut: The unmatched lines no create door takes and the owner can
+            still finish (:class:`~._bars.BarredLine`).  **Inbox work, and
+            that is the whole of the ruling** (**bank_import:R-JH**, plan step
+            ``bank_import:X-gj-4c``) for the ones barred ONLY by the owner's
+            own *never a purchase* answer: it shuts the ADD door and claims
+            nothing about what the line IS, since a paycheck is not a purchase
+            either -- so these are rendered under *Nothing suggested* keeping
+            MATCH, rather than filed as though the owner had disposed of them.
+            **And, on a credit card, the payments made TO the card** (
+            task#5052, ruling#5048), which wait on being matched to
+            the transfer that made them.  A SUBSET of ``unmatched`` like the
             two lists above it.
         recordable_inflows: The unmatched INFLOW lines, each with the period
             that would hold it (:class:`RecordableInflow`, ruling **bank_import:R-GW**).
@@ -226,20 +244,21 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             about, which is a decision they owe.  **It counts EVERY list a
             line can land in**, because a merchant a source files as an account
             payment is barred for want of an answer and this is the control
-            that gives one.  *It said* ``parked`` *beside* ``creatable`` *until
-            plan step ``bank_import:X-gj-4c``*, when ``answered_never`` became
-            a third: those lines were inside ``parked`` and therefore already
-            counted, so naming two lists after the split would have narrowed
-            this control silently.  An ANSWERED merchant is on the merchants
+            that gives one.  :attr:`add_shut` is not one of them: a line there
+            is answered for already, or is a payment to this card or one
+            returned, which no answer files.  An ANSWERED merchant is on the merchants
             list instead (rulings **bank_import:R-GX** and **R-IC**).
         bounds: What this pass did NOT look at (:class:`ReviewBounds`).
-        account_payments: The merchant row ids this account's sources file as a
-            payment to an account the owner holds, carried up from
-            :attr:`~._leftovers.Leftovers.account_payments` verbatim (plan step
-            ``bank_import:X-gj-4b``).  **It is the only fact here that is about
-            every card rather than about one of the lists**, and that is why it
-            is a set on the pass instead of a field on a line value: ruling
-            **bank_import:R-JI** shuts SKIP for these merchants, and the lines
+        answers: What the owner has said about this account's merchants, and
+            which of them may not become purchases
+            (:class:`~._bars.MerchantAnswers`), as this pass read them.  The
+            two ADD doors file by it, so what a card said a line would be
+            filed under and what the door files it under are one read
+            (:class:`~._adding.AddPass`).  **It is the only fact here that is
+            about every card rather than about one of the lists**, and that is
+            why it is on the pass instead of a field on a line value: ruling
+            **bank_import:R-JI** shuts SKIP for the merchants a source files as
+            paying another account, and the lines
             it has to shut it for include the ones a tier PROPOSED a match for,
             which are in :attr:`proposals` and in none of the barred lists.
             :func:`~._cards._offers` is the one reader, and this is the one
@@ -248,23 +267,23 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             :attr:`~._bars.BarredLine.also_pays_an_account` answers this for
             the two BARRED lists only, and a line a tier has proposed a match
             for never meets :meth:`~._bars.CreationBars.bar_for` at all.
-            **ONE of the two populations it was widened for is gone, and the
-            set stays because the OTHER one is untouched** (plan step
-            ``bank_import:X-gm``).  The argument for reaching past the barred
-            lists was that a line a tier PROPOSED a match for is in
-            :attr:`proposals` and in neither of them.  An OUTFLOW from such a
-            merchant can no longer be proposed --
-            :func:`~._undisposed.inbox_partition` takes the holding states off
-            the proposer (ruling **R-HQ**) -- but an INFLOW from one still can:
-            a deposit no container answer claims routes to INCOME
-            (:func:`~._rules.pipeline_for`), so it is not a holding state, it
+            **Both populations it was widened for are live.**  The argument
+            for reaching past the barred lists was that a line a tier PROPOSED
+            a match for is in :attr:`proposals` and in neither of them.  An
+            OUTFLOW from such a merchant could not be proposed from plan step
+            ``bank_import:X-gm`` (ruling **R-HQ**) until task#5273, and since
+            then is proposed its side of a transfer into a card or a loan
+            (:func:`~._undisposed.inbox_partition`, ruling#5257, ruling#5793).
+            An INFLOW from one always could: a deposit no container answer
+            claims routes to INCOME
+            (:func:`~._bars.line_pipeline`), so it is not a holding state, it
             is in the inbox, and it reaches this pass as a
             :class:`~._leftovers.RecordableInflow` rather than a
             :class:`~._bars.BarredLine`.  :attr:`~._bars.BarredLine
             .also_pays_an_account` cannot answer for such a line AT ALL, which
-            is why the narrower spelling is still wrong and this set is still
+            is why the narrower spelling is still wrong and this value is still
             the one :func:`~._cards._offers` asks.  It is also the DOOR's own
-            set (:func:`~._vocabulary.account_payment_merchants`, read once per
+            reading (:func:`~._vocabulary.filed_merchants`, read once per
             pass), so a card builder added later shuts the verb by asking the
             question :func:`~._skipping.skip_line` asks rather than by
             remembering a list.  Shutting the verb anywhere but on this set
@@ -278,13 +297,18 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             **A line naming NO merchant is never shut**, and that is
             :meth:`~._bars.CreationBars.bar_for`'s own totality rather than a
             guard restated by a reader:
-            :func:`~._vocabulary.account_payment_merchants` filters
-            ``merchant_id.isnot(None)``, so ``None`` is absent from this set
+            :func:`~._vocabulary.filed_merchants` filters
+            ``merchant_id.isnot(None)``, so ``None`` is absent from every set
             and falls through to the same answer a branch for it would give.
             The DOOR asks the same question the same way.
             **No default**, for :attr:`~._bars.BarredLine.also_pays_an_account`'s
             own reason: an empty set means *nothing is barred*, which is the
             value that reads as safe and would open a verb the door refuses.
+        transfer_ends: Which of the owner's accounts a TRANSFER from this
+            statement's lines may name, and where the verb is shut for money
+            leaving this account or for a line's own day
+            (:class:`~._transfer_ends.TransferEnds`): read once for every
+            card's pane.
         declined_lines: WHAT THIS PASS CONSIDERED and would not conclude
             about, by line id, in the words of the tier that declined
             (:attr:`~._propose.ProposedMatches.declined_lines`).  It carried
@@ -306,14 +330,15 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
 
     proposals: "tuple[MatchProposal, ...]"
     unmatched: "tuple[BankLine, ...]"
-    unmatched_rows: "tuple[CandidateRow, ...]"
+    held_rows: HeldRows
     creatable: "tuple[CreatableLine, ...]"
     parked: "tuple[BarredLine, ...]"
-    answered_never: "tuple[BarredLine, ...]"
+    add_shut: "tuple[BarredLine, ...]"
     recordable_inflows: "tuple[RecordableInflow, ...]"
     merchants: MerchantSection
     bounds: ReviewBounds
-    account_payments: "frozenset[int]"
+    answers: MerchantAnswers
+    transfer_ends: TransferEnds
     declined_lines: "dict[int, str]" = field(default_factory=dict)
 
     def card_subject(self, line_id: int) -> "CardSubject | None":
@@ -357,36 +382,125 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
                     return CardSubject(line=line, proposal=proposal)
         return None
 
-    def arrivals_already_held_in(
-        self, line: BankLine,
-    ) -> ArrivalsAlreadyHeld | None:
-        """Return what the books already hold for *line*'s period, or ``None``.
-
-        The per-line safeguard on an unexplained INFLOW
-        (:class:`ArrivalsAlreadyHeld`).  **A method over
-        :attr:`unmatched_rows` rather than a field on
-        :class:`~._leftovers.RecordableInflow`**, because those rows are
-        derived AFTER the leftovers are split -- and a value built from a
-        second read of them could disagree with the list the hand-build form
-        renders, which is where the owner is being sent.
-
-        **The period is tested by the row's own SPAN** (``expected_on`` ..
-        ``expected_through``), which for a transaction IS its period; the
-        candidate carries the period whole since plan step
-        ``bank_import:X-gz``, and :func:`~._already_held.arrivals_already_held`
-        says why the test stays on the span.
+    def creatable_line(self, line_id: int) -> "CreatableLine | None":
+        """Return the line this pass would let ADD file as a purchase, if it is one.
 
         Args:
-            line: A recordable inflow's bank line.
+            line_id: The bank line a card is about.
 
         Returns:
-            The :class:`ArrivalsAlreadyHeld`, or ``None`` when this period's
-            books hold nothing arriving that no line explains -- which is the
-            state that
-            makes recording safe, and the screen says nothing rather than
-            saying it is fine.
+            Its :class:`~._leftovers.CreatableLine`, or ``None`` where this
+            pass has none for it: the line is a deposit, is barred, is already
+            answered, or has a suggestion of its own.
         """
-        return arrivals_already_held(self.unmatched_rows, line)
+        return next(
+            (item for item in self.creatable if item.line.line_id == line_id),
+            None,
+        )
+
+    def held_if_added(
+        self, creation: "PurchaseCreation | IncomeCreation",
+        minted: "MintedEnvelopes | None" = None,
+    ) -> "AlreadyHeld | None":
+        """Return what the books may already hold a line as, filed where it says.
+
+        :attr:`~._leftovers.CreatableLine.already_held` searches the envelope
+        the merchant's rule names.  The owner may file the line in another, and
+        a purchase already in THAT one could be this line just as well
+        (ruling#5151), so it is searched beside the rule's.  A deposit is filed
+        in no envelope, so what its card was drawn with is the whole answer.
+
+        **A new envelope can be an old one by the time this line is added.**  An
+        earlier line of the same press filed under that name and category has
+        settled which envelope it is, one the owner made themselves included,
+        and this line will join it (:class:`~._container.MintedEnvelopes`).
+
+        Args:
+            creation: The line, and what the owner would add it as.
+            minted: What the press adding this line has settled so far, or
+                ``None`` where nothing is being pressed.
+
+        Returns:
+            The :class:`~._already_held.AlreadyHeld`, or ``None`` where no row
+            could be this line, or where this pass would not let ADD record the
+            line that way at all.
+        """
+        if isinstance(creation, IncomeCreation):
+            return next(
+                (
+                    inflow.already_held for inflow in self.recordable_inflows
+                    if inflow.line.line_id == creation.line_id
+                ),
+                None,
+            )
+        item = self.creatable_line(creation.line_id)
+        if item is None:
+            return None
+        return already_held(
+            self.held_rows, item.line,
+            EnvelopeHome(envelopes={
+                **_rule_envelope(item), **self._picked_envelope(item, creation),
+                **({} if minted is None else self._settled_envelopes(
+                    item, creation, minted,
+                )),
+            }),
+        )
+
+    def _settled_envelopes(
+        self, item: CreatableLine, creation: PurchaseCreation,
+        minted: "MintedEnvelopes",
+    ) -> "dict[int, str]":
+        """Return the envelopes a press has settled that one line asks for as new.
+
+        Two answers can ask for one: the owner's, for this line, and the
+        merchant's rule, which names the envelope from the first line filed
+        under it on (:func:`~._naming.name_the_filed_definition`).
+
+        Args:
+            item: The line.
+            creation: Where the owner would put it.
+            minted: What the press has settled so far.
+
+        Returns:
+            ``{definition id: its name}``.
+        """
+        rule = self.answers.view.rules.get(item.line.merchant_id)
+        asked_for = (
+            creation.new_envelope, None if rule is None else rule.new_envelope,
+        )
+        settled = {}
+        for wanted in asked_for:
+            definition = (
+                None if wanted is None else minted.definition_for(wanted)
+            )
+            if definition is not None:
+                settled[definition] = wanted.name
+        return settled
+
+    def _picked_envelope(
+        self, item: CreatableLine, creation: PurchaseCreation,
+    ) -> "dict[int, str]":
+        """Return the envelope the owner picked for one line, as a home names it.
+
+        Args:
+            item: The line.
+            creation: Where the owner would put it.
+
+        Returns:
+            ``{definition id: its name}``.  Empty for a new envelope, which
+            holds nothing yet, and for one this pass does not offer, which the
+            door refuses by name.
+        """
+        if creation.template_id is not None:
+            return {
+                template_id: name for template_id, name in self.merchants.templates
+                if template_id == creation.template_id
+            }
+        return {
+            destination.template_id: destination.name
+            for destination in item.destinations
+            if destination.transaction_id == creation.transaction_id
+        }
 
     def search_gap_for(self, line: BankLine) -> "str | None":
         """Return why this pass cannot say *line* has no counterpart, or ``None``.
@@ -476,58 +590,42 @@ def _could_have_been_shown(
     return window[0] <= covered[1] and window[1] >= covered[0]
 
 
-def as_bank_line(row: BankStatementLine) -> BankLine:
-    """Return *row* as the value the proposer and the screen share.
-
-    **PUBLIC since plan step ``bank_import:X-gj-4c-2``, and the promotion is
-    ``CLAUDE.md`` rule 14 rather than a widening for its own sake.**  A second
-    reader needs it -- :func:`~._skipping.skipped_acts`, which lists the
-    recorded skips the Skipped tab renders -- and every one of its eight fields
-    would otherwise be spelled a second time, including the ``Decimal(str(...))``
-    that keeps a float off a money value.  It stays HERE rather than moving
-    beside :class:`~._offers.BankLine`, which is the placement rule 14 asks for
-    first: :mod:`._offers` stands at 996 lines against pylint's 1,000-line
-    ceiling, so taking it would owe that module a split -- and ruling
-    **balance:R-IR** puts a split on the session that BREAKS the module, which
-    this one does not.  Recorded so the next reader knows the home is a
-    constraint rather than a judgment.
-
-    Args:
-        row: A recorded line.
-
-    Returns:
-        Its :class:`~._offers.BankLine`.
-    """
-    return BankLine(
-        line_id=row.id,
-        posted_on=row.posted_on,
-        amount=Decimal(str(row.amount)),
-        description=row.description,
-        transaction_on=row.transaction_on,
-        merchant_id=row.merchant_id,
-        merchant=row.merchant_name,
-        source_category=row.source_category,
-    )
-
-
-def _rows_the_bank_never_showed(
+def _held_rows(
     offerable: "list[CandidateRow]",
     proposals: "tuple[MatchProposal, ...]",
     account_id: int,
-) -> "tuple[CandidateRow, ...]":
-    """Return the app's own rows the statement could have shown and did not.
+) -> HeldRows:
+    """Return the app's own rows the statement could have shown, unmatched.
 
-    Ruling **R-FP**'s other side, and the more valuable half for a budget: a row
-    the bank never showed, and would have shown as a line of its own, is a
-    payment the records claim happened and the bank did not make.
+    The ones no proposal names are ruling **R-FP**'s other side, and the more
+    valuable half for a budget: a row the bank never showed, and would have
+    shown as a line of its own, is a payment the records claim happened and the
+    bank did not make.  The ones a proposal names are kept beside them, each
+    with the line it is suggested for, because a suggestion the owner has not
+    accepted can have taken another line's own row (ruling#5151).
+
+    **A row that RECORDS money moving is in on any day; a PLAN only where the
+    statement could have shown it** (**ruling#4889**, Josh 2026-12-19).
+    The MATCH pane offers this list and the double-count safeguard searches
+    it, and an owner may have written a charge down on a later day than the
+    bank's.  Bounded by the span alone, a ``$50.00`` purchase dated two days
+    after the newest line was in neither, so the merchant's rule filed the
+    bank's ``$54.12`` beside it and the envelope held ``$104.12`` for one
+    purchase.  A plan keeps the bound: a bill budgeted in the next paycheck is
+    expected rather than written down as paid, and one repeated every paycheck
+    would hold back each of its merchant's charges for the
+    :data:`~._pairing.DAY_WINDOW` days before that paycheck opens.  How near a
+    row must be to one LINE is each reader's own test.
 
     **This answers "did any line explain it", never "should the bank have shown
     it separately"**, and conflating the two is what plan step
     ``bank_import:X-gc`` corrected on the screen rather than here.  A CC
-    payback's money leaves inside one payment to the card and an envelope's
-    inside its own purchases, so neither is ever a line of its own -- and both
-    stay in this list, because it is the hand-build form's row-picker and those
-    paybacks are what a parked Capital One line is grouped against.  The screen
+    payback's money leaves inside one payment to the card, so it is never a
+    line of its own -- and it stays in this list, because the list is the
+    hand-build form's row-picker and those paybacks are what a parked Capital
+    One line is grouped against.  (An envelope's money leaves inside its
+    purchases, and one holding any is not a candidate at all, ruling
+    **R-BAL81**.)  The screen
     withdraws the inference per row through
     :attr:`~._subjects.CandidateRow.not_shown_alone`; withdrawing MEMBERSHIP
     would have closed ruling **R-GJ**'s only remaining arm.
@@ -547,22 +645,25 @@ def _rows_the_bank_never_showed(
 
     Args:
         offerable: The candidate rows no accepted match has claimed.
-        proposals: What this pass proposes, whose rows are already explained.
+        proposals: What this pass proposes, each naming one line.
         account_id: The account, for the recorded span.
 
     Returns:
-        The rows, in the candidate order.
+        The :class:`~._already_held.HeldRows`, in the candidate order.
     """
-    spoken_for = {
-        (row.kind, row.row_id)
+    suggested_for = {
+        (row.kind, row.row_id): proposal.lines[0]
         for proposal in proposals for row in proposal.rows
     }
     covered = _covered_span(account_id)
-    return tuple(
-        row for row in offerable
-        if (row.kind, row.row_id) not in spoken_for
-        and _could_have_been_shown(row, covered)
-    )
+    return HeldRows(rows=tuple(
+        HeldRow(
+            row=row,
+            suggested_for=suggested_for.get((row.kind, row.row_id)),
+        )
+        for row in offerable
+        if row.records_money_moved or _could_have_been_shown(row, covered)
+    ))
 
 
 def _unexplained(
@@ -587,48 +688,80 @@ def _unexplained(
     return [line for line in bank_lines if line.line_id not in explained]
 
 
+def _rule_envelope(item: CreatableLine) -> "dict[int, str]":
+    """Return the envelope the merchant's rule files one line in.
+
+    Args:
+        item: The line, carrying the placement its merchant's rule comes to.
+
+    Returns:
+        ``{definition id: its name}``, or empty where no rule names one
+        (:attr:`~._placement.Placement.definition_id`).
+    """
+    placement = item.placement
+    named = None if placement is None else placement.definition_id
+    return {} if named is None else {named: placement.home_name}
+
+
 def _already_held_by_line(
-    creatable, never_shown,
-) -> "dict[int, ArrivalsAlreadyHeld]":
-    """Return the double-count answer for every creatable INFLOW.
+    creatable: "tuple[CreatableLine, ...]", held_rows: HeldRows,
+) -> "dict[int, AlreadyHeld]":
+    """Return what the books may already hold each creatable line as.
 
-    Plan step ``bank_import:X-gj-2b``.  **Asked of EVERY creatable line, with
-    no direction guard, because the predicate is already total.**  A first
-    version skipped outflows; adversarial review measured that skip an
-    EQUIVALENT MUTANT and it is -- an outflow's amount is negative, every row
-    :func:`~._already_held.arrivals_already_held` selects has positive cash,
-    so ``line.amount < min(...)`` holds and the answer is ``None`` for every
-    outflow the schema allows.  No mutation could reach the branch.  This
-    package has deleted exactly that shape three times by name
-    (:meth:`~._bars.CreationBars.bar_for`'s ``merchant is None`` arm,
-    the retired queue's ``_sweeps_for`` ``or row.notes``, and
-    :mod:`._income`'s zero arm),
-    and the cost of not having it is one pass over ``never_shown`` per outflow
-    -- 91 lines against 49 rows on the developer's own statement, arithmetic
-    with no query in it.
-
-    It reads the SAME rows :attr:`ReviewSet.unmatched_rows` publishes and the
-    same predicate the income pipeline asks
-    (:func:`~._already_held.arrivals_already_held`), so a refund and a
-    deposit in one period cannot come to different answers about what the books
-    already hold.
+    A charge and a refund are asked one question: each would be a purchase, so
+    each is searched for in the envelope the merchant's rule files it in
+    (ruling#5151).
 
     Args:
         creatable: This pass's creatable lines.
-        never_shown: The candidate rows no bank line explains, derived once by
-            the caller.
+        held_rows: The rows no accepted match claims, derived once by the
+            caller.
 
     Returns:
-        ``{line_id: ArrivalsAlreadyHeld}``, holding only the lines that have
-        an answer -- absent means nothing to check, which is what
+        ``{line_id: AlreadyHeld}``, holding only the lines that have an answer
+        -- absent means nothing to check, which is what
         :func:`~._verdict.ruled` reads a missing key as.
     """
     held_by_line = {}
     for item in creatable:
-        held = arrivals_already_held(never_shown, item.line)
+        held = already_held(
+            held_rows, item.line, EnvelopeHome(envelopes=_rule_envelope(item)),
+        )
         if held is not None:
             held_by_line[item.line.line_id] = held
     return held_by_line
+
+
+def _inflows_with_what_is_held(
+    inflows: "tuple[RecordableInflow, ...]", held_rows: HeldRows,
+) -> "tuple[RecordableInflow, ...]":
+    """Return the deposits, each carrying what the books may already hold it as.
+
+    The deposit half of :func:`_already_held_by_line`, set on the value for the
+    reason :attr:`~._leftovers.CreatableLine.already_held` is: the card and the
+    automatic filing read one derivation.
+
+    Args:
+        inflows: This pass's recordable deposits.
+        held_rows: The rows no accepted match claims.
+
+    Returns:
+        The same deposits, in the same order.  A rule that names an archived
+        category names none here, because recording the deposit would file it
+        under none (:func:`~._income.record_income_from_line`).
+    """
+    return tuple(
+        replace(inflow, already_held=already_held(
+            held_rows, inflow.line,
+            IncomeHome(
+                category_id=(
+                    None if inflow.placement is None
+                    else inflow.placement.category_id
+                ),
+            ),
+        ))
+        for inflow in inflows
+    )
 
 
 def review_set(scope: ReviewScope) -> ReviewSet:
@@ -667,32 +800,37 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     # one request is this project's DRY violation, and the walk and the split
     # answering from two instants could park a line under an answer this pass
     # had just replaced.
-    answers = MerchantAnswers.build(scope.owner_id, account_id)
-    # **ONE statement of what the inbox IS**, which the grid's badge counts and
-    # this pass is built from (:func:`~._undisposed.inbox_partition`).  It
-    # applies both day bounds and takes the holding states out, so the
-    # proposer below is given exactly the lines that are TASKS -- ruling
-    # **bank_import:R-HQ** made structural rather than restated per surface,
-    # since nothing should propose a match for a line nobody can act on.
-    lines = inbox_partition(
-        account_id, opens, scope.books_start, answers.view.rules, answers.bars,
-    )
-
+    answers = MerchantAnswers.build(scope.accounts)
     # **What is already CLAIMED is read HERE, not carried in the scope.**  The
     # doors re-read it per act, and this screen is rendered after them inside
     # the same request, so a reader taking it off the scope would list rows the
     # batch had just matched.
     matched = matched_subjects(account_id)
     candidates = scope.candidates
+    # **ONE statement of what the inbox IS**, which the grid's badge counts and
+    # this pass is built from (:func:`~._undisposed.inbox_partition`).  It
+    # applies both day bounds and proposes each holding state its side of a
+    # transfer into a card or a loan (ruling#5793), parking the ones with
+    # none, so the proposer below is given exactly the lines that are TASKS --
+    # ruling **bank_import:R-HQ** made structural rather than restated per
+    # surface (task#5273 for the payment lines).
+    lines = inbox_partition(
+        account_id, opens, scope.books_start,
+        HoldingTest(rules=answers.view.rules, bars=answers.bars),
+        lambda: unclaimed(candidates.transfer_sides, matched),
+    )
     offerable = unmatched_rows(candidates, matched)
-    bank_lines = [as_bank_line(line) for line in lines.inbox]
-    proposed = propose(bank_lines, offerable)
+    bank_lines = [as_bank_line(line) for line in lines.asking]
+    proposed = lines.suggestions.joined(
+        propose(bank_lines, lines.suggestions.unnamed(offerable)),
+    )
     proposals = proposed.proposals
     # **The parked lines rejoin here and nowhere earlier.**  They are still
     # ``unmatched`` -- no proposal explains them, and the hand-built group
     # match ruling **R-GJ** leaves open is reached off this list, as is the
     # MATCH pane's own membership test (:meth:`ReviewSet.card_subject`) -- but
-    # they were never OFFERED to the proposer, which is the half that changed.
+    # they were offered only the sides of a transfer into a card or a loan,
+    # which is the half that changed.
     # Sorted back into the pass's documented order rather than appended, so a
     # surface rendering this list still reads oldest first.
     unmatched = sorted(
@@ -721,34 +859,39 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         unpriceable_count=len(candidates.unpriceable),
         books=lines.books,
     )
-    # **ONE derivation, read twice below** -- by the set's own field and by the
-    # double-count map beside it.  Asking the producer once per line inside the
-    # comprehension is the redundant-producer-call shape this package treats as
-    # a DRY violation rather than a cost.
-    never_shown = _rows_the_bank_never_showed(offerable, proposals, account_id)
+    # **ONE derivation, read three times below** -- by the set's own field and
+    # by the double-count answer in each direction.  Asking the producer once
+    # per line is the redundant-producer-call shape this package treats as a
+    # DRY violation rather than a cost.
+    held_rows = _held_rows(offerable, proposals, account_id)
     return ReviewSet(
         proposals=proposals,
         unmatched=tuple(unmatched),
-        # **The bars' own set, carried rather than re-read** (plan step
-        # ``bank_import:X-gj-4b``): ``leftovers`` has already asked
-        # ``account_payment_merchants`` at this pass's instant, and asking
-        # again here would be the redundant producer call inside one request
-        # this package refuses.
-        account_payments=parts.account_payments,
-        unmatched_rows=never_shown,
+        answers=answers,
+        held_rows=held_rows,
         # **What the owner's own rules came to for this pass** (finding
         # **N-359**), attached to the LINES rather than derived inside ruling
         # **R-GH**'s door, so that the door and this screen read ONE verdict --
         # and one SENTENCE, composed where the decision is.
         creatable=ruled(
             parts.creatable, proposals, proposed.declined_lines, bounds,
-            _already_held_by_line(parts.creatable, never_shown),
+            _already_held_by_line(parts.creatable, held_rows),
         ),
         parked=parts.parked,
-        answered_never=parts.answered_never,
-        recordable_inflows=parts.recordable_inflows,
+        add_shut=parts.add_shut,
+        recordable_inflows=_inflows_with_what_is_held(
+            parts.recordable_inflows, held_rows,
+        ),
         merchants=parts.merchants,
         bounds=bounds,
+        # **Every line the pass draws a card for**, the two lists
+        # :meth:`ReviewSet.card_subject` searches: the day refusals are keyed
+        # by line, and a suggested payment line is in no list but its
+        # proposal (``InboxPartition.asking`` leaves it out).
+        transfer_ends=TransferEnds.of(scope, (
+            *unmatched,
+            *(line for proposal in proposals for line in proposal.lines),
+        )),
         # **The near tier's own bound, published by the pass that applied it**,
         # for the reason the crowded days beside it are: a reader re-deriving
         # it would be scoring a different population.  It sits on the SET

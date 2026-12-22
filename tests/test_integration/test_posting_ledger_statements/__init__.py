@@ -23,10 +23,10 @@ other posting-ledger oracles are:
     $150 transfer out => Checking asset 3400.00);
   * **an independent balance-sheet re-derivation** (:func:`_independent_bs`) --
     a genuine second opinion that groups the worked-out lines
-    (``tests/_ledger_reads.py``, plan step plan#2913) by chart CLASS directly (a
+    (``tests/_ledger_reads.py``, step#2913) by chart CLASS directly (a
     different path than the reader's source-bucket
     attribution), signs each class from a test-local debit-normal set (NOT the
-    ref-cache flag the reader signs by), and derives retained earnings from the
+    enum's answer the reader signs by), and derives retained earnings from the
     Income + Expense debit nets, so a classification / signing / retained-earnings
     bug in the reader cannot hide;
   * **structural invariants** the readers must satisfy regardless of any single
@@ -36,11 +36,11 @@ other posting-ledger oracles are:
     period-vs-calendar agreement on an aligned fixture.
 
 Every account and settle is produced through the REAL go-forward primitives --
-``create_account`` (the C6 opening sync), ``create_settled_cash_transaction`` /
-``create_settled_transfer`` (the status seam + posting builder),
-``create_loan_with_trueup`` + a settled payment (the Step-4 loan split),
-``_true_up_at`` (the anchor-true-up chokepoint's two steps) -- so every
-reconciled statement was posted exactly as production posts it.  The one
+``create_account``, ``create_settled_cash_transaction`` /
+``create_settled_transfer`` (the status seam), ``create_loan_with_trueup`` + a
+settled payment, ``_true_up_at`` (the anchor-true-up chokepoint's row) -- so
+every statement is worked out from records production writes.  (Until
+task#3132 they also posted the stored ledger as the doors once did.)  The one
 non-production affordance is pinning an anchor row's ``created_at`` (via
 :func:`_true_up_at`, the C8 technique) so a true-up's civil-day partition is
 deterministic regardless of the test clock.  Sources are pinned to noon-UTC
@@ -49,10 +49,7 @@ attribution date coincide -- except the dedicated display-timezone case, which
 pins an 8:05pm-Eastern Dec-31 settle precisely to prove the two diverge as L9
 requires.
 
-An adversarial case proves the oracle is not vacuous: injecting one unbalanced
-leg pushes ``tie_out.ledger_net`` off zero and flips ``in_balance`` to False.
-Every other (balanced) fixture asserts the read's trial balance is zero and no
-stored entry is malformed (:func:`_assert_ledger_self_consistent`), so a lone-leg bug
-cannot slip past.  All money is ``Decimal`` from strings, with the arithmetic
+Every fixture asserts the read's trial balance is zero
+(:func:`_assert_ledger_self_consistent`).  All money is ``Decimal`` from strings, with the arithmetic
 shown per the testing standard.
 """

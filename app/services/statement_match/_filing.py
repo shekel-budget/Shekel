@@ -77,7 +77,7 @@ answer a template identity.
 select submits, and :func:`~._batch.apply_reviewed` is what performs them --
 one door, one failure policy, one savepoint per item, one receipt shape.  The
 consent is the batch's (:class:`~._batch.Consent`), so nothing here decides
-what reaches ``applied_by_rule``.
+what reaches ``filed_at_import``.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no clock read.
@@ -136,7 +136,7 @@ class WithheldLine:
 
 
 @dataclass(frozen=True)
-class RuleFiling:
+class ImportFiling:
     """What one import's standing rules, and its card's cash back, came to.
 
     Attributes:
@@ -161,7 +161,7 @@ class RuleFiling:
     unavailable: "str | None" = None
 
     @classmethod
-    def could_not_run(cls, reason: str) -> "RuleFiling":
+    def could_not_run(cls, reason: str) -> "ImportFiling":
         """Return the filing for an import whose rules could not be consulted.
 
         Args:
@@ -171,7 +171,7 @@ class RuleFiling:
                 messages written for a developer.
 
         Returns:
-            The :class:`RuleFiling`.
+            The :class:`ImportFiling`.
         """
         return cls(
             outcome=BatchOutcome.nothing(), withheld=(), unavailable=reason,
@@ -291,7 +291,7 @@ class RuleFiling:
         )
 
 
-#: How many rule-filed acts the receipt lists.
+#: How many acts filed at import the receipt lists.
 #:
 #: **The receipt is a DERIVATION over stored facts and not a flash**, which is
 #: what makes it survive the reload that a flash cannot: ruling **R-GH** wants
@@ -340,18 +340,18 @@ def _fresh_line_ids(account_id: int, import_id: int) -> "frozenset[int]":
     return frozenset(row[0] for row in rows)
 
 
-def rule_filed_acts(
+def import_filed_acts(
     owner_id: int, account_id: int, limit: int = RECEIPT_LIMIT,
 ) -> "list[AcceptedGroup]":
     """Return the acts an import performed with no press here, newest first.
 
     A standing rule's, and a card's cash back, which no rule files
-    (step#1038, ruling#5675): both are stored ``applied_by_rule``, the act
-    no press performed (:class:`~._batch.Consent`).
+    (step#1038, ruling#5675): both are stored ``filed_at_import``
+    (:class:`~._batch.Consent`).
 
     **The receipt ruling R-GH asks for, derived rather than carried** (plan
-    step ``bank_import:X-ge``).  What a rule filed is stored -- the purchase,
-    the match that names it, and ``applied_by_rule`` saying a rule performed it
+    step ``bank_import:X-ge``).  What an import filed is stored -- the row, the
+    match that names it, and ``filed_at_import`` saying no press performed it
     (**R-GT**) -- so the receipt is a READ, which is why it is still there
     after a reload, still there tomorrow, and identical whether the owner
     arrived from the import they just performed or from the menu.
@@ -372,17 +372,15 @@ def rule_filed_acts(
             page section; the page states the bound.
 
     Returns:
-        One :class:`~._accepted_view.AcceptedGroup` per act a rule performed,
-        newest first.  Empty for an account whose rules have never fired, which
-        is every account until this step ships -- all 221 acts on the
-        developer's own dev database are ticks, measured at ``X-gd-2``.
+        One :class:`~._accepted_view.AcceptedGroup` per act filed at an import,
+        newest first.  Empty for an account no import has filed anything on.
     """
     ids = (
         db.session.query(StatementMatch.id)
         .filter(
             StatementMatch.account_id == account_id,
             StatementMatch.user_id == owner_id,
-            StatementMatch.applied_by_rule.is_(True),
+            StatementMatch.filed_at_import.is_(True),
         )
         .order_by(StatementMatch.created_at.desc(), StatementMatch.id.desc())
         .limit(limit)
@@ -660,7 +658,7 @@ def _inflow_filings(
     return incomes, withheld
 
 
-def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
+def file_new_swipes(scope: ReviewScope, import_id: int) -> ImportFiling:
     """File the lines *import_id* recorded that a rule answers for, and cash back.
 
     Ruling **R-GH**, plan step ``bank_import:X-ge``.  **It MOVES MONEY**: every
@@ -715,7 +713,7 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
             ``import_id`` yields no line at all rather than a foreign one.
 
     Returns:
-        The :class:`RuleFiling`.
+        The :class:`ImportFiling`.
     """
     # **TWO short-circuits, before the pass is derived at all, and neither
     # skips a line the pass would file or withhold.**  A re-import of an
@@ -743,13 +741,13 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
     # :func:`~._bars.is_a_holding_state`), on an import that has fresh lines.
     fresh = _fresh_line_ids(scope.account_id, import_id)
     if not fresh:
-        return RuleFiling(outcome=BatchOutcome.nothing(), withheld=())
+        return ImportFiling(outcome=BatchOutcome.nothing(), withheld=())
     answers = MerchantAnswers.build(scope.accounts)
     if not (
         _has_a_filing_rule(answers.view)
         or _redeems_on_a_fresh_line(answers.bars, fresh)
     ):
-        return RuleFiling(outcome=BatchOutcome.nothing(), withheld=())
+        return ImportFiling(outcome=BatchOutcome.nothing(), withheld=())
     review = review_set(scope, answers)
     creations, withheld = _rule_filings(review, fresh)
     incomes, inflow_withheld = _inflow_filings(review, fresh)
@@ -771,8 +769,8 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
             # than R-GH's** (plan step ``bank_import:X-gj-4b``).  R-GH would
             # permit one on its own terms -- a skip creates a decision and
             # modifies no row the owner made by hand -- but
-            # ``budget.statement_line_skips`` has no ``applied_by_rule``
-            # column, so nothing could record that a rule did it and three
+            # ``budget.statement_line_skips`` has no ``filed_at_import``
+            # column, so nothing could record that an import did it and three
             # surfaces would then state something false.  ``__post_init__``
             # refuses the batch that contradicts this, and the whole argument
             # is there.  It is also moot today: ruling **bank_import:R-JH**
@@ -785,7 +783,7 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
             # to: the acts a rule may not perform are exactly the acts that
             # reach ``accept_match``.  For a redemption the consent is
             # ruling#5675's, and the act is the same class (``Consent``).
-            consent=Consent.STANDING_RULE,
+            consent=Consent.STANDING,
         ),
         scope,
         review,
@@ -794,6 +792,6 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
     # its lines**: the receipt reads down the page and an owner does not think
     # in directions, so a deposit a rule held back and a swipe a rule held back
     # are one section rather than two.
-    return RuleFiling(
+    return ImportFiling(
         outcome=outcome, withheld=tuple(withheld + inflow_withheld),
     )

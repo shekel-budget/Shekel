@@ -115,7 +115,7 @@ def _filed(seed_user, card, *lines):
         lines: ``(merchant, amount)`` pairs, each posted on :func:`_day`.
 
     Returns:
-        The :class:`~app.services.statement_match.RuleFiling`.
+        The :class:`~app.services.statement_match.ImportFiling`.
     """
     statement = an_import(
         seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,

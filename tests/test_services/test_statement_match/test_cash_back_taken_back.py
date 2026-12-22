@@ -189,7 +189,7 @@ class TestTheImportRecordsItWithNoPress:
         )
         filing = _file(seed_user, card, statement)
         act = next(
-            item for item in statement_match.rule_filed_acts(
+            item for item in statement_match.import_filed_acts(
                 seed_user["user"].id, card.id,
             )
             if item.amount == Decimal("-25.00")

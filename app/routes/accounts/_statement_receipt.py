@@ -459,10 +459,10 @@ def _rules_sentence(filing) -> str:
     **A card's cash back is not among them** (step#1038, ruling#5675): no
     rule files it, so it is :func:`_cash_back_sentence`'s, with its own
     figure, and this sentence's is :attr:`~app.services.statement_match
-    .RuleFiling.rules_total`, which leaves it out.
+    .ImportFiling.rules_total`, which leaves it out.
 
     Args:
-        filing: The :class:`~app.services.statement_match.RuleFiling`.
+        filing: The :class:`~app.services.statement_match.ImportFiling`.
 
     Returns:
         The sentence, or the empty string where the rules filed nothing.
@@ -496,10 +496,10 @@ def _cash_back_sentence(filing) -> str:
     recorded with no rule of the owner's, so the sentence names what did it
     and where the money went -- the card's Cash back item, by the name the
     income door wrote it under -- and its own figure
-    (:attr:`~app.services.statement_match.RuleFiling.redeemed_total`).
+    (:attr:`~app.services.statement_match.ImportFiling.redeemed_total`).
 
     Args:
-        filing: The :class:`~app.services.statement_match.RuleFiling`.
+        filing: The :class:`~app.services.statement_match.ImportFiling`.
 
     Returns:
         The sentence, or the empty string where the import recorded no cash
@@ -528,7 +528,7 @@ def filing_sentence(filing) -> str:
     no rule files the cash back (ruling#5675): one sentence over both said
     *your standing rules filed* of a card holding no rule.  Both figures are
     read off the acts that landed (:attr:`~app.services.statement_match
-    .RuleFiling.rules_total` and ``redeemed_total``), never tallied beside
+    .ImportFiling.rules_total` and ``redeemed_total``), never tallied beside
     them.
 
     **It says what was WITHHELD in the same breath**, because a bound that
@@ -540,7 +540,7 @@ def filing_sentence(filing) -> str:
     cash back alike; each reason says which it was (``_filing._held_back``).
 
     Args:
-        filing: The :class:`~app.services.statement_match.RuleFiling`.
+        filing: The :class:`~app.services.statement_match.ImportFiling`.
 
     Returns:
         One or more sentences, or the empty string for a pass with nothing to
@@ -554,7 +554,7 @@ def filing_sentence(filing) -> str:
         # card's cash back is filed by the same pass with no rule, so the
         # sentence is true of a card holding none.
         return f"  Filing at import did not run: {filing.unavailable}."
-    listed = Tab.FILED_BY_RULES.label
+    listed = Tab.FILED_AT_IMPORT.label
     parts = []
     if filing.outcome.applied:
         parts.append(_rules_sentence(filing))

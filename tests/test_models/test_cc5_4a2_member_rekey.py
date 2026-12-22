@@ -439,7 +439,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         db.session.commit()
         new_act = StatementMatch(
             account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            applied_by_rule=False,
+            filed_at_import=False,
         )
         db.session.add(new_act)
         db.session.flush()
@@ -539,7 +539,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         _downgrade(db.session)
         act = StatementMatch(
             account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            applied_by_rule=False,
+            filed_at_import=False,
         )
         db.session.add(act)
         db.session.flush()
@@ -613,7 +613,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         )
         other_act = StatementMatch(
             account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            applied_by_rule=False,
+            filed_at_import=False,
         )
         db.session.add(other_act)
         db.session.flush()

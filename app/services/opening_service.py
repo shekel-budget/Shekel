@@ -597,7 +597,7 @@ def stage_account_opening(
             *the app computed it*, and a default would let a future writer
             claim an observation by omission -- the same reason
             ``statement_match._create.create_purchase_from_line`` gives its own
-            ``applied_by_rule`` flag neither a default nor a positional slot.
+            ``filed_at_import`` flag neither a default nor a positional slot.
             A reader that cannot tell the two apart presents a guess and a fact
             identically, which is the defect finding **N-275** is made of.
 

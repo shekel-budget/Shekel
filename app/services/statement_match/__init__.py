@@ -104,8 +104,8 @@ The public surface, and what each piece is for:
   MODIFIES a row they made by hand keeps its tick, which is
   :func:`accept_match`'s door.  It files a SUBSET of what :func:`review_set`
   offers a create control for and can never widen it, and
-  :func:`rule_filed_acts` is the receipt -- derived from what was stored
-  (``applied_by_rule``, **R-GT**) rather than flashed, so every filed line
+  :func:`import_filed_acts` is the receipt -- derived from what was stored
+  (``filed_at_import``, **R-GT**) rather than flashed, so every filed line
   still carries :func:`release_match`'s one-click undo after a reload.
 * :func:`destinations_for` -- the budget lines that door may write into, which
   is the SAME set the screen offers, and :func:`current_destinations`, which
@@ -327,10 +327,10 @@ from ._vocabulary import SOURCE_WORDS
 from ._reconcile import Tab, reconcile_page
 from ._filing import (
     RECEIPT_LIMIT,
-    RuleFiling,
+    ImportFiling,
     WithheldLine,
     file_new_swipes,
-    rule_filed_acts,
+    import_filed_acts,
 )
 
 __all__ = [
@@ -380,7 +380,7 @@ __all__ = [
     "LinePipeline",
     "RuleAnswer",
     "pipeline_for",
-    "RuleFiling",
+    "ImportFiling",
     "RuleVerdict",
     "RuleSubmission",
     "RuleView",
@@ -454,7 +454,7 @@ __all__ = [
     "unskip_line",
     "row_tokens",
     "rows_token",
-    "rule_filed_acts",
+    "import_filed_acts",
     "rule_creating",
     "rule_naming",
     "state_rules",

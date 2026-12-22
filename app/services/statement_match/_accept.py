@@ -357,7 +357,7 @@ def _record(
     scope: ReviewScope,
     content: "MatchContent",
     *,
-    applied_by_rule: bool,
+    filed_at_import: bool,
 ) -> StatementMatch:
     """Stage the match act, one member per subject, one creation per new row.
 
@@ -386,15 +386,16 @@ def _record(
             :func:`record_match` above decides whether a residual exists and
             this function may not: nothing here changes what the act contains,
             and everything that does has already happened.
-        applied_by_rule: Whether a standing rule performed this act rather than
-            a person ticking it (ruling **R-GT**).  **Keyword-only and with no
-            default**, because it is a boolean argument whose two values are
-            *the owner agreed to this* and *the app did it on their behalf*: a
-            positional ``False`` at a call site says nothing, and a default
-            would let a future door claim consent by omission.  It reaches the
-            column as it arrives; nothing here derives it, because which rule
-            fired is derivable from the matched line and whether ANY rule fired
-            is not (ruling **R-GT**'s own argument against a foreign key).
+        filed_at_import: Whether an import performed this act with no press
+            rather than a person ticking it (ruling **R-GT**).
+            **Keyword-only and with no default**, because it is a boolean
+            argument whose two values are *the owner agreed to this* and *the
+            app did it on their behalf*: a positional ``False`` at a call site
+            says nothing, and a default would let a future door claim consent
+            by omission.  It reaches the column as it arrives; nothing here
+            derives it, because what filed the act is derivable from what it
+            names and whether an import did is not (ruling **R-GT**'s own
+            argument against a foreign key).
 
     Returns:
         The staged, flushed :class:`~app.models.statement_match.StatementMatch`.
@@ -403,7 +404,7 @@ def _record(
     lines, rows, created = content.lines, content.rows, content.created
     match = StatementMatch(
         account_id=account_id, user_id=scope.owner_id,
-        applied_by_rule=applied_by_rule,
+        filed_at_import=filed_at_import,
     )
     db.session.add(match)
     # The members and creations carry the act's id in a composite key, so the
@@ -594,7 +595,7 @@ def record_match(
     scope: ReviewScope,
     content: MatchContent,
     *,
-    applied_by_rule: bool,
+    filed_at_import: bool,
 ) -> AcceptedMatch:
     """Record that these bank lines ARE these app rows, and move the day.
 
@@ -654,19 +655,15 @@ def record_match(
         content: What this act is made of (:class:`MatchContent`) -- the two
             sides, what the caller created, and the difference the owner
             agreed to.
-        applied_by_rule: Whether a standing rule performed this act rather than
-            a person ticking it (ruling **R-GT**).  **Keyword-only, required,
-            and with no default anywhere on this path.**  Every act today is a
-            tick, so a default of ``False`` would be correct at both of this
-            function's callers and would still be the wrong shape: the fact it
+        filed_at_import: Whether an import performed this act with no press
+            rather than a person ticking it (ruling **R-GT**).  **Keyword-only,
+            required, and with no default anywhere on this path**: the fact it
             records is who consented, and a door added later that simply did
-            not think about consent would then record that the owner had given
-            it.  The one value this app cannot afford to infer is the one it
-            would infer.  Plan step ``bank_import:X-ge`` is the first writer of
-            ``True``; until then it is stated ``False`` at the two call sites
-            that exist -- :func:`accept_match` and
-            :func:`~._create.create_purchase_from_line` -- which is what those
-            acts are.
+            not think about consent would, under a default of ``False``, record
+            that the owner had given it.  The one value this app cannot afford
+            to infer is the one it would infer.  :func:`accept_match` states
+            ``False``, and the two ADD doors pass their pass's own
+            (:attr:`~._adding.AddPass.filed_at_import`).
 
     Returns:
         The :class:`AcceptedMatch`.
@@ -789,7 +786,7 @@ def record_match(
                 else (*content.created, CreatedSubject.of(minted))
             ),
         ),
-        applied_by_rule=applied_by_rule,
+        filed_at_import=filed_at_import,
     )
 
     accepted = AcceptedMatch(
@@ -883,6 +880,6 @@ def accept_match(
         ),
         # A TICK, always: this door exists because a person reviewed a proposal
         # and pressed Apply (ruling **R-FP**, amended by **R-GH** for the
-        # CREATE class only).  No rule reaches it.
-        applied_by_rule=False,
+        # CREATE class only).  No import reaches it.
+        filed_at_import=False,
     )

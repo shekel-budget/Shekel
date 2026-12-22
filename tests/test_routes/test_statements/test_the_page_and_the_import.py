@@ -400,7 +400,7 @@ class TestTheImportPost:
         reconcile = f"/accounts/{account_id}/statements/reconcile"
         merchants = f"/accounts/{account_id}/statements/merchants"
         assert f'href="{reconcile}?tab=explained"' in page
-        assert f'href="{reconcile}?tab=filed_by_rules"' in page
+        assert f'href="{reconcile}?tab=filed_at_import"' in page
         assert f'href="{merchants}#merchant-rules"' in page
         assert f'href="/accounts/{account_id}/statements/register"' not in page
 
@@ -506,7 +506,7 @@ class TestTheImportPost:
         assert db.session.query(StatementImport).count() == 1
         assert db.session.query(TransactionEntry).count() == 1
         assert db.session.query(statement_match_model).filter(
-            statement_match_model.applied_by_rule.is_(True),
+            statement_match_model.filed_at_import.is_(True),
         ).count() == 1
 
     def test_a_BUDGET_the_app_cannot_derive_still_records_the_bank_s_lines(

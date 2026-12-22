@@ -78,7 +78,7 @@ def add_purchase(seed_user, creation, *, account=None, minted=None, scope=None):
     scope = a_scope(seed_user, account) if scope is None else scope
     (sent,) = answered(scope, creation)
     return statement_match.create_purchase_from_line(
-        sent, AddPass.after_the_matches(scope, applied_by_rule=False),
+        sent, AddPass.after_the_matches(scope, filed_at_import=False),
         MintedEnvelopes.none_yet() if minted is None else minted,
     )
 
@@ -98,7 +98,7 @@ def add_income(seed_user, creation, *, account=None):
     scope = a_scope(seed_user, account)
     (sent,) = answered(scope, creation)
     return statement_match.record_income_from_line(
-        sent, AddPass.after_the_matches(scope, applied_by_rule=False),
+        sent, AddPass.after_the_matches(scope, filed_at_import=False),
     )
 
 

@@ -95,7 +95,7 @@ class Verb(enum.Enum):
     def past(self) -> str:
         """Return the word a SETTLED card's sentence opens on.
 
-        The Explained and Filed-by-rules tabs render the same card with the
+        The Explained and Filed at import tabs render the same card with the
         sentence in the past tense, which is one word's difference and not a
         second composition; the Skipped tab JOINED them at plan step
         ``bank_import:X-gj-4c-2``, which built the card a recorded skip

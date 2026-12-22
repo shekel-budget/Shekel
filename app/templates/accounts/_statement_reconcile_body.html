@@ -283,8 +283,8 @@
        THE RECEIPT is the statements page's "Filed at import" card, which
        is what ruling R-GH's receipt IS -- every filed act itemised, with the
        one-click undo.  It is reached by anchor, and the anchor is the card's
-       own id there.  On an account whose rules have never fired that card is
-       absent and the link lands at the top of the statements page, which is
+       own id there.  On an account no import has filed anything on, that card
+       is absent and the link lands at the top of the statements page, which is
        where the import history and the upload form are: a page that answers
        the question either way rather than a control that cannot succeed. #}
     {% if page.last_import %}
@@ -294,9 +294,9 @@
       &middot;
       <span class="font-mono">{{ page.last_import.recorded_count }}</span>
       lines recorded &middot;
-      <span class="font-mono">{{ page.last_import.filed_by_rules }}</span>
+      <span class="font-mono">{{ page.last_import.filed_at_import }}</span>
       filed at import &middot;
-      <a href="{{ url_for('accounts.statements', account_id=account.id, _anchor='filed-by-rules') }}">receipt</a>
+      <a href="{{ url_for('accounts.statements', account_id=account.id, _anchor='filed-at-import') }}">receipt</a>
     </p>
     {% endif %}
   </div>

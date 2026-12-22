@@ -159,8 +159,8 @@ class TestARuleConsentedPassMayNotSkip:
 
     Ruling **R-GH** would permit it on its own terms -- a skip creates a
     decision and modifies no row the owner made by hand.  What refuses it is
-    that ``budget.statement_line_skips`` carries no ``applied_by_rule``
-    column, so nothing could record that a rule performed the act.
+    that ``budget.statement_line_skips`` carries no ``filed_at_import``
+    column, so nothing could record that an import performed the act.
     """
 
     def test_it_is_refused_at_the_VALUE(self, app, db, seed_user):
@@ -168,12 +168,12 @@ class TestARuleConsentedPassMayNotSkip:
         sentence: no wire value reaches the consent field."""
         with pytest.raises(ValueError) as caught:
             ReviewedBatch(
-                consent=Consent.STANDING_RULE,
+                consent=Consent.STANDING,
                 matches=(), creations=(), incomes=(),
                 skips=(SkipRequest(line_id=1),),
             )
 
-        assert "applied_by_rule" in str(caught.value)
+        assert "filed_at_import" in str(caught.value)
 
     def test_a_TICKED_pass_carrying_the_same_skip_is_legal(
         self, app, db, seed_user,

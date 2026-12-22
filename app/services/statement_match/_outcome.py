@@ -325,7 +325,7 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
         value rather than a ``None`` its callers branch on: a rule pass over an
         import that recorded no fresh line HAS run and found nothing to do, and
         an import whose rules could not be consulted has not
-        (:class:`~._filing.RuleFiling`).  Both hold one of these; only the
+        (:class:`~._filing.ImportFiling`).  Both hold one of these; only the
         second carries a reason beside it.
         """
         return cls(
@@ -355,7 +355,7 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
         The one filter every reading of the cash back goes through
         (step#1038): :attr:`redeemed_count`, :attr:`cash_back_item` and the
         import's figure for it
-        (:attr:`~._filing.RuleFiling.redeemed_total`).  Read off the items
+        (:attr:`~._filing.ImportFiling.redeemed_total`).  Read off the items
         rather than tallied beside them, because each item already says
         whether it is one (:attr:`AppliedItem.cash_back_item`), and a count
         kept beside the items would be a second home for that fact.

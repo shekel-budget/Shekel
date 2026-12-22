@@ -64,7 +64,7 @@ def _an_act_that_made(bundle, row, account):
     """One act on *account*'s statement, recorded as having made *row*."""
     match = StatementMatch(
         account_id=account.id, user_id=bundle["user"].id,
-        applied_by_rule=False,
+        filed_at_import=False,
     )
     db.session.add(match)
     db.session.flush()

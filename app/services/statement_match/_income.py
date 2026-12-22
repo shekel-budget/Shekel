@@ -554,7 +554,7 @@ def record_income_from_line(
         # answer set a fifth member that says what a DEPOSIT is, so the flag is
         # now the caller's to state and this door records what it is told
         # rather than asserting what it assumed.
-        applied_by_rule=adds.applied_by_rule,
+        filed_at_import=adds.filed_at_import,
     )
     recorded = RecordedIncome(
         transaction_id=wrote.transaction_id,

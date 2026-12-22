@@ -95,10 +95,10 @@ from app.services.pay_calendar import PayCalendarError
 from app.services.statement_match import (
     RECEIPT_LIMIT,
     ReviewScope,
-    RuleFiling,
+    ImportFiling,
     Tab,
     file_new_swipes,
-    rule_filed_acts,
+    import_filed_acts,
 )
 from app.utils.auth_helpers import require_owner
 from app.utils.log_events import (
@@ -147,20 +147,20 @@ def statements(account_id):
         evidence_copy=EVIDENCE_COPY,
         not_placed_copy=NOT_PLACED_COPY,
         # **The receipt ruling R-GH asks for, and it is a READ** (plan step
-        # ``bank_import:X-ge``).  What a standing rule filed is stored -- the
-        # purchase, the match naming it, and ``applied_by_rule`` saying a rule
+        # ``bank_import:X-ge``).  What an import filed is stored -- the row,
+        # the match naming it, and ``filed_at_import`` saying no press
         # performed it -- so this is here rather than in the flash the import
         # sets: a flash cannot carry an Undo control, it rides in the signed
         # session cookie which this screen's sibling has already measured
         # overflowing, and it is gone on the next page load.  An owner who
-        # comes back tomorrow to check what their rules have been doing sees
+        # comes back tomorrow to check what their imports have been doing sees
         # the same list.
-        filed_by_rules=rule_filed_acts(current_user.id, account_id),
+        filed_at_import=import_filed_acts(current_user.id, account_id),
         # **The list's NAME, the Reconcile tab's own label** (ruling#5726):
         # one list, one name on both pages, so it is rendered from the tab
         # rather than spelled a second time in the markup -- the reason the
         # bound beside it is.
-        filed_label=Tab.FILED_BY_RULES.label,
+        filed_label=Tab.FILED_AT_IMPORT.label,
         # The BOUND, stated once (in the service) and rendered rather than
         # spelled a second time in the markup: the card says how many it
         # shows, and a template literal would be a second copy of a number
@@ -272,7 +272,7 @@ def import_statement(account_id):
             outcome: What :func:`record_statement` just did.
 
         Returns:
-            The :class:`~app.services.statement_match.RuleFiling`.
+            The :class:`~app.services.statement_match.ImportFiling`.
         """
         try:
             scope = ReviewScope.build(
@@ -287,7 +287,7 @@ def import_statement(account_id):
             # **"Filing", not "a rule"** (step#1038): a card's cash back is
             # filed with no rule, into the same budget, so the reason is true
             # of a card holding none.
-            return RuleFiling.could_not_run(
+            return ImportFiling.could_not_run(
                 "your pay calendar or your baseline scenario could not be "
                 "worked out, and filing a line needs a budget the app can "
                 "derive. Your bank's lines are recorded either way -- fix "
@@ -304,7 +304,7 @@ def import_statement(account_id):
         staged its lines, because those lines are what the rules are for.
 
         Returns:
-            ``(ImportOutcome, RuleFiling)``.
+            ``(ImportOutcome, ImportFiling)``.
         """
         outcome = record_statement(
             account_id=account.id,
@@ -324,7 +324,7 @@ def import_statement(account_id):
         rather than in the services.
 
         Args:
-            result: ``(ImportOutcome, RuleFiling)`` from
+            result: ``(ImportOutcome, ImportFiling)`` from
                 :func:`_record_and_file`.
 
         Returns:

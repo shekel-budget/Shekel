@@ -32,7 +32,7 @@ from app.services.card_cash_back import held_cash_back_item
 from app.services.statement_match import (
     file_new_swipes,
     review_set,
-    rule_filed_acts,
+    import_filed_acts,
 )
 from app.utils.dates import display_today
 from tests._test_helpers import create_account_of_type
@@ -154,12 +154,12 @@ class TestTheImportRecordsCashBackWithNoPress:
             SettledDayBasisEnum.OBSERVED,
         )
         (match,) = db.session.query(StatementMatch).all()
-        assert match.applied_by_rule is True
+        assert match.filed_at_import is True
         assert {
             member.bank_statement_line_id for member in match.members
             if member.bank_statement_line_id is not None
         } == {line.id}
-        (act,) = rule_filed_acts(seed_user["user"].id, card.id)
+        (act,) = import_filed_acts(seed_user["user"].id, card.id)
         assert act.match_id == match.id
         # The card owes $25.00 less: -800.00 + 25.00 = -775.00.
         assert _balance(seed_user, card, day + timedelta(days=2)) == (

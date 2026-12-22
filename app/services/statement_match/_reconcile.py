@@ -130,7 +130,7 @@ class Tab(enum.Enum):
 
     TO_EXPLAIN = "to_explain"
     EXPLAINED = "explained"
-    FILED_BY_RULES = "filed_by_rules"
+    FILED_AT_IMPORT = "filed_at_import"
     TRANSFERS = "transfers"
     SKIPPED = "skipped"
 
@@ -155,7 +155,7 @@ _TAB_LABELS: "dict[Tab, str]" = {
     # press, and a card's cash back is one no rule performs (ruling#5675).
     # The statements page's list and the import's receipt read this label,
     # so the list has one name on both pages.
-    Tab.FILED_BY_RULES: "Filed at import",
+    Tab.FILED_AT_IMPORT: "Filed at import",
     Tab.TRANSFERS: "Transfers",
     Tab.SKIPPED: "Skipped",
 }
@@ -832,7 +832,7 @@ def reconcile_page(
         counts=(
             TabCount(tab=Tab.TO_EXPLAIN, count=to_explain),
             TabCount(tab=Tab.EXPLAINED, count=counts.by_hand),
-            TabCount(tab=Tab.FILED_BY_RULES, count=counts.by_rule),
+            TabCount(tab=Tab.FILED_AT_IMPORT, count=counts.at_import),
             TabCount(tab=Tab.TRANSFERS, count=len(transfers)),
             TabCount(tab=Tab.SKIPPED, count=skipped),
         ),
@@ -925,17 +925,17 @@ def _tab_sections(
         return CardKind.LINE, inbox
     if tab is Tab.EXPLAINED:
         return CardKind.ACT, act_sections(accepted_register(
-            scope.owner_id, scope.account_id, limit, applied_by_rule=False,
+            scope.owner_id, scope.account_id, limit, filed_at_import=False,
         ))
-    if tab is Tab.FILED_BY_RULES:
-        # **The register's reader and not** :func:`~._filing.rule_filed_acts`,
+    if tab is Tab.FILED_AT_IMPORT:
+        # **The register's reader and not** :func:`~._filing.import_filed_acts`,
         # which is the IMPORT page's receipt: it bounds at
         # :data:`~._filing.RECEIPT_LIMIT` and orders by age alone, where a tab
         # beside Explained has to bound the same way and float an act that has
         # stopped holding to the top.  The two surfaces ask different
         # questions of one set, so each keeps its own reader.
         return CardKind.ACT, act_sections(accepted_register(
-            scope.owner_id, scope.account_id, limit, applied_by_rule=True,
+            scope.owner_id, scope.account_id, limit, filed_at_import=True,
         ))
     if tab is Tab.SKIPPED:
         # **The recorded skips, read from their own store** (plan step

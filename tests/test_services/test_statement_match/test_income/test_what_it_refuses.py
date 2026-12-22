@@ -207,7 +207,7 @@ class TestWhichConsentReachesThisDoor:
         """
         batch = ReviewedBatch(
             skips=(),
-            consent=Consent.STANDING_RULE, matches=(), creations=(),
+            consent=Consent.STANDING, matches=(), creations=(),
             incomes=(IncomeCreation(line_id=1),),
         )
 
@@ -227,7 +227,7 @@ class TestWhichConsentReachesThisDoor:
         with pytest.raises(ValueError, match="cannot carry a match"):
             ReviewedBatch(
                 skips=(),
-                consent=Consent.STANDING_RULE,
+                consent=Consent.STANDING,
                 # The submission's CONTENT is irrelevant here: the refusal is
                 # about the act CLASS a rule may consent to, and it fires in
                 # ``__post_init__`` before anything reads the item.
@@ -259,7 +259,7 @@ class TestWhichConsentReachesThisDoor:
             .filter(StatementMatchMember.match_id == recorded.match_id)
             .first()
         )
-        assert member.match.applied_by_rule is False
+        assert member.match.filed_at_import is False
 
 
 def _what_is_held(seed_user, line):

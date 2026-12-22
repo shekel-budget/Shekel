@@ -525,7 +525,7 @@ class CardSection:
             a recorded skip.*
         withheld: How many cards a BOUND left out -- ``0`` where none did.
             **No default**, which is the discipline
-            :attr:`~._accepted_view.AcceptedGroup.applied_by_rule` keeps for
+            :attr:`~._accepted_view.AcceptedGroup.filed_at_import` keeps for
             its own reason: ``0`` is the value that reads as safe, and it
             claims *the whole record is here*.  **A truncated list that does not say it
             is truncated is a page claiming to be the whole record**, which is

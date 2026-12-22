@@ -554,7 +554,7 @@ class TestTheLineListIsOrderedAndBounded:
         db.session.execute(text(
             "WITH act AS ("
             "  INSERT INTO budget.statement_matches "
-            "  (account_id, user_id, applied_by_rule) "
+            "  (account_id, user_id, filed_at_import) "
             "  VALUES (:a, :u, false) RETURNING id) "
             "INSERT INTO budget.statement_match_members "
             "  (match_id, account_id, bank_statement_line_id) "

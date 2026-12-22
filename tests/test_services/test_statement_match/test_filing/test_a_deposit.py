@@ -9,7 +9,7 @@ from app import ref_cache
 from app.enums import SettledDayBasisEnum
 from app.models.category import Category
 from app.models.transaction import Transaction
-from app.services.statement_match import rule_filed_acts
+from app.services.statement_match import import_filed_acts
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -104,10 +104,10 @@ class TestAStandingRuleFilesADepositByItself:
     def test_the_act_records_that_a_RULE_performed_it(
         self, app, db, seed_user,
     ):
-        """**R-GT**: the receipt and the Filed-by-rules tab both read this.
+        """**R-GT**: the receipt and the Filed at import tab both read this.
 
         Without it the act lands on the Explained tab as though the owner had
-        ticked it, and ``rule_filed_acts`` -- the receipt's own reader -- finds
+        ticked it, and ``import_filed_acts`` -- the receipt's own reader -- finds
         nothing to show an undo for.
         """
         with app.app_context():
@@ -125,7 +125,7 @@ class TestAStandingRuleFilesADepositByItself:
             _file(seed_user, statement)
             db.session.flush()
 
-            acts = rule_filed_acts(
+            acts = import_filed_acts(
                 seed_user["user"].id, seed_user["account"].id,
             )
             assert len(acts) == 1

@@ -188,7 +188,7 @@ def filed_by(seed_user, line, envelope, *, by_rule, adds=None):
     """
     if adds is None:
         adds = AddPass.after_the_matches(
-            a_scope(seed_user), applied_by_rule=by_rule,
+            a_scope(seed_user), filed_at_import=by_rule,
         )
     return statement_match.create_purchase_from_line(
         PurchaseCreation(
@@ -262,7 +262,7 @@ def filed_acts(seed_user, how_many, *, by_rule):
     # ONE derivation for all of them, which is what the app does and what
     # keeps this affordable -- see :func:`filed_by`.
     adds = AddPass.after_the_matches(
-        a_scope(seed_user), applied_by_rule=by_rule,
+        a_scope(seed_user), filed_at_import=by_rule,
     )
     purchases = [
         filed_by(seed_user, line, pot, by_rule=by_rule, adds=adds)
@@ -519,7 +519,7 @@ def a_purchase_in_a_minted_envelope(seed_user, amount="-25.00", statement=None):
             ),
             reviewed_line=as_shown(line),
         ),
-        AddPass.after_the_matches(a_scope(seed_user), applied_by_rule=False),
+        AddPass.after_the_matches(a_scope(seed_user), filed_at_import=False),
         MintedEnvelopes.none_yet(),
     )
     db.session.flush()

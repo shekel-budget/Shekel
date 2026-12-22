@@ -680,12 +680,12 @@ under <strong>{{ add.income_category }}</strong>.
            fifty.  The sentence names the ROW the act explains, which is the
            thing a reader is scanning for. #}
         <span class="font-mono">{{ card.act.posts_on }}</span>
-        {# NO "filed by your rule" BADGE, and its absence is the tab.
-           `applied_by_rule` is the one fact about a match that is not
+        {# NO "filed at import" BADGE, and its absence is the tab.
+           `filed_at_import` is the one fact about a match that is not
            derivable from what it names (R-GT), and on the register -- which
            listed BOTH halves in one table -- a badge was the only way to tell
            them apart.  Here it is the axis the two tabs partition on:
-           `_tab_sections` asks `accepted_register` for `applied_by_rule=False`
+           `_tab_sections` asks `accepted_register` for `filed_at_import=False`
            on Explained and `True` on Filed at import, so the flag is uniformly
            False on one tab and uniformly True on the other.  A badge would
            have been a branch that is dead on one tab and always taken on the

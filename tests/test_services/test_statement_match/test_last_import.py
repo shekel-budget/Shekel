@@ -218,7 +218,7 @@ class TestWhatItSaysWasRecorded:
         db.session.commit()
 
         reported = _reported(seed_user)
-        assert (reported.recorded_count, reported.filed_by_rules) == (0, 0)
+        assert (reported.recorded_count, reported.filed_at_import) == (0, 0)
 
 
 class TestWhatItSaysWasFiledByRules:
@@ -248,9 +248,9 @@ class TestWhatItSaysWasFiledByRules:
         )
 
         reported = _reported(seed_user)
-        assert reported.filed_by_rules == 1
+        assert reported.filed_at_import == 1
         # The sentence's two halves are comparable only if this holds.
-        assert reported.filed_by_rules <= reported.recorded_count
+        assert reported.filed_at_import <= reported.recorded_count
 
     def test_an_EARLIER_import_s_filed_line_is_not_counted(
         self, app, db, seed_user,
@@ -277,7 +277,7 @@ class TestWhatItSaysWasFiledByRules:
         )
         db.session.commit()
 
-        assert _reported(seed_user).filed_by_rules == 0
+        assert _reported(seed_user).filed_at_import == 0
 
     def test_it_counts_no_other_owner_s_acts(
         self, app, db, seed_user, seed_second_user,
@@ -305,7 +305,7 @@ class TestWhatItSaysWasFiledByRules:
         )
 
         assert theirs is not None
-        assert theirs.filed_by_rules == 0
+        assert theirs.filed_at_import == 0
 
 
 class TestTheInstantIsCarriedWhole:

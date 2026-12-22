@@ -41,7 +41,7 @@ would MODIFY a row they made by hand still needs its tick, which is
 :func:`~._accept.accept_match`'s door and not this one.  Nothing about the
 purchase changes: the destination is resolved from the same offer set, the
 figure and both days come from the same recorded line, and the act records
-WHICH consent it had (``applied_by_rule``) so an owner reading the receipt can
+WHICH consent it had (``filed_at_import``) so an owner reading the receipt can
 tell the two apart and undo either.
 
 **...but some lines have no answer at all, and this door refuses them** (ruling
@@ -430,7 +430,7 @@ def create_purchase_from_line(
             what their page showed them for it.
         adds: What every ADD in this pass reads (:class:`~._adding.AddPass`):
             the scope, the review as the pass's matches left it, what the owner
-            has said about this account's merchants, and whether a STANDING RULE
+            has said about this account's merchants, and whether an IMPORT
             performed the act rather than a person ticking it (ruling **R-GT**).
             One value because one pass reads each once, and two of them taken
             separately could come from two instants.
@@ -551,7 +551,7 @@ def create_purchase_from_line(
         # identical purchase in the identical place.  The only fact that
         # differs is who asked, which is why it arrives as an argument instead
         # of being read off anything here.
-        applied_by_rule=adds.applied_by_rule,
+        filed_at_import=adds.filed_at_import,
     )
 
     recorded = CreatedPurchase(

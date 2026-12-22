@@ -164,10 +164,10 @@ class TestTheHeroSaysWhatTheLastImportDid:
         ).get_data(as_text=True)
 
         assert (
-            f'href="/accounts/{account_id}/statements#filed-by-rules"'
+            f'href="/accounts/{account_id}/statements#filed-at-import"'
             in page
         ), "the provenance line does not link to the rule receipt"
-        assert 'id="filed-by-rules"' in statements, (
+        assert 'id="filed-at-import"' in statements, (
             "the statements page declares no such anchor, so the link the "
             "hero renders lands at the top of the page instead of on the "
             "receipt it names"

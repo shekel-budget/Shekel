@@ -548,7 +548,7 @@ def for_skip() -> "tuple[Span, ...]":
 def for_accepted(group: "AcceptedGroup") -> "tuple[Span, ...]":
     """Return the past-tense sentence for an act that has already landed.
 
-    The Explained and Filed-by-rules tabs render the SAME card as the inbox
+    The Explained and Filed at import tabs render the SAME card as the inbox
     with the sentence one tense over, which is what makes the five tabs one
     list rather than five screens.
 

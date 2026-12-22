@@ -14,6 +14,7 @@ from app.models.ref import AccountType
 from app.services.statement_import import bank_levels
 from app.services.statement_match import NEW_ENVELOPE, Verb
 from tests.test_services.test_statement_import import _csv_builder as build
+from tests.test_services.test_statement_match._builders import as_shown
 
 
 _ENTRIES = [
@@ -156,8 +157,8 @@ def _record_in_a_new_envelope(client, account_id, line, category_id,
     ``bank_import:X-gi-2`` is the only one there is: the review queue this
     posted to until then was deleted with the register and the workbench.  The
     body is the one that page's cards emit -- the OK checkbox consents to a
-    line, the verb radio names the act, and the three ADD controls carry the
-    destination -- rather than the queue's, which keyed everything off the
+    line, the hidden field states the day the page showed for it, the verb
+    radio names the act, and the three ADD controls carry the destination -- rather than the queue's, which keyed everything off the
     destination select alone.
 
     **It is a SETUP step and it asserts its own success**, because both cases
@@ -180,6 +181,7 @@ def _record_in_a_new_envelope(client, account_id, line, category_id,
         f"/accounts/{account_id}/statements/reconcile",
         data={
             "ok": str(line.id),
+            f"line-{line.id}": as_shown(line).token,
             f"verb-{line.id}": Verb.ADD.value,
             f"destination-{line.id}": NEW_ENVELOPE,
             f"envelope_name-{line.id}": name,

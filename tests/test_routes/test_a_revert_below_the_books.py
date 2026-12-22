@@ -8,8 +8,7 @@ row cancelled, the books restated onto its day (allowed -- a cancelled row is
 not planned), then PATCHed back to Projected -- accepted, the row live and
 unpaid ON the books, $10.00 off the forecast.  Josh ruled 2026-09-23, "Build
 the stopgap": each row type's one status door refuses a revert whose
-occurrence the books drop, until plan step ``recurrence:R22`` stores no unpaid
-copy to revert.
+occurrence the books drop, until step#5221 stores no unpaid copy to revert.
 
 Every door runs through its ROUTE, and every refusal is graded by re-reading
 the rows after the request ended, so a write the route staged and a rollback

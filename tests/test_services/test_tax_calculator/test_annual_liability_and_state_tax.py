@@ -12,7 +12,7 @@ from app.services.tax_calculator import (
     AnnualFederalTax,
     W4Inputs,
     calculate_annual_federal_liability,
-    calculate_state_tax,
+    calculate_annual_state_liability,
     resolve_child_deduction_per_child,
 )
 from app.services.exceptions import InvalidDependentCountError, InvalidFilingStatusError
@@ -438,7 +438,7 @@ class TestResolveChildDeductionPerChild:
 
 
 class TestStateTaxAdditionalDeduction:
-    """calculate_state_tax honours the additional (child) deduction (T-P5)."""
+    """calculate_annual_state_liability honours the additional (child) deduction (T-P5)."""
 
     def test_additional_deduction_reduces_taxable(self):
         """A child-deduction total is subtracted before the flat rate.
@@ -449,11 +449,11 @@ class TestStateTaxAdditionalDeduction:
         Without the child deduction the tax is 3,449.36 (the anchor), so the
         6,000 deduction lowers NC tax by 239.40.
         """
-        with_ded = calculate_state_tax(
+        with_ded = calculate_annual_state_liability(
             Decimal("99200.00"), _FakeNCStateTaxRules(),
             additional_deduction=Decimal("6000.00"),
         )
-        without = calculate_state_tax(Decimal("99200.00"), _FakeNCStateTaxRules())
+        without = calculate_annual_state_liability(Decimal("99200.00"), _FakeNCStateTaxRules())
         assert with_ded == Decimal("3209.96"), (
             f"With 6,000 child deduction: expected 3209.96, got {with_ded}"
         )
@@ -461,7 +461,7 @@ class TestStateTaxAdditionalDeduction:
 
     def test_additional_deduction_floors_taxable_at_zero(self):
         """A deduction larger than the base floors taxable (and tax) at zero."""
-        result = calculate_state_tax(
+        result = calculate_annual_state_liability(
             Decimal("20000.00"), _FakeNCStateTaxRules(),
             additional_deduction=Decimal("30000.00"),
         )
@@ -469,10 +469,10 @@ class TestStateTaxAdditionalDeduction:
 
 
 class TestAnnualStateBase:
-    """calculate_state_tax on the NC annual base (the T-P1 state layer).
+    """calculate_annual_state_liability on the NC annual base (the T-P1 state layer).
 
     The liability service computes the NC base = wages + 4(a) - pre-tax
-    (clamped) and delegates to calculate_state_tax, which subtracts the NC
+    (clamped) and delegates to calculate_annual_state_liability, which subtracts the NC
     standard deduction internally.  These pin the flat-rate std-deduction
     branch the anchor depends on.
     """
@@ -484,7 +484,7 @@ class TestAnnualStateBase:
         ROUND_HALF_UP at the half-cent (the discarded .0050) rounds the
         second decimal up: 3,449.35 -> 3,449.36.
         """
-        result = calculate_state_tax(Decimal("99200.00"), _FakeNCStateTaxRules())
+        result = calculate_annual_state_liability(Decimal("99200.00"), _FakeNCStateTaxRules())
         assert result == Decimal("3449.36"), (
             f"NC anchor state tax: expected 3449.36, got {result}"
         )
@@ -494,12 +494,12 @@ class TestAnnualStateBase:
 
         base 10,000 - std ded 12,750 = -2,750 -> clamped -> 0.00.
         """
-        result = calculate_state_tax(Decimal("10000.00"), _FakeNCStateTaxRules())
+        result = calculate_annual_state_liability(Decimal("10000.00"), _FakeNCStateTaxRules())
         assert result == Decimal("0.00")
 
 
 class TestStateTaxTypes:
-    """calculate_state_tax prices two tax types and refuses the rest (plan step salary:X-at-3).
+    """calculate_annual_state_liability prices two tax types, refuses the rest (salary:X-at-3).
 
     Plan step salary:X-at-3: the engine refuses "a flat state with no rate".
     Until X-at-3 a flat-rate config with no rate, or a type no formula
@@ -521,13 +521,13 @@ class TestStateTaxTypes:
 
     def test_a_state_with_no_income_tax_prices_zero(self):
         """The explicit $0.00 entry: no tax on $78,000.00."""
-        assert calculate_state_tax(
+        assert calculate_annual_state_liability(
             Decimal("78000.00"), self._rules("NONE", None),
         ) == Decimal("0")
 
     def test_a_flat_state_prices_its_rate(self):
         """5% flat, no deduction: 78,000.00 x 0.05 = 3,900.00."""
-        assert calculate_state_tax(
+        assert calculate_annual_state_liability(
             Decimal("78000.00"), self._rules("FLAT", Decimal("0.0500")),
         ) == Decimal("3900.00")
 
@@ -537,7 +537,7 @@ class TestStateTaxTypes:
             ValueError,
             match="a flat-rate state's rules state no rate, so its tax cannot be priced",
         ):
-            calculate_state_tax(Decimal("78000.00"), self._rules("FLAT", None))
+            calculate_annual_state_liability(Decimal("78000.00"), self._rules("FLAT", None))
 
     def test_a_bracket_state_is_refused_rather_than_priced_as_flat(self):
         """No formula prices a state's ladder; a rate beside one is not priced as flat.
@@ -553,4 +553,4 @@ class TestStateTaxTypes:
                 r"only a flat rate or no income tax is priced"
             ),
         ):
-            calculate_state_tax(Decimal("78000.00"), rules)
+            calculate_annual_state_liability(Decimal("78000.00"), rules)

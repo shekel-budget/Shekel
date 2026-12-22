@@ -40,6 +40,7 @@ from app.services.statement_match import (
     ReviewedDifference,
     as_reviewed,
     as_reviewed_line,
+    rows_token,
 )
 from app.services.transfer_legs import TransferLeg
 from app.tax_law import name_states
@@ -287,6 +288,8 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_filter(month_name, "month_name")
     app.add_template_filter(reviewed_token, "reviewed_token")
     app.add_template_filter(reviewed_line_token, "reviewed_line_token")
+    # Registered as itself: it already returns the form value.
+    app.add_template_filter(rows_token, "reviewed_rows_token")
     app.add_template_filter(stated_difference, "stated_difference")
     # The one wording of a list of states (ruling#3202), registered as
     # itself so the tax-law banner and the refusals cannot word a list apart.

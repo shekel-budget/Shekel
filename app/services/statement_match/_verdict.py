@@ -115,7 +115,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from ._already_held import ArrivalsAlreadyHeld, SpendingAlreadyHeld
+from ._already_held import AlreadyHeld
 from ._creations import PurchaseCreation
 from ._gaps import search_gap
 from ._leftovers import CreatableLine
@@ -303,7 +303,7 @@ def ruled(
     proposals: "tuple[MatchProposal, ...]",
     declined_lines: "dict[int, str]",
     bounds,
-    already_held: "dict[int, ArrivalsAlreadyHeld | SpendingAlreadyHeld]",
+    already_held: "dict[int, AlreadyHeld]",
 ) -> "tuple[CreatableLine, ...]":
     """Return this pass's creatable lines, each carrying what it is owed.
 
@@ -325,16 +325,12 @@ def ruled(
             belong to the PASS rather than to any one line.
         already_held: What the books may already hold each line as, by line
             id, computed by the caller because it holds the rows
-            (:func:`~._reads._already_held_by_line`): for an INFLOW the
-            arriving rows of its period
-            (:class:`~._already_held.ArrivalsAlreadyHeld`), for an OUTFLOW
-            the rows named for its merchant or inside its rule's destination
-            (:class:`~._already_held.SpendingAlreadyHeld`, ruling
-            **bank_import:R-BI19**).  *It was empty for every outflow until
-            plan step ``bank_import:X-f6b-2``*, which is finding **N-381**:
-            a hand-logged purchase at another amount was invisible to every
-            guard on this door, and a rule filed the swipe a second time.
-            Both values expose the same clause, so the arm below reads one.
+            (:func:`~._reads._already_held_by_line`,
+            :class:`~._already_held.AlreadyHeld`).  *It was empty for every
+            outflow until plan step ``bank_import:X-f6b-2``*, which is finding
+            **N-381**: a hand-logged purchase at another amount was invisible
+            to every guard on this door, and a rule filed the swipe a second
+            time.
 
     Returns:
         The same lines, with :attr:`~._leftovers.CreatableLine.verdict` set on
@@ -389,24 +385,14 @@ def ruled(
         elif creation.transaction_id in proposed:
             withheld, advice = _ALREADY_EXPLAINED, _ACCEPT_FIRST
         elif held is not None:
-            # **The DOUBLE-COUNT guard, asked of a refund too** (plan step
-            # ``bank_import:X-gj-2b``).  A merchant credit filed as a negative
-            # purchase is money ARRIVING, so the period may already hold a row
-            # for the same money -- exactly the hazard
-            # :func:`~._reads.arrivals_already_held` was added for on the
-            # income side.  That step routed these lines into THIS pipeline,
-            # which asked ``search_gap`` and the proposed-destination test and
-            # not this one; their fail sets are not nested (the gap reaches
-            # ACROSS periods by ``DAY_WINDOW``, this tests the row's OWN span),
-            # so neither substitutes for the other.
-            #
-            # **And asked of every OUTFLOW since plan step
-            # ``bank_import:X-f6b-2``** (ruling **R-BI19**): a purchase the
+            # **The DOUBLE-COUNT guard, asked of a refund and a charge
+            # alike** (plan steps ``bank_import:X-gj-2b`` and
+            # ``bank_import:X-f6b-2``, ruling **R-BI19**): a purchase the
             # owner logged by hand at another amount, or a bill priced at
             # another figure, is a row the near tier's figure bound never
             # admits and never reports, so the gap cannot see it and the
-            # proposed-destination test does not look for it.  Same arm, same
-            # advice: the value says which rows, and the person decides.
+            # proposed-destination test does not look for it.  The value says
+            # which rows, and the person decides.
             withheld, advice = held.why_it_could_double_count, CHECK_FIRST
         else:
             withheld, advice = None, None

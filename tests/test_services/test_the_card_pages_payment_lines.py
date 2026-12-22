@@ -21,10 +21,13 @@ the 27th unless a test states otherwise.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
+from app.services import transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.card_figures import CardNextPayment, CardPaymentLines
 from app.services.card_page import card_page_figures
 from app.services.card_terms import load_card_term_versions
+from tests._test_helpers import freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
     _scheduled,
@@ -156,4 +159,40 @@ class TestTheDayTheCardTakesItIn:
         assert figures.payments == CardPaymentLines(
             taken_off=(_payment(seed_user, _JAN_29, "800.00", on_paydays=False),),
             pays_it=_payment(seed_user, _FEB_28, "0.00", on_paydays=False),
+        )
+
+    def test_two_rows_dated_today_part_where_the_card_does(
+        self, seed_user, seed_periods, monkeypatch,
+    ):
+        """$300 typed for today and inside today's true-up; the $500.00 left pays the figure.
+
+        Due on the 29th, read Jan 29, the paycheck's last day.  $800 bought
+        Jan 3 is the Jan 5 statement.  Its payment is typed at $300.00, and
+        the card trued up to $500.00 owed that day, which holds the $300
+        (ruling#2963).  Feb 28's payment is moved into this paycheck today, so
+        it is dated today too (ruling#4823) and pays what is left of the
+        statement, 800 - 300 = $500.00; it reaches the card tomorrow (ruling
+        R-G).  So the $500.00 owed at the end of today is net of the $300.00
+        and not of the $500.00, which pays it.  Taken together the day reads
+        $800.00, which the figure is neither net of nor paid by.
+        """
+        freeze_today(monkeypatch, _JAN_29)
+        card = _card(seed_user, due_day=29)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        template = _scheduled(seed_user, card)
+        _type_over(_row(template, _JAN_29), "300.00")
+        moved = _row(template, _FEB_28)
+        transfer_service.update_transfer(
+            moved.id, moved.user_id, pay_period_id=seed_periods[1].id,
+        )
+        db.session.commit()
+        _true_up(card, "500.00", _JAN_29)
+
+        figures = _figures(card, _JAN_29)
+
+        assert moved.due_date == _JAN_29
+        assert (figures.owed, figures.owed_on) == (Decimal("500.00"), _JAN_29)
+        assert figures.payments == CardPaymentLines(
+            taken_off=(_payment(seed_user, _JAN_29, "300.00", on_paydays=False),),
+            pays_it=_payment(seed_user, _JAN_29, "500.00", on_paydays=False),
         )

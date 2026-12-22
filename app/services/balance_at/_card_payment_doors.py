@@ -111,11 +111,12 @@ def card_payments_through(
     What a card's page states under what the card owes (ruling#5787 and
     ruling#5817): each payment the card has taken in by the end of the day
     that figure is as of, which the figure is already net of, and the first
-    it takes in after, which pays it.  Each day's payment is the Recurring
-    page's own reading of its rows (:func:`next_card_payment`), so the first
-    of all of them is that page's next payment; and the day the card takes it
-    in is the fold's own, the day its running total steps by it
-    (:class:`~._statements_due.PaymentsThrough`).
+    it takes in after, which pays it.  Its rows are the Recurring page's
+    (:func:`next_card_payment`), each split by the fold's own day the card
+    takes it in, the day its running total steps by it
+    (:class:`~._statements_due.PaymentsThrough`), and only then read a day at
+    a time: two rows dated one day can part there, and each side states its
+    own.
 
     Args:
         template: The definition, carrying card-payment settings.
@@ -132,12 +133,10 @@ def card_payments_through(
         AmountUnresolvable: See
             :meth:`~._card_payment.CardPayments.price_of`.
     """
-    days = _payment_days(_rows_to_come(template, ctx))
+    rows = _rows_to_come(template, ctx)
     return PaymentsThrough(
-        held=tuple(payment for payment, held_from in days if held_from <= through),
-        after=next(
-            (payment for payment, held_from in days if held_from > through), None,
-        ),
+        held=tuple(_payment_days(row for row in rows if row.held_from <= through)),
+        after=_first_day_of(row for row in rows if row.held_from > through),
     )
 
 

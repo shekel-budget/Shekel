@@ -80,14 +80,17 @@ class PaymentsThrough:
     dated.  A payment dated the pass's day lands the day after (ruling R-G):
     read on a paycheck's last day, the end of today is not net of it, so it
     pays that figure.  And a row typed over and dated by a true-up is inside
-    the true-up's balance from its own day (ruling#2963).
+    the true-up's balance from its own day (ruling#2963).  So of two rows dated
+    the pass's day, read on a paycheck's last, one can be off the figure and
+    the other pay it: that day is then on both sides, each at its own rows'
+    money.
 
     Attributes:
-        held: Each day's payment dated from the pass's day on that the card
-            holds all of by the end of the day, ascending (one per day,
+        held: What the card holds by the end of the day of the payments dated
+            from the pass's day on, ascending (one per day,
             :class:`NextCardPayment`).
         after: The first it takes in after that day; ``None`` when the plan
-            holds no row dated later.
+            holds no row it takes in later.
     """
 
     held: "tuple[NextCardPayment, ...]"

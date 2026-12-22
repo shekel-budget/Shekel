@@ -6,9 +6,8 @@ reads of it (:class:`_Credit`), which of it is a payment
 (:func:`_payments_apart`, ruling#4258), the sums the rule takes over them
 (:func:`_money_coming`, :func:`_counted_after`), payments taken a day at a time
 (:func:`_payment_days`), and the first payment after a statement's due date
-(:func:`_first_paid_after`, task#4189).  The rule
-itself, and why each day is the one it reads, is :mod:`._card_payment`'s module
-docstring.
+(:func:`_first_paid_after`, task#4189).  The rule itself, and why each day is
+the one it reads, is :mod:`._card_payment`'s module docstring.
 
 **A module of its own since task#4185**, a pure move: :mod:`._card_payment`
 stood at 944 lines against the 1,000-line ceiling, and the statements' choices
@@ -148,34 +147,29 @@ def _payments_apart(
     return payments, rest
 
 
-def _payment_days(
-    payments: "Iterable[_Credit]",
-) -> "list[tuple[NextCardPayment, date]]":
-    """Return each day among *payments*, in order, as one payment, and the day the card holds it.
+def _payment_days(payments: "Iterable[_Credit]") -> "list[NextCardPayment]":
+    """Return each day among *payments*, in order, as one payment.
 
     The one spelling of "two payments dated one day are one payment that day"
     (:class:`~._statements_due.NextCardPayment`), which every question about
     a card's payments to come asks: the next payment (:func:`_first_day_of`)
     and the payments a figure is already net of
-    (:func:`~._card_payment_doors.card_payments_through`).  A day's payment
-    is held once all of its money is: the latest of its credits'
-    :attr:`_Credit.held_from`.
+    (:func:`~._card_payment_doors.card_payments_through`).
 
     Args:
         payments: The payments, each dated by its row.
 
     Returns:
-        ``(the day's payment, the day the card's running total holds all of
-        it from)`` for each day, ascending; empty for none.
+        One :class:`~._statements_due.NextCardPayment` per day, ascending;
+        empty for none.
     """
     amounts: "dict[date, Decimal]" = {}
-    held: "dict[date, date]" = {}
     for credit in payments:
-        day = credit.dated_on
-        amounts[day] = amounts.get(day, ZERO) + credit.amount
-        held[day] = max(held.get(day, credit.held_from), credit.held_from)
+        amounts[credit.dated_on] = (
+            amounts.get(credit.dated_on, ZERO) + credit.amount
+        )
     return [
-        (NextCardPayment(dated_on=day, amount=amounts[day]), held[day])
+        NextCardPayment(dated_on=day, amount=amounts[day])
         for day in sorted(amounts)
     ]
 
@@ -192,10 +186,7 @@ def _first_day_of(payments: "Iterable[_Credit]") -> "NextCardPayment | None":
     Returns:
         The :class:`~._statements_due.NextCardPayment`, or ``None`` for none.
     """
-    days = _payment_days(payments)
-    if not days:
-        return None
-    return days[0][0]
+    return next(iter(_payment_days(payments)), None)
 
 
 def _first_paid_after(

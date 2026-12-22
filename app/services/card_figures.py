@@ -16,8 +16,8 @@ worked out here once and both read it:
   comes out of.  The tile names it (ruling#5787).
 * **The payment lines** (:func:`payment_lines`): what the card's page states
   under what the card owes (ruling#5787 and ruling#5817), each payment that
-  figure is already net of and the one that pays it, each read as the next
-  payment is, so the first of them is the tile's next payment.
+  figure is already net of and the one that pays it, off the rows the next
+  payment is read off, so the first of them falls on the tile's day.
 
 **A module of its own** because the card's page reads the tile's valuation
 rule (:func:`app.services.savings_dashboard_service.tile_reading_on`) while
@@ -169,11 +169,11 @@ class CardPaymentLines:
 
     Attributes:
         taken_off: Each payment dated from the pass's day on that the card
-            takes all of in by the end of the day what it owes is as of,
-            ascending; empty with none.
+            takes in by the end of the day what it owes is as of, ascending;
+            empty with none.
         pays_it: The first it takes in after that day: the one that pays what
             it owes.  ``None`` for a card no payment names, and when the plan
-            holds no row dated later.
+            holds no row it takes in later.
     """
 
     taken_off: "tuple[CardNextPayment, ...]"
@@ -185,9 +185,10 @@ def next_payment(card: Account, ctx: BalanceContext) -> CardNextPayment | None:
 
     The Recurring page's one answer for its Next and Amount columns
     (:func:`app.services.balance_at.next_card_payment`, task#3700 and
-    task#3894), so the card's tile and the Recurring page name one row at one
-    figure, which is the first of the card page's payment lines
-    (:func:`payment_lines`).
+    task#3894), so the card's tile and the Recurring page name one day at one
+    figure.  The card page's payment lines (:func:`payment_lines`) start on
+    that day, at that figure unless it holds two rows and what the card owes is
+    net of one alone.
 
     Args:
         card: The card, owner-checked by the caller.

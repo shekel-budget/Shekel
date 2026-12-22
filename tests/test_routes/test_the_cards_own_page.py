@@ -3,12 +3,13 @@ Shekel Budget App -- a credit card's own page, its band, and the doors around it
 
 Step#1035's task#5550 (rulings #5541, #5542, #5543, #5671 and #5673): the card's
 page at its own address (``card.dashboard``, ``/accounts/<id>/card``), the
-loan dashboard's shape.  Its band draws what the card owes, the payday that
-pays it and the latest statement's five chips beside it, over the day-by-day
-path from that statement to a due date; the band redraws from a fragment of
-its own, and the hero the anchor editor reverts to is the card page's.  Below
-the band sit the boxes the cash page showed a card until then, each redrawn on
-``balanceChanged``.  Every figure is the producer's
+loan dashboard's shape.  Its band draws what the card owes, the payment that
+pays it, each payment already off it on a line above (task#5767, ruling#5787
+and ruling#5817), and the latest statement's five chips beside it, over the
+day-by-day path from that statement to a due date; the band redraws from a
+fragment of its own, and the hero the anchor editor reverts to is the card
+page's.  Below the band sit the boxes the cash page showed a card until then,
+each redrawn on ``balanceChanged``.  Every figure is the producer's
 (:func:`app.services.card_page.card_page_figures`, graded field by field in
 ``tests/test_services/test_card_page_figures.py``); this module grades that the
 page draws each where and as the rulings say, in the page's words (owed, never
@@ -63,6 +64,8 @@ _JAN_15 = date(2026, 1, 15)
 _JAN_16 = date(2026, 1, 16)
 _JAN_17 = date(2026, 1, 17)
 _JAN_18 = date(2026, 1, 18)
+_JAN_20 = date(2026, 1, 20)
+_JAN_29 = date(2026, 1, 29)
 _JAN_30 = date(2026, 1, 30)
 
 #: What an htmx request carries; the fragments redirect without it.
@@ -129,6 +132,21 @@ def _chip(page, chip_id):
     )
     assert match is not None, f"no #{chip_id} on the page"
     return match.group(1).split(), _words(match.group(2))
+
+
+def _payment_lines(page):
+    """The band's payment lines as words, in the order it draws them; empty with none."""
+    return [
+        _words(line)
+        for line in re.findall(r'<div class="cardp-pays">.*?</div>', page, re.DOTALL)
+    ]
+
+
+def _caption(page):
+    """The day the hero's figure is as of, as words."""
+    match = re.search(r'<div class="nw-hero__cap">(.*?)</div>', page, re.DOTALL)
+    assert match is not None, "no caption under the hero"
+    return _words(match.group(1))
 
 
 def _chart(page):
@@ -217,11 +235,10 @@ class TestTheHero:
         # The word at half size beside the figure (ruling#5673), never negative ink.
         assert '$900.00<span class="cardp-hero__word">owed</span>' in hero
         assert "nw-hero__num--neg" not in hero
-        caption = re.search(r'<div class="nw-hero__cap">(.*?)</div>', page, re.DOTALL)
-        assert _words(caption.group(1)) == "as of Thu, Jan 15, the end of this paycheck"
-        assert _words(_element(page, "card-next-payment")) == (
-            f"Your Jan 16 payday pays $900.00 from {seed_user['account'].name}"
-        )
+        assert _caption(page) == "as of Thu, Jan 15, the end of this paycheck"
+        assert _payment_lines(page) == [
+            f"Your Jan 16 payday pays $900.00 from {seed_user['account'].name}",
+        ]
 
     def test_a_payment_with_the_card_company_names_its_day(
         self, auth_client, seed_user, seed_periods,
@@ -237,9 +254,9 @@ class TestTheHero:
 
         page = _page(auth_client, card)
 
-        assert _words(_element(page, "card-next-payment")) == (
-            f"Your payment on Jan 27 pays $800.00 from {seed_user['account'].name}"
-        )
+        assert _payment_lines(page) == [
+            f"Your Jan 27 payment pays $800.00 from {seed_user['account'].name}",
+        ]
 
     def test_no_payment_draws_no_payment_line(
         self, auth_client, seed_user, seed_periods,
@@ -251,7 +268,7 @@ class TestTheHero:
         page = _page(auth_client, card)
 
         assert _words(_element(page, "card-balance-hero")) == "$800.00 owed"
-        assert 'id="card-next-payment"' not in page
+        assert _payment_lines(page) == []
 
     def test_it_opens_the_editor_whose_cancel_draws_it_back(
         self, auth_client, seed_user, seed_periods,
@@ -319,8 +336,98 @@ class TestTheHeroOnThePaychecksLastDay:
         page = _page(auth_client, card)
 
         assert _words(_element(page, "card-balance-hero")) == "$900.00 owed"
-        caption = re.search(r'<div class="nw-hero__cap">(.*?)</div>', page, re.DOTALL)
-        assert _words(caption.group(1)) == "as of today, Thu, Jan 15"
+        assert _caption(page) == "as of today, Thu, Jan 15"
+
+
+class TestThePaymentLinesOnAPayday:
+    """Read on payday Fri Jan 16: today's payment is already off the figure (ruling#5787)."""
+
+    @pytest.fixture(name="frozen_on")
+    def _frozen_on(self):
+        """Fri Jan 16, the Jan 16 paycheck's first day."""
+        return _JAN_16
+
+    def test_todays_payday_is_above_the_one_that_pays_it(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$300.00 owed as of Jan 29: today's $900.00 above, Jan 30's $300.00 under it.
+
+        The review's measured case (finding M2): the common example and $300
+        bought Jan 20.  Today's row pays the $900.00 owed at the end of Jan 15
+        and reaches the card tomorrow, so the card owes 900 - 900 + 300 =
+        $300.00 at the end of Jan 29, which the Jan 30 row pays.
+        """
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+        _spend(seed_user, card, seed_periods[1], "300.00", _JAN_20)
+
+        page = _page(auth_client, card)
+
+        checking = seed_user["account"].name
+        assert _words(_element(page, "card-balance-hero")) == "$300.00 owed"
+        assert _caption(page) == "as of Thu, Jan 29, the end of this paycheck"
+        assert _payment_lines(page) == [
+            f"Today's payday pays $900.00 from {checking}",
+            f"Your Jan 30 payday pays $300.00 from {checking}",
+        ]
+
+
+class TestThePaymentLinesOfAPaymentOnTheDueDate:
+    """Read Sun Jan 18, the due date later in the paycheck holding today (ruling#5817)."""
+
+    @pytest.fixture(name="frozen_on")
+    def _frozen_on(self):
+        """Sun Jan 18, in the Jan 16 paycheck."""
+        return _JAN_18
+
+    def test_it_is_above_the_next_due_dates(self, auth_client, seed_user, seed_periods):
+        """$100.00 owed as of Jan 29: Jan 27's $800.00 above, Feb 27's $100.00 under it.
+
+        Jan 27's payment pays the Jan 5 statement, $800.00, so the card owes
+        800 + 100 - 800 = $100.00 at the end of Jan 29.  Feb 27's pays the Feb
+        5 statement, that $100.00.
+        """
+        card = _card(seed_user)
+        _scheduled(seed_user, card)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+
+        page = _page(auth_client, card)
+
+        checking = seed_user["account"].name
+        assert _words(_element(page, "card-balance-hero")) == "$100.00 owed"
+        assert _caption(page) == "as of Thu, Jan 29, the end of this paycheck"
+        assert _payment_lines(page) == [
+            f"Your Jan 27 payment pays $800.00 from {checking}",
+            f"Your Feb 27 payment pays $100.00 from {checking}",
+        ]
+
+
+class TestThePaymentLinesOnThePaychecksLastDay:
+    """Read Thu Jan 29, today's payment due and still to reach the card."""
+
+    @pytest.fixture(name="frozen_on")
+    def _frozen_on(self):
+        """Thu Jan 29, the Jan 16 paycheck's last day."""
+        return _JAN_29
+
+    def test_todays_payment_pays_the_figure(self, auth_client, seed_user, seed_periods):
+        """Due on the 29th: $800.00 owed as of today, which today's payment pays.
+
+        The row reaches the card tomorrow (ruling R-G), so the $800.00 owed
+        at the end of today is not net of it: one line, no payment above it.
+        """
+        card = _dormant_card(seed_user)
+        _terms_from(card, _TERMS_FROM, 5, 29)
+        _scheduled(seed_user, card)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+
+        page = _page(auth_client, card)
+
+        assert _words(_element(page, "card-balance-hero")) == "$800.00 owed"
+        assert _caption(page) == "as of today, Thu, Jan 29"
+        assert _payment_lines(page) == [
+            f"Today's payment pays $800.00 from {seed_user['account'].name}",
+        ]
 
 
 class TestTheChipsBeforeTheDueDate:
@@ -373,9 +480,9 @@ class TestTheChipsBeforeTheDueDate:
         assert _chip(page, "card-chip-grace") == (
             ["pulse-chip", "pulse-chip--warning"], "Grace period Lost as planned",
         )
-        assert _words(_element(page, "card-next-payment")) == (
-            f"Your Jan 30 payday pays $900.00 from {seed_user['account'].name}"
-        )
+        assert _payment_lines(page) == [
+            f"Your Jan 30 payday pays $900.00 from {seed_user['account'].name}",
+        ]
 
 
 class TestTheChipsAfterTheDueDate:
@@ -421,8 +528,8 @@ class TestTheChipsAfterTheDueDate:
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "300.00", date(2026, 1, 20))
-        _one_off(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 29))
+        _one_off(seed_user, card, seed_periods[1], "300.00", _JAN_20)
+        _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_29)
 
         page = _page(auth_client, card)
 
@@ -446,7 +553,7 @@ class TestTheChipsAfterTheDueDate:
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 29))
+        _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_29)
 
         page = _page(auth_client, card)
 

@@ -18,8 +18,8 @@ cannot disagree:
   :func:`app.services.card_figures.payment_lines`): the payment that pays
   what it owes, the first the card takes in after the day that figure is as
   of, and each payment from the pass's day the figure is already net of, on a
-  line of its own above.  Each is read as the Recurring page reads its next
-  payment, so the first line is that page's and the tile's.
+  line of its own above.  They are read off the rows the Recurring page and
+  the tile read the next payment off, so the first line falls on its day.
 * **The latest statement** is the one that closed last on or before the
   pass's day, until the next one closes, priced by its close
   (:func:`app.services.balance_at.statement_closed_on`) through the body the

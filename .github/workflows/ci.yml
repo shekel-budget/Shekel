@@ -234,18 +234,27 @@ jobs:
           install: all
 
       # ``forge/host``'s tests build and install Arch packages as homelab-apply
-      # does on the host (step#5337): makepkg, and binutils' strip, which it
-      # requires; pacman, pacman-conf and repo-add, the throwaway machine's,
-      # whose pacman runs under fakeroot; bsdtar, which writes a re-packed
-      # package's .MTREE; and acl's setfacl, which grants the writes the check
-      # must find.  GitHub's image carries some of them, and this step names
-      # them all.  Ubuntu 26.04 carries pacman and makepkg 7.1.0, the host's
-      # (measured 2026-12-21), and apt checks the archive's signature.
+      # does on the host (step#5337), with the Ubuntu packages
+      # forge/ci-runner/forge-host-test-packages lists, which says why each.
+      # CI's machines carry them on their root disk and have no sudo; GitHub's
+      # image lacks some.  So the step installs only those the runner lacks,
+      # and runs no sudo when it lacks none (ruling#5747).  Ubuntu 26.04
+      # carries pacman and makepkg 7.1.0, the host's (measured 2026-12-21),
+      # and apt checks the archive's signature.
       - name: Install what forge/host's tests build packages with
+        shell: bash
         run: |
-          sudo apt-get update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            pacman-package-manager makepkg binutils fakeroot libarchive-tools acl
+          listed="$(grep -v '^#' forge/ci-runner/forge-host-test-packages)"
+          missing=()
+          for package in ${listed}; do
+            state="$(dpkg-query --show --showformat='${db:Status-Status}' "${package}" 2>/dev/null)" || true
+            [[ ${state} == installed ]] || missing+=("${package}")
+          done
+          if ((${#missing[@]})); then
+            sudo apt-get update -q
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+              "${missing[@]}"
+          fi
 
       # ── 4b. Every tools package, at one floor, in one step ───────
       # Each package's 10.00/10 pylint floor and its tests: quill

@@ -17,6 +17,7 @@ figure here was read on this host on the date beside it. The folder is beside Gi
 | `README.md` | This runbook. |
 | `sysusers.conf` | The `shekel-ci` system account, installed as `/etc/sysusers.d/shekel-ci.conf`. |
 | `Dockerfile` | Builds the host's Firecracker and each machine's kernel and root disk; the pin of every download but Ubuntu's packages. |
+| `forge-host-test-packages` | The Ubuntu packages `forge/host`'s tests need, one a line, and why each: the root disk installs them, and CI's tools job those its runner lacks. |
 | `build.sh` | Runs one of the Dockerfile's targets on the rootless daemon, naming each file by its sha256. |
 | `runner.yaml` | The machine's `/etc/gitea-runner/config.yaml`: where its registration is, and no Node download. |
 | `kernel.config` | What the machine's kernel adds to Firecracker's microVM config. |
@@ -169,6 +170,11 @@ as that image does (ruling#4610). Each was missing from the root disk on 2026-12
   skip;
 - `python3`, run as `/usr/bin/python3` by the stub `docker` the private cluster's tests write;
 - `tzdata`, the system's time zones: the app cannot start without `America/New_York`.
+
+It carries too the packages `forge-host-test-packages` lists, with which `forge/host`'s tests build
+and install Arch packages as homelab-apply does (ruling#5747). That list is CI's one: the tools job
+installs from it, with `sudo`, only the packages its runner lacks, so it runs no `sudo` on a machine
+here, which has none. A change to the list takes a new root disk, built and installed as above.
 
 `init.sh` formats the blank scratch disk and puts on it Docker's data, `/tmp`, `/var/tmp`, `/root`
 and the runner's home: everything a job writes. It also makes `/dev/fd`, which the kernel's `/dev`
@@ -700,11 +706,12 @@ Then each part is made again from this folder, in this order. Each step is its o
 
 A pin moves by a pull request ("Updating a pin"). Once it has landed, from a checkout that holds it:
 
-- **The kernel or the root disk**, which takes in Docker, Node, Ubuntu's packages, the runner and
-  every file here that goes into a machine: build and install both as "A machine's images" says,
-  then delete the files they replace from `/var/lib/shekel-ci/images`. That folder must hold one of
-  each: while it holds two, a slot starts no machine, and at its sixth try in ten minutes it gives
-  up and alerts ("The slots"), so the delete follows the install at once.
+- **The kernel or the root disk**, which takes in Docker, Node, Ubuntu's packages (the Dockerfile's
+  and `forge-host-test-packages`'s), the runner and every file here that goes into a machine: build
+  and install both as "A machine's images" says, then delete the files they replace from
+  `/var/lib/shekel-ci/images`. That folder must hold one of each: while it holds two, a slot starts
+  no machine, and at its sixth try in ten minutes it gives up and alerts ("The slots"), so the
+  delete follows the install at once.
 - **Firecracker**: prerequisite 1's block again.
 - **The runner**: the root disk, and the host's copy with the block in "The runner on the host".
 - **`network.sh`, `slot.sh` or `machine.json`**: `apply` again, the network's first. `slot.sh` reads

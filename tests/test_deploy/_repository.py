@@ -24,6 +24,9 @@ DEPLOY_LIB = REPO_ROOT / "deploy" / "_shekel_deploy_lib.sh"
 #: The refusals a failed deploy ends with, which the script sources from beside itself too.
 DEPLOY_REFUSALS = REPO_ROOT / "deploy" / "_shekel_deploy_refusals.sh"
 
+#: The deploy's run, from its target to its end, which the script sources from beside itself too.
+DEPLOY_RUN = REPO_ROOT / "deploy" / "_shekel_deploy_run.sh"
+
 #: What production's ``shekel-deploy`` runs: it starts the script beside it as a unit of root's
 #: service manager (step#5223, ruling#5376).
 DEPLOY_LAUNCHER = REPO_ROOT / "deploy" / "shekel-deploy-launcher.sh"

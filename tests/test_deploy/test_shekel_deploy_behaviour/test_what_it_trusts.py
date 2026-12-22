@@ -57,6 +57,7 @@ _OPENED = {
     "the script": (lambda stack: stack.script, 0o020),
     "its functions": (lambda stack: stack.tree / "deploy" / "_shekel_deploy_lib.sh", 0o020),
     "its refusals": (lambda stack: stack.tree / "deploy" / "_shekel_deploy_refusals.sh", 0o020),
+    "its run": (lambda stack: stack.tree / "deploy" / "_shekel_deploy_run.sh", 0o020),
     "the running-check": (lambda stack: stack.tree / "scripts" / "_container_lib.sh", 0o002),
     "the tree's deploy folder": (lambda stack: stack.tree / "deploy", 0o020),
     "the tree's own folder": (lambda stack: stack.tree, 0o002),

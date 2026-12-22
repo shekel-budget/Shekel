@@ -51,6 +51,7 @@ FROM_THE_TREE = {
     f"{STACK}/deploy/shekel-deploy.sh": "deploy/shekel-deploy.sh",
     f"{STACK}/deploy/_shekel_deploy_lib.sh": "deploy/_shekel_deploy_lib.sh",
     f"{STACK}/deploy/_shekel_deploy_refusals.sh": "deploy/_shekel_deploy_refusals.sh",
+    f"{STACK}/deploy/_shekel_deploy_run.sh": "deploy/_shekel_deploy_run.sh",
     f"{STACK}/deploy/shekel-deploy.conf": "deploy/shekel-deploy.conf",
     f"{STACK}/deploy/shekel-deploy-launcher.sh": "deploy/shekel-deploy-launcher.sh",
     f"{STACK}/deploy/shekel-deploy-unchecked.sh": "deploy/shekel-deploy-unchecked.sh",

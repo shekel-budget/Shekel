@@ -62,12 +62,13 @@
 # ── Where it runs, and what it reads ───────────────────────────────
 # Production runs the copy root installed, in a tree only root writes: this
 # file, deploy/_shekel_deploy_lib.sh beside it, which holds the run's helpers
-# but three (where it is loaded says which; ruling#3544), and
+# but three (where it is loaded says which; ruling#3544),
 # deploy/_shekel_deploy_refusals.sh, which holds the refusals a failed deploy
-# ends with; scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254); and
-# its settings file, deploy/shekel-deploy.conf beside it (the Settings block
-# below).  A tree without any of the four refuses to start, naming itself and
-# the file it lacks, before it touches anything.  The tree is found through `readlink -f`
+# ends with, and deploy/_shekel_deploy_run.sh, which holds the deploy's run
+# from its target to its end; scripts/_container_lib.sh at ../scripts/
+# (ruling R-BAL254); and its settings file, deploy/shekel-deploy.conf beside it
+# (the Settings block below).  A tree without any of the five refuses to start,
+# naming itself and the file it lacks, before it touches anything.  The tree is found through `readlink -f`
 # of this file, so a link to it runs it in place.  Production starts it as a
 # unit of root's service manager, through deploy/shekel-deploy-launcher.sh
 # beside it, which its `shekel-deploy` links to; that file's header says why.
@@ -326,7 +327,7 @@ trusted_tree() {
     done
 }
 
-# The path this file was started by, which `_self` resolves; then the four
+# The path this file was started by, which `_self` resolves; then the five
 # files it loads, each before it is loaded, so a tree without one refuses
 # before it touches anything (ruling R-BAL254's words).
 trusted "$_invoked"
@@ -361,6 +362,14 @@ trusted "$_deploy_refusals"
 source "$_deploy_refusals" \
     || _cannot_load "$_deploy_refusals" "the refusals a failed deploy ends with" \
         "_shekel_deploy_refusals.sh beside it, in deploy/"
+# And the deploy's run, from its target to its end, beside it, moved out of
+# this file whole for the same rule.
+_deploy_run="${_self%/*}/_shekel_deploy_run.sh"
+trusted "$_deploy_run"
+# shellcheck source=_shekel_deploy_run.sh
+source "$_deploy_run" \
+    || _cannot_load "$_deploy_run" "the deploy's run, from its target to its end" \
+        "_shekel_deploy_run.sh beside it, in deploy/"
 
 # The settings, read here and applied in the Settings block below.
 _settings="${_self%/*}/shekel-deploy.conf"
@@ -488,7 +497,7 @@ COSIGN="${SHEKEL_COSIGN:-/usr/bin/cosign}"
 CURL="${SHEKEL_CURL:-/usr/bin/curl}"
 PACMAN="${SHEKEL_PACMAN:-/usr/bin/pacman}"
 
-# Each `docker` this script and the three files it loaded run, scripts/
+# Each `docker` this script and the four files it loaded run, scripts/
 # _container_lib.sh among them, which the backup scripts share and which runs
 # `docker` by name: a function is found before any program, so every call
 # reaches DOCKER.  A program that runs another by name finds it on PATH and
@@ -694,266 +703,7 @@ if $dumponly; then
     exit 0
 fi
 
-# ── Resolve the target ─────────────────────────────────────────────
-# new_ref, the target's full reference: a rollback's argument, or pulled
-# from IMAGE_REPO (`resolve_target`).
-new_ref=""
-resolve_target
-
-# Captured once, as ``old_short`` is above.
-# shellcheck disable=SC2311 ## as old_short above.
-new_short=$(short "$new_ref")
-
-log "current pin: $old_ref"
-log "target pin:  $new_ref"
-
-# The whole references, address and digest: the same image at another
-# address is a pin to move, not nothing to do.
-if [ "$old_ref" = "$new_ref" ]; then
-    # "Nothing to do" is a claim about the PIN.  After a refused rollback the
-    # pin deliberately equals the target while the app is down, and re-running
-    # this script is the operator's most natural next move -- so exiting 0
-    # here without looking at the container reports success over a dead stack.
-    # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
-    # status is the program's own: errexit being off inside it masks nothing.
-    health=$(docker inspect "$CONTAINER_NAME" \
-        --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
-        2>/dev/null || echo missing)
-    if [ "$health" = "healthy" ] || [ "$health" = "none" ]; then
-        # Nor is it said while the files are not the target's: they are asked
-        # of here as a deploy's are (the header's "The files a deploy runs
-        # with"), before the record is written, so a refusal has changed
-        # nothing.
-        check_installed_files "$new_ref" "$FILES_ANSWER"
-        # The version running and not yet in the record, as production's is
-        # at the install: checked as any target is, and added once both its
-        # containers are seen running it healthy.
-        # shellcheck disable=SC2310 ## as at the rollback target above.
-        if $checked && ! recorded "$new_ref"; then
-            check_signature "$new_ref"
-            # shellcheck disable=SC2310 ## a predicate; failure is the branch.
-            if [ "$health" != "healthy" ] || ! runs_release "$new_ref"; then
-                log "${new_ref} is not added to the record of checked versions:"
-                log "  its containers are not seen running it healthy."
-            elif $dryrun; then
-                log "dry-run: would add ${new_ref} to the record of checked versions."
-            else
-                record_version "$new_ref"
-            fi
-        fi
-        log "already at target; nothing to do."
-        exit 0
-    fi
-    log "already at target, but $CONTAINER_NAME is '${health}'."
-    log "  The pin is not the problem, so re-running a deploy will not fix it."
-    log "  If a previous run REFUSED a rollback, the database still needs"
-    log "  restoring -- that run named the dump and the exact sequence."
-    log "    docker logs ${CONTAINER_NAME}"
-    ntfy_notify 4 "Shekel deploy no-op, container ${health}" \
-        "Pin already at ${new_short} but ${CONTAINER_NAME} is ${health}. Deploying cannot help; check whether a refused rollback is still outstanding."
-    exit 1
-fi
-
-# ── cosign verify ──────────────────────────────────────────────────
-# Not for the emergency command, which checks no signature, nor for a
-# rollback, which runs the copy held here, a version the record holds (the
-# header's --rollback).
-if ! $checked; then
-    log "UNCHECKED: no signature check of ${new_ref}."
-elif $rollback; then
-    log "no signature check: a rollback runs the copy held here, which the record"
-    log "  of checked versions holds."
-else
-    check_signature "$new_ref"
-fi
-
-# ── The installed files ────────────────────────────────────────────
-# After the signature check, so a deploy that checks reads the commit of an
-# image it knows to be the release's own, and before a container is started to
-# read its migrations: a deploy whose target's commit is not the installed
-# files' is refused, and a rollback warned of (the header's "The files a
-# deploy runs with").
-check_installed_files "$new_ref" "$FILES_ANSWER"
-
-# ── Migration pre-flight ───────────────────────────────────────────
-# Before anything is written.  Refuses a target that could not boot against
-# this database, and says whether a failure would be recoverable by
-# re-pinning -- the dry-run reports it, so that is answerable without
-# deploying.
-preflight_migrations "$old_ref" "$new_ref"
-
-if [ -n "$ADDED_REVISIONS" ]; then
-    log "MIGRATION-BEARING release: the target adds these revisions --"
-    printf '%s\n' "$ADDED_REVISIONS" | sed 's/^/    /'
-    log "  The deploy's step 3, in the migrate service, runs them, the seeds"
-    log "  and the audit-trigger check in ONE transaction, so a failure there"
-    log "  leaves the stamp where ${old_short} can resolve it."
-    log "  If step 3 COMMITS and a later step or the health check then fails,"
-    log "  re-pinning ${old_short} will NOT work.  This script re-reads the stamp"
-    log "  after a failure and refuses rather than making a second dead container."
-else
-    log "the target adds no migrations, so a failure leaves the schema where"
-    log "${old_short} can still resolve it."
-fi
-
-# ── Layout pre-flight ──────────────────────────────────────────────
-# Still before anything is written, and after the report above, so a dry run
-# that these questions refuse has already said what it found of the stamp and
-# the migrations.
-preflight_layout "$old_ref" "$new_ref"
-if $OLD_RUNS_HERE; then
-    log "${old_short} runs under the compose files in place, so the rollback"
-    log "applies as usual."
-else
-    log "${old_short} CANNOT run under the compose files in place: their migrate"
-    log "  service runs ${MIGRATE_ENTRYPOINT}, which ${old_short} does not hold."
-    log "  A failure is NOT rolled back by re-pinning it: this script refuses,"
-    log "  leaves the pin at ${new_short} and names the way back, which takes the"
-    log "  compose files ${old_short} ran under as well as its reference."
-fi
-# shellcheck disable=SC2310 ## as at the rollback target above.
-if may_return_to "$old_ref"; then
-    OLD_RECORDED=true
-else
-    log "${old_short} is NOT in the record of checked versions, ${CHECKED_VERSIONS}:"
-    log "  a failure is NOT rolled back by re-pinning it.  This script refuses,"
-    log "  leaves the pin at ${new_short} and names the emergency command's rollback."
-fi
-
-# ── Dry-run exit ───────────────────────────────────────────────────
-if $dryrun; then
-    log "dry-run: would dump the database, rewrite .env, and recreate $CONTAINER_NAME."
-    log "         $old_ref"
-    log "      -> $new_ref"
-    exit 0
-fi
-
-# ── Pre-deploy dump ────────────────────────────────────────────────
-# Unconditional, and BEFORE the pin is rewritten: no dump, no deploy.  It is
-# taken for every release, not only migration-bearing ones, because "this
-# release could not have moved the schema" is a claim about the image, and
-# the dump costs about half a megabyte.
-take_dump "predeploy_${new_short}"
-
-# ── Deploy ─────────────────────────────────────────────────────────
-log "rewriting SHEKEL_IMAGE in $ENV_FILE ..."
-write_env_pin "$new_ref"
-
-log "docker compose up -d $COMPOSE_SERVICE ..."
-# shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its
-# own failure is the branch being taken -- not an error to propagate.
-if ! compose_up; then
-    # `docker compose up -d` reporting failure USUALLY means the deploy
-    # failed in the migrate service, which the app waits on, and then the
-    # app's new container was created and never started.  A failure inside
-    # the deploy's step 3 migrated nothing; one after it (step 4, the first
-    # user's seed) leaves the new stamp; and the `up` can fail with the
-    # deploy still running.  Rather than guess from the exit status, ask the
-    # database: if the stamp is still something ${old_short} can resolve, the
-    # ordinary revert is correct.  Asked once a container that could still
-    # commit is stopped, so the answer is final.
-    # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
-    if ! stop_failed_container; then
-        refuse_unstoppable "docker compose up rejected ${new_short}."
-    fi
-    if ! $OLD_RUNS_HERE; then
-        refuse_layout "docker compose up rejected ${new_short}."
-    fi
-    if ! $OLD_RECORDED; then
-        refuse_unrecorded "docker compose up rejected ${new_short}."
-    fi
-    # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
-    if ! repin_is_safe; then
-        refuse_to_repin "docker compose up rejected ${new_short}."
-    fi
-    log "compose up failed; reverting .env to $old_ref."
-    check_installed_files "$old_ref" warn
-    save_failed_container_log
-    write_env_pin "$old_ref"
-    # shellcheck disable=SC2310 ## deliberate: the WARN is the handling.
-    if ! compose_up || ! runs_release "$old_ref"; then
-        log "WARN: the revert's compose up failed, or its containers do not run"
-        log "  ${old_short}; container state unknown."
-    fi
-    ntfy_notify 5 "Shekel deploy FAILED (compose)" \
-        "compose up rejected ${new_short}; reverted to ${old_short}. Failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
-    exit 1
-fi
-
-# The release is what the containers run, so another image than the target
-# under its pin is a failure, met as an unhealthy release is (`runs_release`,
-# step#5223); every `up` below is asked the same.
-# shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its
-# own failure is the branch being taken -- not an error to propagate.
-if ! runs_release "$new_ref"; then
-    failure="the containers do not run ${new_short}."
-else
-    log "waiting for $CONTAINER_NAME to report healthy (timeout ${HEALTH_TIMEOUT_S}s) ..."
-    # shellcheck disable=SC2310 ## as above.
-    if wait_healthy; then
-        log "deploy OK: ${old_short} -> ${new_short}"
-        log "pre-deploy dump kept at: ${DUMP_PATH}"
-        # A rollback's target is in the record already, and the emergency
-        # command's was not checked.
-        if $checked && ! $rollback; then
-            record_version "$new_ref"
-        fi
-        title="Shekel deployed"
-        $checked || title="Shekel deployed UNCHECKED"
-        ntfy_notify 3 "$title" "${old_short} -> ${new_short}"
-        exit 0
-    fi
-    failure="${new_short} did not report healthy within ${HEALTH_TIMEOUT_S}s."
-fi
-
-# ── Rollback ───────────────────────────────────────────────────────
-# The F-8 fork.  A stamp the previous image cannot resolve -- a release whose
-# deploy's step 3 COMMITTED its migrations before something later failed --
-# has no working rollback, so it gets the refusal instead of a second dead
-# container.  A step-3 failure left the stamp unmoved (plan step X-cv) and
-# re-pins below.  A migrate container still running the deploy is stopped
-# before the stamp is read, and the read waits for any commit it already sent,
-# so a step 3 still in flight cannot commit behind the read (ruling R-BAL115).
-# shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
-if ! stop_failed_container; then
-    refuse_unstoppable "$failure"
-fi
-if ! $OLD_RUNS_HERE; then
-    refuse_layout "$failure"
-fi
-if ! $OLD_RECORDED; then
-    refuse_unrecorded "$failure"
-fi
-# shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
-if ! repin_is_safe; then
-    refuse_to_repin "$failure"
-fi
-
-log "rolling back to $old_ref ..."
-check_installed_files "$old_ref" warn
-save_failed_container_log
-write_env_pin "$old_ref"
-# shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its
-# own failure is the branch being taken -- not an error to propagate.
-if compose_up && runs_release "$old_ref" && wait_healthy; then
-    log "rollback healthy. Failed target: $new_ref"
-    log "pre-deploy dump kept at: ${DUMP_PATH}"
-    log "failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
-    ntfy_notify 5 "Shekel deploy FAILED, rolled back" \
-        "${failure} Reverted to ${old_short}. Failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
-    exit 1
-fi
-
-# Rollback also unhealthy -- manual intervention required.  Reached only when
-# the previous image CAN resolve the current stamp, so the migration level is
-# not the suspect; something both images meet is (schema drift the stamp does
-# not record, the data, or the environment).  The dump is the recovery only
-# when the failed release's step 3 committed what the previous image now
-# refuses; docs/runbook/2_deployment.md s.2.3.  Also reached when the re-pin's own
-# `compose up` failed and usually nothing started (finding BAL-540), and when
-# its containers run another image than the previous pin (`runs_release`).
-log "pre-deploy dump kept at: ${DUMP_PATH}"
-log "failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
-ntfy_notify 5 "Shekel deploy FAILED, rollback UNHEALTHY" \
-    "Neither ${new_short} nor rollback ${old_short} is healthy. Container needs manual attention. Dump: ${DUMP_PATH}. Failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
-die "rollback container also unhealthy; manual intervention required."
+# ── The deploy ─────────────────────────────────────────────────────
+# The deploy's run, from its target to its end, which the emergency command and
+# --rollback run too (`run_deploy`, deploy/_shekel_deploy_run.sh).
+run_deploy

@@ -1,4 +1,4 @@
-"""Where a run comes from: the tree the script sits in, its four files laid out as production
+"""Where a run comes from: the tree the script sits in, its files laid out as production
 installs them, and nothing of the environment it is started in (step#5223); and the migrate
 service it names as the compose file does.
 """
@@ -84,10 +84,10 @@ class TestNothingOfTheCallersReachesARun:
 
 
 class TestTheTreeIsWhatRuns:
-    """The script runs from its tree: its three libraries and its settings file, found through
-    ``readlink -f`` of itself, as production's link reaches it.
+    """The script runs from its tree: the four files it loads and its settings file, found
+    through ``readlink -f`` of itself, as production's link reaches it.
 
-    Ruling R-BAL254's words for a missing library hold for each of the four: the script
+    Ruling R-BAL254's words for a missing library hold for each of the five: the script
     "refuses to start, before it touches anything", and names itself, since nothing has said
     which copy it is.
     """
@@ -110,16 +110,18 @@ class TestTheTreeIsWhatRuns:
          "_shekel_deploy_lib.sh beside it, in deploy/"),
         (pathlib.Path("deploy") / "_shekel_deploy_refusals.sh",
          "_shekel_deploy_refusals.sh beside it, in deploy/"),
+        (pathlib.Path("deploy") / "_shekel_deploy_run.sh",
+         "_shekel_deploy_run.sh beside it, in deploy/"),
         (pathlib.Path("deploy") / "shekel-deploy.conf",
          "shekel-deploy.conf beside it, in deploy/"),
-    ], ids=["running-check", "functions", "refusals", "settings"])
+    ], ids=["running-check", "functions", "refusals", "run", "settings"])
     def test_a_tree_without_one_of_its_files_stops_before_touching_anything(
         self, stack, tmp_path, missing, what,
     ):
         """No docker call, no pin written, nothing on stdout; the refusal names the copy that
         is running and the file it lacks."""
         script = _write_tree(tmp_path / "short-tree", leave_out=(missing,))
-        if missing.name != "shekel-deploy.conf":
+        if missing != pathlib.Path("deploy") / "shekel-deploy.conf":
             _write_settings(script, stack.settings())
         result = stack.run(script=script, settings_file=False, health="healthy",
                            **_NO_MIGRATIONS)
@@ -132,7 +134,7 @@ class TestTheTreeIsWhatRuns:
         assert calls == [], f"the script ran docker before stopping.  {_said(result, calls)}"
         assert stack.pin == _OLD, _said(result, calls)
 
-    def test_a_tree_carrying_its_four_files_deploys(self, stack, tmp_path):
+    def test_a_tree_carrying_its_five_files_deploys(self, stack, tmp_path):
         """The control: a tree of its own, laid out as production's is, with its settings."""
         script = _write_tree(tmp_path / "whole-tree")
         result = stack.run(script=script, health="healthy", **_NO_MIGRATIONS)

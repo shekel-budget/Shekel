@@ -7,14 +7,15 @@
 # to start without it.  It holds the helpers the script's run calls, moved
 # whole from the script so neither file passes the 1,000-line rule
 # (ruling#3544); the script keeps its header, its settings, its arguments with
-# `usage`, the run's order, and the functions it runs before this file is
-# loaded or beside what each serves: `_cannot_load`, `_untrusted`, `trusted`
-# and `trusted_tree`, which check this file before it is loaded; `docker`,
-# beside the path it runs; and `sweep_part_file`, with the `trap ... EXIT` that
-# runs it.  The refusals a failed deploy ends with, when it will not re-pin the
-# previous image, are _shekel_deploy_refusals.sh's, beside this file.  The
-# functions read the settings and the run's state from the script's globals, so
-# they mean nothing sourced anywhere else.
+# `usage`, the run up to the dump-only run, and the functions it runs before
+# this file is loaded or beside what each serves: `_cannot_load`, `_untrusted`,
+# `trusted` and `trusted_tree`, which check this file before it is loaded;
+# `docker`, beside the path it runs; and `sweep_part_file`, with the `trap ...
+# EXIT` that runs it.  The refusals a failed deploy ends with, when it will not
+# re-pin the previous image, are _shekel_deploy_refusals.sh's, and the deploy's
+# run from its target to its end is _shekel_deploy_run.sh's, both beside this
+# file.  The functions read the settings and the run's state from the script's
+# globals, so they mean nothing sourced anywhere else.
 # shellcheck shell=bash
 
 log() { printf '[shekel-deploy] %s\n' "$*"; }

@@ -25,11 +25,11 @@
 #   /etc/shekel/docker-compose.yml           the stack, docker-compose.yml
 #   /etc/shekel/docker-compose.override.yml  production's override,
 #                                            deploy/docker-compose.prod.yml
-#   /etc/shekel/deploy/                      the deploy: its script, its two
-#                                            libraries, its settings file, the
-#                                            launcher and the emergency
-#                                            command's entry, a link to the
-#                                            script
+#   /etc/shekel/deploy/                      the deploy: its script, the three
+#                                            files it loads beside it, its
+#                                            settings file, the launcher and the
+#                                            emergency command's entry, a link
+#                                            to the script
 #   /etc/shekel/deploy/valkey/               valkey's folder, which compose
 #                                            mounts whole
 #   /etc/shekel/deploy/postgres/provision_roles.sh
@@ -71,6 +71,7 @@ package() {
         "${tree}/deploy/shekel-deploy.sh" \
         "${tree}/deploy/_shekel_deploy_lib.sh" \
         "${tree}/deploy/_shekel_deploy_refusals.sh" \
+        "${tree}/deploy/_shekel_deploy_run.sh" \
         "${tree}/deploy/shekel-deploy.conf" \
         "${tree}/deploy/shekel-deploy-launcher.sh" \
         "${tree}/deploy/shekel-deploy-unchecked.sh" \

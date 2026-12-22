@@ -88,6 +88,12 @@ journalctl -u shekel-scheduled-checks --since today
 It prints a line for each check: no scheduled run has ended, the run was read before, it had no
 failed job, or it failed and what the plan answered.
 
+Installed so on this host at 1b652d1b3, 2026-12-21: every installed file equalled the commit's, and
+the timer was on. A run by hand took under a second: it read both checks on the copy, where no
+scheduled run had ended yet, told nothing, exited 0 and kept `{}`, its folder and file josh's. Gitea
+recorded the token's use at the run's second. Not run here yet: a failed run told to the plan
+(task#5147 proves it), a run the timer started, and `install.sh remove`.
+
 ## Replace the token
 
 Mint a new one as above under a new `--token-name`, write it over the file (`sudo install -m 0600`

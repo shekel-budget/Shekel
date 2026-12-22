@@ -1,3 +1,8 @@
+> **ARCHIVED. Historical record only -- this document governs nothing and
+> may be out of date.** Archived 2026-12-21 as no longer needed (ruling#5599). The live plan is
+> the tracker, Shekel's plan server; the code as committed is the source of truth for what the app
+> does.
+
 # UI/UX Polish Audit (2026-07-08)
 
 The cross-page consistency and polish register for the Fable 5 overhaul. Seeded by the developer's

@@ -1,3 +1,8 @@
+> **ARCHIVED. Historical record only -- this document governs nothing and
+> may be out of date.** Archived 2026-12-21 as no longer needed (ruling#5599). The live plan is
+> the tracker, Shekel's plan server; the code as committed is the source of truth for what the app
+> does.
+
 # Budget App -- Project Roadmap v5
 
 **Version:** 5.4 **Date:** July 19, 2026 **Parent Documents:** project_requirements_v2.md,

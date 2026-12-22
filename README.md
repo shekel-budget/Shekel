@@ -633,8 +633,6 @@ Last evaluated: 2026-03-23
 | --                       | Production Readiness Audit     | Complete    | IDOR fixes, ownership guards, pool config, docs     |
 | **Status key:** Complete | In Progress                    | Not Started | Deferred                                            |
 
-See [docs/project_roadmap_v5.md](docs/project_roadmap_v5.md) for the project roadmap.
-
 ---
 
 ## Project Structure

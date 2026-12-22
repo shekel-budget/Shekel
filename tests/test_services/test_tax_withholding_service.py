@@ -44,6 +44,8 @@ figure).
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.enums import WithholdingKindEnum
 from app.extensions import db as _db
 from app.models.pay_period import PayPeriod
@@ -223,7 +225,7 @@ def _expected_projected(basis, year, periods):
     configs = tax_configs_for(basis.profile, year)
     breakdowns = paycheck_calculator.project_salary(payroll_on(basis, {2026: configs}), periods)
     return {
-        "gross": sum((b.earnings.gross_biweekly for b in breakdowns), ZERO),
+        "wages": sum((b.earnings.taxed_gross for b in breakdowns), ZERO),
         "federal": sum((b.taxes.federal for b in breakdowns), ZERO),
         "state": sum((b.taxes.state for b in breakdowns), ZERO),
         "social_security": sum(
@@ -235,7 +237,7 @@ def _expected_projected(basis, year, periods):
 
 def _assert_projected_equals(projected, expected):
     """Assert a WithholdingComponents matches an oracle dict component-wise."""
-    assert projected.gross == expected["gross"]
+    assert projected.wages == expected["wages"]
     assert projected.federal == expected["federal"]
     assert projected.state == expected["state"]
     assert projected.social_security == expected["social_security"]
@@ -245,11 +247,12 @@ def _assert_projected_equals(projected, expected):
 class TestComputeWithNoStub:
     """With no stub recording its year to date, the whole year is modeled."""
 
-    def test_fully_modeled_sum(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_fully_modeled_sum(self, db, seed_user):
         """No stub -> measured zeros, remainder = all 10 periods.
 
         Gross is exact: 130,000 / 26 = 5,000.00 per period, so
-        projected.gross = 5,000.00 * 10 = 50,000.00.  The four withholding
+        projected.wages = 5,000.00 * 10 = 50,000.00.  The four withholding
         lines are delegated to project_salary and verified against the
         independent oracle over the same 10 periods.  total == projected
         (measured is zero).
@@ -267,20 +270,21 @@ class TestComputeWithNoStub:
         assert result.measured_from is None
         assert result.measured_through is None
         # Measured side is all zeros.
-        assert result.measured.gross == ZERO
+        assert result.measured.wages == ZERO
         assert result.measured.federal == ZERO
         # Projected == oracle over all 10 periods.
         _assert_projected_equals(result.projected, expected)
-        assert result.projected.gross == Decimal("5000.00") * 10
+        assert result.projected.wages == Decimal("5000.00") * 10
         # total == measured + projected == projected (measured zero).
-        assert result.total.gross == result.projected.gross
+        assert result.total.wages == result.projected.wages
         assert result.total.federal == result.projected.federal
         assert result.total.state == result.projected.state
         assert result.total.social_security == result.projected.social_security
         assert result.total.medicare == result.projected.medicare
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_stub_saved_before_the_column_measures_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, db, seed_user,
     ):
         """A stub on P4 recording no year to date: fully modeled, though it prices.
 
@@ -297,23 +301,24 @@ class TestComputeWithNoStub:
         result = _report(seed_user, profile)
 
         assert result.measured_from is None
-        assert result.measured.gross == ZERO
+        assert result.measured.wages == ZERO
         assert result.measured.social_security == ZERO
-        assert result.projected.gross == Decimal("48123.40")
+        assert result.projected.wages == Decimal("48123.40")
         assert result.priced_from == (None,) * 4 + (date(2026, 2, 27),) * 6
 
 
 class TestComputeFromTheLatestStub:
     """The latest stub of the year recording its year to date splits measured from modeled."""
 
-    def test_a_stub_on_the_first_payday(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_stub_on_the_first_payday(self, db, seed_user):
         """A stub on P0 (01-02): measured is its column verbatim, P1..P9 are modeled.
 
         The year's first paycheck, so its year to date is its own figures:
         gross 4,812.34, federal 503.17, state 186.42, Social Security 301.66
         and Medicare 71.03 (made up; none is 10%, 4%, 6.2% or 1.45% of the
         base).  The remainder is P1..P9 (start_date > 2026-01-02), 9 periods:
-        projected.gross = 4,812.34 x 9 = 43,311.06, the withholding == the
+        projected.wages = 4,812.34 x 9 = 43,311.06, the withholding == the
         oracle over P1..P9, and total.<line> = measured + projected.
         """
         profile = _committed_profile(seed_user, pay="4812.34")
@@ -332,16 +337,16 @@ class TestComputeFromTheLatestStub:
         assert result.measured_from is stub
         assert result.measured_through == date(2026, 1, 2)
         # Measured taken verbatim from the stub's year-to-date column.
-        assert result.measured.gross == Decimal("4812.34")
+        assert result.measured.wages == Decimal("4812.34")
         assert result.measured.federal == Decimal("503.17")
         assert result.measured.state == Decimal("186.42")
         assert result.measured.social_security == Decimal("301.66")
         assert result.measured.medicare == Decimal("71.03")
         # Projected == oracle over P1..P9 (P0 excluded).
         _assert_projected_equals(result.projected, expected)
-        assert result.projected.gross == Decimal("4812.34") * 9
+        assert result.projected.wages == Decimal("4812.34") * 9
         # Split identity, component-wise.
-        assert result.total.gross == Decimal("4812.34") + expected["gross"]
+        assert result.total.wages == Decimal("4812.34") + expected["wages"]
         assert result.total.federal == Decimal("503.17") + expected["federal"]
         assert result.total.state == Decimal("186.42") + expected["state"]
         assert (
@@ -350,13 +355,14 @@ class TestComputeFromTheLatestStub:
         )
         assert result.total.medicare == Decimal("71.03") + expected["medicare"]
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_stubs_own_paycheck_is_measured_not_modeled(
-        self, app, db, seed_user, seed_periods,
+        self, db, seed_user,
     ):
         """A stub ON P1's payday (2026-01-16): P1 is in its column, so P2..P9 are modeled.
 
         ``start_date > stub.payday`` is STRICT, so P1 is not modeled a second
-        time: the remainder is 8 periods, projected.gross = 4,812.34 x 8 =
+        time: the remainder is 8 periods, projected.wages = 4,812.34 x 8 =
         38,498.72, every one priced from the stub.
         """
         profile = _committed_profile(seed_user, pay="4812.34")
@@ -374,11 +380,12 @@ class TestComputeFromTheLatestStub:
 
         assert result.measured_through == date(2026, 1, 16)
         _assert_projected_equals(result.projected, expected)
-        assert result.projected.gross == Decimal("38498.72")
+        assert result.projected.wages == Decimal("38498.72")
         assert result.priced_from == (date(2026, 1, 16),) * 8
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_latest_stub_recording_it_is_measured_from(
-        self, app, db, seed_user, seed_periods,
+        self, db, seed_user,
     ):
         """Stubs on P1 and P4 record their column and one on P6 does not: P4 is measured from.
 
@@ -411,19 +418,20 @@ class TestComputeFromTheLatestStub:
 
         assert result.measured_from is latest
         assert result.measured_through == date(2026, 2, 27)
-        assert result.measured.gross == Decimal("24061.70")
+        assert result.measured.wages == Decimal("24061.70")
         assert result.measured.federal == Decimal("2515.85")
         assert result.measured.state == Decimal("932.10")
         assert result.measured.social_security == Decimal("1508.30")
         assert result.measured.medicare == Decimal("355.15")
         _assert_projected_equals(result.projected, expected)
-        assert result.projected.gross == Decimal("24061.70")
+        assert result.projected.wages == Decimal("24061.70")
         assert result.priced_from == (
             (date(2026, 2, 27),) + (date(2026, 3, 27),) * 4
         )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_switched_off_stub_is_not_measured_from(
-        self, app, db, seed_user, seed_periods,
+        self, db, seed_user,
     ):
         """A switched-off P4 stub recording its column: the P1 stub is measured from.
 
@@ -447,12 +455,13 @@ class TestComputeFromTheLatestStub:
         result = _report(seed_user, profile)
 
         assert result.measured_from is first
-        assert result.measured.gross == Decimal("9624.68")
+        assert result.measured.wages == Decimal("9624.68")
         assert result.measured.social_security == Decimal("603.32")
         assert result.priced_from == (date(2026, 1, 16),) * 8
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_stub_of_another_year_is_not_measured_from(
-        self, app, db, seed_user, seed_periods,
+        self, db, seed_user,
     ):
         """A 2027 stub recording its column is not a 2026 measure: 2026 is fully modeled.
 
@@ -470,8 +479,8 @@ class TestComputeFromTheLatestStub:
         result = _report(seed_user, profile)
 
         assert result.measured_from is None
-        assert result.measured.gross == ZERO
-        assert result.projected.gross == Decimal("48123.40")
+        assert result.measured.wages == ZERO
+        assert result.projected.wages == Decimal("48123.40")
         assert result.priced_from == (None,) * 10
 
 
@@ -487,7 +496,7 @@ class TestComputeEmptyPeriods:
     beside a populated calendar never was one.
     """
 
-    def test_a_year_with_no_paydays_and_a_stub(self, app, db, seed_user):
+    def test_a_year_with_no_paydays_and_a_stub(self, db, seed_user):
         """No paydays -> projected zeros; total == measured (the stub's column)."""
         profile = _committed_profile(seed_user)
         _add_measured_stub(
@@ -500,35 +509,36 @@ class TestComputeEmptyPeriods:
 
         assert not year_paydays(calendar_for(seed_user["user"].id), 2099)
         # Remainder is empty -> projected all zero.
-        assert result.projected.gross == ZERO
+        assert result.projected.wages == ZERO
         assert result.projected.federal == ZERO
         assert result.projected.state == ZERO
         assert result.projected.social_security == ZERO
         assert result.projected.medicare == ZERO
         # total == measured (the stub's year-to-date column verbatim).
-        assert result.total.gross == Decimal("60000.00")
+        assert result.total.wages == Decimal("60000.00")
         assert result.total.federal == Decimal("6000.00")
         assert result.total.state == Decimal("2400.00")
         assert result.total.social_security == Decimal("3720.00")
         assert result.total.medicare == Decimal("870.00")
 
-    def test_a_year_with_no_paydays_and_no_stub(self, app, db, seed_user):
+    def test_a_year_with_no_paydays_and_no_stub(self, db, seed_user):
         """No paydays AND no stub -> everything zero."""
         profile = _committed_profile(seed_user)
         db.session.commit()
         assert not year_paydays(calendar_for(seed_user["user"].id), 2099)
         result = _report(seed_user, profile, year=2099)
-        assert result.total.gross == ZERO
+        assert result.total.wages == ZERO
         assert result.total.federal == ZERO
-        assert result.projected.gross == ZERO
-        assert result.measured.gross == ZERO
+        assert result.projected.wages == ZERO
+        assert result.measured.wages == ZERO
         assert result.measured_from is None
 
 
 class TestStubPricedWithholding:
     """A pay stub gives hand-computable per-line withholding (plan step salary:S11-c-2c)."""
 
-    def test_stub_priced_remainder_exact(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_stub_priced_remainder_exact(self, db, seed_user):
         """A stub of the paycheck's lines and pay -> its own four taxes, exactly.
 
         RE-BASED by rulings **R-SAL42** and **R-SAL100** (plan step
@@ -585,7 +595,7 @@ class TestStubPricedWithholding:
 
         result = _report(seed_user, profile)
 
-        assert result.projected.gross == Decimal("9624.68")
+        assert result.projected.wages == Decimal("9624.68")
         assert result.projected.federal == Decimal("974.62")
         assert result.projected.state == Decimal("466.34")
         assert result.projected.medicare == Decimal("139.58")
@@ -594,7 +604,7 @@ class TestStubPricedWithholding:
         # (federal 3,851.23 measured + 974.62 modeled; gross 38,498.72 +
         # 9,624.68).
         assert result.total.federal == Decimal("4825.85")
-        assert result.total.gross == Decimal("48123.40")
+        assert result.total.wages == Decimal("48123.40")
         # Both modeled paychecks were priced from the 04-10 stub (R-SAL100).
         assert result.priced_from == (date(2026, 4, 10), date(2026, 4, 10))
 
@@ -612,7 +622,7 @@ class TestTheCountStartsFromTheMeasuredStub:
     """
 
     def test_the_year_ends_at_the_limit_and_the_statutory_medicare(
-        self, app, db, seed_user,
+        self, db, seed_user,
     ):
         """260,000 a year, a 06-19 stub counting a 5,000 bonus the app never saw.
 
@@ -675,7 +685,7 @@ class TestTheCountStartsFromTheMeasuredStub:
 
         assert result.measured_through == date(2026, 6, 19)
         assert result.priced_from == (date(2026, 6, 19),) * 13
-        assert result.projected.gross == Decimal("130000.00")
+        assert result.projected.wages == Decimal("130000.00")
         assert result.projected.federal == Decimal("26175.11")
         assert result.projected.state == Decimal("5878.34")
         # The limit, counted from the stub's 8,370.00.

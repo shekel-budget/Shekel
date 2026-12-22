@@ -34,12 +34,14 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   **There is no shared-container path and no flag to select one**; a run that cannot reach a
   rootless daemon exits 2 with instructions rather than falling back to the daemon that serves
   production. CI runs the same wrapper, on its runners' own throwaway daemons (see **CI** below).
+
 - **What the private cluster costs.** Measured 2026-09-05 on `tests/test_utils/` (385 tests), same
   host, back to back: 12.7 s against the shared cluster, 14.1 s in a private one with the image
   built and its layers warm, 22.0 s on the first run after a rebuild. The fixed part is the image
   verification (1.4 s, and it runs on EVERY invocation rather than trusting the tag) plus the
   container's whole life -- start, readiness and removal -- at 0.33 s. Quote none of these without
   the date.
+
 - **Container-spawning deploy tests are excluded by default.** The `tests/test_deploy` integration
   tests that drive a real `docker` daemon are marked `@pytest.mark.docker`, and `./scripts/test.sh`
   defaults to `-m "not docker"` so a routine local run never spawns containers on the host's
@@ -53,6 +55,7 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   the system one; the 3 are a published-port collision in the nginx fixtures, and they SKIP rather
   than fail, so that defect thins a green suite silently. Full rationale and the daemon-isolation
   plan: `docs/test-harness-isolation.md`.
+
 - **Full suite:** ~13,000 tests, roughly 5-8 min at the default `-n 12` parallelism (set in
   `pytest.ini` `addopts`). Measured 2026-08-30: 11,788 passed in 278-296 s over four runs, ~18 s
   run-to-run variance. Measured 2026-09-04 on `chore/test-restart-default`, all three on the shared
@@ -63,6 +66,7 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   to 477 s, so a bare number is not evidence, and the count moves with the branch (the 2026-09-04
   third figure differs because the commit that produced it adds a test). None of them is a
   contention measurement: each ran alone. The wrapper's own output is the current measurement.
+
 - **Concurrent invocations need no coordination, and the slot that provided it is deleted.**
   `scripts/suite_slot.sh` (PR #199, 2026-09-02) was a mandatory mkdir-based mutex; `balance:X-br-4`
   removed it with the shared postmaster it protected. Its header named TWO hazards and only one of
@@ -89,6 +93,7 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   wrapper prints any other live pytest it can see, with its worktree, and proceeds.
   **The cwd locates a peer and the argv does not** -- a lane still before the lock links the main
   checkout's venv, so its command line names the main checkout whatever tree it is testing.
+
 - **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv:
   `tools/quill/lane.py` builds a new lane's, and where the tree holds `uv.lock`, outside CI, the
   wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run. The uv
@@ -111,19 +116,24 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   before its first run after merging the lock still run its link. CI's install action builds each
   job's own set, so the wrapper leaves CI's venv alone, reading `CI` through
   `scripts/private_cluster.py`.
+
 - **First-time setup: none, and a migration needs no manual rebuild.** The template is baked into a
   tagged image whose cache key is derived from every input the build reads, and the wrapper
   re-verifies that image on EVERY invocation rather than trusting the tag -- so a stale or damaged
   one is rebuilt at the door instead of being cloned from for the whole run. See "Building the test
   template" below for the one caller that still runs `scripts/build_test_template.py` directly.
+
 - **Before reporting done:** every batch (or the single full- suite invocation) must end in
   `<N> passed`; any `failed`, `errors`, or `xfailed` lines block the "done" report.
+
 - **During development:** run only relevant test files; targeted runs typically finish in seconds.
+
 - **Override parallelism:** `-n 0` for single-process debugging, `-n auto` to match the host CPU
   count, or any specific number. The CLI flag overrides `pytest.ini`'s default. Past `-n 12` the
   marginal speedup falls off because PostgreSQL's cluster- wide `pg_database` catalog lock (formerly
   the WAL/fsync pipeline pre-Phase-3) is the serialised resource; see
   `docs/audits/test_improvements/test-performance-research.md` for the full profile.
+
 - **CI: six shards, each through the wrapper at `-n logical`** (plan step `bank_import:X-gy`,
   rulings R-BI38..R-BI41, 2026-09-22). `.github/workflows/ci.yml` runs a `scope` job (the change-set
   classifier), `commit-trailers` (step X-cx's L4, on the range `scope` hands over), `landing` (step
@@ -151,6 +161,7 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   SMT and postgres sharing two physical cores, which no arm measured apart. Six shards ran 6.4-9.7
   min per job; their union was the runner's own collection of that tree exactly (15,166 items, none
   in two shards, the container tests included). Quote none of these without the date.
+
 - **Test timeout:** 50 s per test, configured in `pytest.ini`; it covers setup + call + teardown,
   and anything past it raises a timeout error rather than hanging the suite. It is the one limit on
   a test's idle time: the test cluster sets no idle-in-transaction limit (ruling#3027), so a test
@@ -368,7 +379,8 @@ If a test you did not write is failing:
 1. Determine what it tests.
 2. Determine whether your changes caused the failure.
 3. If your changes caused it, fix your code (not the test -- see CLAUDE.md rule 5).
-4. If your changes did not cause it, report the failure with full details and ask how to proceed.
+4. If your changes did not cause it, trace its cause, and fix it or file it as a card with full
+   details (CLAUDE.md rules 4 and 6).
 
 Never assume a failing test is someone else's problem. There is no one else.
 
@@ -535,11 +547,10 @@ discrepancy between what the code does and what it should do.
 ### Response Protocol
 
 1. **Within scope of the current task:** Fix it. Test the fix. Include it in the commit.
-2. **Outside scope but quick and safe:** Report it to the developer. Fix in a separate commit only
-   if the developer approves.
-3. **Outside scope and risky or complex:** Report it immediately. State: what the problem is, where
-   it is (file and function), what the impact could be, and your recommended next step. Lead with
-   it -- do not bury it at the end of a long message.
+2. **Outside scope:** File it as a card, and fix it there (CLAUDE.md rule 6). State: what the
+   problem is, where it is (file and function), what the impact could be, and your recommended next
+   step. One that is already mismanaging real money or exposing data is also told to the developer
+   at once. Lead with it -- do not bury it at the end of a long message.
 
 ### What You Must Never Do
 

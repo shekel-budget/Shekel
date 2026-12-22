@@ -314,6 +314,7 @@ class TestTheDoorDecidesOnTheFilledLine:
 
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     consent=Consent.TICKED, matches=(), incomes=(),
                     creations=answered(scope, PurchaseCreation(
                         line_id=to_file.id, transaction_id=envelope.id,
@@ -362,6 +363,7 @@ class TestTheDoorDecidesOnTheFilledLine:
 
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     consent=Consent.TICKED, matches=(), incomes=(), skips=(),
                     creations=(PurchaseCreation(
                         line_id=line.id, transaction_id=envelope.id,

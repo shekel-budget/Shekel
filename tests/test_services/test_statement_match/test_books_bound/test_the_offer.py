@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.services.cash_ledger import books_hold
+from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, reconcile_page, review_set, Tab
 
 from tests.test_services.test_statement_match._builders import (
@@ -393,7 +394,7 @@ class TestTheGridBadgeAgreesWithTheScreen:
         a_bank_line(seed_user, an_import(seed_user), posted_on=day)
 
         assert awaiting_review_count(
-            seed_user["user"].id, seed_user["account"].id, day,
+            seed_user["account"].id, calendar_for(seed_user["user"].id),
         ) == 0
 
     def test_it_still_equals_proposals_plus_unmatched(
@@ -435,7 +436,7 @@ class TestTheGridBadgeAgreesWithTheScreen:
 
         review = review_set(a_scope(seed_user))
         counted = awaiting_review_count(
-            seed_user["user"].id, seed_user["account"].id, day,
+            seed_user["account"].id, calendar_for(seed_user["user"].id),
         )
         proposed_lines = {
             line.line_id

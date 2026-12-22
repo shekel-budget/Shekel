@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_money_macros.html" import money %}
 {% from "salary/_chip_macros.html" import next_raise_chip %}
+{% from "salary/_gross_macros.html" import taxed_not_paid %}
 {% from "_tax_rules_macros.html" import rules_year_phrase %}
 {% block title %}Salary -- Shekel{% endblock title %}
 
@@ -119,9 +120,14 @@
       </div>
     </div>
     <div class="pulse-statrow nw-statrow">
+      {# Gross is the money paid; what is taxed and never paid sits beside
+         it (step#2638, ruling#5262), so it matches a stub's Gross Pay. #}
       <div class="pulse-chip">
         <div class="pulse-chip__label">Gross</div>
         <div class="pulse-chip__value font-mono">{{ money(chips.gross) }}</div>
+        {% if chips.not_paid > 0 %}
+        <div class="sal-chip__sub">{{ taxed_not_paid(chips.not_paid) }}</div>
+        {% endif %}
       </div>
       <div class="pulse-chip">
         <div class="pulse-chip__label">Annual salary</div>

@@ -32,6 +32,7 @@ from app.services.statement_match import (
     ReviewSet,
     RowKind,
     RuleVerdict,
+    TransferEnds,
 )
 from app.services.statement_match._already_held import (  # pylint: disable=protected-access
     AlreadyHeld,
@@ -459,6 +460,12 @@ def _review(creatable):
         recordable_inflows=(),
         merchants=MerchantSection(merchants=(), templates=()),
         bounds=_bounds(),
+        # No account a transfer may name (task#5274): this helper exercises
+        # no TRANSFER, so a pass with no other account is honest.
+        transfer_ends=TransferEnds(
+            out_of_here=None, sources=(), destinations=(),
+            day_refusals={},
+        ),
     )
 
 

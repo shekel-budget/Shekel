@@ -503,13 +503,21 @@ class TestAVerbWithNoDoorRendersNoControl:
         ``bank_import:X-gj-4b``*, which lit it: the sentence it asserted --
         *explains nothing you budget for*, plus *not recorded yet* -- was
         deleted with the constant that held it, because a lit verb saying it
-        is not recorded yet would be false. TRANSFER is the one verb left with
-        no door, and what the OPEN SKIP tab teaches is asserted below.
+        is not recorded yet would be false. What the OPEN SKIP tab teaches is
+        asserted below.
+
+        *TRANSFER was shut here because it had no door, with a sentence saying
+        nothing could pair two accounts* (task#5274 of step#5047, the
+        developer's word 2026-12-21).  It has one now, and is shut on this card
+        because the owner holds no other account to be the money's other end.
         """
         _a_swipe_a_rule_files(seed_user, db)
         page = _page(auth_client, seed_user)
 
-        assert "pair a bank line with another of your own accounts" in page
+        assert (
+            "None of your other accounts can be the other end of this money"
+            in page
+        )
         # **EXACTLY ONE shut tab on this card, and it is TRANSFER.**  A
         # `"not recorded yet" not in page` assertion stood here and could not
         # fail: that string died with `SKIP_WAITS` and exists nowhere in
@@ -519,11 +527,10 @@ class TestAVerbWithNoDoorRendersNoControl:
         #
         # **It also pins EXACTLY ONE CARD, and that is load-bearing rather than
         # incidental**: `rec-verb-shut` is emitted once per shut verb, and
-        # TRANSFER is shut on every card (`offers_for` passes TRANSFER_WAITS as
-        # a literal), so a second card would make this 2 on its own.  The
-        # assertion naming "pair a bank line with another of your own
-        # accounts" above proves the one shut verb is TRANSFER, since
-        # `waiting_for` renders only on the shut arm.
+        # TRANSFER is shut on every card of an owner with one account, so a
+        # second card would make this 2 on its own.  The assertion naming
+        # "None of your other accounts" above proves the one shut verb is
+        # TRANSFER, since `waiting_for` renders only on the shut arm.
         assert page.count("rec-verb-shut") == 1, (
             "exactly one verb should render shut on this card (TRANSFER); "
             "SKIP has had a door since X-gj-4b"

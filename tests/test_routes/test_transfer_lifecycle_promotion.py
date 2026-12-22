@@ -665,7 +665,7 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
         """The service's refusal of a transfer out of a loan, met at the regeneration.
 
         ``transfer_service`` refuses a transfer OUT of an amortizing loan
-        (``_validation._reject_unmodeled_source``), and the update door asks
+        (``_validation.reject_unmodeled_source``), and the update door asks
         nothing of a source's kind before its regeneration, so a recurring
         transfer whose source the edit moves onto the mortgage first meets
         the refusal in that pass, where moving the 05-15 row's source

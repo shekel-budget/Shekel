@@ -437,8 +437,8 @@ class Transaction(
     # specification said ``NOT NULL``.  One live writer creates a
     # template-linked row that answers no occurrence: ``carry_forward_service``
     # rolls an unspent envelope into a fresh ``is_override`` row where the
-    # next paycheck holds none to take it.  The
-    # one-time branch of ``routes/transfers/_instances.py``, named here as a
+    # next paycheck holds none to take it.  The one-time transfer's producer
+    # (``one_time_transfer.place_one_time_transfer``), named here as a
     # second, writes a TRANSFER and no row of this table, and that transfer
     # records its due date as the occurrence it answers (ruling **R-BAL94**,
     # :attr:`app.models.transfer.Transfer.occurs_on`); a one-off's row does

@@ -81,6 +81,7 @@ def _press(seed_user, *creations, matches=(), incomes=(),
     """Apply one pass exactly as submitted: nothing here answers for anything."""
     return apply_reviewed(
         ReviewedBatch(
+            transfers=(),
             consent=consent, matches=tuple(matches), skips=(),
             creations=tuple(creations), incomes=tuple(incomes),
         ),
@@ -510,6 +511,7 @@ class TestOnePress:
 
         outcome = apply_reviewed(
             ReviewedBatch(
+                transfers=(),
                 matches=(match,), creations=(sent,), incomes=(), skips=(),
                 consent=Consent.TICKED,
             ),

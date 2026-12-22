@@ -37,11 +37,13 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
   ``DerivedPeriod.attribution_day`` already budgets an undated item to its
   paycheck's start.  **On a card it is due today once that paycheck has
   started** (**ruling#2965**), because a card's row counts from its date.
-  :func:`due_date_for` states both, and the one-time transfer
-  (``routes/transfers/_instances._materialize_one_time_transfer``) dates its
-  row through it too.  (The spec also named
-  ``carry_forward_service._leftover_due_date``; its rule-less arm was
-  deleted at 7a and it reads the cadence now.)
+  :func:`due_date_for` states both, and the transfer twin follows it for
+  its own transfer too: ``one_time_transfer.place_one_time_transfer`` asks
+  it, and the Transfers page's door resolves a card's day through it
+  (``routes/transfers/_instances.create_one_time_transfer``), so the two
+  spellings ``X-ci`` was to bring together are one since task#5266.  (The
+  spec also named ``carry_forward_service._leftover_due_date``; its
+  rule-less arm was deleted at 7a and it reads the cadence now.)
 * **The row records its own due date as the occurrence it answers**
   (``occurs_on = due_date``, **R-BAL25**), so no row answers no occurrence
   and ``recurrence:R19-b``'s NOT NULL binds on it.  Every later writer of
@@ -177,10 +179,13 @@ def due_date_for(
 ) -> date:
     """Return the day a row placed in *period* is due (**R-BAL22**, **ruling#2965**).
 
-    The one statement of the rule: the day the owner stated; else, for a row the
-    owner adds to a card or an extra payment into one, today once the paycheck has
-    started and otherwise its first day (**ruling#2965**); else the paycheck's
-    first day.  This is also the day amount rule 3 prices the row on.
+    The one statement of the rule, for a row this module places and for the
+    transfer a one-time transfer definition places
+    (``one_time_transfer.place_one_time_transfer``, task#5266): the day the owner
+    stated; else, for a row the owner adds to a card or an extra payment into
+    one, today once the paycheck has started and otherwise its first day
+    (**ruling#2965**); else the paycheck's first day.  This is also the day amount
+    rule 3 prices the row on.
 
     **Why a card differs.**  Off a card the default is balance-neutral:
     ``DerivedPeriod.attribution_day`` budgets a row to its paycheck either way, and

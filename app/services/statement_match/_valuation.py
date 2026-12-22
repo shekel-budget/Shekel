@@ -70,6 +70,7 @@ from app.utils.balance_predicates import is_projected
 
 from ._leg_valuation import (
     leg_candidate,
+    matched_elsewhere,
     repriced_leg,
 )
 from ._settle_price import settle_prices
@@ -228,13 +229,13 @@ def _states_own_figure(txn: Transaction) -> bool:
     about another row.  Measured by the batch suite's own stale-price case,
     which booked `-60.00` against a payback re-derived to `50.00`.
 
-    One side of a TRANSFER is the third member of that class and is NOT
-    folded in: the candidate's ``transfer_id`` already states it, and what
-    the owner must do about one is different (change the transfer, not a
-    purchase), which is why the accept door gives it its own sentence.  It
-    never reaches this function: a transfer's side is offered as its LEG or
-    its leg's payment (leaf ``balance:X-bi-6-4c-1``), whose constructors
-    state their own answer.
+    One side of a TRANSFER is not folded in: whether the bank's figure may
+    be written to it is whether the other account's statement has shown its
+    other side (:attr:`~._subjects.CandidateRow.other_side_matched`), a
+    different fact with its own sentence at the accept door.  It never
+    reaches this function: a transfer's side is offered as its LEG or its
+    leg's payment (leaf ``balance:X-bi-6-4c-1``), whose constructors state
+    their own answer.
     :attr:`~._subjects.CandidateRow.figure_is_correctable` is where the two
     facts are read together.
 
@@ -581,6 +582,7 @@ def held_elsewhere_of(
 
 def leg_settlement_candidate(
     leg: TransferLeg, calendar: "PayCalendar", account_id: int,
+    *, other_side_matched: bool,
 ) -> "CandidateRow | None":
     """Return a transfer leg's DATED covering movement as the candidate every consumer shares.
 
@@ -623,6 +625,10 @@ def leg_settlement_candidate(
             (``transfer_legs.recorded_transfer_legs``).
         calendar: The pass's :class:`~app.services.pay_calendar.PayCalendar`.
         account_id: The screen's account.
+        other_side_matched: Whether a bank line on the other account is
+            matched to the transfer's other side
+            (:func:`~._leg_valuation.matched_elsewhere`), for
+            :func:`~._leg_valuation.leg_candidate`'s reason.
 
     Returns:
         Its :class:`~._subjects.CandidateRow`, or ``None`` when the leg has
@@ -645,6 +651,7 @@ def leg_settlement_candidate(
     # identity with its parent's record).
     candidate = leg_candidate(
         leg, calendar, cash_ledger.movement_cash_leg(leg, record),
+        other_side_matched=other_side_matched,
     )
     if candidate is None:
         return None
@@ -862,4 +869,9 @@ def _leg_payment(
     if not legs:
         return None
     (leg,) = legs
-    return leg_settlement_candidate(leg, calendar, account_id)
+    return leg_settlement_candidate(
+        leg, calendar, account_id,
+        other_side_matched=bool(
+            matched_elsewhere(account_id, (leg.transfer.id,)),
+        ),
+    )

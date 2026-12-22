@@ -165,8 +165,8 @@ class OccurrenceClaims(NamedTuple):
     them, ``carry_forward_service._execute`` rolling an unspent envelope
     forward (the one-time branch of ``routes/transfers/_instances.py`` was a
     second until plan step ``balance:X-ci-1`` dated its transfer, ruling
-    **R-BAL94**), and the backfill deliberately left NULL every row no
-    occurrence claims.
+    **R-BAL94**, and the ones born before it still stand), and the backfill
+    deliberately left NULL every row no occurrence claims.
 
     **Letting a NULL row claim NOTHING was measured, and it moves money.**  The
     unarchive door restores a template's soft-deleted rows and then generates.

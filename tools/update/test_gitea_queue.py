@@ -149,11 +149,11 @@ class _World:
         """Hold the clone and ``dev``'s first commit."""
         self.work, self.base, self.told, self.slept = work, base, [], []
 
-    def head(self, number, files):
-        """Pull request ``number``'s head writing ``files`` on ``dev``'s first commit, pushed to
-        ``origin`` from another clone as Gitea holds it."""
+    def head(self, number, files, on=None):
+        """Pull request ``number``'s head writing ``files`` in a commit on ``on`` (``dev``'s first
+        where None), pushed to ``origin`` from another clone as Gitea holds it."""
         other = elsewhere(self.work)
-        head = commit_files(other, self.base, f"pull {number}", files)
+        head = commit_files(other, on or self.base, f"pull {number}", files)
         run(other, "push", "--quiet", "--force", "origin", f"{head}:refs/pull/{number}/head")
         return head
 
@@ -367,6 +367,47 @@ def test_one_not_ready_to_queue_never_waits_for_gitea(world, version, state, mar
     assert (forge.writes, world.slept) == ([], [])
     assert [told["marks"] for told in world.told] == (
         [[mark(marked.format(head=head))]] if marked else [])
+
+
+#: Where the Monday update's prepared major moves postgres across its major, beside the week's
+#: move of it in :data:`_COMPOSE`.
+_MAJOR = "forge/updates/docker-compose.yml"
+#: The line of a pull request whose major there ``dev`` holds already (ruling#5556).
+_IN_DEV = ("left: what it was opened for is in dev already: its own change waits for a card "
+           f"({_MAJOR} moves postgres from 18.1 to 19.0, a new major version), its merge onto "
+           "dev for none; nothing is told, and it is left until it is closed (the Monday "
+           "update deletes a branch of its own)\n")
+
+
+@pytest.mark.parametrize("state", ["failure", "success"])
+def test_a_prepared_major_dev_holds_already_is_left_untold_and_never_queued(world, capsys,
+                                                                            state):
+    """PR 16's sequence (step#4793) here: the Monday update's major on top of the week's move,
+    one commit on ``dev``; a session then took the major into ``dev`` in a commit of its own.
+    Gitea's own merge onto ``dev`` now moves the week's version alone, but its own change, from
+    its merge base with ``dev``, still crosses the major: left, told nothing and never queued,
+    its checks failed or passed."""
+    head = world.head(16, {_COMPOSE: _image("18.2", "b"), _MAJOR: _image("19.0", "c")})
+    land(world.work, "dev", {_MAJOR: _image("19.0", "c")})
+    forge = _Forge([_pull(16, head, user={"login": _UPDATES})],
+                   statuses={head: [_status(state)]})
+    assert world.queue(forge) == 0
+    assert (forge.writes, world.told) == ([], [])
+    assert f"#16 (renovate/16): {_IN_DEV}" in capsys.readouterr().out
+
+
+def test_a_branch_holding_another_s_commit_is_judged_from_its_merge_base(world, capsys):
+    """A second commit on the prepared major's branch moves the week's pin once more: judged
+    from its head's parent, that commit alone moves a version and its red checks would be
+    told; from its merge base with ``dev`` it is left, told nothing."""
+    first = world.head(16, {_COMPOSE: _image("18.2", "b"), _MAJOR: _image("19.0", "c")})
+    head = world.head(16, {_COMPOSE: _image("18.3", "d")}, on=first)
+    land(world.work, "dev", {_MAJOR: _image("19.0", "c")})
+    forge = _Forge([_pull(16, head, user={"login": _UPDATES})],
+                   statuses={head: [_status("failure")]})
+    assert world.queue(forge) == 0
+    assert (forge.writes, world.told) == ([], [])
+    assert f"#16 (renovate/16): {_IN_DEV}" in capsys.readouterr().out
 
 
 def test_a_head_that_moves_while_it_is_read_is_left(world, capsys):

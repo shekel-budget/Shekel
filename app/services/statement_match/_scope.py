@@ -199,6 +199,44 @@ def no_period_refusal(day: "date", subject: str) -> str:
     )
 
 
+def future_line_refusal(posted_on: "date") -> str:
+    """Return why nothing can record a bank line the bank posts after today.
+
+    task#5698 of step#5047.  **ONE spelling, read by a screen and raised by a
+    door**, for :func:`no_period_refusal`'s reason: the TRANSFER tab is shut
+    with it (:meth:`~._transfer_ends.TransferEnds.waits`) and the TRANSFER
+    door refuses with it (:func:`~._transfer.make_transfer_from_line`).  A
+    bank's file can carry a pending item at a posting day still to come, and
+    a row records the day its money moved (ruling **R-EJ**).
+
+    **Not the status seam's sentence**, which the door raised until this
+    task: that one is written for the settle day a row's edit form takes,
+    "a settle day of ... -- if the payment is scheduled rather than made,
+    leave it Projected", and a bank line has no settle day to type and
+    nothing to leave Projected.  The seam still refuses the day at the
+    settle, as the backstop.
+
+    The caller asks the predicate
+    (:func:`~app.services.status_seam.day_is_in_the_future`, the status
+    seam's own) and this composes the sentence, as
+    :func:`impossible_days_refusal` leaves its predicate to its caller, so
+    this module reads no clock.
+
+    Args:
+        posted_on: The day the bank posts the line, which the caller found
+            to be after the owner's today.
+
+    Returns:
+        The sentence.  It carries no *nothing was changed* clause, for the
+        reason :func:`no_period_refusal` carries none.
+    """
+    return (
+        f"Your bank posts this line on {posted_on.isoformat()}, which has not "
+        "happened yet.  A row records the day its money moved, so there is "
+        "nothing to record until then."
+    )
+
+
 @dataclass(frozen=True)
 class ReviewScope:
     """Everything one review pass over one account may act on.

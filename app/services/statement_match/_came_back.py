@@ -6,6 +6,12 @@ where the books may already hold the line, and the owner then has rows to look
 at and the same envelope to file it in, so the card comes back open on ADD with
 that envelope picked and those rows listed (:func:`~._cards.creatable_card`).
 
+**A TRANSFER comes back too** (task#5524 of step#5047): open on TRANSFER, the
+account its owner picked chosen, and what that account asks drawn under it,
+answered as they left it.  What it asks reads a loan's record, so the page
+asks it (:func:`~._transfer.transfers_came_back`) and the cards are handed
+the answer.
+
 **What was submitted can have become something else by the time it is drawn.**
 Two lines filed under one new envelope reach one envelope: the first makes it
 and the second joins it.  Where the first lands and the second is refused, the
@@ -22,15 +28,18 @@ data out, no Flask import, no query.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._batch import ReviewedBatch
-    from ._creations import IncomeCreation, PurchaseCreation
+    from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
     from ._leftovers import CreatableLine, RecordableInflow
     from ._opened import OpenedAsk
     from ._outcome import BatchOutcome
     from ._placement import Placement
+
+#: One door's submitted act: each names the one bank line it is about.
+_Act = TypeVar("_Act", "PurchaseCreation", "IncomeCreation", "TransferCreation")
 
 
 @dataclass(frozen=True)
@@ -43,10 +52,13 @@ class FormEcho:
             ``None``.
         refused_adds: Every ADD this request submitted that was refused
             (:func:`refused_adds`).  Empty for a request that pressed nothing.
+        refused_transfers: Every TRANSFER it submitted that was refused
+            (:func:`refused_transfers`), likewise.
     """
 
     opened: "OpenedAsk | None" = None
     refused_adds: "tuple[PurchaseCreation | IncomeCreation, ...]" = ()
+    refused_transfers: "tuple[TransferCreation, ...]" = ()
 
     def refused_for(
         self, kind: type, item: "CreatableLine | RecordableInflow",
@@ -90,13 +102,41 @@ def refused_adds(
     Returns:
         Them, in the order the doors ran.
     """
+    return _refused_of(batch.creations + batch.incomes, outcome)
+
+
+def refused_transfers(
+    batch: "ReviewedBatch", outcome: "BatchOutcome",
+) -> "tuple[TransferCreation, ...]":
+    """Return the TRANSFERs one pass submitted and refused, as they were submitted.
+
+    Args:
+        batch: The pass.
+        outcome: What it did.
+
+    Returns:
+        Them, in the order the door ran.
+    """
+    return _refused_of(batch.transfers, outcome)
+
+
+def _refused_of(
+    acts: "tuple[_Act, ...]", outcome: "BatchOutcome",
+) -> "tuple[_Act, ...]":
+    """Return those of *acts* the pass refused, each naming one bank line.
+
+    Args:
+        acts: One door's submitted acts.
+        outcome: What the pass did, whose refusals name their lines
+            (:attr:`~._outcome.RefusedItem.line_ids`).
+
+    Returns:
+        The refused ones, in submitted order.
+    """
     refused = {
         line_id for item in outcome.refused for line_id in item.line_ids
     }
-    return tuple(
-        add for add in batch.creations + batch.incomes
-        if add.line_id in refused
-    )
+    return tuple(act for act in acts if act.line_id in refused)
 
 
 def aimed_again(

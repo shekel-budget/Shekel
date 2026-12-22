@@ -109,7 +109,8 @@ def _one_time(auth_client, seed_user, savings, period, *, name="Once Payment",
               amount="500.00"):
     """Place a one-time transfer through the create form's DEFAULT selection.
 
-    The app's one producer of the shape (``_materialize_one_time_transfer``):
+    The app's one producer of the shape
+    (``one_time_transfer.place_one_time_transfer``, behind the form):
     a rule-less definition stating *amount*, and its single transfer in
     *period*, due on the paycheck's start.
     """

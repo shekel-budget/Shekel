@@ -20,7 +20,9 @@ holds is the App whose pull requests it judges.
   ``target-branch``, is retargeted to ``dev`` (:func:`_retarget`) and judged on a later run,
   once GitHub has made its trial merge there.
 - **Into ``dev``**: judged on its trial merge (``potentialMergeCommit``), fetched by its sha,
-  whose second parent must be the head GitHub named (:func:`_onto`); and put in the merge queue
+  whose second parent must be the head GitHub named (:func:`_onto`); where that waits for no
+  card, on its own change too, from the merge base GitHub's compare names for the head and that
+  merge's first parent, fetched alone by its sha (:func:`_made_on`); and put in the merge queue
   by ``enqueuePullRequest`` with ``expectedHeadOid`` (:func:`_enqueue`), so GitHub adds it only
   at that head, and the entry records the head it merges (``MergeQueueEntry.headCommit``).
 
@@ -35,7 +37,11 @@ judged afresh.
 moved requirement uv cannot lock carries ``pyproject.toml`` alone, which pins no version, so the
 walk reads no major in it and it waits on that one refusal, whichever major its requirement
 later moves to.  Such a pull request's own checks fail by design (the landing check refuses it
-with no card), so they tell nothing more.
+with no card), so they tell nothing more, nor do those of any change the refresh prepares alone:
+not while its trial merge waits for a card, nor once a session has taken its change into
+``dev``, when its trial merge waits for none but its own change still does, so it is left, told
+nothing, until the Monday publish deletes its branch (:mod:`tools.update.judge`'s sixth
+decision, ruling#5556).
 
 **Why the queue and not auto-merge** (measured 2026-10-31): GitHub's ``AutoMergeRequest`` holds
 no head commit, and its documentation turns auto-merge off on a push only when the pusher has
@@ -208,26 +214,52 @@ class Queue:
     send: Callable[[Route, object], Answer]
 
 
-def _onto(root: Path, pull: Pull) -> str | None:
-    """The commit ``pull``'s trial merge, fetched into the repository at ``root`` by its sha,
-    merges its head onto: its first parent; None when it is no merge of the head judged (its
-    second parent not ``pull``'s head).
+def _fetched(root: Path, commit: str, depth: int) -> None:
+    """Fetch ``commit`` by its sha into the repository at ``root``: with ``depth`` generations of
+    it alone where that repository is shallow already (the workflow's checkout, at depth 1),
+    since a fetch with no depth there pulls each commit of ``dev`` the checkout cannot see; and
+    with no depth in a full clone, where a fetch with one records each commit at that depth as a
+    shallow boundary however much of its history the clone holds, cutting every walk across it
+    (measured 2026-11-01: run in a worktree, it turned the object store every worktree shares
+    shallow, ``dev`` read as one commit).
 
-    It is fetched with its two parents alone where that repository is shallow already (the
-    workflow's checkout, at depth 1), since a fetch with no depth there pulls each commit of
-    ``dev`` the checkout cannot see; and with no depth in a full clone, where a fetch with one
-    records each parent as a shallow boundary however much of its history the clone holds,
-    cutting every walk across it (measured 2026-11-01: run in a worktree, it turned the
-    object store every worktree shares shallow, ``dev`` read as one commit).
+    Raises:
+        tools.ci.gitcmd.GitError: when git cannot fetch it.
+    """
+    shallow = git(root, "rev-parse", "--is-shallow-repository").strip() == "true"
+    git(root, "fetch", "--quiet", "--no-tags", *([f"--depth={depth}"] if shallow else []),
+        "origin", commit)
+
+
+def _onto(root: Path, pull: Pull) -> str | None:
+    """The commit ``pull``'s trial merge, fetched into the repository at ``root`` by its sha with
+    its two parents (:func:`_fetched`), merges its head onto: its first parent; None when it is
+    no merge of the head judged (its second parent not ``pull``'s head).
 
     Raises:
         tools.ci.gitcmd.GitError: when git cannot fetch or read it.
     """
-    shallow = git(root, "rev-parse", "--is-shallow-repository").strip() == "true"
-    git(root, "fetch", "--quiet", "--no-tags", *(["--depth=2"] if shallow else []), "origin",
-        pull.merge)
+    _fetched(root, pull.merge, 2)
     parents = git(root, "rev-parse", f"{pull.merge}^@").split()
     return parents[0] if len(parents) == 2 and parents[1] == pull.head else None
+
+
+def _made_on(github: GitHub, repository: str, root: Path, onto: str, head: str) -> str:
+    """The commit ``head``'s own change is made on, its merge base with ``onto``, as GitHub's
+    compare of the two in ``repository`` names it (``merge_base_commit``: measured 2026-12-21 on
+    #91, its head's one parent, as git found it too), fetched alone into the repository at
+    ``root`` (:func:`_fetched`): a shallow checkout holds too little of either's history for git
+    to find it there.
+
+    Raises:
+        tools.quill.door.GitHubError: when GitHub refuses the compare.
+        requests.RequestException: when GitHub cannot be reached.
+        tools.ci.gitcmd.GitError: when git cannot fetch it.
+    """
+    compared = github.rest("GET", f"/repos/{repository}/compare/{onto}...{head}")
+    base = compared["merge_base_commit"]["sha"]
+    _fetched(root, base, 1)
+    return base
 
 
 def _retarget(github: GitHub, repository: str, pull: Pull) -> None:
@@ -286,6 +318,10 @@ class _OnGitHub(judge.Host[Pull]):
             return (f"its trial merge {pull.merge[:12]} is not a merge of its head "
                     f"{pull.head[:12]}")
         return judge.Trial(onto, pull.merge)
+
+    def made_on(self, root: Path, pull: Pull, trial: judge.Trial) -> str:
+        """As GitHub's compare names it, fetched into ``root`` (:func:`_made_on`)."""
+        return _made_on(self._queue.github, self._queue.repository, root, trial.onto, pull.head)
 
     def trying(self, pull: Pull) -> bool:
         """Whether GitHub was still making its trial merge."""

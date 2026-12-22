@@ -64,6 +64,7 @@ def _a_charge(seed_user, statement, *, day=None, sequence=0, amount="-54.12",
 def _press(seed_user, *creations, incomes=()):
     """Apply one ticked pass and return what the next page is told of it."""
     batch = ReviewedBatch(
+        transfers=(),
         consent=Consent.TICKED, matches=(), skips=(),
         creations=creations, incomes=tuple(incomes),
     )

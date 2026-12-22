@@ -694,8 +694,9 @@ def calculate_state_withholding(
     4 allowances): (78,000 - 12,750 - 10,000) x 4.09% / 26 = 86.91 -> $87.
 
     Args:
-        taxable_pay: One paycheck's state taxable wages: its gross less the
-            pre-tax deductions, floored at zero.
+        taxable_pay: One paycheck's state taxable wages, its income-tax
+            wage: the money paid and every amount taxed and never paid to
+            you (step#2638), less the pre-tax deductions, floored at zero.
         pay_periods: How many paychecks a year the rhythm in force on the
             payday pays: what the pay is annualised by and divided back by.
         state_config: The year's
@@ -840,8 +841,9 @@ def capped_social_security(wages, withheld_before, steady_difference, fica_confi
 
     Args:
         wages: The Social Security wages for this pay period (NOT
-            annualized): the gross less the lines that leave them (plan
-            step salary:S11-e).
+            annualized): the gross and every amount taxed and never paid
+            to you (step#2638), less the lines that leave them (plan step
+            salary:S11-e).
         withheld_before: The Social Security already withheld this calendar
             year, before this paycheck
             (:attr:`FicaYearToDate.social_security`).
@@ -873,8 +875,10 @@ def calculate_fica(wages, fica_config, year_to_date, steady_difference):
 
     Args:
         wages:             The Social Security and Medicare wages for this
-                           pay period (NOT annualized): the gross less the
-                           lines that leave them (plan step salary:S11-e).
+                           pay period (NOT annualized): the gross and every
+                           amount taxed and never paid to you (step#2638),
+                           less the lines that leave them (plan step
+                           salary:S11-e).
         fica_config:       The year's :class:`app.tax_law.FicaRules` (rates
                            and thresholds), or ``None``: Medicare is then
                            ``$0.00`` and Social Security as

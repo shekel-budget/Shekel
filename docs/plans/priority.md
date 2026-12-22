@@ -25,9 +25,9 @@ one spelling of which cards take one.
 - **Urgent, raised:** `date`, a hard date (ruling#2840: the 2027 tax law, without which CI refuses
   every pull request from December 1); `hole`, a security hole reachable in production now
   (ruling#2841: the sign-in gate and the rate-limit fix); or `amount`, a wrong amount the grid
-  displays (ruling#2869). No other wrong money is raised (ruling#2842). What a raised step needs is
-  not raised for it: `quill next` hands that out just ahead of it once the need is recorded
-  (`quill block step#N --by step#M`).
+  displays (ruling#2869). No other wrong money is raised (step#5779's decision, the last section
+  below). What a raised step needs is not raised for it: `quill next` hands that out just ahead of
+  it once the need is recorded (`quill block step#N --by step#M`).
 - **High:** any other wrong money in production, even an error of cents that grows over the years
   (ruling#2804); security hardening that reaches production, ranked by its review's own rating where
   a review rated it, so a finding a review rated LOW is Medium at most (ruling#2803); every step of

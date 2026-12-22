@@ -25,7 +25,7 @@ which is what the older code did; every figure that reads is derived, so
 nothing stored is rewritten.
 
 Revision ID: 21ee71039006
-Revises: e7b4a91d05c2
+Revises: d1d2e5807413
 Create Date: 2026-12-21 19:13:12
 """
 import sqlalchemy as sa
@@ -33,7 +33,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "21ee71039006"
-down_revision = "e7b4a91d05c2"
+down_revision = "d1d2e5807413"
 branch_labels = None
 depends_on = None
 

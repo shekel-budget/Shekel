@@ -184,7 +184,7 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
             ),
             pytest.param(
                 "cash", _card, "1200.00", Decimal("-1200.00"),
-                'id="cash-balance-hero"', "-$1,200.00", id="cash-card",
+                'id="cash-balance-hero"', "$1,200.00 owed", id="cash-card",
             ),
         ],
     )
@@ -196,9 +196,9 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
 
         The Cancel GET runs AFTER the save, so both draw the post-write state;
         a save answering with any other screen's display -- the grid's cell was
-        the defect -- fails the prefix check.  The cash detail page shows a
-        card's HELD balance (its rows are summed in it), so ``-$1,200.00`` is
-        that screen's own figure, and the cockpit's is what the card owes.
+        the defect -- fails the prefix check.  A card's own page and the
+        cockpit both show what the card owes, the page as ``$1,200.00 owed``
+        (ruling#5542, amending R-CC57's held figure there).
         """
         with app.app_context():
             account_id = build(seed_user)

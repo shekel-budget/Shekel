@@ -30,13 +30,29 @@ and it reads no flip at all (ruling#4141).  This module imports
 :mod:`app.services.account_category` and nothing of the seam, so every layer
 can reach it.
 
+**A page states a balance in words** (ruling#5542, step#1035): every figure on
+the page of an account whose door asks owed is a positive amount owed, and a
+credit reads as one.  :func:`worded_balance` is that statement, the figure and
+the word after it, and its two words are decided here once for every partial
+that shows one.
+
 Boundary discipline (``CLAUDE.md``): no Flask import, no database access.  All
 money is :class:`~decimal.Decimal`.
 """
 
+from dataclasses import dataclass
 from decimal import Decimal
 
 from app.services.account_category import is_liability_type
+
+#: The word after a figure an account OWES, on a page that speaks owed
+#: (ruling#5542): "$1,000.00 owed".  A zero reads "$0.00 owed": nothing owed is
+#: still an amount owed, where "credit" would say the issuer owes the owner.
+OWED_WORD = "owed"
+
+#: The word after a figure an account holds IN CREDIT, on a page that speaks owed
+#: (ruling#5542): "$50.00 credit", for a card the issuer owes $50.00.
+CREDIT_WORD = "credit"
 
 
 def owed(balance: Decimal) -> Decimal:
@@ -62,7 +78,8 @@ def owed(balance: Decimal) -> Decimal:
     and the per-period map's), and the liability band, the net-worth
     hero, the debt summary, /debt-strategy, the loan pages, home equity and
     the archived drawer read what a debt owes through it -- directly, or through
-    :func:`shown_figure`.
+    :func:`shown_figure` -- and an account's own page through
+    :func:`worded_balance` (ruling#5542).
 
     **Every balance the seam reports is HELD since plan step CC-5-5c** --
     the kind-correct seam's for every account, a configured loan included
@@ -155,9 +172,11 @@ def shown_figure(account_type, balance: Decimal) -> Decimal:
     tile's figure, its projected caption and its sparkline, and the group
     subtotal, read through
     :attr:`~app.services.savings_dashboard_service._types.AccountProjection.shown_balance`.
-    The surfaces a door opens FROM elsewhere keep their own sign (ruling
-    **R-CC57**): a card's grid, cash page and dashboard show the held balance
-    its rows are summed in.
+    And the account's OWN page (ruling#5542, amending R-CC57): its
+    differences through this, and its balances through
+    :func:`worded_balance`, which states each in words.  The surfaces a door
+    opens FROM elsewhere keep their own sign (ruling **R-CC57**): a card's grid
+    and dashboard show the held balance its rows are summed in.
 
     It was ``entered_figure`` until plan step CC-5-5c, named for the doors
     that were its only callers; the cockpit's figure is the same crossing, so
@@ -201,3 +220,51 @@ def held_balance(account_type, entered: Decimal) -> Decimal:
         The held balance to store.
     """
     return shown_figure(account_type, entered)
+
+
+@dataclass(frozen=True)
+class WordedBalance:
+    """A HELD balance as an account's own page states it: a figure, and its word.
+
+    Attributes:
+        figure: What the page prints.  On an account that :func:`asks_owed`,
+            never negative: what it owes, or what it holds in credit.  On any
+            other account, the held balance, signed as it always was.
+        word: :data:`OWED_WORD` or :data:`CREDIT_WORD` after the figure, or
+            ``None`` on an account that does not ask owed, whose figure is its
+            balance and carries its own sign.
+    """
+
+    figure: Decimal
+    word: str | None
+
+
+def worded_balance(account_type, balance: Decimal) -> WordedBalance:
+    """Return how an account's own page states the HELD *balance* (ruling#5542).
+
+    A liability's page speaks what it owes, positive, beside an editor that asks
+    the amount owed (R-CC52), so the owner never translates between two signs on
+    one page.  A card holding ``-1,000.00`` reads ``$1,000.00 owed``, one
+    holding ``0.00`` reads ``$0.00 owed``, and one holding a ``+50.00`` credit
+    reads ``$50.00 credit``: the credit's figure is the balance it holds, so the
+    flip is :func:`owed`'s alone.  Every other account's balance is unchanged and
+    carries no word.
+
+    Only a BALANCE is stated this way.  A difference between two balances
+    (a correction, an outstanding difference) is not an amount owed or held, and
+    crosses through :func:`shown_figure` keeping its sign.  Every comparison
+    stays on the held figures; this crosses for display only.
+
+    Args:
+        account_type: The account's :class:`~app.models.ref.AccountType`.
+        balance: A HELD balance.
+
+    Returns:
+        The :class:`WordedBalance`.
+    """
+    if not asks_owed(account_type):
+        return WordedBalance(figure=balance, word=None)
+    owes = owed(balance)
+    if owes < 0:
+        return WordedBalance(figure=balance, word=CREDIT_WORD)
+    return WordedBalance(figure=owes, word=OWED_WORD)

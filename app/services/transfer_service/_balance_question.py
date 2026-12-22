@@ -41,6 +41,7 @@ from decimal import Decimal
 from app.enums import SettledDayBasisEnum
 from app.exceptions import PageOutOfDate
 from app.models.transfer import Transfer
+from app.services import liability_sign
 from app.services.balance_at import card_books_open_on
 from app.services.cash_ledger import (
     AmountRule,
@@ -121,8 +122,12 @@ class BalanceQuestion:
 
     @property
     def owed(self) -> Decimal:
-        """Return the balance as he typed it: what the card owes, positive."""
-        return -self.balance.anchor_balance
+        """Return the balance as it was typed: what the card owes, positive.
+
+        The one flip, :func:`app.services.liability_sign.owed`, which this spelled
+        a second time until step#1035.
+        """
+        return liability_sign.owed(self.balance.anchor_balance)
 
     def answer(self, already_in: bool) -> BalanceAnswer:
         """Return the answer the page posts for one of the two choices.

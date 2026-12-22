@@ -63,7 +63,12 @@ from app.routes.accounts._cash_page import (
 )
 from app.schemas.validation import ShownLinesSchema
 from app.schemas.validation.transactions import MarkDoneSchema
-from app.services import cash_ledger, reconcile_service, transfer_service
+from app.services import (
+    cash_ledger,
+    liability_sign,
+    reconcile_service,
+    transfer_service,
+)
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar, calendar_for
@@ -542,9 +547,14 @@ def reconcile_context(
         # ``governing_anchor`` share ``_governing_row``, so re-asking here would
         # be one request putting one question twice and trusting the answers to
         # agree -- finding **N-222**'s shape, which this builder already carries
-        # for the day.
+        # for the day.  Stated in the page's words (ruling#5542): a card's
+        # "$640.00 owed", in the words its balance was just typed in; nothing
+        # compares it.
         "anchor_balance": (
-            None if statement is None else statement.anchor.balance
+            None if statement is None
+            else liability_sign.worded_balance(
+                account.account_type, statement.anchor.balance,
+            )
         ),
         "on_a_card": is_revolving(account),
         "ticks_open_on": (

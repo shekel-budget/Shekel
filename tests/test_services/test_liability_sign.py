@@ -15,7 +15,11 @@ What is pinned, every expectation hand-computed:
   category and for a type with no category, so a refactor that flipped an
   asset's door fails here rather than on a screen (the coordinator's note on
   the 5b announce);
-* the crossing is its own inverse in both directions.
+* the crossing is its own inverse in both directions;
+* **a page states a balance in words** (ruling#5542): a liability's balance is
+  what it owes, positive, read "owed" -- a zero included -- or what it holds in
+  credit, read "credit"; every other account's balance is unchanged and has no
+  word.
 """
 
 from decimal import Decimal
@@ -25,7 +29,15 @@ import pytest
 
 from app import ref_cache
 from app.enums import AcctCategoryEnum
-from app.services.liability_sign import shown_figure, held_balance, owed
+from app.services.liability_sign import (
+    CREDIT_WORD,
+    OWED_WORD,
+    WordedBalance,
+    held_balance,
+    owed,
+    shown_figure,
+    worded_balance,
+)
 
 #: Every category that is NOT a liability -- each must pass through the door.
 _NON_LIABILITY = [
@@ -153,3 +165,53 @@ class TestTheCrossingIsItsOwnInverse:
                 assert held_balance(
                     acct_type, shown_figure(acct_type, figure),
                 ) == figure
+
+
+class TestAPageStatesABalanceInWords:
+    """Ruling#5542: the figure an account's own page prints, and the word after it."""
+
+    def test_a_card_owing_1000_reads_1000_owed(self, app, db, seed_user):
+        """Held -1,000.00 reads 1,000.00 owed."""
+        with app.app_context():
+            liability = _type_in(AcctCategoryEnum.LIABILITY)
+            assert worded_balance(liability, Decimal("-1000.00")) == WordedBalance(
+                figure=Decimal("1000.00"), word=OWED_WORD,
+            )
+
+    def test_a_card_holding_a_credit_reads_its_credit(self, app, db, seed_user):
+        """Held +50.00, which the issuer owes the owner, reads 50.00 credit."""
+        with app.app_context():
+            liability = _type_in(AcctCategoryEnum.LIABILITY)
+            assert worded_balance(liability, Decimal("50.00")) == WordedBalance(
+                figure=Decimal("50.00"), word=CREDIT_WORD,
+            )
+
+    def test_a_card_owing_nothing_reads_an_unsigned_zero_owed(
+        self, app, db, seed_user,
+    ):
+        """Held 0.00 and held -0.00 both read 0.00 owed, never ``-0.00`` and never credit."""
+        with app.app_context():
+            liability = _type_in(AcctCategoryEnum.LIABILITY)
+            for held in (Decimal("0.00"), Decimal("-0.00")):
+                stated = worded_balance(liability, held)
+                assert stated == WordedBalance(figure=Decimal("0.00"), word=OWED_WORD)
+                assert stated.figure.is_signed() is False
+
+    @pytest.mark.parametrize("category", _NON_LIABILITY)
+    def test_every_other_account_keeps_its_balance_and_no_word(
+        self, app, db, seed_user, category,
+    ):
+        """-25.00 and +500.00 read as held, signed, with no word after them."""
+        with app.app_context():
+            acct_type = _type_in(category)
+            for held in (Decimal("-25.00"), Decimal("500.00")):
+                assert worded_balance(acct_type, held) == WordedBalance(
+                    figure=held, word=None,
+                )
+
+    def test_a_type_with_no_category_keeps_its_balance(self, app, db, seed_user):
+        """No type at all is not a liability: -25.00 reads -25.00."""
+        with app.app_context():
+            assert worded_balance(None, Decimal("-25.00")) == WordedBalance(
+                figure=Decimal("-25.00"), word=None,
+            )

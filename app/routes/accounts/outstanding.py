@@ -36,8 +36,13 @@ pair them wrongly, which is the shape finding **N-354** closed one layer down.
 
 Services boundary: this module owns the HTTP-shaped concerns (the ownership
 check, the verdict NAME, the fragment render) and reads every figure from that
-one service.  No money arithmetic happens here or in the template.
+one service, stating each in the page's words through
+:mod:`app.services.liability_sign` (ruling#5542).  No money arithmetic happens
+here or in the template.
 """
+
+from dataclasses import dataclass
+from decimal import Decimal
 
 from flask import render_template
 from flask_login import current_user
@@ -55,6 +60,62 @@ from app.services import (
     outstanding_difference as service,
 )
 from app.utils.auth_helpers import require_owner
+
+
+@dataclass(frozen=True)
+class _StatedFigures:
+    """The Outstanding difference card's figures in the page's words (ruling#5542).
+
+    Crossed once, from the held figures the verdict is decided on.  On a card
+    every balance is what it owes and the difference keeps its sign in owed
+    terms, so "you say you owe more" sits over a positive figure; on checking
+    each figure is what it always was.
+
+    Attributes:
+        asserted: The balance the owner last recorded.
+        books: What the books produce for that day.
+        opening: What the books opened with.
+        on_top: The purchases the books leave out, as an amount the card owes:
+            positive for purchases (``0.00`` off a card, where none is shown).
+        amount: The outstanding difference, recorded minus books in the page's
+            sign: on a card, positive when the owner says more is owed than
+            the records account for.
+    """
+
+    asserted: liability_sign.WordedBalance
+    books: liability_sign.WordedBalance
+    opening: liability_sign.WordedBalance
+    on_top: Decimal
+    amount: Decimal
+
+
+def _stated(
+    account: Account, difference: balance_at.CashOutstandingDifference,
+) -> _StatedFigures:
+    """Return *difference*'s figures as *account*'s own page states them.
+
+    Each balance through :func:`app.services.liability_sign.worded_balance` and
+    each difference through :func:`~app.services.liability_sign.shown_figure`,
+    the one flip.  ``paid_since`` is not here: it is an amount paid to the card,
+    positive in both signs, and the card prints it as it comes.
+
+    Args:
+        account: The account the difference is about.
+        difference: The held figures from the balance seam.
+
+    Returns:
+        The :class:`_StatedFigures`.
+    """
+    account_type = account.account_type
+    return _StatedFigures(
+        asserted=liability_sign.worded_balance(account_type, difference.asserted),
+        books=liability_sign.worded_balance(account_type, difference.books),
+        opening=liability_sign.worded_balance(
+            account_type, difference.opening_equity,
+        ),
+        on_top=liability_sign.shown_figure(account_type, difference.on_top),
+        amount=liability_sign.shown_figure(account_type, difference.amount),
+    )
 
 
 def _panel_id(account_id: int) -> str:
@@ -112,9 +173,11 @@ def outstanding_context(
         rather than against re-typed literals), ``owes`` (whether the account
         is a debt, whose sentences say what is OWED;
         :func:`app.services.liability_sign.asks_owed`), ``panel_id`` and
-        ``account_id``.  **The FIGURES stay held on a debt** (ruling
-        **R-CC57**): the cash page around this card shows a card's balance
-        negative when owed, and only the words differ.
+        ``account_id``.  **The FIGURES are ``figures``, in the page's words**
+        (ruling#5542, amending R-CC57): a card's balances are what it owes,
+        positive, and its difference keeps its sign in owed terms.  The
+        verdict is decided on the held ``difference``, which the card still
+        reads for its days and its flags.
 
         **``difference`` is ``None`` for an account this question does not
         apply to**, and the template renders nothing at all then: an account
@@ -133,6 +196,7 @@ def outstanding_context(
         }
     return {
         "difference": resolved.difference,
+        "figures": _stated(account, resolved.difference),
         "verdict": difference_verdict(resolved.difference.amount),
         # ``None`` when no statement has been imported for the account -- an
         # absence rather than an empty comparison, and the card says so in its

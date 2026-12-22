@@ -31,6 +31,8 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.enums import SettledDayBasisEnum
 from app.services.pay_calendar import DerivedPeriod
 from app.services.statement_match import DAY_WINDOW, NEAR_MISS_BOUND
@@ -68,7 +70,7 @@ def _line(line_id, amount, posted_on=_DAY, merchant="Geico"):
 
 
 def _row(  # pylint: disable=too-many-arguments
-    row_id, amount, settled_on=_DAY, label="Geico",
+    row_id, amount, settled_on=_DAY, name="Geico",
     states_own_figure=True, transfer_id=None, kind=RowKind.TRANSACTION,
 ):
     """Return one SETTLED candidate row whose window is its settle day.
@@ -80,7 +82,7 @@ def _row(  # pylint: disable=too-many-arguments
     """
     return CandidateRow(
         version_id=1,
-        kind=kind, row_id=row_id, label=label,
+        kind=kind, row_id=row_id, name=name,
         cash_amount=Decimal(amount), settled_on=settled_on,
         is_settled=settled_on is not None,
         states_own_figure=states_own_figure, transfer_id=transfer_id,
@@ -104,7 +106,7 @@ def _reconciled(row_id, amount, made, asserted):
     """
     return CandidateRow(
         version_id=1,
-        kind=RowKind.PURCHASE, row_id=row_id, label="Groceries: Walmart",
+        kind=RowKind.PURCHASE, row_id=row_id, name="Groceries: Walmart",
         cash_amount=Decimal(amount), settled_on=asserted, is_settled=True,
         states_own_figure=True, parent_id=900,
         purchased_on=made, period=_PERIOD,
@@ -235,7 +237,7 @@ class TestTheBoundIsRELATIVE:
         """
         proposals, _ = _offered(
             [_line(1, "2573.38", merchant="Clayton")],
-            [_row(1, "2586.24", label="Clayton Payroll")],
+            [_row(1, "2586.24", name="Clayton Payroll")],
         )
 
         assert len(proposals) == 1
@@ -263,7 +265,7 @@ class TestTheROWMustNAMETheMerchant:
         """
         proposals, undecided = _offered(
             [_line(310, "-131.74", merchant="Lowe's")],
-            [_row(2772, "-131.60", label="CC Payback: Mint Mobile")],
+            [_row(2772, "-131.60", name="CC Payback: Mint Mobile")],
         )
 
         assert proposals == []
@@ -297,7 +299,7 @@ class TestTheROWMustNAMETheMerchant:
         """
         proposals, _ = _offered(
             [_line(1, "-121.16", merchant="Walmart")],
-            [_row(1, "-121.12", label="Groceries: WALMART")],
+            [_row(1, "-121.12", name="Groceries: WALMART")],
         )
 
         assert len(proposals) == 1
@@ -319,12 +321,12 @@ class TestTheROWMustNAMETheMerchant:
         """
         assert _offered(
             [_line(1, "-100.00", merchant="BP")],
-            [_row(1, "-100.14", label="Subprime Loan Payment")],
+            [_row(1, "-100.14", name="Subprime Loan Payment")],
         )[0] == []
 
         assert len(_offered(
             [_line(1, "-100.00", merchant="BP")],
-            [_row(1, "-100.14", label="BP Fuel")],
+            [_row(1, "-100.14", name="BP Fuel")],
         )[0]) == 1
 
     def test_a_merchant_naming_PART_of_a_word_is_not_a_match(self):
@@ -337,23 +339,70 @@ class TestTheROWMustNAMETheMerchant:
         """
         assert _offered(
             [_line(1, "-100.00", merchant="Amazon")],
-            [_row(1, "-100.14", label="Amazonas Travel Fund")],
+            [_row(1, "-100.14", name="Amazonas Travel Fund")],
         )[0] == []
 
-    def test_the_merchant_may_sit_ANYWHERE_in_the_row_label(self):
-        """A purchase's label is ``{envelope}: {description}``.
+    def test_the_merchant_may_sit_ANYWHERE_in_the_rows_name(self):
+        """A purchase's name is ``{envelope}: {description}``.
 
         The two near misses R-GE named are both this shape --
-        ``Groceries: Walmart`` -- so a rule anchored at the start of the label
+        ``Groceries: Walmart`` -- so a rule anchored at the start of the name
         would refuse exactly the cases the ruling exists for.
         """
         proposals, _ = _offered(
             [_line(1, "-192.39", merchant="Walmart")],
-            [_row(1, "-192.24", label="Groceries: Walmart",
+            [_row(1, "-192.24", name="Groceries: Walmart",
                   kind=RowKind.PURCHASE)],
         )
 
         assert len(proposals) == 1
+
+
+class TestTheWordsAScreenAddsNameNothing:
+    """finding#6072: a row's own name is read, never the words beside it.
+
+    Each row sits `$0.05` from a `$120.05` line, 0.042% of it and well inside
+    the 0.5% bound, so the name is all that decides.
+    """
+
+    @pytest.mark.parametrize(("said_beside", "merchant", "label"), [
+        (
+            {"budgeted_on": "Amazon Savings"}, "Amazon",
+            "Hotel (budgeted on Amazon Savings)",
+        ),
+        (
+            {"kind": RowKind.LEG, "transfer_id": 77}, "Leg",
+            "Hotel (transfer leg)",
+        ),
+    ])
+    def test_a_line_only_those_words_name_is_not_offered(
+        self, said_beside, merchant, label,
+    ):
+        """The screen says the words, and the tier says the row does not name it."""
+        row = replace(_row(1, "-120.00", name="Hotel"), **said_beside)
+        assert row.label == label, "the case is about a word the label holds"
+
+        proposals, declined = _offered(
+            [_line(1, "-120.05", merchant=merchant)], [row],
+        )
+
+        assert proposals == []
+        assert "does not name this merchant" in declined[1]
+
+    @pytest.mark.parametrize(("said_beside", "name"), [
+        ({"budgeted_on": "Rainy Day"}, "Amazon Prime"),
+        ({"kind": RowKind.LEG, "transfer_id": 77}, "Transfer to Amazon Card"),
+    ])
+    def test_a_line_the_rows_own_name_holds_still_is(self, said_beside, name):
+        """A bill called after the store, and the account a transfer pays."""
+        row = replace(_row(1, "-120.00", name=name), **said_beside)
+
+        [proposal], declined = _offered(
+            [_line(1, "-120.05", merchant="Amazon")], [row],
+        )
+
+        assert proposal.rows == (row,)
+        assert declined == {}
 
 
 class TestItOffersNothingTheDoorWouldREFUSE:
@@ -515,8 +564,8 @@ class TestAContestIsREPORTEDRatherThanSettled:
         """
         proposals, undecided = _offered(
             [_line(1, "-120.00", merchant="Amazon")],
-            [_row(1, "-120.36", label="Shopping: Amazon"),
-             _row(2, "-120.38", label="Shopping: Amazon")],
+            [_row(1, "-120.36", name="Shopping: Amazon"),
+             _row(2, "-120.38", name="Shopping: Amazon")],
         )
 
         assert proposals == []
@@ -645,8 +694,8 @@ class TestTheTiersInPROPOSE:
         a line they sum to EXACTLY are proposed, and ten cents later they are
         not.
         """
-        first = _row(1, "-120.00", label="Geico")
-        second = _row(2, "-80.10", label="Geico")
+        first = _row(1, "-120.00", name="Geico")
+        second = _row(2, "-80.10", name="Geico")
 
         exact = propose([_line(1, "-200.10")], [first, second]).proposals
         near = propose([_line(2, "-200.00")], [first, second]).proposals

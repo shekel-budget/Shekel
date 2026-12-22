@@ -147,7 +147,14 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             SETTLEMENT, whose row is :attr:`transaction_id`, and the
             TRANSFER's for a LEG, whose account is the screen's (ruling
             **R-BAL159**).
-        label: What to call it on screen.
+        name: The row's OWN name, and nothing a screen adds to it: a bill's
+            or a deposit's, a PURCHASE's envelope and what was bought in it
+            ("Groceries: Walmart"), the name of the bill a SETTLEMENT pays,
+            and which way a transfer moves and the account at its other end
+            ("Transfer to Everyday Card").  It is where the merchant a bank
+            line names is looked for (:func:`~._near.names_the_merchant`), so
+            nothing that only helps a reader place the row belongs in it;
+            what a screen calls the row is :attr:`label` (finding#6072).
         cash_amount: Its SIGNED cash effect on this account -- positive INTO,
             the same convention ``bank_statement_lines.amount`` uses, so the
             comparison is a subtraction rather than a sign negotiation.
@@ -239,6 +246,10 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             holding any is worth ``$0.00`` to the offer (ruling
             **R-BAL81**).  See :attr:`is_planned_envelope`, the question its
             one reader asks.
+        budgeted_on: What the owner calls the account the bill a SETTLEMENT
+            pays is planned on, where its money moved through ANOTHER one (a
+            checking bill paid from the card); ``None`` where the two are one
+            account, and for every other kind.  :attr:`label` says it.
         period: The paycheck this row is BUDGETED in, as the calendar derived
             it -- a transaction's own, and for a purchase its envelope's.
             **Carried for BOTH kinds since plan step ``bank_import:X-gz``**
@@ -305,7 +316,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
 
     kind: RowKind
     row_id: int
-    label: str
+    name: str
     cash_amount: Decimal
     settled_on: "date | None"
     is_settled: bool
@@ -319,9 +330,39 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     envelope_definition_id: "int | None" = None
     category_id: "int | None" = None
     is_envelope: bool = False
+    budgeted_on: "str | None" = None
     period: "DerivedPeriod | None" = None
     purchased_on: "date | None" = None
     settle_day_basis: "SettledDayBasisEnum | None" = None
+
+    @property
+    def label(self) -> str:
+        """Return what a screen or a sentence calls this row.
+
+        Its :attr:`name`, and after it the one thing a reader looking at ONE
+        account's statement cannot see from the name:
+
+        * a payment whose bill is planned on another account says which, so
+          they know which plan it settles.  It is the fact the grid's account
+          chip states for such a cell (plan step ``credit_card:CC-4-2``), in
+          words because the review pane has no chip;
+        * a transfer's side says it is one side, because the other account
+          holds a side of its own.
+
+        **Worked out and never stored**, so these words cannot reach the test
+        that looks for a merchant's name (finding#6072): an Amazon line was
+        named by ``Hotel (budgeted on Amazon Savings)``, asked about at any
+        figure and offered as a near miss.
+
+        Returns:
+            The name, with those words in brackets after it where there are
+            any.
+        """
+        if self.transfer_id is not None:
+            return f"{self.name} (transfer leg)"
+        if self.budgeted_on is not None:
+            return f"{self.name} (budgeted on {self.budgeted_on})"
+        return self.name
 
     @property
     def transaction_id(self) -> "int | None":

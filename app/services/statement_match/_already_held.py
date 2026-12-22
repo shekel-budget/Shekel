@@ -386,7 +386,7 @@ class AlreadyHeld:
     Attributes:
         line: The bank line that might be recorded.
         home: Where recording it would put it.
-        named_for_merchant: The unexplained rows whose label names the line's
+        named_for_merchant: The unexplained rows whose name holds the line's
             merchant (:func:`~._near.names_the_merchant`), at any figure.
         inside_destination: The unexplained rows :attr:`home` holds.  A row
             found both ways is in both.

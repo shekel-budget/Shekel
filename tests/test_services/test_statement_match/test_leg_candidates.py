@@ -258,7 +258,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
         7's leg, which only :attr:`MatchedSubjects.legs` claims.
         """
         leg = CandidateRow(
-            kind=RowKind.LEG, row_id=7, label="Transfer to Savings (transfer leg)",
+            kind=RowKind.LEG, row_id=7, name="Transfer to Savings",
             cash_amount=-_AMOUNT, settled_on=None, is_settled=False,
             states_own_figure=True, version_id=1, transfer_id=7,
         )

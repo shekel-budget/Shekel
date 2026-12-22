@@ -85,7 +85,7 @@ def _line(line_id, amount, posted_on=_DAY, description="ACH DEBIT",
     )
 
 
-def _row(row_id, amount, settled_on=_DAY, is_settled=True, label=None,
+def _row(row_id, amount, settled_on=_DAY, is_settled=True, name=None,
          period=_PERIOD):
     """Return one SETTLED candidate app row, whose window is that one day.
 
@@ -100,13 +100,13 @@ def _row(row_id, amount, settled_on=_DAY, is_settled=True, label=None,
     return CandidateRow(
         version_id=1,
         kind=RowKind.TRANSACTION, row_id=row_id,
-        label=label or f"row {row_id}", cash_amount=Decimal(amount),
+        name=name or f"row {row_id}", cash_amount=Decimal(amount),
         settled_on=settled_on, is_settled=is_settled, states_own_figure=True,
         period=_period(*period),
     )
 
 
-def _bill(row_id, amount, period=_PERIOD, label=None):
+def _bill(row_id, amount, period=_PERIOD, name=None):
     """Return one UNSETTLED transaction budgeted in *period*.
 
     The shape finding **N-312** is about: a row the app has never marked as
@@ -117,7 +117,7 @@ def _bill(row_id, amount, period=_PERIOD, label=None):
     return CandidateRow(
         version_id=1,
         kind=RowKind.TRANSACTION, row_id=row_id,
-        label=label or f"bill {row_id}", cash_amount=Decimal(amount),
+        name=name or f"bill {row_id}", cash_amount=Decimal(amount),
         settled_on=None, is_settled=False, states_own_figure=True,
         period=_period(*period),
     )
@@ -146,7 +146,7 @@ class TestTheWindowAccessorItself:
         has one and "undated" is true only of its cash clock."""
         purchase = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=1, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=1, name="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
             states_own_figure=True,
             parent_id=900, purchased_on=_DAY, period=_period(*_PERIOD),
@@ -172,7 +172,7 @@ class TestTheWindowAccessorItself:
         """
         early = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=1, label="Gas: Bjs",
+            kind=RowKind.PURCHASE, row_id=1, name="Gas: Bjs",
             cash_amount=Decimal("-47.61"), settled_on=None, is_settled=False,
             states_own_figure=True, parent_id=900,
             purchased_on=date(2026, 7, 13),
@@ -193,7 +193,7 @@ class TestTheWindowAccessorItself:
         """
         nowhere = CandidateRow(
             version_id=1,
-            kind=RowKind.TRANSACTION, row_id=1, label="Bill",
+            kind=RowKind.TRANSACTION, row_id=1, name="Bill",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
             states_own_figure=True,
         )
@@ -342,7 +342,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
         """Return one purchase candidate with a purchase day."""
         return CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=row_id, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=row_id, name="Kroger",
             cash_amount=Decimal(amount), settled_on=settled_on,
             is_settled=settled_on is not None, states_own_figure=True,
             parent_id=900, purchased_on=purchased_on,
@@ -431,7 +431,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
             [_line(1, "-25.00", date(2026, 5, 1))],
             [CandidateRow(
                 version_id=1,
-                kind=RowKind.TRANSACTION, row_id=10, label="Bill",
+                kind=RowKind.TRANSACTION, row_id=10, name="Bill",
                 cash_amount=Decimal("-25.00"), settled_on=None,
                 is_settled=False, states_own_figure=True,
                 period=_period(date(2026, 5, 8), date(2026, 5, 8)),
@@ -775,7 +775,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         # later still, so no correction can legalise it (ruling R-FW).
         unreachable = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=600, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=600, name="Kroger",
             cash_amount=Decimal("-1000.00"), settled_on=None,
             is_settled=False, states_own_figure=True, parent_id=900,
             purchased_on=_DAY + timedelta(days=3),
@@ -851,7 +851,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         dated = self._binary_rows(2)
         purchase = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=600, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=600, name="Kroger",
             cash_amount=Decimal("-1000.00"), settled_on=None,
             is_settled=False,
             states_own_figure=True, parent_id=900, purchased_on=_DAY,
@@ -864,7 +864,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         # ...and a purchase made two months later joins nothing on this day.
         elsewhere = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=601, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=601, name="Kroger",
             cash_amount=Decimal("-1000.00"), settled_on=None,
             is_settled=False, states_own_figure=True, parent_id=900,
             purchased_on=date(2026, 7, 1),
@@ -954,7 +954,7 @@ class TestTheFloorIsAppliedPerPAIRAndNotPerAmountGroup:
         """Return an undated purchase made on *made_on*."""
         return CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=10, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=10, name="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
             states_own_figure=True,
             parent_id=900, purchased_on=made_on,
@@ -1017,7 +1017,7 @@ class TestAnUndatedPurchaseIsBoundedByTheDayItWasMADE:
         """Return an undated purchase made on *made_on*."""
         return CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=10, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=10, name="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
             states_own_figure=True,
             parent_id=900, purchased_on=made_on,
@@ -1176,14 +1176,14 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
         """
         made_early = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=1, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=1, name="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
             states_own_figure=True,
             parent_id=900, purchased_on=date(2026, 4, 21),
         )
         made_late = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=2, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=2, name="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
             states_own_figure=True,
             parent_id=900, purchased_on=date(2026, 5, 7),
@@ -1404,7 +1404,7 @@ class TestAProposalSaysWhichOfThreeThingsItWouldDO:
         assert sorted(classes) == ["confirm", "correct", "settle"]
 
 
-def _ticked(row_id, amount, made_on, asserted_for, label=None):
+def _ticked(row_id, amount, made_on, asserted_for, name=None):
     """Return one PURCHASE ticked on the reconcile panel.
 
     The shape the whole class below is about: ``settled_on`` is the day the
@@ -1417,7 +1417,7 @@ def _ticked(row_id, amount, made_on, asserted_for, label=None):
     return CandidateRow(
         version_id=1,
         kind=RowKind.PURCHASE, row_id=row_id,
-        label=label or f"Groceries: purchase {row_id}",
+        name=name or f"Groceries: purchase {row_id}",
         cash_amount=Decimal(amount), settled_on=asserted_for, is_settled=True,
         states_own_figure=True,
         parent_id=900, purchased_on=made_on,

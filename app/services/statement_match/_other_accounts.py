@@ -63,8 +63,8 @@ class RowOnAnotherAccount:
     Attributes:
         row: The row, priced and dated as its own account's page has it.
         account_name: What the owner calls the account its money is on.
-            **Beside the row and never in its** ``label``: the label is what
-            the merchant's name is looked for in
+            **Beside the row and never in its** ``name``: the name is what
+            the merchant is looked for in
             (:func:`~._near.names_the_merchant`), and an account is called
             after a bank as often as a merchant is.
     """

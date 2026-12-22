@@ -179,7 +179,13 @@ class TestTheSetsMembersPastTheHorizon:
         once, from checking's side, the balance line's (ruling R-CC23): an
         expense "Transfer to Rewards Card" on 06-05 and 06-19.  The card's own
         income side of it is not drawn.  The phone bill lives on the card and
-        is listed on 06-10.
+        is listed on 06-10, with the card's chip.
+
+        The month's expenses are checking's: 2 x $100.00 = $200.00.  The phone
+        bill's $50.00 is left out, because the payment out of checking is what
+        moves checking's money (ruling#3526).  An estimate follows that
+        ruling as the row it would become does (task#4534), so the
+        month reads one total before and after its paychecks are saved.
         """
         with app.app_context():
             card = create_account_of_type(
@@ -204,7 +210,9 @@ class TestTheSetsMembersPastTheHorizon:
                 10: [("Phone", Decimal("50.00"), False)],
                 19: [("Transfer to Rewards Card", Decimal("100.00"), False)],
             }
-            assert june.total_expenses == Decimal("250.00")
+            [bill] = june.day_entries[10]
+            assert [account.id for account in bill.other_accounts] == [card.id]
+            assert june.total_expenses == Decimal("200.00")
 
 
 class TestAnEstimateIsBadgedAsItsRowWouldBe:

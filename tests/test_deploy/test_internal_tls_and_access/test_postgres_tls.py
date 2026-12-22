@@ -11,9 +11,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
-from tests.test_deploy._compose import BASE_COMPOSE, rendered
+from tests.test_deploy._compose import BASE_COMPOSE, load_compose, rendered
 
 from ._helpers import (
     PROD_COMPOSE_OVERRIDE,
@@ -40,8 +39,7 @@ class TestProdComposeOverridePostgresTLS:
     @classmethod
     def parsed(cls) -> dict:
         """Return the parsed prod override document."""
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+        return load_compose(PROD_COMPOSE_OVERRIDE)
 
     @pytest.fixture(scope="class")
     @classmethod
@@ -194,8 +192,7 @@ class TestProdComposeOverrideConnectionTLS:
     @classmethod
     def parsed(cls) -> dict:
         """Return the parsed prod override document."""
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+        return load_compose(PROD_COMPOSE_OVERRIDE)
 
     @pytest.mark.parametrize("service_name", ("app", "migrate"))
     def test_db_sslmode_env_var_set(self, parsed: dict, service_name: str) -> None:

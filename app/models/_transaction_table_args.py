@@ -57,8 +57,9 @@ transaction_table_args = (
     db.Index("idx_transactions_template", "template_id"),
     db.Index("idx_transactions_credit_payback", "credit_payback_for_id"),
     # At most one *active* CC Payback row per source transaction.
-    # Backstops the serialisation of ``credit_workflow.mark_as_credit``
-    # and ``entry_credit_workflow.sync_entry_payback`` -- the request's
+    # Backstops the serialisation of ``entry_credit_workflow
+    # .sync_entry_payback`` (and of the row-level Credit press, which wrote a
+    # payback until task#2929 put the row on the card) -- the request's
     # owner write lock since plan step ``balance:X-bn``, C-19's row lock
     # before it -- so a writer that holds no request fails loudly with an
     # IntegrityError on this index instead of silently doubling the
@@ -249,7 +250,8 @@ transaction_table_args = (
     # ``template_id`` on an existing row, so nothing can reach the state.
     # The transaction PATCH is refused a step earlier by
     # ``routes/transactions/_gates._reject_generated_due_date_edit``, which
-    # also refuses MOVING the date -- something no CHECK can say -- and
+    # also refuses MOVING the date, but on a row a move left it on a card
+    # (ruling#2991) -- something no CHECK can say -- and
     # renders a designed 400; this is that door's backstop for a writer that
     # is not the application, and the storage-tier statement of the
     # ``due_date IS NULL`` arm ``c8f3a5d2e714``'s strand guard had to ask.

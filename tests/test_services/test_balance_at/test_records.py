@@ -57,7 +57,7 @@ class TestRecordsBalanceAt:
             periods = all_periods(user_id)
             day = last_covered_day(periods[1])
 
-            assert balance_at.records_balance_at(account, ctx, day) == (
+            assert balance_at.records_balance_at(account, ctx, day).balance == (
                 balance_at.cash_balance_at(account, ctx, day)
             )
 
@@ -86,7 +86,7 @@ class TestRecordsBalanceAt:
 
             before = balance_at.records_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
-            )
+            ).balance
 
             anchor_service.apply_anchor_true_up(
                 account=account, new_balance=before + Decimal("625.00"),
@@ -100,7 +100,7 @@ class TestRecordsBalanceAt:
                 before + Decimal("625.00")
             )
             # ... and the records are unmoved by it, which is the whole rule.
-            assert balance_at.records_balance_at(account, ctx, day) == before
+            assert balance_at.records_balance_at(account, ctx, day).balance == before
 
     def test_the_first_assertion_of_a_day_is_the_one_that_answers(
         self, app, db, seed_user, seed_periods_today,
@@ -120,7 +120,7 @@ class TestRecordsBalanceAt:
 
             records = balance_at.records_balance_at(
                 account, balance_at.BalanceContext.build(user_id), day,
-            )
+            ).balance
 
             for balance in (Decimal("900.00"), Decimal("800.00"),
                             Decimal("700.00")):
@@ -130,7 +130,7 @@ class TestRecordsBalanceAt:
                 db.session.commit()
                 assert balance_at.records_balance_at(
                     account, balance_at.BalanceContext.build(user_id), day,
-                ) == records
+                ).balance == records
 
             # Non-vacuity: the declarations really did land and really did move
             # the account's balance, so the constant above is a property of this
@@ -383,7 +383,7 @@ class TestCashAnchorHistory:
             # Non-vacuity: the row's two cells ARE the walk's own figures,
             # read back rather than recomputed here.
             walk = cash_ledger.walk_cash_ledger(later.id, ctx.scenario_id)
-            booked = assertion_corrections(walk)[-1]
+            booked = assertion_corrections(walk, None)[-1]
             assert booked.balance_before == Decimal("3046.58")
             assert booked.delta == Decimal("-300.00")
             assert walk.opening.opening_equity == Decimal("2746.58")

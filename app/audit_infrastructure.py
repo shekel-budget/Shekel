@@ -78,6 +78,7 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("budget", "anchor_releases"),
     ("budget", "asset_appreciation_params"),
     ("budget", "bank_statement_lines"),
+    ("budget", "card_payment_settings"),
     ("budget", "categories"),
     ("budget", "coverage_withdrawals"),
     ("budget", "credit_card_params"),
@@ -128,7 +129,6 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("salary", "pension_profiles"),
     ("salary", "salary_profiles"),
     ("salary", "salary_raises"),
-    ("salary", "ytd_tax_checkpoints"),
 )
 
 

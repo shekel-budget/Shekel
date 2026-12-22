@@ -22,9 +22,11 @@ from app.models.transaction_entry import TransactionEntry
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import NotFoundError, ValidationError
-from app.services import credit_workflow, entry_service, transaction_service
+from app.services import credit_workflow, entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 from app.services.entry_credit_workflow import sync_entry_payback
+from tests._cards import add_card
+from tests._legacy_credit import plant_old_credit, plant_old_flagged_purchase
 from tests._test_helpers import (
     typed,
     an_entered_day,
@@ -388,18 +390,18 @@ class TestACardRefundNeverDestroysThePayback:
     def _envelope_with_a_card_charge(self, db, seed_user, seed_entry_template):
         """Return a Projected envelope carrying one $100 card purchase.
 
-        Built through ``entry_service`` rather than by hand, so the payback is
-        created by the same door the refund will later re-enter.
+        Planted as the deleted CC checkbox left it
+        (``tests._legacy_credit.plant_old_flagged_purchase``), its payback made
+        by the sync the refund will later re-enter.
         """
         txn = seed_entry_template["transaction"]
-        entry_service.create_entry(
+        plant_old_flagged_purchase(
             transaction_id=txn.id,
             user_id=seed_user["user"].id,
             details=entry_service.EntryDetails(
                 figure=typed(Decimal("100.00")),
                 description="Card purchase",
                 purchased_on=date(2026, 1, 5),
-                is_credit=True,
             ),
         )
         db.session.commit()
@@ -428,14 +430,13 @@ class TestACardRefundNeverDestroysThePayback:
             assert payback.estimated_amount == Decimal("100.00")
 
             with pytest.raises(ValidationError, match="owes YOU"):
-                entry_service.create_entry(
+                plant_old_flagged_purchase(
                     transaction_id=txn.id,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
                         figure=typed(Decimal("-150.00")),
                         description="Card refund",
                         purchased_on=date(2026, 1, 6),
-                        is_credit=True,
                     ),
                 )
 
@@ -482,14 +483,13 @@ class TestACardRefundNeverDestroysThePayback:
             )
             assert credit_workflow.get_active_payback(txn.id) is not None
 
-            entry_service.create_entry(
+            plant_old_flagged_purchase(
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("-100.00")),
                     description="Card refund",
                     purchased_on=date(2026, 1, 6),
-                    is_credit=True,
                 ),
             )
             db.session.commit()
@@ -503,10 +503,11 @@ class TestPaybackCorrectness:
     def test_payback_fields_match_legacy(
         self, app, db, seed_user, seed_periods, seed_entry_template,
     ):
-        """Entry-level payback has every field that legacy mark_as_credit sets.
+        """Entry-level payback has every field the old row-level press set.
 
-        Compares each of the 10 fields set by credit_workflow.mark_as_credit
-        against the payback created by sync_entry_payback.
+        Compares each of the 10 fields the row-level Credit press set until
+        task#2929 (``credit_workflow.create_cc_payback_transaction``'s
+        shape) against the payback created by sync_entry_payback.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -529,7 +530,7 @@ class TestPaybackCorrectness:
             projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
             expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
 
-            # All 10 fields from mark_as_credit (lines 104-115).
+            # All 10 fields of the payback's shape.
             assert payback.account_id == txn.account_id
             assert payback.template_id is None
             assert payback.pay_period_id == seed_periods[1].id
@@ -1026,7 +1027,7 @@ class TestPaybackLifecycle:
 
 
 class TestLegacyCreditGuard:
-    """Guard tests for legacy mark_as_credit on tracked transactions."""
+    """Guard tests for the row-level Credit press on tracked transactions."""
 
     def test_legacy_credit_blocked_on_tracked(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -1038,20 +1039,22 @@ class TestLegacyCreditGuard:
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
 
             with pytest.raises(ValidationError, match="individual purchase tracking"):
-                credit_workflow.mark_as_credit(txn.id, user.id)
+                transaction_service.mark_as_credit(txn)
 
     def test_legacy_credit_still_works_non_tracked(
         self, app, db, seed_user, seed_periods,
     ):
-        """4.10: Legacy mark_as_credit still works on non-tracked transactions.
+        """4.10: The Credit press still works on non-tracked transactions.
 
         Regression: the guard must not affect transactions whose template
-        does not have is_envelope enabled.
+        does not have is_envelope enabled.  Works means on the card since
+        task#2929 (ruling#2887 / ruling#2888): the $100.00 moves on
+        the card and no payback is written, where this graded the payback.
         """
         with app.app_context():
+            card = add_card(seed_user)
             expense_type = (
                 db.session.query(TransactionType).filter_by(name="Expense").one()
             )
@@ -1068,12 +1071,12 @@ class TestLegacyCreditGuard:
             )
             db.session.flush()
 
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+            transaction_service.mark_as_credit(txn)
             db.session.flush()
 
-            assert payback is not None
-            assert payback.name == "CC Payback: Non-Tracked Expense"
-            assert payback.estimated_amount == Decimal("100.00")
+            movement = status_seam.covering_movement_of(txn)
+            assert (movement.account_id, movement.amount) == (card.id, Decimal("100.00"))
+            assert credit_workflow.get_active_payback(txn.id) is None
 
     def test_legacy_unmark_credit_still_works(
         self, app, db, seed_user, seed_periods,
@@ -1100,7 +1103,7 @@ class TestLegacyCreditGuard:
             )
             db.session.flush()
 
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+            payback = plant_old_credit(txn)
             db.session.flush()
             payback_id = payback.id
 
@@ -1114,37 +1117,48 @@ class TestLegacyCreditGuard:
 class TestEntryServiceHooks:
     """Integration tests through entry_service hooks.
 
-    These tests verify that entry_service.create_entry, update_entry,
-    and delete_entry automatically trigger sync_entry_payback, producing
-    the correct payback state without explicit sync calls.
+    These tests verify that entry_service.update_entry and delete_entry
+    automatically trigger sync_entry_payback, producing the correct payback
+    state without explicit sync calls, and that create_entry no longer does:
+    since task#2930 a ticked add goes ON the owner's card and makes
+    no payback (ruling#2888), and the payback arms serve the old flagged
+    lines, planted here as the door wrote them (``plant_old_flagged_purchase``).
     """
 
-    def test_create_credit_entry_creates_payback(
+    def test_a_ticked_add_goes_on_the_card_and_makes_no_payback(
         self, app, db, seed_user, seed_periods, seed_entry_template,
     ):
-        """create_entry with is_credit=True automatically creates a payback."""
+        """create_entry with the CC tick files the purchase ON the card, with no payback.
+
+        task#2930, ruling#2888: the card owes the $100.00 from
+        the day it was bought, and checking pays it through the card's payoff
+        row, so a CC Payback would pay it twice.  The flag stays unwritten.
+        """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
+            card = add_card(seed_user)
+            db.session.commit()
 
-            entry_service.create_entry(
+            entry = entry_service.create_entry(
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")),
                     description="Credit purchase",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=True,
+                    on_card=True,
                 ),
             )
 
-            payback = (
+            assert entry.account_id == card.id
+            assert entry.is_credit is False
+            assert entry.credit_payback_id is None
+            assert (
                 db.session.query(Transaction)
                 .filter_by(credit_payback_for_id=txn.id)
                 .first()
-            )
-            assert payback is not None
-            assert payback.estimated_amount == Decimal("100.00")
+            ) is None
 
     def test_create_debit_entry_no_payback(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -1161,7 +1175,6 @@ class TestEntryServiceHooks:
                     figure=typed(Decimal("100.00")),
                     description="Debit purchase",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=False,
                 ),
             )
 
@@ -1172,11 +1185,19 @@ class TestEntryServiceHooks:
             )
             assert payback is None
 
-    def test_update_entry_toggle_credit_creates_payback(
+    def test_update_entry_ticking_cc_moves_the_purchase_and_creates_no_payback(
         self, app, db, seed_user, seed_periods, seed_entry_template,
     ):
-        """update_entry toggling is_credit to True creates a payback."""
+        """update_entry ticking CC moves the purchase onto the card and creates NO payback.
+
+        task#3142, ruling#2888: the tick moves the purchase
+        (``entry_service._details.tick_edit``), so the envelope's card total
+        -- its flagged lines alone -- does not move and the sync makes no
+        payback.  It flipped the flag and created a $100.00 payback until
+        then, which the ruling changed.
+        """
         with app.app_context():
+            visa = add_card(seed_user, "Visa")
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
@@ -1187,19 +1208,18 @@ class TestEntryServiceHooks:
                     figure=typed(Decimal("100.00")),
                     description="Toggle test",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=False,
                 ),
             )
 
-            entry_service.update_entry(entry.id, user.id, is_credit=True)
+            entry_service.update_entry(entry.id, user.id, on_card=True)
 
             payback = (
                 db.session.query(Transaction)
                 .filter_by(credit_payback_for_id=txn.id)
                 .first()
             )
-            assert payback is not None
-            assert payback.estimated_amount == Decimal("100.00")
+            assert payback is None
+            assert (entry.account_id, entry.is_credit) == (visa.id, False)
 
     def test_update_entry_toggle_credit_deletes_payback(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -1209,14 +1229,13 @@ class TestEntryServiceHooks:
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
-            entry = entry_service.create_entry(
+            entry = plant_old_flagged_purchase(
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")),
                     description="Toggle test",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=True,
                 ),
             )
 
@@ -1227,7 +1246,7 @@ class TestEntryServiceHooks:
             )
             assert payback is not None
 
-            entry_service.update_entry(entry.id, user.id, is_credit=False)
+            entry_service.update_entry(entry.id, user.id, on_card=False)
 
             payback = (
                 db.session.query(Transaction)
@@ -1248,24 +1267,22 @@ class TestEntryServiceHooks:
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
-            e1 = entry_service.create_entry(
+            e1 = plant_old_flagged_purchase(
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")),
                     description="First",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=True,
                 ),
             )
-            entry_service.create_entry(
+            plant_old_flagged_purchase(
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("50.00")),
                     description="Second",
                     purchased_on=date(2026, 1, 6),
-                    is_credit=True,
                 ),
             )
 
@@ -1290,14 +1307,13 @@ class TestEntryServiceHooks:
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
-            entry = entry_service.create_entry(
+            entry = plant_old_flagged_purchase(
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")),
                     description="Only",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=True,
                 ),
             )
 
@@ -1322,14 +1338,13 @@ class TestEntryServiceHooks:
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
-            entry = entry_service.create_entry(
+            entry = plant_old_flagged_purchase(
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")),
                     description="Amount change",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=True,
                 ),
             )
 
@@ -1345,27 +1360,66 @@ class TestEntryServiceHooks:
             db.session.expire(payback)
             assert payback.estimated_amount == Decimal("75.00")
 
-    def test_companion_credit_entry_creates_owner_payback(
+    def test_a_companions_tick_files_on_the_owners_card(
         self, app, db, seed_user, seed_companion,
         seed_periods, seed_entry_template,
     ):
-        """Credit entry by companion creates payback under owner's data.
+        """A companion's CC tick files the purchase on the OWNER's card, with no payback.
 
-        The companion's user_id is resolved to the owner's user_id, so
-        the CC Payback category is created for the owner, not the companion.
+        task#2930 (6 of the 26 old ticks were a companion's, the
+        trace's review count): the card is the row OWNER's one card
+        (``movement_account.the_card`` reads ``txn.user_id``, ruling
+        **R-CC11**), and the companion, who owns no account, is the
+        purchase's author.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             companion = seed_companion["user"]
+            card = add_card(seed_user)
+            db.session.commit()
 
-            entry_service.create_entry(
+            entry = entry_service.create_entry(
                 transaction_id=txn.id,
                 user_id=companion.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")),
                     description="Companion purchase",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=True,
+                    on_card=True,
+                ),
+            )
+
+            assert entry.account_id == card.id
+            assert entry.owner_id == seed_user["user"].id
+            assert entry.user_id == companion.id
+            assert (
+                db.session.query(Transaction)
+                .filter_by(credit_payback_for_id=txn.id)
+                .first()
+            ) is None
+
+    def test_a_companions_old_flagged_line_has_its_payback_under_the_owner(
+        self, app, db, seed_user, seed_companion,
+        seed_periods, seed_entry_template,
+    ):
+        """An old flagged line a companion recorded has its payback under owner's data.
+
+        The companion's user_id is resolved to the owner's user_id, so
+        the CC Payback category is created for the owner, not the companion.
+        The line is planted as the add door wrote it until
+        task#2930 (6 of the 26 old flagged lines are a companion's).
+        """
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            companion = seed_companion["user"]
+
+            plant_old_flagged_purchase(
+                transaction_id=txn.id,
+                user_id=companion.id,
+                details=entry_service.EntryDetails(
+                    figure=typed(Decimal("100.00")),
+                    description="Companion purchase",
+                    purchased_on=date(2026, 1, 5),
                 ),
             )
 
@@ -1392,20 +1446,20 @@ class TestSessionState:
 
         Verifies that the SQLAlchemy session state is correct between
         the entry flush in create_entry and the entries read in
-        sync_entry_payback.
+        sync_entry_payback, on an old flagged line planted as the door wrote
+        it until task#2930 (the add door syncs no payback since).
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
-            entry = entry_service.create_entry(
+            entry = plant_old_flagged_purchase(
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")),
                     description="Session test",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=True,
                 ),
             )
 
@@ -1433,24 +1487,22 @@ class TestSessionState:
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
-            e1 = entry_service.create_entry(
+            e1 = plant_old_flagged_purchase(
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")),
                     description="First",
                     purchased_on=date(2026, 1, 5),
-                    is_credit=True,
                 ),
             )
-            entry_service.create_entry(
+            plant_old_flagged_purchase(
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("50.00")),
                     description="Second",
                     purchased_on=date(2026, 1, 6),
-                    is_credit=True,
                 ),
             )
 
@@ -1493,11 +1545,11 @@ class TestASettledPaybackCannotBeReDerived:
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
-            entry_service.create_entry(
+            plant_old_flagged_purchase(
                 transaction_id=txn.id, user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")), description="Card buy",
-                    purchased_on=date(2026, 1, 5), is_credit=True,
+                    purchased_on=date(2026, 1, 5),
                 ),
             )
             payback = sync_entry_payback(txn.id, user.id)
@@ -1513,11 +1565,11 @@ class TestASettledPaybackCannotBeReDerived:
 
             # The second card purchase would take the payback to $150.00.
             with pytest.raises(ValidationError, match="has settled at"):
-                entry_service.create_entry(
+                plant_old_flagged_purchase(
                     transaction_id=txn.id, user_id=user.id,
                     details=entry_service.EntryDetails(
                         figure=typed(Decimal("50.00")), description="Later card buy",
-                        purchased_on=date(2026, 1, 9), is_credit=True,
+                        purchased_on=date(2026, 1, 9),
                     ),
                 )
 
@@ -1536,16 +1588,22 @@ class TestASettledPaybackCannotBeReDerived:
         settled payback", which would fail every re-sync the source triggers for
         an unrelated reason -- a description edit, a debit entry added beside the
         credit one -- none of which changes what the payback owes.
+
+        **Its act is a description edit of the card purchase since
+        task#2930**: it was a debit purchase ADDED, and the add door syncs no
+        payback since, so the guard was no longer reached (the task's review,
+        L3, measured the case passing with the guard mutated).  The edit door
+        still syncs, over a write that leaves the credit total as it was.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
-            entry_service.create_entry(
+            card_buy = plant_old_flagged_purchase(
                 transaction_id=txn.id, user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")), description="Card buy",
-                    purchased_on=date(2026, 1, 5), is_credit=True,
+                    purchased_on=date(2026, 1, 5),
                 ),
             )
             payback = sync_entry_payback(txn.id, user.id)
@@ -1553,13 +1611,9 @@ class TestASettledPaybackCannotBeReDerived:
             transaction_service.settle_transaction(payback)
             db.session.flush()
 
-            # A DEBIT entry does not change the credit total.
-            entry_service.create_entry(
-                transaction_id=txn.id, user_id=user.id,
-                details=entry_service.EntryDetails(
-                    figure=typed(Decimal("25.00")), description="Cash buy",
-                    purchased_on=date(2026, 1, 9), is_credit=False,
-                ),
+            # A description edit does not change the credit total.
+            entry_service.update_entry(
+                card_buy.id, user.id, description="Card buy, groceries",
             )
             assert settled_figure(payback) == Decimal("100.00")
 
@@ -1587,11 +1641,11 @@ class TestASettledPaybackCannotBeReDerived:
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
-            entry = entry_service.create_entry(
+            entry = plant_old_flagged_purchase(
                 transaction_id=txn.id, user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("100.00")), description="Card buy",
-                    purchased_on=date(2026, 1, 5), is_credit=True,
+                    purchased_on=date(2026, 1, 5),
                 ),
             )
             payback = sync_entry_payback(txn.id, user.id)
@@ -1647,11 +1701,11 @@ class TestASettledPaybackWithDRIFTStillAdmitsUnrelatedEdits:
         Returns:
             ``(payback, entry)`` -- the drifted payback and its credit purchase.
         """
-        entry = entry_service.create_entry(
+        entry = plant_old_flagged_purchase(
             transaction_id=txn.id, user_id=user.id,
             details=entry_service.EntryDetails(
                 figure=typed(Decimal("150.00")), description="Card buy",
-                purchased_on=date(2026, 1, 5), is_credit=True,
+                purchased_on=date(2026, 1, 5),
             ),
         )
         payback = sync_entry_payback(txn.id, user.id)
@@ -1693,7 +1747,7 @@ class TestASettledPaybackWithDRIFTStillAdmitsUnrelatedEdits:
                 transaction_id=txn.id, user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("25.00")), description="Cash buy",
-                    purchased_on=date(2026, 1, 9), is_credit=False,
+                    purchased_on=date(2026, 1, 9),
                 ),
             )
             # Drift, created after the settle exactly as production's was.
@@ -1729,11 +1783,11 @@ class TestASettledPaybackWithDRIFTStillAdmitsUnrelatedEdits:
             payback, _ = self._drifted(txn, user)
 
             with pytest.raises(ValidationError) as exc:
-                entry_service.create_entry(
+                plant_old_flagged_purchase(
                     transaction_id=txn.id, user_id=user.id,
                     details=entry_service.EntryDetails(
                         figure=typed(Decimal("50.00")), description="Second card buy",
-                        purchased_on=date(2026, 1, 9), is_credit=True,
+                        purchased_on=date(2026, 1, 9),
                     ),
                 )
 
@@ -1761,7 +1815,7 @@ class TestASettledPaybackWithDRIFTStillAdmitsUnrelatedEdits:
                 transaction_id=txn.id, user_id=user.id,
                 details=entry_service.EntryDetails(
                     figure=typed(Decimal("25.00")), description="Cash buy",
-                    purchased_on=date(2026, 1, 9), is_credit=False,
+                    purchased_on=date(2026, 1, 9),
                 ),
             )
             entry_service.update_entry(

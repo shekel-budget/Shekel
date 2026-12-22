@@ -2,11 +2,10 @@
 
 from decimal import Decimal
 
-from app.services.cash_flow_set import CashFlowSet
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
-from tests._tax_configs import tax_configs_for
+from tests._tax_configs import payroll_on, tax_configs_for
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import NO_TAX_LAW, all_periods, make_every_period_rule, payroll_basis
 
@@ -271,8 +270,8 @@ class TestLiveIncomeThroughBalanceResolver:
                 profile, period.start_date.year,
             )
             breakdowns = paycheck_calculator.project_salary(
-                payroll_basis(profile, _derived(user_id)), _derived(user_id),
-                tax_configs,
+                payroll_on(payroll_basis(profile, _derived(user_id)), {2026: tax_configs}),
+                _derived(user_id),
             )
             expected_net = {
                 bd.period.period_id: bd.earnings.net_pay for bd in breakdowns
@@ -283,7 +282,7 @@ class TestLiveIncomeThroughBalanceResolver:
 
             # The grid's income row reflects the live net.
             column = balance_at.grid_balance_view(
-                CashFlowSet.single(account), bctx,
+                account, bctx,
             ).columns[period.id]
             assert column.income == expected_net, (
                 f"GridColumn.income should be the profile's {expected_net}, "
@@ -336,7 +335,7 @@ class TestLiveIncomeThroughBalanceResolver:
             db.session.commit()
 
             column = balance_at.grid_balance_view(
-                CashFlowSet.single(account), bctx,
+                account, bctx,
             ).columns[period.id]
             assert column.income == Decimal("1234.56"), (
                 "a row that OWNS its figure must keep the user's amount, "

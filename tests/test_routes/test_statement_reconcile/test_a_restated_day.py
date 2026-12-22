@@ -101,8 +101,11 @@ class TestTheDayMovesUnderAnOpenCard:
     def _purchase(self, db, seed_user, card, shown_on):
         """The purchase, on the card in Checking's Groceries.
 
-        Dated two days after the charge posted, which the charge itself refutes: the one
-        shape whose day a match moves.
+        Put there by the CC tick, the card's one door for a purchase under a row on another
+        account: "Paid from" names the cash a purchase was paid with, never a card
+        (ruling#3227), so a purchase cannot be paid from the card by naming it there
+        (task#5405).  Dated two days after the charge posted, which the charge itself
+        refutes: the one shape whose day a match moves.
         """
         groceries = a_transaction(
             seed_user, name="Groceries", amount="200.00", is_envelope=True,
@@ -113,7 +116,8 @@ class TestTheDayMovesUnderAnOpenCard:
                 figure=typed(Decimal("40.00")),
                 description="Corner Market",
                 purchased_on=shown_on + timedelta(days=3),
-                account_id=card.id,
+                on_card=True,
+                card_account_id=card.id,
             ),
         )
         db.session.commit()

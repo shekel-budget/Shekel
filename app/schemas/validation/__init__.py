@@ -43,7 +43,7 @@ Monetary range validators
 -------------------------
 
 Pure monetary fields (deduction amount, SalaryProfile W-4 fields,
-YTD tax checkpoint figures, etc.) get ``Range(min=...)`` validators per
+pay stub figures, etc.) get ``Range(min=...)`` validators per
 commit C-24.  The minimum mirrors the database CHECK (``>= 0`` or
 ``> 0`` per column); the maximum is set well below the column's
 storage limit but above any plausible real-world value, so a typo
@@ -96,7 +96,12 @@ from app.schemas.validation.auth import (
     ReauthSchema,
     RegisterSchema,
 )
-from app.schemas.validation.cards import CardAprSchema, CreditCardTermsSchema
+from app.schemas.validation.cards import (
+    CardAprSchema,
+    CardPaymentSchema,
+    CreditCardTermsSchema,
+    StatementPaymentSchema,
+)
 from app.schemas.validation.categories import (
     CategoryCreateSchema,
     CategoryEditSchema,
@@ -163,7 +168,6 @@ from app.schemas.validation.salary import (
     SalaryPayEntryRemoveSchema,
     SalaryProfileCreateSchema,
     SalaryProfileUpdateSchema,
-    YtdTaxCheckpointSchema,
     state_certificate_refusal,
 )
 from app.schemas.validation.savings import (
@@ -176,6 +180,7 @@ from app.schemas.validation.templates import (
     TemplateUpdateSchema,
 )
 from app.schemas.validation.transactions import (
+    CreditPressSchema,
     InlineTransactionCreateSchema,
     MarkDoneSchema,
     TransactionCreateSchema,
@@ -207,12 +212,15 @@ __all__ = [
     "OpeningRestatementSchema",
     "AppreciationParamsUpdateSchema",
     "CardAprSchema",
+    "CardPaymentSchema",
+    "StatementPaymentSchema",
     "CategoryCreateSchema",
     "CategoryEditSchema",
     "ChangePasswordSchema",
     "CompanionCreateSchema",
     "CompanionEditSchema",
     "CreditCardTermsSchema",
+    "CreditPressSchema",
     "DebtStrategyCalculateSchema",
     "PaycheckLineCreateSchema",
     "PaycheckLineUpdateSchema",
@@ -282,7 +290,6 @@ __all__ = [
     "SAME_ACCOUNT_TRANSFER_MESSAGE",
     "TransferUpdateSchema",
     "UserSettingsSchema",
-    "YtdTaxCheckpointSchema",
     # The NC-4 pair's rule (task#5325), asked by the create schema and by the
     # profile update route over the pair the save would leave.
     "state_certificate_refusal",

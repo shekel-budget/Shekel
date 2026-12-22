@@ -6,7 +6,8 @@
    matched to a line the bank posted on a different day contributes to both
    days' differences while being unmatched on neither, so a list filtered to
    "unexplained" would omit exactly the timing case a reader is here to
-   understand.  The match state is shown per item instead.
+   understand.  The match state is shown per item instead, and a card's line
+   waiting to post is marked as that (ruling#5371).
 
    It replaces the whole <tr>, so it renders its own cells.
 
@@ -50,12 +51,20 @@
         {% for row in detail.rows %}
         <li class="d-flex justify-content-between gap-2">
           <span class="text-truncate" title="{{ row.description }}">
+            {# A line waiting to post is no unexplained row: the bank has not
+               posted it, so no line of its can be tied to it yet
+               (ruling#5371), and it sits outside the day's difference. #}
             {% if row.matched %}
             <i class="bi bi-link-45deg text-success"></i>
+            {% elif row.waiting %}
+            <i class="bi bi-hourglass-split text-secondary"></i>
             {% else %}
             <i class="bi bi-dash-circle text-warning"></i>
             {% endif %}
             {{ row.description }}
+            {% if row.waiting %}
+            <span class="text-muted">(waiting, not posted by your bank yet)</span>
+            {% endif %}
           </span>
           <span class="font-mono text-nowrap">{{ money(row.amount) }}</span>
         </li>

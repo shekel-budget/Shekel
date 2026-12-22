@@ -49,12 +49,15 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.extensions import db
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
+from app.services.account_projection import is_revolving
 from app.services.stated_figure import StatedFigure
-from app.utils.balance_predicates import settled_status_ids
+from app.utils.balance_predicates import is_done, settled_status_ids
 
 if TYPE_CHECKING:
     from app.services.transfer_legs import PlanParent
@@ -139,8 +142,9 @@ class Settlement:
             figure of its own to have been written.
         account_id: The TENDER -- the ``budget.accounts.id`` the covering
             movement books on -- when the door named one, already gated
-            against the row's owner and the owner's cash-flow set
-            (``movement_account.admitted_movement_account_id``); ``None``
+            against the row's owner: "Paid from"'s list for Paid
+            (``movement_account.admitted_movement_account_id``), the card for
+            Credit (``movement_account.the_card``); ``None``
             for the seam's default.  Never set on a ``purchases`` record,
             which writes no movement to book anywhere.
         rolled_into: The ROW this envelope's unspent budget rolled into, or
@@ -490,13 +494,24 @@ def tender_account_id_of(row: Transaction) -> int:
     ``credit_card:CC-5-3``, ruling **R-CC42**, developer 2026-09-21), exactly
     as a stated figure is (:meth:`Settlement.from_settle`): a row holding a
     kept record answers that record's account, so the one-click re-settle of
-    a reverted card-tendered bill keeps its ``$120`` on the card; a row
-    holding none answers its own account -- where it is EXPECTED to be paid
-    from (ruling **R-CC16**).  This AMENDS ruling **R-CC36**'s re-point
-    clause: a Projected row whose definition moved accounts keeps its kept
-    record where the money moved, and only a NAMED tender moves it (the
-    refused alternative booked the reverted card bill on checking silently,
-    the card ``$120`` low and checking ``$120`` high).
+    a reverted bill planned on Savings and paid from Checking keeps its
+    ``$120`` on Checking; a row holding none answers its own account -- where
+    it is EXPECTED to be paid from (ruling **R-CC16**).  This AMENDS ruling
+    **R-CC36**'s re-point clause: a Projected row whose definition moved
+    accounts keeps its kept record where the money moved, and only a NAMED
+    tender moves it (the refused alternative booked the reverted bill on its
+    own account silently, the tender ``$120`` high and the row's account
+    ``$120`` low).  R-CC42's own example was a Checking bill paid from the
+    card; that one moves home now (below).
+
+    **Except off the card** (task#3055, ruling#2887: "Paid
+    means paid"; it amends R-CC42 here).  A row put on the card is drawn
+    Credit, and a revert of one -- Undo CC, or Status set back to Projected
+    -- says its money did not go on the card, so the seam moves the kept
+    payment onto the row's own account as it reverts
+    (``_covering._move_home``), and this reads it there: the one-click Paid
+    after Undo CC books on checking.  The rule is unchanged, only the record
+    it reads moved; a bill that lives on the card keeps its payment there.
 
     Args:
         row: The transaction about to settle, re-settle or be drawn.
@@ -510,6 +525,158 @@ def tender_account_id_of(row: Transaction) -> int:
     """
     movement = covering_movement_of(row)
     return row.account_id if movement is None else movement.account_id
+
+
+def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
+    """Return the account a settle of *row* books its payment on: the one named, else the default.
+
+    **The one spelling of "where does this settle's money land"** (
+    task#3234), asked by the seam's writer (``_covering._cover``, with
+    its :class:`Settlement`'s ``account_id``) and by the settle verb's card
+    day (``transaction_service._card_day.settle_day_on_a_card``, with the
+    tender its door named), so the day a payment is dated by and the account
+    it is booked on cannot be read off two different accounts.
+
+    Args:
+        row: The transaction about to settle.
+        named: The tender a door named, already gated, or ``None``.
+
+    Returns:
+        *named* when it is not ``None``, else :func:`tender_account_id_of`.
+
+    Raises:
+        ValueError: From :func:`covering_movement_of`, on a row holding two.
+    """
+    return tender_account_id_of(row) if named is None else named
+
+
+def card_paid_on(row: Transaction) -> Optional[Account]:
+    """Return the credit card *row* is Paid on, or ``None``.
+
+    **What Credit IS since task#2929** (ruling#2887,
+    ruling#2888): a row put on the card is stored as Paid with its one covering
+    movement on the card, and drawn as Credit (:func:`drawn_status_id`), so
+    the movement's account is the fact's one home and this reads it there.
+    The analytics calendar draws the row on the day this card counts it from,
+    whatever account it is filed on (``calendar_items._drawn_days``,
+    task#5095); a Credit press naming another card or day is refused by it
+    (``transaction_service._credit``); and :func:`settled_on_a_card` asks
+    whether there is one.
+
+    **Paid, not the settled band** (task#3054).  Credit is an
+    expense's (the press refuses income), and Paid is the one settled status
+    an expense takes (``transaction_service.settled_status_id``), so a refund
+    Received onto the card is Received and is not drawn as Credit.  Read
+    through the band, it was.
+
+    **The movement's account is read by its column**, as the seam writes it:
+    ``_covering._cover`` sets ``account_id`` and assigns no relationship, so
+    a movement written earlier in the transaction and not yet flushed holds
+    a ``None`` ``account``.  This read the relationship until the merge of
+    ``dev`` that took in task#3097, whose deleted stored ledger
+    sync had flushed the movement after every settle; a settle and a revert
+    in one transaction then raised here.
+
+    Args:
+        row: The transaction, with ``entries`` loaded or loadable.
+
+    Returns:
+        The revolving :class:`~app.models.account.Account` its covering
+        movement is on when *row* is Paid, else ``None``.
+
+    Raises:
+        ValueError: From :func:`covering_movement_of`, on a row holding two.
+    """
+    if not is_done(row):
+        return None
+    movement = covering_movement_of(row)
+    if movement is None:
+        return None
+    account = db.session.get(Account, movement.account_id)
+    return account if is_revolving(account) else None
+
+
+def settled_on_a_card(row: Transaction) -> bool:
+    """Return whether *row* is Paid with its money moved on a credit card.
+
+    :func:`card_paid_on` as a yes or no: what draws a row Credit
+    (:func:`drawn_status_id`), and what tells a Credit press it was already
+    made (``transaction_service._credit``).
+
+    Args:
+        row: The transaction, with ``entries`` loaded or loadable.
+
+    Returns:
+        ``True`` when *row* is Paid and its covering movement is on a
+        revolving account.
+
+    Raises:
+        ValueError: From :func:`covering_movement_of`, on a row holding two.
+    """
+    return card_paid_on(row) is not None
+
+
+def revert_moves_payment_home(row: Transaction) -> bool:
+    """Return whether setting *row* back to Projected moves its payment off a card.
+
+    **The one answer to "does Undo CC take this off the card"**
+    (task#3055, ruling#2887), asked by the status seam as it reverts
+    (``_seam.apply_status_change``, which then moves the payment through
+    ``_covering._move_home``) and by the full-edit popover for the caption
+    that names the bank lines the move frees, so the caption and the act
+    cannot part.  True for a row put on the card from another account; a
+    bill that lives on the card is drawn Credit too, and its payment is
+    already on its own account, so nothing moves.
+
+    **And so to "is Undo CC this row's way off the card"**
+    (task#3289, ruling#3227): the popover draws no "Paid from" box where
+    this is true, and the seam's tender reading refuses an account other
+    than the card there (``_refusals.reject_tender_off_the_card``), so the
+    box and that refusal cannot part either.
+
+    Args:
+        row: The transaction, with ``entries`` loaded or loadable, before
+            its status moves.
+
+    Returns:
+        ``True`` when *row* is on a card (:func:`settled_on_a_card`) and its
+        covering movement is not on the row's own account.
+
+    Raises:
+        ValueError: From :func:`covering_movement_of`, on a row holding two.
+    """
+    if not settled_on_a_card(row):
+        return False
+    return covering_movement_of(row).account_id != row.account_id
+
+
+def drawn_status_id(row: Transaction) -> int:
+    """Return the status *row* is DRAWN as: Credit when it is on a card.
+
+    **The one answer to "what status does the owner see"**
+    (task#3054), because since task#2929 the screen and the column differ on
+    one shape: a row put on the card is stored Paid and drawn Credit
+    (:func:`settled_on_a_card`).  Every other row is drawn as it is stored.
+    Read by the grid's drawing (``grid_view_service.drawn_status``: the
+    badge, the chip, the status's name, the Undo CC button), and by the
+    popover's Status dropdown and the door that reads what it posts back
+    (``transaction_service.offerable_status_ids`` and
+    ``requested_status_id``), so what the dropdown selects and what an
+    untouched Save means cannot part.
+
+    Args:
+        row: The transaction, with ``entries`` loaded or loadable.
+
+    Returns:
+        The ``ref.statuses.id`` of Credit for a row on a card, else
+        ``row.status_id``.
+
+    Raises:
+        ValueError: From :func:`covering_movement_of`, on a row holding two.
+    """
+    if settled_on_a_card(row):
+        return ref_cache.status_id(StatusEnum.CREDIT)
+    return row.status_id
 
 
 def _movement_settlement(movement) -> Settlement:

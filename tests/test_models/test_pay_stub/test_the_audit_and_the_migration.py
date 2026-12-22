@@ -12,6 +12,7 @@ from app.models.ref import WithholdingKind
 from ._helpers import (
     _MIGRATION,
     _KIND_MIGRATION,
+    _YTD_MIGRATION,
     _STUB_TABLES,
     _profile,
     _line,
@@ -88,6 +89,11 @@ class TestTheMigrationRoundTrips:
         (salary:X-av-1) adds only a unique key over
         ``salary.salary_profiles``' own ``scenario_id`` and ``template_id``,
         which nothing the two stepped revisions create or drop depends on.
+        ``59ed0a8d3ea0`` (step#2637, the stub's year-to-date column) adds a
+        column and a CHECK to two of the four tables, and the model writes
+        both columns, so it is stepped too: down before the others and back
+        up after them.  The stub here records no year-to-date figure, so its
+        downgrade has nothing to refuse.
         """
         with app.app_context():
             assert all(_schema_objects().values()), _schema_objects()
@@ -97,6 +103,7 @@ class TestTheMigrationRoundTrips:
                 "WHERE tgname = 'audit_paycheck_lines'"
             )
 
+            _run(_YTD_MIGRATION.downgrade)
             _run(_KIND_MIGRATION.downgrade)
             _run(_MIGRATION.downgrade)
             db.session.commit()
@@ -104,6 +111,7 @@ class TestTheMigrationRoundTrips:
 
             _run(_MIGRATION.upgrade)
             _run(_KIND_MIGRATION.upgrade)
+            _run(_YTD_MIGRATION.upgrade)
             db.session.commit()
             assert all(_schema_objects().values()), _schema_objects()
             installed = _trigger_definitions()

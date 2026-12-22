@@ -7,7 +7,12 @@ from __future__ import annotations
 import re
 
 import pytest
-import yaml
+
+# Pylint: ``shekel-private-module-import`` -- the deploy tests' one parse of a compose file,
+# which reads production's override and its ``!override`` tag: a restatement here would
+# parse its copy.
+# pylint: disable-next=shekel-private-module-import
+from tests.test_deploy._compose import load_compose
 
 from ._helpers import _RECONCILE, _RECONCILED_COMPOSE, _extract_env_value, _strings
 
@@ -75,7 +80,7 @@ class TestTheReconciledEnvHoldsWhatComposeRequires:
         required = {
             name
             for path in _RECONCILED_COMPOSE
-            for value in _strings(yaml.safe_load(path.read_text(encoding="utf-8")))
+            for value in _strings(load_compose(path))
             for name in re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", value)
         }
         assert "SHEKEL_IMAGE" in required, sorted(required)

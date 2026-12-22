@@ -116,6 +116,19 @@ returns ``None`` for rule-less / expired / missing-or-zero-amount templates, so
 those rows render with a blank equivalent and contribute nothing to any
 total (matching the retired /obligations kernel exactly).
 
+**A transfer into a card is listed and not totalled** (developer
+ruling#3527, task#3530).  The card's bills are in the Expenses section,
+and the card's payment pays those bills off, so adding both counted each bill
+twice: a ``$100`` phone bill every paycheck on the card read Expenses
+``$216.67`` and Transfers ``$216.67`` for a net of ``-$433.34``.  Such a row
+keeps its Amount and its monthly figure, takes no share, says why it is left
+out, and adds nothing to the Transfers subtotal or the band
+(:func:`~app.services.account_projection.pays_a_card`).  A fixed amount sent
+to the card is left out the same way, which is the ruling's stated cost.  A
+payment the card works out is the exception to the monthly figure: it has
+none, because no one figure of it repeats, and its Amount and Next date are its
+next payment's (task#3700 and task#3894, ``obligations_aggregator``).
+
 **Each entry prices its definitions as ONE set** (task#4236,
 ruling#4162): :func:`build_view` hands every section's definitions to
 ``obligations_aggregator.todays_price`` at once, and :func:`build_archived_rows`
@@ -137,7 +150,10 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.recurrence_rule import RecurrenceRule
+from app.models.transfer_template import TransferTemplate
+from app.services.account_projection import pays_a_card
 from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import is_card_payment_definition
 from app.services.obligations_aggregator import (
     RecurringTemplate,
     TodaysPrice,
@@ -201,11 +217,13 @@ class RecurringRow:
             schedule, and a template holds neither.
         next_date: The engine-assigned due date of the next occurrence on
             or after ``as_of``, or ``None`` when the definition has no
-            future recurring occurrence (no rule, or expired).
+            future recurring occurrence (no rule, or expired).  For a card's
+            worked-out payment, the day of the payment *amount* is, ``None``
+            with no row left (:func:`_next_date`, task#3894).
         share_pct: This row's monthly equivalent as a percentage (0-100) of
             its section's committed monthly total, for the share bar; ``None``
-            when the row does not contribute (non-recurring) or the section
-            total is zero.
+            when the row does not contribute (non-recurring, or
+            ``pays_a_card``) or the section total is zero.
         amount: What one occurrence commits on the read pass's day, for the
             Amount column and its sort key
             (:func:`~app.services.obligations_aggregator.todays_price`,
@@ -218,6 +236,12 @@ class RecurringRow:
             **R-SAL73**), and this field read it for every definition but a
             salary one until plan step X-bp: the NEWEST stated price, so a
             scheduled rise showed before it took effect.
+        pays_a_card: True for a transfer definition whose money goes into a
+            card (:func:`~app.services.account_projection.pays_a_card`): its
+            Amount and monthly figure stand (a payment the card works out has
+            none, task#3700), and it is in no subtotal, share or band
+            figure, because the card's bills it pays are (ruling#3527).
+            False for every other row.
     """
 
     template: RecurringTemplate
@@ -226,6 +250,18 @@ class RecurringRow:
     next_date: date | None
     share_pct: Decimal | None
     amount: Decimal
+    pays_a_card: bool
+
+    @property
+    def goes_with_its_card(self) -> bool:
+        """Whether this row is a card's worked-out payment, archived only with its card.
+
+        :func:`~app.services.cash_ledger.is_card_payment_definition` asked of
+        the row's own definition: such a payment is archived and deleted only
+        with its card (task#3757), so the page offers it no Archive.  A
+        fixed payment into a card is a plain transfer, and ``False``.
+        """
+        return is_card_payment_definition(self.template)
 
 
 @dataclass(frozen=True)
@@ -257,6 +293,16 @@ class ArchivedRow:
     recurrence: RecurrenceDescription | None
     amount: Decimal
 
+    @property
+    def goes_with_its_card(self) -> bool:
+        """Whether this row is a card's worked-out payment, deleted only with its card.
+
+        :attr:`RecurringRow.goes_with_its_card`'s question, asked of an
+        archived definition, so the drawer offers it no Delete
+        (task#3757).
+        """
+        return is_card_payment_definition(self.template)
+
 
 @dataclass(frozen=True)
 class RecurringSection:
@@ -264,10 +310,14 @@ class RecurringSection:
 
     ``rows`` are ordered by monthly-equivalent cost descending (the locked
     default landing order), non-recurring rows last.  ``subtotal`` is the
-    section's committed total in both units; it equals
-    ``obligations_aggregator.committed_monthly`` for the section by
-    construction (same full-precision filter+sum, rounded once), so the two
-    surfaces cannot drift.
+    section's committed total in both units: the same full-precision
+    filter+sum ``obligations_aggregator.committed_monthly`` makes, rounded
+    once, over the rows that do not pay a card.  So it equals that aggregator
+    for the income and expense sections by construction, and for the
+    transfers section over the rows that do not pay a card, which this leaves
+    out (ruling#3527), as the emergency-fund floor on ``/savings`` does
+    before it calls the aggregator, counting the card's bills instead (
+    task#3700).
     """
 
     rows: tuple[RecurringRow, ...]
@@ -284,7 +334,8 @@ class SummaryBand:
     Attributes:
         income: Committed recurring income, both units.
         expenses: Committed recurring expenses, both units.
-        transfers_out: Committed recurring transfers, both units.
+        transfers_out: Committed recurring transfers, both units, less any
+            into a card (ruling#3527; :attr:`RecurringRow.pays_a_card`).
         net: ``income - expenses - transfers_out`` per unit, computed from
             the rounded section subtotals so the tile equals what the shown
             figures subtract to.
@@ -421,6 +472,31 @@ def _next_occurrence(
     return None if placed is None else placed[1]
 
 
+def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
+    """The row's Next column, from the same answer as its Amount for a card's payment.
+
+    A card's worked-out payment shows its next payment's day
+    (:attr:`~app.services.obligations_aggregator.TodaysPrice.next_row_on`), the
+    one answer its Amount comes from, so a cancelled, paid or moved row cannot
+    leave the Next date on its own day beside the figure of the row after (
+    task#3894: Jan 16's row cancelled read Next Jan 16 beside Jan 30's
+    $800.00).  Every other definition's figure is a price as of the day, and its
+    Next date is its repeat's next occurrence (:func:`next_placement`).
+
+    Args:
+        item: The prepared row.
+        as_of: The read pass's day.
+
+    Returns:
+        The day, or ``None`` with no next occurrence or no row left.
+    """
+    if is_card_payment_definition(item.template):
+        return item.price.next_row_on
+    if item.reading is None:
+        return None
+    return _next_occurrence(item.rule, item.reading, as_of)
+
+
 @dataclass(frozen=True)
 class _PreparedRow:
     """One template with everything the two row passes need, computed once.
@@ -444,6 +520,8 @@ class _PreparedRow:
             pass, or ``None`` exactly when *rule* is -- the two are set and
             cleared together, so a row cannot be described from a reading of a
             rule it does not have.
+        pays_a_card: Whether it is a transfer definition into a card, which
+            no total counts (:attr:`RecurringRow.pays_a_card`).
     """
 
     template: RecurringTemplate
@@ -451,6 +529,7 @@ class _PreparedRow:
     monthly_full: Decimal | None
     rule: RecurrenceRule | None
     reading: RuleReading | None
+    pays_a_card: bool
 
     @property
     def resolved(self) -> ResolvedRecurrence | None:
@@ -559,8 +638,11 @@ def _build_section(
     each row's share are measured against.  Rows are ordered by monthly cost
     descending with non-recurring rows last (the locked default), preserving
     the caller's incoming order among equals.  The subtotal rounds the
-    full-precision total once, so it equals ``committed_monthly`` for the
-    section by construction.
+    full-precision total once.  A transfer definition into a card is a row
+    with its monthly figure and adds nothing to that total (ruling#3527,
+    :attr:`RecurringRow.pays_a_card`), so the subtotal equals
+    ``committed_monthly`` for the section less such rows, the set the
+    emergency-fund floor hands it too (:class:`RecurringSection`).
 
     **Each rule is READ once** (plan step R7a).  A row's cadence phrase, its
     next date and its monthly equivalent are three questions about one reading,
@@ -617,11 +699,15 @@ def _build_section(
             disposition, for the same reason: a row the page cannot price is
             not rendered beside the others with a figure nobody stated.
         BaselineMissingError: When a definition pays into a configured loan
-            and *ctx* has no baseline scenario (ruling **R-R30**): the loan's
-            stop is a fold over its forward plan, and a producer that needs a
-            scenario REFUSES to the single application-level handler rather
-            than rendering a bound nothing derived.  Every definition with no
-            loan behind it still renders for such an owner.
+            or is a card's worked-out payment, and *ctx* has no baseline
+            scenario (ruling **R-R30**): the loan's stop is a fold over its
+            forward plan, a loan payment is priced through the pass's amount
+            basis and a card's off the card's fold, each built over that
+            scenario (:func:`~app.services.obligations_aggregator.
+            todays_price`), and a producer that needs a scenario REFUSES to
+            the single application-level handler rather than rendering a
+            figure nothing derived.  Every other definition still renders for
+            such an owner.
     """
     calendar = ctx.calendar()
     # ONE cadence for the section, off the schedule this surface already
@@ -651,14 +737,18 @@ def _build_section(
             None if reading is None
             else monthly_or_none(template, reading, price, ctx)
         )
+        # Only a transfer definition names an account its money goes to; an
+        # income or expense definition never pays a card.
+        pays = isinstance(template, TransferTemplate) and pays_a_card(template)
         prepared.append(_PreparedRow(
             template=template,
             price=price,
             monthly_full=monthly_full,
             rule=rule,
             reading=reading,
+            pays_a_card=pays,
         ))
-        if monthly_full is not None:
+        if monthly_full is not None and not pays:
             section_total_full += monthly_full
 
     rows = [
@@ -666,12 +756,13 @@ def _build_section(
             template=item.template,
             equivalent=_unit_pair(item.monthly_full, pay_cadence),
             recurrence=described(item.rule, item.resolved),
-            next_date=(
-                None if item.reading is None
-                else _next_occurrence(item.rule, item.reading, ctx.as_of)
+            next_date=_next_date(item, ctx.as_of),
+            share_pct=_share_pct(
+                None if item.pays_a_card else item.monthly_full,
+                section_total_full,
             ),
-            share_pct=_share_pct(item.monthly_full, section_total_full),
             amount=item.price.amount,
+            pays_a_card=item.pays_a_card,
         )
         for item in prepared
     ]
@@ -765,8 +856,9 @@ def build_view(
             documents.
         AmountUnresolvable: When a definition has no price on the pass's day;
             see :func:`_build_section`.
-        BaselineMissingError: When a loan payment is read for an owner with no
-            baseline scenario; see :func:`_build_section`.
+        BaselineMissingError: When a loan payment or a card's worked-out
+            payment is read for an owner with no baseline scenario; see
+            :func:`_build_section`.
     """
     # Every section's definitions priced in ONE ask (task#4236), so the
     # amount model loads what the page prices once, before any section reads
@@ -841,8 +933,9 @@ def build_archived_rows(
         AmountUnresolvable: When the rule that prices a definition's rows has
             no answer for the pass's day
             (:func:`~app.services.obligations_aggregator.todays_price`).
-        BaselineMissingError: When an archived loan payment is read for an
-            owner with no baseline scenario; see :func:`_build_section`.
+        BaselineMissingError: When an archived loan payment or card payment
+            is read for an owner with no baseline scenario; see
+            :func:`_build_section`.
     """
     # The drawer's definitions priced in ONE ask (task#4236).
     prices = todays_price(templates, ctx)

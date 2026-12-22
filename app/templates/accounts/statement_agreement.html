@@ -26,6 +26,12 @@
    movement is known only inside an imported statement.  A row is counted, and
    can be highlighted, only where both movements are known (row.compared).
 
+   A CARD'S LINES WAITING TO POST ARE NAMED, NEVER COMPARED (ruling#5371).  A
+   purchase the bank has not posted yet is in the books and in no record the
+   bank keeps, so a day carries it as `waiting` beside `recorded`, out of the
+   difference, and the balances' gap says how much of it waits.  The level the
+   summary reads, like the Reconcile hero's off by, is the gap less what waits.
+
    ON A DEBT THE FIGURES KEEP THE HELD SIGN, negative while money is owed, as
    every page around this one shows a card (ruling R-CC57).  A caption that
    names a SIDE says it in terms of what is owed there (``owes``): "your
@@ -92,7 +98,7 @@
     {% endif %}
   </div>
   <div class="card-body">
-    <div class="row text-center g-3 row-cols-2 row-cols-lg-5">
+    <div class="row text-center g-3 row-cols-2 row-cols-lg-{{ 6 if agreement.waiting_days else 5 }}">
       <div class="col">
         <div class="fs-4 font-mono">{{ agreement.disagreeing | length }}</div>
         <div class="text-muted small">days that disagree,
@@ -119,6 +125,16 @@
           {% else %}your total ran ahead of your bank's{% endif %}
         </div>
       </div>
+      {# WAITING TO POST, apart from both directions above: none of it is money
+         one record holds that the other should, so it is named, never counted
+         as either (ruling#5371).  Drawn only where something waits. #}
+      {% if agreement.waiting_days %}
+      <div class="col">
+        <div class="fs-4 font-mono">{{ money(agreement.waiting_total) }}</div>
+        <div class="text-muted small">waiting to post: on the card in your
+          books, not posted by your bank yet</div>
+      </div>
+      {% endif %}
       <div class="col">
         <div class="fs-4 font-mono">{{ money(agreement.asserted_total) }}</div>
         <div class="text-muted small">your balance corrections moved,
@@ -137,7 +153,8 @@
            it are your records no statement covers yet, which the bank cannot
            price (finding BAL-651, ruling#2399). #}
         <div class="text-muted small">your books against your bank's on
-          {{ agreement.span.bank_through }}</div>
+          {{ agreement.span.bank_through }}{% if agreement.waiting_days %},
+          less what is waiting to post{% endif %}</div>
       </div>
     </div>
 
@@ -248,7 +265,8 @@
         {# None-safe: an unknown figure is None, and in Jinja `None != 0` is
            true, so each side is tested for a figure before its value. #}
         {% set described = (row.bank_lines is not none and row.bank_lines != 0)
-                           or (row.recorded is not none and row.recorded != 0) %}
+                           or (row.recorded is not none and row.recorded != 0)
+                           or (row.waiting is not none and row.waiting != 0) %}
         <tr {% if row.compared and not row.agrees %}class="table-warning"{% endif %}>
           <td class="text-nowrap font-mono small">
             {% if described %}
@@ -295,7 +313,14 @@
             {% else %}inside your opening balance{% endif %}
           </td>
           {% else %}
-          <td class="text-end font-mono small">{{ money(row.recorded) }}</td>
+          <td class="text-end font-mono small">{{ money(row.recorded) }}
+            {# Set apart from the difference beside it, never summed into it:
+               the bank cannot show it yet (ruling#5371). #}
+            {% if row.waiting != 0 %}
+            <div class="text-muted">{{ money(row.waiting) }} waiting, not
+              posted by your bank yet</div>
+            {% endif %}
+          </td>
           <td class="text-end font-mono small {% if row.compared and not row.agrees %}fw-bold{% endif %}">
             {% if row.compared and not row.agrees %}{{ money(row.residue) }}
             {% else %}<span class="text-muted">--</span>{% endif %}
@@ -321,6 +346,13 @@
             {% if row.gap is none %}<span class="text-muted">--</span>
             {% elif row.gap == 0 %}<span class="text-muted">0.00</span>
             {% else %}{{ money(row.gap) }}{% endif %}
+            {# How much of the gap is the books' waiting lines, which the bank's
+               balance cannot hold yet: the gap less this is what the summary
+               and the Reconcile hero read (ruling#5371). #}
+            {% if row.gap is not none and row.waiting_through != 0 %}
+            <div class="text-muted">{{ money(row.waiting_through) }} waiting
+              to post</div>
+            {% endif %}
           </td>
         </tr>
         {# The drill-down's landing row, emitted ONLY where a button can fill

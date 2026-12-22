@@ -1,13 +1,15 @@
 """
 Shekel Budget App -- Account CRUD Routes
 
-Account create / read / update / archive / hard-delete endpoints.
+Account create / read / update endpoints.
 Split out of the historical monolithic ``app/routes/accounts.py``
 in Commit 21 of the financial-calculation audit follow-up (F-1);
-behaviour preserved verbatim from the pre-split file.
+behaviour preserved verbatim from the pre-split file.  The archive,
+unarchive and hard-delete doors moved to
+:mod:`app.routes.accounts.lifecycle` (task#3697).
 
 The optimistic-lock contract (commit C-17 / F-009) operates at two
-tiers in this module's update / archive / hard-delete routes: a
+tiers in this module's update route: a
 pre-flush ``version_id`` comparison against the form value (catches
 the sequential Tab-1 / Tab-2 race) and the SQLAlchemy
 ``version_id_col`` ``WHERE version_id = ?`` at flush time (catches
@@ -26,54 +28,55 @@ from decimal import Decimal
 
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
-from app.models.asset_appreciation_params import AssetAppreciationParams
-from app.models.escrow_line import EscrowLine
-from app.models.interest_params import InterestParams
-from app.models.investment_params import InvestmentParams
-from app.models.loan_features import RateHistory
-from app.models.loan_params import LoanParams
-from app.models.savings_goal import SavingsGoal
-from app.models.transaction import Transaction
-from app.models.transaction_template import TransactionTemplate
-from app.models.transfer import Transfer
-from app.models.transfer_template import TransferTemplate
+from app.models.ref import AccountType
 from app.routes._commit_helpers import (
     StaleConflictContext,
     commit_or_handle_stale,
-    regenerate_and_commit_or_stale,
+    handle_stale_conflict,
 )
 from app.routes._redirect_target import RedirectTarget
+from app.routes._transfer_lifecycle import archive_transfer_definition
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts.opening import books_opening_context
 from app.services import (
     account_service,
-    carry_link,
-    definition_delete,
+    card_payoff,
     liability_sign,
     pay_period_service,
-    transfer_service,
 )
 from app.services.account_params import ensure_type_params
-from app.services.account_projection import AccountProjectionKind, classify_account
-from app.utils import archive_helpers
+from app.services.account_projection import (
+    AccountProjectionKind,
+    classify_account,
+    is_revolving,
+    is_revolving_type,
+)
+from app.services.account_resolver import resolve_grid_account
+from app.services.balance_at import BalanceContext
 from app.utils.account_validation import (
     _create_schema,
     _validate_update_account,
     _visible_account_type,
     _visible_account_types,
 )
-from app.utils.auth_helpers import fresh_login_required, get_or_404, require_owner
+from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
 
 # Field allowlist for the account update route: which submitted form
-# fields may be written back to the Account via setattr.
-_ACCOUNT_UPDATE_FIELDS = {"name", "account_type_id", "sort_order", "is_active"}
+# fields may be written back to the Account via setattr.  ``is_active`` is not
+# one (task#3697): the archive and unarchive doors
+# (:mod:`app.routes.accounts.lifecycle`) are the one writer of it, so a card's
+# payment is archived and restored with the card however the flag moves, and
+# the archive's refusal of an account active recurring transfers name is
+# never bypassed.  No form here renders the field; only a forged POST sent it.
+_ACCOUNT_UPDATE_FIELDS = {"name", "account_type_id", "sort_order"}
 
 
 # ── Account CRUD ───────────────────────────────────────────────────
@@ -139,6 +142,75 @@ def new_account():
         observed_on_min=pay_period_service.earliest_recordable_day(
             current_user.id,
         ),
+    )
+
+
+def _settle_card_payoff(account_type, name, *, becoming=None):
+    """Return the payment a door bringing a card into being makes, settled before its write.
+
+    Every card has one payment (task#2933), and the two doors that bring
+    a card into being both call this: account creation, and a re-type into a
+    revolving type.  The refusals that payment can meet are asked here, before
+    any write, so a card nothing can pay is refused with nothing left behind.
+    The payer is the owner's primary, resolved before the type changes, so the
+    resolver reads the accounts as they are; the account becoming a card may
+    be that primary, which :func:`app.services.card_payoff.plan_payoff`
+    refuses.
+
+    Args:
+        account_type: The type the account will have, owner-checked.
+        name: The account's name as it will be.
+        becoming: For a re-type, the account whose type changes; ``None`` for
+            a card not yet made.  An account that is a card already is not
+            brought into being, so a save that keeps a card a card makes
+            nothing.
+
+    Returns:
+        The :class:`~app.services.card_payoff.Payoff` to make once the card
+        exists, or ``None`` when no card comes into being.
+
+    Raises:
+        ValidationError: From :func:`app.services.card_payoff.plan_payoff`,
+            with the sentence the owner reads.
+    """
+    if not is_revolving_type(account_type):
+        return None
+    if becoming is not None and is_revolving(becoming):
+        return None
+    return card_payoff.plan_payoff(
+        current_user.id, name,
+        resolve_grid_account(current_user.id, current_user.settings),
+        card_id=None if becoming is None else becoming.id,
+    )
+
+
+def _settle_retype_payoff(account, data):
+    """Return the payment a re-type into a card makes, settled before the re-type.
+
+    :func:`_settle_card_payoff` for the update door, asked of what the save
+    will leave: the submitted type and name, or the account's own where the
+    form sent none.
+
+    Args:
+        account: The owned account being saved, its type the current one.
+        data: The update payload, every gate passed
+            (``_validate_update_account``), so a submitted type is visible to
+            the owner.
+
+    Returns:
+        The :class:`~app.services.card_payoff.Payoff` to make after the
+        re-type, or ``None`` when the save brings no card into being.
+
+    Raises:
+        ValidationError: From :func:`app.services.card_payoff.plan_payoff`,
+            with the sentence the owner reads.
+    """
+    return _settle_card_payoff(
+        db.session.get(
+            AccountType, data.get("account_type_id", account.account_type_id),
+        ),
+        data.get("name", account.name),
+        becoming=account,
     )
 
 
@@ -252,6 +324,7 @@ def create_account():
     # non-route callers get the same default.
     observed_on = data.pop("observed_on", None)
     try:
+        payoff = _settle_card_payoff(account_type, name)
         account = account_service.create_account(
             account_service.AccountSpec(
                 user_id=current_user.id,
@@ -263,8 +336,9 @@ def create_account():
             **data,
         )
     except ValidationError as exc:
-        # The "balance as of" day is out of bounds: back to the form with the
-        # service's own message, which names the day and the bound it broke.
+        # The "balance as of" day is out of bounds, or the card has nothing
+        # to pay it (task#2933): back to the form with the service's own
+        # message, which names what it refused.
         # *A second shape reached here until ruling#3318 deleted the
         # factory's refusal of an owner with no pay periods; this branch
         # re-asked the database to tell the two apart and sent that one to
@@ -279,6 +353,12 @@ def create_account():
     # and not has_interest and not has_amortization`` predicate introduces.
     kind = classify_account(account)
     ensure_type_params(account, kind)
+    # The card's one payment, settled above; its read pass is built now that
+    # the card exists.
+    if payoff is not None:
+        card_payoff.make_payoff(
+            account, payoff, BalanceContext.build(current_user.id),
+        )
     db.session.commit()
 
     logger.info("Created account: %s (id=%d)", account.name, account.id)
@@ -363,9 +443,24 @@ def update_account(account_id):
     # (reject).  Folding every non-mutating check into a single
     # gateway keeps the route's return count below Pylint's R0911
     # limit after the C-28 multi-tenant guard was added.
-    data, failure = _validate_update_account(account, request.form, current_user.id)
+    # The pass the validation reads, the ledger's re-type question among it, on
+    # the owner's day; the payment a re-type into a card makes reads its own,
+    # built after the write (``_reconcile_type_effects``).
+    data, failure = _validate_update_account(
+        account, request.form,
+        BalanceContext.build(current_user.id, as_of=display_today()),
+    )
     if failure is not None:
         flash(failure[0], failure[1])
+        return redirect(url_for("accounts.edit_account", account_id=account_id))
+
+    # A re-type into a card brings a card into being, so it makes the card's
+    # one payment (task#2933): its refusals are asked here, before the
+    # first setattr, so a card nothing can pay leaves the account untouched.
+    try:
+        payoff = _settle_retype_payoff(account, data)
+    except ValidationError as exc:
+        flash(str(exc), "warning")
         return redirect(url_for("accounts.edit_account", account_id=account_id))
 
     old_type_id = account.account_type_id
@@ -374,7 +469,7 @@ def update_account(account_id):
             setattr(account, field, value)
     type_changed = account.account_type_id != old_type_id
 
-    # The side effects and the commit live inside the same try/except
+    # The side effects run inside a stale-race guard, as the commit does,
     # because the type step below flushes the pending Account mutation -- the
     # version-pinned WHERE clause is checked at flush time, so
     # ``StaleDataError`` would otherwise escape outside the catch.
@@ -417,429 +512,70 @@ def update_account(account_id):
         should have written.  Reached through the shared seeder rather than a
         second copy of it: two doors establishing one invariant two ways is how
         they come to disagree.
+
+        **It makes the card's one payment when the re-type brings a card into
+        being** (task#2933), settled before the setattr loop, through the
+        same :func:`app.services.card_payoff.make_payoff` account creation
+        calls.  Last, after the new kind's params row is seeded, and on a
+        read pass built then, so the pass reads the account as the card it
+        now is.  The first row follows from when the account's books opened
+        (rulings R-PC85, R-PC86): an account whose books opened before this
+        paycheck's payday is paid from that payday (ruling#2669), as a
+        payment set up by hand is, and one opened later is paid from the next.
+
+        Returns:
+            The payment it made, or ``None`` when the save brought no card
+            into being.
         """
         if not type_changed:
-            return
+            return None
         # Flush the new FK and expire the stale ``account_type``
         # relationship so the seeder's classifier reads the NEW type (the
         # relationship attribute is not refreshed by the setattr alone).
         db.session.flush()
         db.session.expire(account, ["account_type"])
         ensure_type_params(account, classify_account(account))
+        if payoff is None:
+            return None
+        return card_payoff.make_payoff(
+            account, payoff, BalanceContext.build(current_user.id),
+        )
 
-    # The reconcile step must run inside the same stale-race guard as
-    # the commit (it flushes and can itself raise StaleDataError).
-    conflict = regenerate_and_commit_or_stale(
-        _reconcile_type_effects,
-        ctx=StaleConflictContext(
-            logger=logger,
-            log_label="update_account",
-            log_id=account_id,
-            flash_message=(
-                "This account was changed by another action while you were "
-                "editing.  Please reload and try again."
-            ),
-            redirect=RedirectTarget(
-                "accounts.edit_account",
-                {"account_id": account_id},
-            ),
+    ctx = StaleConflictContext(
+        logger=logger,
+        log_label="update_account",
+        log_id=account_id,
+        flash_message=(
+            "This account was changed by another action while you were "
+            "editing.  Please reload and try again."
+        ),
+        redirect=RedirectTarget(
+            "accounts.edit_account",
+            {"account_id": account_id},
         ),
     )
-    if conflict is not None:
-        return conflict
+    # The reconcile step must run inside the same stale-race guard as
+    # the commit (it flushes and can itself raise StaleDataError).
+    try:
+        made = _reconcile_type_effects()
+    except StaleDataError:
+        return handle_stale_conflict(ctx)
+    # **A re-type of an ARCHIVED account into a card archives the payment it
+    # just made** (task#3697), through the transfers' own archive act,
+    # the one the card's own archive door performs: an archived card's
+    # payment is archived however the card came to be archived, and an
+    # active payment on an archived card is the state that door refuses to
+    # leave.  Unarchiving the card brings it back.
+    if made is None or account.is_active:
+        conflict = commit_or_handle_stale(ctx)
+        if conflict is not None:
+            return conflict
+    else:
+        # The act commits the re-type with the payment's archive.
+        archived = archive_transfer_definition(made, ctx)
+        if not isinstance(archived, tuple):
+            return archived
 
     logger.info("Updated account: %s (id=%d)", account.name, account.id)
     flash(f"Account '{account.name}' updated.", "success")
-    return redirect(url_for("savings.dashboard"))
-
-
-@accounts_bp.route("/accounts/<int:account_id>/archive", methods=["POST"])
-@require_owner
-def archive_account(account_id):
-    """Archive an account (soft delete).
-
-    The Account model carries a ``version_id_col`` (commit C-17),
-    so a concurrent mutation interleaving with this archive will
-    raise ``StaleDataError`` at flush time.  The handler converts
-    it into a flash + redirect so the user can retry against the
-    fresh row state instead of seeing a 500.
-    """
-    account = get_or_404(Account, account_id)
-    if account is None:
-        abort(404)
-
-    # Guard: prevent archiving if active transfer templates reference this account.
-
-    active_transfers = (
-        db.session.query(TransferTemplate)
-        .filter(
-            TransferTemplate.user_id == current_user.id,
-            TransferTemplate.is_active.is_(True),
-            db.or_(
-                TransferTemplate.from_account_id == account_id,
-                TransferTemplate.to_account_id == account_id,
-            ),
-        )
-        .first()
-    )
-    if active_transfers:
-        flash(
-            "Cannot archive this account -- it is used by active recurring transfers. "
-            "Archive those recurring transfers first.",
-            "warning",
-        )
-        return redirect(url_for("savings.dashboard"))
-
-    account.is_active = False
-    conflict = commit_or_handle_stale(StaleConflictContext(
-        logger=logger,
-        log_label="archive_account",
-        log_id=account_id,
-        flash_message=(
-            "This account was changed by another action.  Please reload "
-            "the page and try again."
-        ),
-        redirect=RedirectTarget("savings.dashboard"),
-    ))
-    if conflict is not None:
-        return conflict
-    logger.info("Archived account: %s (id=%d)", account.name, account.id)
-    flash(f"Account '{account.name}' archived.", "info")
-    return redirect(url_for("savings.dashboard"))
-
-
-@accounts_bp.route("/accounts/<int:account_id>/unarchive", methods=["POST"])
-@require_owner
-def unarchive_account(account_id):
-    """Unarchive an account.
-
-    See :func:`archive_account` for the optimistic-lock contract.
-    """
-    account = get_or_404(Account, account_id)
-    if account is None:
-        abort(404)
-
-    account.is_active = True
-    conflict = commit_or_handle_stale(StaleConflictContext(
-        logger=logger,
-        log_label="unarchive_account",
-        log_id=account_id,
-        flash_message=(
-            "This account was changed by another action.  Please reload "
-            "the page and try again."
-        ),
-        redirect=RedirectTarget("savings.dashboard"),
-    ))
-    if conflict is not None:
-        return conflict
-    logger.info("Unarchived account: %s (id=%d)", account.name, account.id)
-    flash(f"Account '{account.name}' unarchived.", "success")
-    return redirect(url_for("savings.dashboard"))
-
-
-def _archive_instead_of_delete(account, account_id, reason):
-    """Archive an account with history worth preserving, instead of deleting.
-
-    The shared outcome of the hard-delete history guard's two arms
-    (:func:`_history_refusal`): flash *reason*, flip ``is_active`` to False
-    idempotently, and commit under the optimistic lock.  Returns the Flask
-    response the caller returns directly.
-
-    Args:
-        account: The owned Account being archived.
-        account_id: Its id (for the stale-conflict log label and redirect).
-        reason: The user-facing flash message explaining the archive.
-
-    Returns:
-        A Flask redirect response, or the stale-conflict response when a
-        concurrent update bumped the row's version.
-    """
-    flash(reason, "warning")
-    if account.is_active:
-        account.is_active = False
-        conflict = commit_or_handle_stale(StaleConflictContext(
-            logger=logger,
-            log_label="hard_delete_account archive-fallback",
-            log_id=account_id,
-            flash_message=(
-                "This account was changed by another action.  "
-                "Please reload the page and try again."
-            ),
-            redirect=RedirectTarget("savings.dashboard"),
-        ))
-        if conflict is not None:
-            return conflict
-    return redirect(url_for("savings.dashboard"))
-
-
-def _history_refusal(account, definitions) -> "str | None":
-    """Return why *account*'s history forbids a permanent delete, or ``None``.
-
-    Guard 4 of :func:`hard_delete_account`, its two arms asked in order and
-    each answering with the sentence the archive flash prints:
-
-    * **rows** -- any non-deleted transaction on the account or under one of
-      its definitions, and any SETTLED row under one of its definitions
-      whatever its ``is_deleted`` (the definition door's own refusal, ruling
-      **R-JE**; an adversarial review of plan step ``balance:X-bi-7a``
-      reproduced the disposal nulling such a row's link);
-    * **movements on it** (plan step ``credit_card:CC-5-2``) -- money that
-      moved through this account from rows that are NOT its own: a card
-      holding swipes recorded in checking envelopes (ruling **R-CC15**).
-      The arm above does not see them (the rows are checking's) and the
-      door's cleanup disposes of none, so ``fk_transaction_entries_account_id``'s
-      RESTRICT (ruling **R-CC32**) met the DELETE as a 500.  **A stated
-      behaviour change**: such an account ARCHIVES, as every other kind of
-      history does (``archive_helpers.account_holds_other_rows_movements``).
-      *A card whose only movements sat under its own ghost rows still
-      deleted, with them, until plan step ``credit_card:CC-5-4a-4``, whose
-      arm here archived on a payment or purchase under a HIDDEN row or
-      transfer the cleanup would remove.  That arm went at plan step
-      ``balance:X-bi-6-4d-2``, because the database refuses a hidden row or
-      transfer holding one (rulings **R-CC89**, **R-CC92**;
-      :mod:`app.deleted_row_infrastructure`): a row the cleanup removes holds
-      no movement.*
-
-    Args:
-        account: The owned :class:`~app.models.account.Account`.
-        definitions: Its ``TransactionTemplate`` rows, already loaded by the
-            door for guard 3.
-
-    Returns:
-        The user-facing reason, or ``None`` when neither arm finds history.
-    """
-    if archive_helpers.account_has_history(account.id) or any(
-        archive_helpers.template_has_paid_history(definition.id)
-        for definition in definitions
-    ):
-        return (
-            f"'{account.name}' has transaction history and cannot be "
-            "permanently deleted. It has been archived instead."
-        )
-    if archive_helpers.account_holds_other_rows_movements(account.id):
-        return (
-            f"'{account.name}' has purchases recorded on it from other "
-            "accounts' rows and cannot be permanently deleted. It has been "
-            "archived instead."
-        )
-    return None
-
-
-@accounts_bp.route("/accounts/<int:account_id>/hard-delete", methods=["POST"])
-@require_owner
-@fresh_login_required()
-def hard_delete_account(account_id):
-    """Permanently delete an account if it has no blocking dependents.
-
-    Guard chain (checked in order):
-      1. Ownership -- account exists and belongs to current user.
-      2. Transfer template guard -- any TransferTemplate (active or
-         archived) referencing this account blocks deletion because the
-         FK is ON DELETE RESTRICT.
-      3. Recurring-definition guard -- any TransactionTemplate (active or
-         archived) on this account that RECURS blocks deletion for the same
-         FK reason.  A rule-less definition is a ONE-OFF's (plan step
-         ``balance:X-bi-7a``, ruling **R-BAL23**: the refusal counts
-         definitions with a rule) and is disposed of below, because the
-         Recurring list is where the owner would go to "delete those
-         recurring transactions first" and a one-off is not listed there.
-      4. History check -- any non-deleted Transaction on this account, or
-         under one of its definitions, triggers archive-instead-of-delete;
-         so a rule-less definition still holding a live row anywhere
-         archives the account exactly as an ad-hoc row does.  So does a
-         SETTLED row under one of them whatever its ``is_deleted`` -- the
-         definition door's own refusal (``template_has_paid_history``,
-         ruling **R-JE**): the disposal below would otherwise leave that
-         row TEMPLATE-priced with its link nulled, the state finding
-         **N-440** names.  And so does a MOVEMENT on this account under a
-         row that is neither on it nor under one of its definitions
-         (``account_holds_other_rows_movements``, plan step
-         ``credit_card:CC-5-2``): a card holding swipes recorded in
-         checking envelopes is history the row arm cannot see, and the
-         cleanup below cannot dispose of, so ``fk_transaction_entries_
-         account_id``'s RESTRICT (ruling **R-CC32**) would refuse step 4
-         as a 500.  A row or transfer the cleanup below removes holds no
-         payment or purchase: a live one is history above, and the
-         database refuses a hidden one holding one (rulings **R-CC89**,
-         **R-CC92**).
-
-    **Balance records alone do not archive** (ruling#2784).  An account's
-    openings and true-ups, and a loan's terms and statements, are its alone:
-    every correction books both halves on the account's own lines (pinned by
-    ``tests/test_services/test_ledger_lines/test_the_target_rules.py``), so they
-    go with it, and past statements lose those lines and stay in balance.
-    Archive is what keeps an account's past.
-
-    Permanent delete cleanup:
-      After all guards pass, remaining RESTRICT-FK rows must be
-      explicitly removed before the account row can be deleted:
-        - Transfer rows (soft-deleted or ghost ad-hoc) referencing this
-          account, deleted through transfer_service, which every write of
-          a transfer goes through (CLAUDE.md, Architecture).
-        - Transaction rows (soft-deleted ghosts) referencing this
-          account.
-        - The rule-less TransactionTemplates on this account (the only
-          kind guard 3 lets through), each holding no live and no settled
-          row (guard 4): a definition with no rule and no row defines
-          nothing, and its RESTRICT key would refuse the account otherwise.
-          Disposed of through ``definition_delete.permanently_delete_definition``,
-          the SAME act the definition's own hard-delete performs, so the
-          soft-deleted ghosts it still names (on this account or another)
-          are deleted rather than unlinked -- none holding a movement, which
-          the database refuses of a hidden row.  Their series rows cascade
-          with them, and so does every merchant rule naming one
-          (``fk_merchant_rules_template_owner``): this account's rules would go
-          with the ACCOUNT anyway (``fk_merchant_rules_owner``), and a card's
-          may name an envelope here.
-      CASCADE-FK dependents (LoanParams, InterestParams,
-      InvestmentParams, AccountAnchorHistory, AnchorRelease, SavingsGoal,
-      LoanFeatures) are auto-deleted by PostgreSQL when the account row is
-      removed.  The stored ledger's tables hold no row since migration
-      ``d913d743c78c`` emptied them (ruling#3068), and X-ew's third
-      leaf (step#2516) deletes them; until task#3133 a loan's
-      per-loan chart rows were cleared here ahead of their RESTRICT key, and
-      the account's own chart rows and every stored leg on them cascaded
-      with it.
-    """
-    account = get_or_404(Account, account_id)
-    if account is None:
-        abort(404)
-
-    # Guard 2: transfer templates with RESTRICT FK.
-    blocking_xfer_template = (
-        db.session.query(TransferTemplate)
-        .filter(
-            TransferTemplate.user_id == current_user.id,
-            db.or_(
-                TransferTemplate.from_account_id == account_id,
-                TransferTemplate.to_account_id == account_id,
-            ),
-        )
-        .first()
-    )
-    if blocking_xfer_template:
-        flash(
-            "Cannot delete this account -- it is used by recurring transfers. "
-            "Delete those recurring transfers first.",
-            "warning",
-        )
-        return redirect(url_for("savings.dashboard"))
-
-    # Guard 3: RECURRING transaction definitions with RESTRICT FK.  Loaded
-    # and asked rather than filtered: ``recurs`` is a per-row derivation with
-    # one spelling (``TransactionTemplate.recurs``), and a query keyed on it
-    # refuses to build.  An account holds a handful of definitions.
-    definitions = (
-        db.session.query(TransactionTemplate)
-        .filter_by(account_id=account_id, user_id=current_user.id)
-        .all()
-    )
-    if any(definition.recurs for definition in definitions):
-        flash(
-            "Cannot delete this account -- it has recurring transactions. "
-            "Delete those recurring transactions first.",
-            "warning",
-        )
-        return redirect(url_for("savings.dashboard"))
-
-    # Guard 4: transaction history, in its two arms (:func:`_history_refusal`).
-    history_refusal = _history_refusal(account, definitions)
-    if history_refusal is not None:
-        return _archive_instead_of_delete(account, account_id, history_refusal)
-
-    # All guards passed -- permanently delete.
-    # Step 1: delete remaining Transfer rows (soft-deleted or ghost
-    # ad-hoc) through the transfer service, which every write of a transfer
-    # goes through (CLAUDE.md, Architecture).
-    remaining_transfers = (
-        db.session.query(Transfer)
-        .filter(db.or_(
-            Transfer.from_account_id == account_id,
-            Transfer.to_account_id == account_id,
-        ))
-        .all()
-    )
-    for xfer in remaining_transfers:
-        transfer_service.delete_transfer(xfer.id, current_user.id, soft=False)
-
-    # Step 2: delete remaining Transaction rows (soft-deleted ghosts
-    # whose RESTRICT FK would block the account deletion).  An envelope on
-    # another account may have been carried into one before the definition's
-    # account moved back, so each lets go first (plan step balance:X-ax).
-    carry_link.release_carries_into(Transaction.account_id == account_id)
-    db.session.query(Transaction).filter(
-        Transaction.account_id == account_id,
-    ).delete(synchronize_session="fetch")
-
-    # Step 2b: dispose of the rule-less definitions guard 3 let through.
-    # Every one of them holds no live row and no settled row (guard 4
-    # archived the account otherwise), so each defines nothing; the
-    # soft-deleted, non-settled ghosts it still names -- on this account,
-    # already gone at step 2, or on another -- are deleted, never unlinked,
-    # because it is the SAME act the definition's own hard-delete performs.
-    # None of them, and none of steps 1-2's rows or transfers, holds a
-    # payment or purchase: guard 4 archived the account on a live one, and
-    # the database refuses a hidden one holding one (rulings R-CC89,
-    # R-CC92), so step 1's removal act and these deletes take no movement.
-    # Only a state written past the database's triggers holds one, and the
-    # two halves meet it differently: step 1 deletes a hidden transfer for
-    # good through ``delete_transfer``, whose removal act takes its record
-    # off the books first (they stay balanced), while step 2's delete of a
-    # hidden row holding one meets ``fk_transaction_entries_transaction_id``.
-    for definition in definitions:
-        definition_delete.permanently_delete_definition(definition)
-
-    # Step 3: explicitly delete CASCADE-FK dependents that lack ORM
-    # relationships on Account.  Without explicit relationships,
-    # SQLAlchemy's unit of work tries to SET NULL on their account_id
-    # column before the DB-level CASCADE fires, violating NOT NULL.
-    # A loan's terms are among them.  They went first, ahead of step 1, from
-    # task#2867 until task#3076: step 1's delete of a
-    # hidden payment re-synced the loan it left, and a loan with no terms
-    # walked to nothing, so that sync could not post on the chart rows this
-    # step disposed of.  task#3075 deleted that re-sync, and with it
-    # the reason for the order.
-    db.session.query(LoanParams).filter_by(account_id=account_id).delete()
-    db.session.query(InterestParams).filter_by(account_id=account_id).delete()
-    db.session.query(InvestmentParams).filter_by(account_id=account_id).delete()
-    db.session.query(AssetAppreciationParams).filter_by(
-        account_id=account_id,
-    ).delete()
-    # Escrow lines cascade their versions at the DB tier (ondelete=CASCADE on
-    # ``line_id``); the bulk delete here clears the parent lines whose
-    # ``Account.escrow_lines`` relationship would otherwise have the unit of work
-    # attempt a NOT-NULL-violating SET NULL before the account delete.
-    db.session.query(EscrowLine).filter_by(account_id=account_id).delete()
-    db.session.query(RateHistory).filter_by(account_id=account_id).delete()
-    db.session.query(SavingsGoal).filter_by(account_id=account_id).delete()
-    # A loan's stored per-loan chart rows were cleared here, ahead of the
-    # RESTRICT key ``fk_ledger_accounts_loan_account_id``, until
-    # task#3133, and step#2915 dropped that table with its key.
-
-    # Step 4: delete the account.  AccountAnchorHistory, AccountOpening and
-    # LoanAnchorEvent are append-only (plan step X-f3c-2c), so the ORM must
-    # NOT touch them: ``Account.anchor_history`` carries
-    # ``passive_deletes="all"`` and no cascade, and PostgreSQL's own
-    # ON DELETE CASCADE disposes of all three.  Their audit triggers conserve
-    # every destroyed row in ``system.audit_log`` first.
-    # The DELETE narrows by version_id thanks to the optimistic-lock
-    # contract; a concurrent UPDATE that bumped the version since
-    # this request loaded the row raises StaleDataError, which the
-    # handler converts into a flash + redirect rather than a 500.
-    account_name = account.name
-    db.session.delete(account)
-    conflict = commit_or_handle_stale(StaleConflictContext(
-        logger=logger,
-        log_label="hard_delete_account",
-        log_id=account_id,
-        flash_message=(
-            "This account was changed by another action.  Please reload "
-            "the page and try again."
-        ),
-        redirect=RedirectTarget("savings.dashboard"),
-    ))
-    if conflict is not None:
-        return conflict
-
-    flash(f"Account '{account_name}' permanently deleted.", "info")
     return redirect(url_for("savings.dashboard"))

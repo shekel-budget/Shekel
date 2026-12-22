@@ -33,9 +33,11 @@ and it is kept: it is the one place the capability is graded on its own.
 Widening the list needed somebody to decide HOW LONG, and
 one render asks two lengths of it: the balance seam wants the saved window, the
 40-year chart wants forty years, and they share one memo.  Nothing decides,
-because a paycheck does not depend on any other paycheck --
-:func:`~app.services.paycheck_calculator.calculate_paycheck` rebuilds its own
-year's month positions and both cumulatives off ``basis.calendar``, which runs
+because a paycheck does not depend on which other paychecks were asked for --
+:func:`~app.services.paycheck_calculator.calculate_paycheck` reads its own
+year's month positions and both cumulatives off ``basis.calendar`` (the year's
+Social Security and Medicare through the count a pricer holds since
+ruling#5356, walked off that calendar whatever was asked), which runs
 forward past the horizon at the owner's cadence -- so the series is a MAP from
 payday to paycheck, defined wherever the rhythm reaches, and a caller asks for
 the paydays it actually reads.
@@ -140,6 +142,19 @@ class ProfilePaychecks:
     it issues no query now, and :meth:`at` still answers a payday nobody knew
     would be asked for without slicing the law again.
 
+    **It holds ONE** :class:`~app.services.paycheck_calculator.Payroll` **for
+    its life** (ruling#5356): the pay contract, this pricer's :meth:`law` and
+    the count of each year's Social Security and Medicare, which the engine
+    REQUIRES in place of a basis and a tax law handed beside each other.  So
+    a caller asking one payday at a time (:meth:`at`, as
+    :mod:`app.services.projection_inputs` and
+    :mod:`app.services.salary_row_pricing` do) reads each year's count walked
+    once, where a count built for each paycheck walked the year again for
+    every one, and the count cannot be read under another contract or law.
+    The value holds this pricer's bound :meth:`law`, so the two are a
+    reference cycle: the pair is freed by the cyclic collector rather than
+    at its last reference, and a pricer lives for one read pass.
+
     **It is the one home of "this profile's law for year Y" in a read pass**
     (plan step salary:X-at-5, following ruling **R-IZ**: move the leaf) --
     one per raise set the pass prices the profile under, as every pricer is
@@ -242,10 +257,12 @@ class ProfilePaychecks:
                 f"answers a plausible figure off the wrong schedule."
             )
         self._profile = profile
-        self._basis = PayrollBasis(profile, calendar, raise_terms)
         self._series = profile_tax_series(profile)
         self._by_payday: "dict[date, paycheck_calculator.PaycheckBreakdown]" = {}
         self._law_by_year: "dict[int, dict[str, object]]" = {}
+        self._payroll = paycheck_calculator.Payroll(
+            PayrollBasis(profile, calendar, raise_terms), self.law,
+        )
 
     @property
     def profile(self) -> SalaryProfile:
@@ -272,9 +289,10 @@ class ProfilePaychecks:
         set and in the same memo, rather than building a second one.
 
         Returns:
-            The basis built at construction.
+            The basis built at construction, the pay contract of the
+            :class:`~app.services.paycheck_calculator.Payroll` it holds.
         """
-        return self._basis
+        return self._payroll.basis
 
     def law(self, tax_year: int) -> dict[str, object]:
         """Return the tax law that applies to *tax_year* for this profile.
@@ -282,7 +300,11 @@ class ProfilePaychecks:
         Resolved once per year and remembered: the first ask picks the year
         off the series sliced at construction
         (:func:`~app.services.tax_config_service.configs_by_year`), and every
-        later ask -- this method or :meth:`over` -- returns that same set.
+        later ask -- this method, or the engine pricing a paycheck or a pay
+        stub of that year through the
+        :class:`~app.services.paycheck_calculator.Payroll` this pricer holds,
+        whose law this method is -- returns that same set.  It resolves any
+        year, so no year a paycheck or a stub reads is ever refused here.
 
         Args:
             tax_year: The tax year whose rules are wanted.
@@ -363,23 +385,15 @@ class ProfilePaychecks:
         if unpriced:
             self._by_payday.update(
                 (breakdown.period.payday, breakdown)
+                # The one Payroll built at construction, so every call reads
+                # the count its earlier calls walked (ruling#5356).  Its law
+                # is :meth:`law`: each period priced on its own year's
+                # (DH-#30), the per-year resolution the recurrence engine
+                # GENERATES the stored amount with, and each pay stub on its
+                # own payday's (ruling R-SAL77), a year already resolved this
+                # pass never resolved again (plan step salary:X-at-5).
                 for breakdown in paycheck_calculator.project_salary(
-                    self._basis, unpriced,
-                    # Tax configs resolve PER period year (DH-#30), the same
-                    # per-year resolution the recurrence engine uses to
-                    # GENERATE the stored amount, so the live figure and the
-                    # generated one cannot disagree for want of a bracket set
-                    # -- and per pay stub year, each stub priced on its own
-                    # payday's law (ruling R-SAL77, plan step salary:S11-c-2c).
-                    # Each year is read off :meth:`law`, so a year already
-                    # resolved this pass is not resolved again (plan step
-                    # salary:X-at-5).
-                    configs_by_year={
-                        year: self.law(year)
-                        for year in paycheck_calculator.tax_years_for(
-                            self._basis, unpriced,
-                        )
-                    },
+                    self._payroll, unpriced,
                 )
             )
         return [self._by_payday[period.start_date] for period in periods]
@@ -412,7 +426,7 @@ class ProfilePaychecks:
             The figure before the line's own yearly cap, unrounded.
         """
         return paycheck_calculator.line_per_paycheck(
-            self._basis, line, period.start_date,
+            self._payroll.basis, line, period.start_date,
         )
 
 
@@ -652,14 +666,13 @@ def derived_paycheck_pricing(user_id: int) -> PaycheckPricing:
     """Return a pricer for a producer that holds NO read pass.
 
     **The interim that goes when every producer holds its pass, stated as
-    such.**  Twelve call sites build an amount basis from an owner and a
-    scenario with no :class:`~app.services.balance_at.BalanceContext` in reach
-    -- the two settle doors, the row re-render helpers, the two
-    template-conflict choosers, the companion, reconcile and statement-match
-    scopes, the spending report, the credit workflow and the profile archive
-    (greppable as ``cash_ledger.derived_amount_basis``; ledger row
-    **BAL-491**, owned by balance:X-i6) -- and until each takes its pass,
-    this is the pricer their basis is built over: :func:`paycheck_pricing` with
+    such.**  Four call sites build an amount basis from an owner and a scenario
+    with no :class:`~app.services.balance_at.BalanceContext` in reach -- the
+    row settle door, the status seam's refusal of a spent carry's revert, the
+    companion and the profile archive (greppable as
+    ``cash_ledger.derived_amount_basis``; ledger row **BAL-491**, owned by
+    balance:X-i6) -- and until each takes its pass, this is the pricer their
+    basis is built over: :func:`paycheck_pricing` with
     :func:`~app.services.pay_calendar.calendar_for` bound to the owner.  It
     derives the calendar on the first paycheck it prices and never before,
     which is exactly the laziness

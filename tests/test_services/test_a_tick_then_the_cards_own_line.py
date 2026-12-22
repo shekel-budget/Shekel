@@ -22,8 +22,6 @@ day's basis, so matched it still read $305.00 on Jan 20 and $305.00 on Feb 17, w
 Credit row in the same state read $250.00 and $250.00.
 """
 
-import threading
-import time
 from datetime import date
 from decimal import Decimal
 
@@ -39,6 +37,7 @@ from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, balance_at, records_balance_at
 from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match
+from tests._lock_waits import act_past_a_held_row
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought, _owed
 from tests.test_services.test_a_credit_row_waits_for_its_tick import (
     _offers,
@@ -215,19 +214,6 @@ class TestTheBanksLineDecidesOverTheTick:
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
 
 
-def _wait_until_a_save_waits(connection):
-    """Return once some other session waits on a lock, or fail after five seconds."""
-    for _ in range(100):
-        waiting = connection.execute(text(
-            "SELECT count(*) FROM pg_stat_activity "
-            "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-        )).scalar_one()
-        if waiting:
-            return
-        time.sleep(0.05)
-    raise AssertionError("the tick never waited for the match")
-
-
 def test_a_match_saved_while_the_tick_waits_keeps_its_day(
     app, seed_user, seed_periods,
 ):
@@ -244,15 +230,13 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
     drawn, movement_id = _statement(seed_user, card), movement.id
     observed = ref_cache.settled_day_basis_id(SettledDayBasisEnum.OBSERVED)
     db.session.commit()
-    landed = []
 
     def _save_the_tick():
-        with app.app_context():
-            read_before = db.session.get(TransactionEntry, movement_id)
-            landed.append(_tick(drawn, purchases={read_before.id}))
+        """Read the row, then save the list drawn before the match with it ticked."""
+        read_before = db.session.get(TransactionEntry, movement_id)
+        return _tick(drawn, purchases={read_before.id})
 
-    tick = threading.Thread(target=_save_the_tick)
-    with db.engine.connect() as match, db.engine.connect() as watcher:
+    with db.engine.connect() as match:
         match.execute(
             text(
                 "UPDATE budget.transaction_entries "
@@ -260,12 +244,9 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
             ),
             {"observed": observed, "id": movement_id},
         )
-        tick.start()
-        _wait_until_a_save_waits(watcher)
-        match.commit()
-    tick.join(timeout=10)
+        landed = act_past_a_held_row(app, match, _save_the_tick)
 
-    assert landed == [0]
+    assert landed == 0
     movement = _fresh(movement)
     assert (movement.settled_day_basis_id, movement.reconciled_by_id) == (observed, None)
 

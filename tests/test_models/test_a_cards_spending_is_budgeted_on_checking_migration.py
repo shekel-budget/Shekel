@@ -32,6 +32,13 @@ _MIGRATION = load_migration_module(
     "c6e1d4f8a27b_a_cards_spending_is_budgeted_on_checking.py",
 )
 
+#: The NEWER revision that put back one of the two superkeys this one drops
+#: (task#5575): a card's Cash back item names its definition by
+#: ``uq_transaction_templates_id_account``.  This revision's downgrade makes
+#: that superkey itself, so the round trip steps the newer one down FIRST,
+#: before it reads the schema this revision left, and up LAST.
+_M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
+
 #: The four tables whose constraints the revision touches.
 _TABLES = (
     "merchant_rules", "statement_match_creations", "transactions",
@@ -115,6 +122,8 @@ class TestBothDirections:
             _an_answer_naming(bundle, row, bundle["account"])
             owners[creation.id] = bundle["user"].id
         assert len(set(owners.values())) == 2
+        at_head = _constraints()
+        _run(_M_ITEM.downgrade, db.session)
         after = _constraints()
 
         _run(_MIGRATION.downgrade, db.session)
@@ -165,6 +174,10 @@ class TestBothDirections:
             " WHERE table_schema = 'budget' AND column_name = 'user_id' "
             "   AND table_name = 'statement_match_creations'"
         )).scalar() == "NO"
+
+        _run(_M_ITEM.upgrade, db.session)
+
+        assert _constraints() == at_head
 
 
 class TestTheDowngradeRefuses:

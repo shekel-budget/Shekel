@@ -120,6 +120,10 @@ _LAX_DECLARATIONS = _LAX_INTEGER_SPELLINGS | _LAX_INTEGER_FACTORIES
 #: fact about the helper that should be asserted rather than assumed.
 _NON_INTEGER_FIELD_FACTORIES = frozenset({
     "_auth_email_field",
+    # A DECIMAL -- the cash back a card held when its books opened (step#1038,
+    # ruling#5567).  Shared by the create form and the books-opening
+    # restatement, so one spelling holds both; it holds money, never an id.
+    "_cash_back_field",
     # The cadence KIND control (plan step pay_calendar:C17-d-3, ruling
     # R-PC84): a String subclass mapping a plain wire token to the cadence
     # class it names (R-PC80).  Not an id -- the kind has no ref table, by

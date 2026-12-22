@@ -130,12 +130,12 @@ and because the ORDER of the two writes inside a save is not the rule's to
 grade.  ``transaction_service.delete_transaction`` stages the movements'
 ``DELETE`` through the one removal act and then the row's ``is_deleted``;
 **measured 2026-09-23 with this arm made immediate, that door still passed**,
-because a read between the two (``credit_workflow``'s payback lookup)
-autoflushes the ``DELETE`` first -- while the same two statements written row
-first were refused.  An immediate check would make a correct door depend on an
-incidental autoflush.  Its ``WHEN`` reads the row's own columns, so an
-event is queued only when a non-transfer row is hidden, never on an ordinary
-write -- but **a transaction that hides such a row and then runs DDL on
+because a read between the two (``credit_workflow``'s payback lookup, which
+step#1034 deleted) autoflushed the ``DELETE`` first -- while the same two
+statements written row first were refused.  An immediate check would make a
+correct door depend on an incidental autoflush.  Its ``WHEN`` reads the row's
+own columns, so an event is queued only when a non-transfer row is hidden,
+never on an ordinary write -- but **a transaction that hides such a row and then runs DDL on
 ``budget.transactions`` must drain first** (``SET CONSTRAINTS ALL
 IMMEDIATE``), the pattern :mod:`app.opening_infrastructure` describes.  The
 transfer arm's hiding attachment is the same kind of trigger with a wider

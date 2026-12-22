@@ -33,7 +33,7 @@ from app.services.account_projection import is_revolving
 from app.services.state_machine import allowed_transitions, verify_transition
 from app.services.status_seam import drawn_status_id, settled_on_a_card
 from app.utils.balance_predicates import (
-    enters_credit,
+    asks_for_credit,
     is_identity_move,
     is_projected,
 )
@@ -223,7 +223,7 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
     **Staying put is offered as the status the row is DRAWN as**
     (task#3054).  A row on the card is stored Paid and drawn Credit, so its
     identity move is offered as Credit and Paid is not offered at all ("Such
-    a row offers no Paid", as an old Credit row offers none); every other move
+    a row offers no Paid"); every other move
     is the stored status's, which is the move the door makes
     (:func:`requested_status_id` reads a posted Credit back as the stored
     Paid).  For every other row the drawn status is the stored one and the
@@ -289,7 +289,7 @@ def verify_requested_status(txn: Transaction, requested: int) -> None:
     keeps the state machine's sentence, on a row whose drawn status is its
     stored one:
 
-    * **Credit, for a row not in it.**  No row enters the Credit status
+    * **Credit, for a row not drawn as it.**  No row is stored in Credit
       (``state_machine``, finding#2133): the Credit button puts a row on
       the card, and a row tracking its purchases puts each purchase there by
       its CC tick, so the popover draws this option disabled and what posts
@@ -313,7 +313,7 @@ def verify_requested_status(txn: Transaction, requested: int) -> None:
     try:
         verify_transition(txn, requested)
     except ValidationError as refusal:
-        if enters_credit(txn, requested):
+        if asks_for_credit(requested):
             raise ValidationError(
                 f"Status cannot put {txn.name} on a credit card: "
                 f"{_how_it_goes_on_a_card(txn)}."

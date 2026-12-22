@@ -9,12 +9,10 @@ from tests._test_helpers import resolved_amount
 
 from app.extensions import db
 from app.models.ref import Status
-from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.cash_ledger import contributions_by_key
 from app.services.row_valuation import settled_contribution, settled_figure
 from tests._test_helpers import amount_basis_for, priced_alone
-from tests._legacy_credit import plant_old_credit
 
 from ._helpers import _make_transaction
 
@@ -22,8 +20,9 @@ from ._helpers import _make_transaction
 def _worth(txn):
     """What *txn* contributes at whatever status it is in right now.
 
-    The state-machine cases below walk ONE row through Projected, Cancelled,
-    Credit and the settled band, so they need the valuation that is total over
+    The state-machine cases below walk ONE row through Projected, Cancelled
+    and the settled band (and Credit, until step#1034 left no row in it), so
+    they need the valuation that is total over
     status: :func:`~app.services.cash_ledger._amounts._contribution_of`, which answers a
     settled row from its record and an unsettled one from the amount model.
 
@@ -262,94 +261,6 @@ class TestStateMachineViolations:
             # STATUS is what decides that, not the absence of the record.
             assert settled_figure(txn) is None
             assert _worth(txn) == Decimal("3000.00")
-
-    def test_credit_to_projected_reversion_deletes_payback(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """Credit -> projected reversion via PATCH deletes the payback.
-
-        A transaction marked as credit (auto-generates payback) is
-        reverted to projected via PATCH.  The PATCH path shares
-        ``credit_workflow.delete_payback_on_credit_revert`` with
-        ``unmark_credit``, so the auto-generated payback is deleted
-        with the reversion -- the orphaned payback this test
-        previously pinned (which inflated the next period's projected
-        expenses) can no longer be created.  Behavior change ratified
-        2026-06-11 (deep-quality-hunt orphaned-payback candidate).
-        """
-        with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods, period_index=0)
-            db.session.commit()
-
-            # The old Credit shape, a payback in the next period (no door
-            # writes it since task#2929).
-            plant_old_credit(txn)
-            db.session.commit()
-
-            db.session.refresh(txn)
-            assert txn.status.name == "Credit"
-            assert _worth(txn) == Decimal("0")
-
-            # Find the payback transaction.
-            payback = db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn.id,
-            ).one()
-            payback_id = payback.id
-
-            # PATCH the original back to projected.
-            projected = db.session.query(Status).filter_by(name="Projected").one()
-            resp = auth_client.patch(
-                f"/transactions/{txn.id}",
-                data={"status_id": str(projected.id)},
-            )
-            assert resp.status_code == 200
-
-            db.session.refresh(txn)
-            assert txn.status.name == "Projected"
-            assert _worth(txn) == Decimal("100.00")
-
-            # The payback is hard-deleted with the reversion, exactly
-            # like unmark_credit.
-            orphan = db.session.get(Transaction, payback_id)
-            assert orphan is None, \
-                "Payback must be deleted on credit->projected reversion"
-
-    def test_credit_identity_resubmit_keeps_payback(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """An idempotent Credit -> Credit PATCH keeps the payback.
-
-        The PATCH path's payback cleanup fires only when the row
-        actually LEAVES Credit status.  An identity re-submit (the
-        state machine admits Credit -> Credit for idempotent saves,
-        e.g. a notes edit from the popover that posts the unchanged
-        status) must not delete the auto-generated payback out from
-        under a still-credited transaction.
-        """
-        with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods, period_index=0)
-            db.session.commit()
-
-            plant_old_credit(txn)
-            db.session.commit()
-
-            payback = db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn.id,
-            ).one()
-            payback_id = payback.id
-
-            # Re-submit the same Credit status (identity transition).
-            credit = db.session.query(Status).filter_by(name="Credit").one()
-            resp = auth_client.patch(
-                f"/transactions/{txn.id}",
-                data={"status_id": str(credit.id)},
-            )
-            assert resp.status_code == 200
-
-            db.session.refresh(txn)
-            assert txn.status.name == "Credit"
-            # The payback survives the identity re-submit.
-            assert db.session.get(Transaction, payback_id) is not None
 
     def test_cancelled_to_done_direct(
         self, app, auth_client, seed_user, seed_periods,

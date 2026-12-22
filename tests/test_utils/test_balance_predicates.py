@@ -47,7 +47,6 @@ from app.utils.balance_predicates import (
     balance_excluded_status_ids,
     is_balance_contributing,
     is_cancelled,
-    is_credit,
     is_done,
     is_projected,
     is_projected_clause,
@@ -520,61 +519,6 @@ class TestIsProjected:
             assert is_projected(txn) is True
 
 
-class TestIsCredit:
-    """Pins ``is_credit`` (Commit 29 / MED-02 residual).
-
-    Centralizes the inline ``status_id == credit_id`` /
-    ``status_id != credit_id`` comparisons in ``credit_workflow.py``
-    (mark-as-credit idempotency check; unmark-credit precondition
-    guard) and ``entry_service.create_entry`` (block entries on
-    credit-status transactions). The contract mirrors
-    ``is_projected``: pure status equality, ``is_deleted`` irrelevant.
-    """
-
-    def test_is_credit_true_for_credit_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A txn with ``status_id == Credit.id`` returns ``True``."""
-        with app.app_context():
-            txn = _make_txn(db, seed_user, seed_periods, StatusEnum.CREDIT)
-            assert is_credit(txn) is True
-
-    def test_is_credit_false_for_non_credit_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A txn with any other status returns ``False``.
-
-        Iterates every non-Credit ``StatusEnum`` member so a future
-        new status added to the enum cannot silently be classified as
-        Credit by omission.
-        """
-        with app.app_context():
-            for member in StatusEnum:
-                if member is StatusEnum.CREDIT:
-                    continue
-                txn = _make_txn(db, seed_user, seed_periods, member)
-                assert is_credit(txn) is False, (
-                    f"is_credit returned True for {member.name}"
-                )
-
-    def test_is_credit_ignores_is_deleted(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """``is_credit`` is pure status equality; ``is_deleted`` is
-        irrelevant.
-
-        The credit_workflow idempotency guards call this on the
-        post-lock locked row whose ``is_deleted`` state is not
-        consulted; pinning that the predicate honors that contract.
-        """
-        with app.app_context():
-            txn = _make_txn(
-                db, seed_user, seed_periods,
-                StatusEnum.CREDIT, is_deleted=True,
-            )
-            assert is_credit(txn) is True
-
-
 class TestIsCancelled:
     """Pins ``is_cancelled`` (Commit 29 / MED-02 residual).
 
@@ -937,7 +881,7 @@ class TestNoInlineStatusBusinessLogic:
         assert not violations, (
             "Inline business-logic status comparisons found outside "
             "the centralized predicate module. Route through "
-            "is_projected / is_credit / is_cancelled / is_done / "
+            "is_projected / is_cancelled / is_done / "
             "is_projected_clause from app/utils/balance_predicates.py. "
             "Offenders: " + "; ".join(violations)
         )

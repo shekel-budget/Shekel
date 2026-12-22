@@ -13,9 +13,9 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import BalanceContext
-from app.services import carry_forward_service, credit_workflow, entry_service
+from app.services import carry_forward_service, entry_service
 from app.services.entry_service import EntryDetails
-from app.services.ledger_lines import category_key, linked_key
+from app.services.ledger_lines import linked_key
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_day,
@@ -23,7 +23,6 @@ from tests._ledger_reads import (
     scenario_lines,
 )
 from tests._cards import add_card
-from tests._legacy_credit import payback_category, plant_old_credit
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -40,12 +39,6 @@ from ._helpers import (
     _add_purchase,
     _assert_reconciles,
 )
-
-
-def _cc_payback_chart_key(seed_user):
-    """Return the chart key of the Expense account of the user's CC Payback category."""
-    cc_category = payback_category(seed_user["user"].id)
-    return category_key(cc_category.id, LedgerAccountClassEnum.EXPENSE)
 
 
 # ---------------------------------------------------------------------------
@@ -430,44 +423,6 @@ class TestDeleteReversesPostings:
                 transaction_id=txn_id,
             ).count() == 0
             assert _ledger_total(seed_user, groceries_ledger) == Decimal("0.00")
-            assert account_net(
-                db.session, checking.id, scenario_id,
-            ) == Decimal("1000.00")
-            _assert_reconciles(scenario_id, checking)
-
-    def test_settled_payback_reversed_on_unmark_credit(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """Un-marking credit takes off a payback that was already settled.
-
-        Mark an $80 expense Credit (creating a Projected payback), settle that
-        payback (posting -80 / +80 on the CC Payback account), then un-mark the
-        source: the CC Payback ledger nets to zero.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            checking = seed_user["account"]
-            scenario_id = seed_user["scenario"].id
-            source = add_txn(
-                db.session, seed_user, seed_periods[0], "Dinner", "80.00",
-                category_key="Groceries",
-            )
-            db.session.commit()
-            source_id = source.id
-
-            payback = plant_old_credit(db.session.get(Transaction, source_id))
-            db.session.commit()
-            payback_id = payback.id
-            auth_client.post(f"/transactions/{payback_id}/mark-done")
-            cc_ledger = _cc_payback_chart_key(seed_user)
-            assert _ledger_total(seed_user, cc_ledger) == Decimal("80.00")
-
-            credit_workflow.unmark_credit(source_id, user_id)
-            db.session.commit()
-
-            # Payback gone, and the CC Payback account back to zero.
-            assert db.session.get(Transaction, payback_id) is None
-            assert _ledger_total(seed_user, cc_ledger) == Decimal("0.00")
             assert account_net(
                 db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")

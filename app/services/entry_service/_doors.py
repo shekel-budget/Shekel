@@ -44,12 +44,6 @@ from app.services.entry_service._refusals import (
 )
 from app.utils.balance_predicates import is_cancelled
 from app.utils.hidden_row import HiddenRow
-# ``is_credit`` from balance_predicates collides with the
-# ``is_credit: bool`` keyword argument on this module's
-# ``create_entry`` / ``update_entry`` functions.  Aliasing the
-# predicate keeps both the helper accessible and the public
-# function signatures stable.
-from app.utils.balance_predicates import is_credit as txn_is_credit
 from app.utils.log_events import (
     BUSINESS,
     EVT_ENTRY_CREATED,
@@ -141,7 +135,7 @@ def create_entry(
             user; or ``details.account_id`` or the picked card names no
             account of the ROW's owner (:func:`~._details.purchase_account_id`).
         ValidationError: Transaction deleted, not entry-capable, is a
-            transfer, is income, or has a blocked status (Cancelled, Credit, the archive, or
+            transfer, is income, or has a blocked status (Cancelled, the archive, or
             a settled row whose figure is not its purchases -- see
             :func:`~._refusals.closed_purchases_refusal`); the account is archived or a
             loan, the tick names no card or sits beside an account other than
@@ -207,22 +201,15 @@ def create_entry(
             "Cannot add purchase entries to income transactions."
         )
 
-    # Status guard: CANCELLED and CREDIT transactions cannot accept entries.
-    # CANCELLED is excluded from balance -- adding entries makes no sense.
-    # CREDIT is blocked for entry-capable templates (OQ-10) -- credit
-    # handling happens at the entry level, not the transaction level.
-    # Routed through the centralized per-status predicates
-    # (D6-09 / MED-02) so the two guards share one definition with
-    # every other ``status == cancelled`` / ``status == credit``
-    # comparison in the project.
+    # Status guard: a CANCELLED transaction cannot accept entries -- it is
+    # excluded from balance, so adding entries makes no sense.  Routed
+    # through the centralized per-status predicate (D6-09 / MED-02).  A
+    # second guard refused a row stored in Credit (OQ-10: an envelope puts
+    # each purchase on the card by its CC tick) until step#1034's migration
+    # left no row in that status (ruling#5552).
     if is_cancelled(txn):
         raise ValidationError(
             "Cannot add entries to a cancelled transaction."
-        )
-    if txn_is_credit(txn):
-        raise ValidationError(
-            "Cannot add entries to a transaction with Credit status. "
-            "Entry-capable transactions handle credit at the entry level."
         )
     # The DAY the pair states, unwrapped once for the three refusals that are
     # about the day and not about how it is known (plan step **X-az**).  They

@@ -149,8 +149,9 @@ The declarations and the press live in :mod:`app.services.match_press`,
 split from here by subject at leaf 5c-2b.
 
 **Why it is a leaf module and not part of** :mod:`app.services.statement_match`.
-That package imports ``entry_service``, ``credit_workflow`` and
-``transaction_service`` -- three of the doors whose act calls this -- so a rule
+That package imports ``entry_service`` and ``transaction_service`` -- two of
+the doors whose act calls this (``credit_workflow`` was a third until
+step#1034 deleted it) -- so a rule
 living there could not be reached from any of them.  It imports the two match
 MODELS and, of ``app.services``, only :mod:`app.services.transfer_legs` -- the
 leaf below every service, which names a movement's parent for the event

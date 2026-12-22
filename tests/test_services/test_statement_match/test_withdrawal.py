@@ -20,9 +20,10 @@ because every fixture it needs -- an account, an import, a line, an accepted
 act -- is :mod:`._builders`, and the SUBJECT under test is what a match means
 once its subject has gone.
 
-**Four presses are exercised here**: the delete verb, the purchase delete,
-Undo CC's payback teardown and the transfer delete (a Credit source's delete
-taking its payback chain down was a fifth until step#1034's task#5693) -- each
+**Three presses are exercised here**: the delete verb, the purchase delete
+and the transfer delete (a Credit source's delete taking its payback chain
+down was a fourth until step#1034's task#5693, and Undo CC's payback teardown
+a fifth until its task#5694) -- each
 reaching the rule through the ONE act
 that takes a movement off the books since plan step ``credit_card:CC-5-4a-3``
 (``movement_removal``).  Most assert that the LINE is unclaimed, which since
@@ -30,9 +31,10 @@ plan step ``credit_card:CC-5-4a-4`` is true ONLY if the act ran: the reader
 counts every membership (the leftover-match predicate
 ``_candidates.act_still_names_a_row`` is deleted, ruling **R-CC54**), so a
 line reads unclaimed only once its act is gone.
-``test_cc5_4a3_movement_removal`` grades the ACT gone at Undo CC, the transfer
-delete and the entry-level payback's delete, and the status seam's ``$0.00`` /
-``purchases`` record.
+``test_cc5_4a3_movement_removal`` grades the ACT gone at the transfer delete
+(and at Undo CC's payback teardown and the entry-level payback's delete, until
+step#1034 deleted both), and the status seam's ``$0.00`` / ``purchases``
+record.
 Until that step the rule did NOT reach every door: an adversarial review
 measured ``routes/templates/crud``'s hard-delete reaching the same state from a
 shipped button, and more bulk paths beside it (finding **CC-363**), so the
@@ -60,7 +62,6 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import (
     account_service,
-    credit_workflow,
     entry_service,
     match_press,
     match_withdrawal,
@@ -72,7 +73,6 @@ from app.services import (
 from tests._test_helpers import open_books_before_the_first_assertion, typed
 from ._builders import (
     a_bank_line,
-    a_later_period,
     a_purchase,
     a_purchase_in_a_minted_envelope,
     a_rule,
@@ -83,7 +83,6 @@ from ._builders import (
     an_import,
 )
 from app.models.amount_ownership import AmountOwnership
-from tests._legacy_credit import plant_old_credit
 
 
 def _submit(
@@ -365,41 +364,6 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
         assert kept_line.id in matched, (
             "the sibling purchase still explains its own line"
         )
-
-    def test_undo_CC_frees_a_matched_paybacks_line(
-        self, app, db, seed_user,
-    ):
-        """A payback a bank line named stops existing when Credit is reverted.
-
-        Measured on the developer's own dev database at 4 matched paybacks,
-        every one of them reachable from the Undo CC button on the grid card.
-        """
-        statement = an_import(seed_user)
-        source = a_transaction(
-            seed_user, name="Rogue Equipment", amount="200.00", template=False,
-        )
-        db.session.flush()
-        a_later_period(seed_user)
-        plant_old_credit(source)
-        db.session.flush()
-        payback = credit_workflow.get_active_payback(source.id)
-        assert payback is not None
-        line = a_bank_line(seed_user, statement, amount="-200.00")
-        _submit(seed_user, lines=[line], transactions=[payback])
-        assert line.id in _matched_line_ids(seed_user)
-
-        # Undo CC posts the lines its caption named (plan step CC-5-4a-5,
-        # ruling R-CC127), read through the card's own twin.
-        with match_press.Press(match_press.Shown(
-                credit_workflow.pending_for_credit_revert(source).line_ids,
-            )) as press:
-            credit_workflow.delete_payback_on_credit_revert(
-                source, seed_user["user"].id,
-                press=press,
-            )
-        db.session.flush()
-
-        assert line.id not in _matched_line_ids(seed_user)
 
     def test_deleting_a_transfer_frees_the_line_its_side_matched(
         self, app, db, seed_user,

@@ -6,9 +6,10 @@ is hand-reproduced in 20+ sites across the codebase in three structurally
 different forms:
 
 - Python in-loop skips, e.g. ``if txn.status_id != projected_id``
-  (``cash_ledger._flows`` / ``cash_ledger._amounts``, ``grid.py``,
-  ``credit_workflow.py``; the three former ``balance_calculator.py`` sites moved
-  to the cash ledger leaf at plan step D1c and that module now has none).
+  (``cash_ledger._flows`` / ``cash_ledger._amounts``, ``grid.py``, and
+  ``credit_workflow.py`` until step#1034 deleted it; the three former
+  ``balance_calculator.py`` sites moved to the cash ledger leaf at plan step D1c
+  and that module now has none).
 - SQLAlchemy filters, e.g. ``Status.excludes_from_balance.is_(False)``
   reproduced across ``year_end_summary_service.py``,
   ``savings_dashboard_service.py``, ``loan_payment_service.py``.
@@ -59,11 +60,14 @@ remaining SQLAlchemy filters, and the Jinja-template predicates through
 them, and extends this module with the per-status equality predicates
 and SQL clause builders the residual sites consume:
 
-- ``is_projected``, ``is_credit``, ``is_cancelled``, ``is_done`` --
-  Python equality predicates for the four statuses the call sites
+- ``is_projected``, ``is_cancelled``, ``is_done`` --
+  Python equality predicates for the statuses the call sites
   branch on. ``is_projected`` was introduced in Commit 2; Commit 29
   adds the rest so every per-status equality check in business logic
-  routes through one cached-ID source.
+  routes through one cached-ID source.  ``is_credit`` was a fourth until
+  step#1034 left no row stored in Credit (ruling#5552): Credit is the
+  status a row on a card is DRAWN as (``status_seam.drawn_status_id``), and
+  :func:`asks_for_credit` reads a posted one.
 - ``is_projected_clause(model_class)`` -- the SQL form of
   ``is_projected``, parameterised on the model class so both
   ``Transaction`` queries (dashboard, entries, carry-forward,
@@ -335,30 +339,30 @@ def reverts_to_projected(row: Transaction | Transfer, new_status_id: int) -> boo
     )
 
 
-def enters_credit(row: Transaction, new_status_id: int) -> bool:
-    """Return whether moving *row* to *new_status_id* puts it IN the Credit status.
+def asks_for_credit(new_status_id: int) -> bool:
+    """Return whether a door asks a row for the Credit status, which no row stores.
 
-    **The move no row makes any more** (task#3057,
-    finding#2133): a Credit press settles a row as Paid with its movement on the
-    card (ruling#2887, ruling#2888), so the stored status is the old rows'
-    alone and the state machine admits no edge into it.  Asked by the popover's
-    status door to say so in words when a Save posts Credit for a row not in
-    it (``transaction_service._status_rules.verify_requested_status``), where the
-    state machine's own refusal would only name the two statuses.  An old
-    Credit row asked for Credit again is the identity move, not this one.
+    **The move no row makes** (task#3057, finding#2133): a Credit press
+    settles a row as Paid with its movement on the card (ruling#2887,
+    ruling#2888), and step#1034's migration put the old rows stored in Credit
+    on the card (ruling#5552), so the state machine has no Credit at all.
+    Asked by the popover's status door to say so in words when a Save posts
+    Credit for a row not drawn as it
+    (``transaction_service._status_rules.verify_requested_status``), where the
+    state machine's own refusal would only name the two statuses.  A row
+    drawn Credit posts it as its identity move, which that door reads back as
+    the stored Paid first (``requested_status_id``), so it never asks this.
+
+    It read the row too until step#1034, as ``enters_credit``: an old Credit
+    row asked for Credit again was the identity move.
 
     Args:
-        row: The :class:`~app.models.transaction.Transaction`, read for its
-            CURRENT ``status_id``.  A transfer has no Credit at all.
-        new_status_id: The status a door is asking for.
+        new_status_id: The status a door is asking for, as read back.
 
     Returns:
-        True when *new_status_id* is Credit and *row* is not in it.
+        True when *new_status_id* is Credit.
     """
-    return (
-        new_status_id == ref_cache.status_id(StatusEnum.CREDIT)
-        and not is_credit(row)
-    )
+    return new_status_id == ref_cache.status_id(StatusEnum.CREDIT)
 
 
 def delete_returns_to_plan(row: Transaction | Transfer, *, took_off: bool) -> bool:
@@ -556,8 +560,7 @@ def is_projected(row: Transaction | Transfer) -> bool:
 
     Centralizes the inline ``status_id != ref_cache.status_id(
     StatusEnum.PROJECTED)`` and ``status_id == projected_id`` comparisons
-    that recur across ``cash_ledger``, ``grid.py``, and
-    ``credit_workflow.py``. The comparison is pure status equality and
+    that recur across ``cash_ledger`` and ``grid.py``. The comparison is pure status equality and
     does not consider ``is_deleted`` -- callers that need the combined
     "live and balance-contributing" gate compose this predicate with
     ``is_balance_contributing``, or use ``is_balance_contributing``
@@ -585,30 +588,6 @@ def is_projected(row: Transaction | Transfer) -> bool:
             reference cache has not been initialized.
     """
     return row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-
-
-def is_credit(txn: Transaction) -> bool:
-    """Return True iff *txn*'s status is ``Credit``.
-
-    Centralizes the inline ``status_id == credit_id`` /
-    ``status_id != credit_id`` comparisons in
-    ``credit_workflow.py`` (mark-as-credit idempotency check;
-    unmark-credit precondition guard) and ``entry_service.py``
-    (block entries on credit-status transactions). Pure status
-    equality, does not consider ``is_deleted``.
-
-    Args:
-        txn: a ``Transaction`` instance with ``status_id`` populated.
-
-    Returns:
-        ``True`` if ``txn.status_id`` equals the cached integer ID for
-        ``StatusEnum.CREDIT``; ``False`` for every other status.
-
-    Raises:
-        RuntimeError: propagated from ``ref_cache.status_id`` if the
-            reference cache has not been initialized.
-    """
-    return txn.status_id == ref_cache.status_id(StatusEnum.CREDIT)
 
 
 def is_cancelled(txn: Transaction) -> bool:

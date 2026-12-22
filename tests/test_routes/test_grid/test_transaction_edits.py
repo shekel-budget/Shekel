@@ -19,7 +19,6 @@ from app.services.row_valuation import settled_contribution, settled_figure
 
 from ._helpers import _generate_first_row, _TestTransactionCRUDMembers
 from tests._cards import add_card
-from tests._legacy_credit import plant_old_credit
 
 
 class TestTransactionCRUD(_TestTransactionCRUDMembers):
@@ -117,31 +116,6 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             assert db.session.query(Transaction).filter_by(
                 credit_payback_for_id=txn.id,
             ).count() == 0
-
-    def test_unmark_credit_reverts_and_deletes_payback(self, app, auth_client, seed_user, seed_periods_today):
-        """DELETE /transactions/<id>/unmark-credit reverts to projected and deletes payback."""
-        with app.app_context():
-            txn = self._create_test_txn(seed_user, seed_periods_today)
-
-            # First, the old Credit shape (no door writes it since task#2929).
-            plant_old_credit(txn)
-            db.session.commit()
-            db.session.refresh(txn)
-            assert txn.status.name == "Credit"
-
-            # Now unmark.
-            response = auth_client.delete(f"/transactions/{txn.id}/unmark-credit")
-            assert response.status_code == 200
-
-            db.session.refresh(txn)
-            assert txn.status.name == "Projected"
-
-            # Payback should be deleted.
-            payback = db.session.query(Transaction).filter(
-                Transaction.name.like("%Payback%"),
-                Transaction.pay_period_id == seed_periods_today[1].id,
-            ).first()
-            assert payback is None
 
     def test_create_transaction_full_form(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions with all fields creates a complete transaction."""

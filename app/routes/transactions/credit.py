@@ -93,7 +93,7 @@ def mark_credit(txn_id):
 @transactions_bp.route("/transactions/<int:txn_id>/unmark-credit", methods=["DELETE"])
 @require_owner
 def unmark_credit(txn_id):
-    """Undo CC: off the card (task#3055), or an old Credit row's payback deleted.
+    """Undo CC: take a row off the card (task#3055).
 
     ``transaction_service.undo_credit``.  Optimistic locking: see
     :func:`mark_credit`.  The button posts the bank lines its caption named
@@ -121,14 +121,15 @@ def unmark_credit(txn_id):
             "Stale-data conflict on unmark_credit id=%d", txn_id,
         )
         return _stale_transaction_response(txn_id)
-    except NotFoundError as exc:
-        return str(exc), 404
     except ValidationError as exc:
-        # Raised when the bespoke source-state guard or the
-        # state-machine verification in ``undo_credit`` rejects the
-        # request -- e.g. a Paid row on checking.  The fragment names
-        # the offending status so the user understands why; a card out of
-        # date is redrawn instead (ruling **R-CC128**).
+        # Raised when ``undo_credit`` refuses the request -- a row not on a
+        # card, e.g. a Paid row on checking, or the books holding the
+        # revert.  The fragment names the offending status so the user
+        # understands why; a card out of date is redrawn instead (ruling
+        # **R-CC128**).  No ``NotFoundError`` reaches here: the press names
+        # no account, and the row was proven the owner's above.  The old
+        # Undo CC re-loaded it by owner and could raise one, until step#1034
+        # deleted it.
         return _refused(txn_id, exc, posted)
     response = render_transaction_cell(txn)
     return response, 200, {"HX-Trigger": "gridRefresh"}

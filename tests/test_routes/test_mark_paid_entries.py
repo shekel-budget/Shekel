@@ -22,8 +22,8 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 
-from app.services.credit_workflow import get_active_payback
 from app.services.row_valuation import settled_figure
+from tests._legacy_credit import live_payback
 from tests._test_helpers import (
     typed,
     an_entered_day,
@@ -344,7 +344,7 @@ class TestCreditStatusGuard:
             txn = db.session.get(Transaction, txn_id)
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert not txn.entries
-            assert get_active_payback(txn_id) is None
+            assert live_payback(txn) is None
 
 
 # ── Post-Paid Entry Mutations ────────────────────────────────────

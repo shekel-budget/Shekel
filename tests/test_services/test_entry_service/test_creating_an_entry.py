@@ -227,35 +227,6 @@ class TestCreateEntry:
                     ),
                 )
 
-    def test_create_entry_rejects_credit_status_transaction(
-        self, app, db, seed_user, seed_entry_template,
-    ):
-        """Cannot add entries to a transaction with legacy Credit status.
-
-        Entry-capable transactions handle credit at the entry level (OQ-10).
-        If Credit status is somehow set, entries should be blocked.
-        """
-        with app.app_context():
-            txn_id = seed_entry_template["transaction"].id
-            user_id = seed_user["user"].id
-
-            # Reload transaction in this session context.
-            txn = db.session.get(Transaction, txn_id)
-            credit = db.session.query(Status).filter_by(name="Credit").one()
-            txn.status_id = credit.id
-            db.session.flush()
-
-            with pytest.raises(ValidationError, match="Credit status"):
-                entry_service.create_entry(
-                    transaction_id=txn_id,
-                    user_id=user_id,
-                    details=entry_service.EntryDetails(
-                        figure=typed(Decimal("50.00")),
-                        description="Test",
-                        purchased_on=date(2026, 1, 5),
-                    ),
-                )
-
     def test_create_entry_on_done_transaction_is_refused(
         self, app, db, seed_user, seed_entry_template,
     ):

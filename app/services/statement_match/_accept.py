@@ -299,10 +299,11 @@ def _reject_drifted_under_the_act(
     a set of rows that does not add up to the lines it explains.
 
     **A settle verb CAN move a sibling, and this package has measured it.**
-    ``entry_service.update_entry`` re-derives the envelope's CC Payback through
-    ``sync_entry_payback`` and WRITES its ``estimated_amount``; that payback is
-    a candidate on the same account and a SIBLING of the purchase rather than
-    its parent, so no reading of a parent and its own purchase sees it.
+    ``entry_service.update_entry`` re-derived the envelope's CC Payback through
+    ``sync_entry_payback`` and WROTE its ``estimated_amount`` until step#1034
+    deleted the sync; that payback was a candidate on the same account and a
+    SIBLING of the purchase rather than its parent, so no reading of a parent
+    and its own purchase saw it.
     ``_scope`` and ``_resolve`` both record that measurement (2026-08-19) as
     the reason a price is re-read per ACT; this is the same answer applied
     WITHIN one.

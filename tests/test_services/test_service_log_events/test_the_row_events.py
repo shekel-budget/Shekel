@@ -16,7 +16,6 @@ from app.utils.dates import display_today
 from app.models.transaction import Transaction
 from app.services import (
     cash_ledger,
-    credit_workflow,
     entry_service,
     reconcile_service,
     transaction_service,
@@ -36,11 +35,10 @@ from tests._test_helpers import add_txn, typed
 
 from ._helpers import _LogCapture
 from tests._cards import add_card
-from tests._legacy_credit import plant_old_credit
 
 
 class TestCreditWorkflowLogging:
-    """The Credit press and unmark_credit emit one event each."""
+    """The Credit press and Undo CC emit one event each."""
 
     def test_mark_as_credit_emits_event(self, app, db, seed_user, _projected_expense):
         """The press emits ``credit_marked`` naming the card, the day and the figure.
@@ -112,22 +110,6 @@ class TestCreditWorkflowLogging:
 
             assert cap.find(EVT_CREDIT_UNMARKED) is None
             assert [m.account_id for m in row.entries] == [card.id]
-
-    def test_unmark_credit_emits_event(self, app, db, seed_user, _projected_expense):
-        """unmark_credit emits ``credit_unmarked`` with deleted_payback_id."""
-        with app.app_context():
-            payback = plant_old_credit(db.session.get(Transaction, _projected_expense.id))
-            db.session.commit()
-            with _LogCapture("app.services.credit_workflow") as cap:
-                credit_workflow.unmark_credit(
-                    _projected_expense.id, seed_user["user"].id,
-                )
-
-        record = cap.find(EVT_CREDIT_UNMARKED)
-        assert record is not None
-        assert record.user_id == seed_user["user"].id
-        assert record.transaction_id == _projected_expense.id
-        assert record.deleted_payback_id == payback.id
 
 
 class TestEntryServiceLogging:

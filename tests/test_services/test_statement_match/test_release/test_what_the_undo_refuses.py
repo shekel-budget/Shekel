@@ -16,7 +16,6 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import (
-    credit_workflow,
     entry_service,
     statement_match,
     status_seam,
@@ -26,7 +25,7 @@ from app.services.cash_ledger import in_flight_movements, movement_cash_leg
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services.statement_match._release import planned_removals
 
-from tests._legacy_credit import plant_old_flagged_purchase
+from tests._legacy_credit import live_payback, plant_old_flagged_purchase
 from tests._test_helpers import typed
 
 from tests.test_services.test_statement_match._builders import (
@@ -209,7 +208,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
                 purchased_on=start + timedelta(days=3),
             ),
         )
-        payback = credit_workflow.get_active_payback(envelope.id)
+        payback = live_payback(envelope)
         db.session.flush()
         transaction_service.settle_from_entries(envelope)
         db.session.flush()

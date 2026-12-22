@@ -16,11 +16,9 @@ from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
 from app.services import (
     carry_forward_service,
-    credit_workflow,
     pay_period_write,
     transaction_service,
 )
-from tests._legacy_credit import plant_old_credit
 from app.exceptions import NotFoundError, ValidationError
 from tests._test_helpers import (
     cover_bare_settled_row,
@@ -33,48 +31,14 @@ from tests._test_helpers import (
 
 
 class TestCreditWorkflow:
-    """Tests for the credit card status + auto-payback mechanism."""
+    """Tests for the Credit press's refusals.
 
-    def _create_expense(
-        self, seed_user, seed_periods, amount="100.00", *, is_envelope=False,
-    ):
-        """Helper: create a projected expense in the first period.
-
-        ``is_envelope`` lands on the one-off's DEFINITION, which is the only
-        place the flag lives (plan step ``balance:X-bi-7d-2``).
-        """
-        expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-
-        txn = one_off_row_of(
-            seed_periods[0],
-            name="Test Expense",
-            amount=Decimal(amount),
-            user_id=seed_periods[0].user_id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=expense_type.id,
-            category_id=seed_user["categories"]["Groceries"].id,
-            is_envelope=is_envelope,
-        )
-        db.session.flush()
-        return txn
-
-    def test_unmark_credit_deletes_payback(self, app, db, seed_user, seed_periods):
-        """Reverting credit status deletes the auto-generated payback."""
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = plant_old_credit(txn)
-            db.session.flush()
-            payback_id = payback.id
-
-            credit_workflow.unmark_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-
-            # Original reverted to projected.
-            assert txn.status.name == "Projected"
-
-            # Payback is deleted.
-            assert db.session.get(Transaction, payback_id) is None
+    The old Undo CC's tests (``credit_workflow.unmark_credit``: the payback it
+    deleted, a soft-deleted payback it kept, its owner and missing-row
+    refusals) went with it at step#1034, which left no row in Credit
+    (ruling#5552).  Undo CC's refusal of a row not on a card is graded in
+    ``tests/test_services/test_undo_cc_takes_the_row_off_the_card.py``.
+    """
 
     def test_cannot_credit_income(self, app, db, seed_user, seed_periods):
         """Marking income as credit raises ValidationError."""
@@ -112,35 +76,6 @@ class TestCreditWorkflow:
     # press's own ownership refusals, now the door's) gone with it.  Its
     # category's (``test_auto_creates_cc_category_if_missing``) went at
     # step#1034 with ``get_or_create_cc_category``, the last door to make one.
-
-    def test_unmark_credit_wrong_user_raises_not_found(
-        self, app, db, seed_user, seed_periods
-    ):
-        """Defense-in-depth: unmark_credit with wrong user_id raises NotFoundError."""
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = plant_old_credit(txn)
-            db.session.flush()
-            payback_id = payback.id
-
-            with pytest.raises(NotFoundError):
-                credit_workflow.unmark_credit(txn.id, user_id=999999)
-
-            # Transaction status must be unchanged -- still 'credit'.
-            db.session.refresh(txn)
-            assert txn.status.name == "Credit"
-
-            # Payback transaction must still exist.
-            assert db.session.get(Transaction, payback_id) is not None
-
-    def test_unmark_credit_nonexistent_txn_raises_not_found(
-        self, app, db, seed_user, seed_periods
-    ):
-        """unmark_credit on a nonexistent transaction raises NotFoundError."""
-        with app.app_context():
-            with pytest.raises(NotFoundError):
-                credit_workflow.unmark_credit(999999, seed_user["user"].id)
-
 
 class TestCarryForward:
     """Tests for the carry-forward-unpaid service."""
@@ -533,8 +468,8 @@ class TestCarryForward:
 class TestNegativePaths:
     """Negative-path and edge-case tests for credit workflow and carry forward.
 
-    Covers: unmark on projected transactions, double-mark idempotency,
-    carry-forward source==target, and marking done transactions as credit.
+    Covers: carry-forward source==target, and marking done and cancelled
+    transactions as credit.
     """
 
     def _create_expense(self, seed_user, seed_periods, amount="100.00",
@@ -556,80 +491,6 @@ class TestNegativePaths:
         txn.status_id = status.id
         db.session.flush()
         return txn
-
-    def test_unmark_credit_on_projected_transaction(self, app, db, seed_user, seed_periods):
-        """unmark_credit on a non-Credit row raises ValidationError.
-
-        After the C-21 follow-up the helper guards against being
-        called on a transaction that is not currently in Credit
-        status -- the previous implementation silently rewrote the
-        status to Projected on any caller-supplied row, which
-        would (for a Paid row, for example) drop a settled
-        transaction back to Projected and erase its place in the
-        audit trail.
-
-        The original intent of this test ("A user double-clicking
-        'unmark credit' or calling the endpoint on the wrong
-        transaction must not corrupt data") is now satisfied by a
-        loud rejection rather than a silent no-op: the row stays
-        unchanged AND the caller learns the request was rejected.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            original_status_id = txn.status_id
-
-            with pytest.raises(ValidationError) as excinfo:
-                credit_workflow.unmark_credit(txn.id, seed_user["user"].id)
-            msg = str(excinfo.value)
-            assert "Projected" in msg
-            assert "Only Credit" in msg
-
-            # Row unchanged -- the bespoke guard fires before any write.
-            db.session.refresh(txn)
-            assert txn.status.name == "Projected"
-            assert txn.status_id == original_status_id
-
-            # No payback transaction exists or was created.
-            payback_count = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=txn.id)
-                .count()
-            )
-            assert payback_count == 0
-
-    def test_unmark_credit_ignores_soft_deleted_payback(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """unmark_credit does not hard-delete a soft-deleted payback (#58).
-
-        The payback lookup in ``unmark_credit`` must exclude soft-deleted
-        rows to match the partial unique index.  When a source is Credit
-        but its only payback has already been soft-deleted, unmark must
-        revert the source to Projected and leave the soft-deleted payback
-        untouched (preserved for the audit trail) rather than
-        hard-deleting it as if it were the live payback.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = plant_old_credit(txn)
-            db.session.flush()
-            payback_id = payback.id
-
-            payback.is_deleted = True
-            db.session.flush()
-
-            credit_workflow.unmark_credit(txn.id, seed_user["user"].id)
-            db.session.flush()
-
-            # Source reverted to Projected.
-            assert txn.status.name == "Projected"
-
-            # The soft-deleted payback is preserved (NOT hard-deleted):
-            # with the filter the lookup returns None so nothing is
-            # deleted; without it the dead row would be hard-deleted.
-            survived = db.session.get(Transaction, payback_id)
-            assert survived is not None
-            assert survived.is_deleted is True
 
     def test_carry_forward_same_period_behavior(self, app, db, seed_user, seed_periods):
         """carry_forward with source == target returns 0 without modifying transactions.

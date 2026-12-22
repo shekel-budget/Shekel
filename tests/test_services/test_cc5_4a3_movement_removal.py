@@ -34,7 +34,6 @@ from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.services import (
-    credit_workflow,
     entry_service,
     match_press,
     match_withdrawal,
@@ -60,13 +59,11 @@ from tests._test_helpers import (
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_later_period,
     a_scope,
     a_submission,
     a_transaction,
     an_import,
 )
-from tests._legacy_credit import plant_old_credit
 
 
 def _day(seed_user):
@@ -435,37 +432,6 @@ class TestEveryDoorWithdrawsTheActItself:
             with match_press.Press(match_press.Shown(shown.line_ids)) as press:
                 entry_service.delete_entry(
                     purchase.id, seed_user["user"].id,
-                    press=press,
-                )
-            db.session.commit()
-
-            assert db.session.get(StatementMatch, accepted.match_id) is None
-            assert db.session.query(StatementMatchMember).count() == 0
-
-    def test_undo_cc_withdraws_the_act_naming_the_payback(
-        self, app, seed_user,
-    ):
-        """``credit_workflow.delete_payback_on_credit_revert``."""
-        with app.app_context():
-            source = a_transaction(
-                seed_user, name="Rogue Equipment", amount="200.00",
-                template=False,
-            )
-            db.session.flush()
-            a_later_period(seed_user)
-            plant_old_credit(source)
-            db.session.commit()
-            payback = credit_workflow.get_active_payback(source.id)
-            line = _line(seed_user, "-200.00", "CARD PAYMENT")
-            accepted = _match(seed_user, line, payback)
-
-            # Undo CC posts the lines its caption named (plan step
-            # CC-5-4a-5, ruling R-CC127), read through the card's own twin.
-            with match_press.Press(match_press.Shown(
-                    credit_workflow.pending_for_credit_revert(source).line_ids,
-                )) as press:
-                credit_workflow.delete_payback_on_credit_revert(
-                    source, seed_user["user"].id,
                     press=press,
                 )
             db.session.commit()

@@ -269,30 +269,18 @@ class TestIllegalTransitionsFromDoneReceived:
 # ── Credit / Cancelled successors ───────────────────────────────────
 
 
-class TestCreditAndCancelledSuccessors:
-    """Credit and Cancelled both have a single non-identity successor:
-    Projected.  This keeps the carry-forward and audit invariants intact
-    -- a row reactivated from either state is observably identical to
-    a freshly projected row."""
-
-    def test_credit_to_projected(self, app):
-        """unmark_credit transitions credit -> projected."""
-        ids = _ids(app)
-        with app.app_context():
-            verify_transition(_txn(ids["credit"]), ids["projected"])
+class TestCancelledSuccessors:
+    """Cancelled has a single non-identity successor: Projected.  This
+    keeps the carry-forward and audit invariants intact -- a row
+    reactivated from it is observably identical to a freshly projected
+    row.  Credit had the same one until step#1034 took it out of the map
+    (:class:`TestCorruptCurrentStateRejected`)."""
 
     def test_cancelled_to_projected(self, app):
         """Reactivate a cancelled item back to projected."""
         ids = _ids(app)
         with app.app_context():
             verify_transition(_txn(ids["cancelled"]), ids["projected"])
-
-    def test_credit_to_done_rejected(self, app):
-        """Credit -> Done would skip the auto-payback cleanup workflow."""
-        ids = _ids(app)
-        with app.app_context():
-            with pytest.raises(ValidationError):
-                verify_transition(_txn(ids["credit"]), ids["done"])
 
     def test_cancelled_to_done_rejected(self, app):
         """Cancelled -> Done would resurrect a row without the projected step."""
@@ -316,13 +304,14 @@ class TestNoStateIsBothReachableAndAbsorbing:
     (``transaction_service.deletion_refusal`` names no status).
 
     **It is deliberately NOT "no terminal states".**  An absorbing state nothing
-    can ENTER is a retired vocabulary item, and this project has already ruled
-    for one: ``credit_card`` locked ruling 5 (2026-07-19, *do not reopen*) makes
-    ``Credit`` terminal at step ``CC3b`` while ``projected`` loses its edge to
-    it in the same commit.  A control banning terminal states outright would
-    have been in contradiction with a locked ruling on the day it was written,
-    and would have failed CC3b for doing exactly what the developer decided.
-    Grading the conjunction admits that shape and still refuses this one.
+    can ENTER is a retired vocabulary item, and this project ruled for one:
+    ``credit_card`` locked ruling 5 (2026-07-19) made ``Credit`` terminal at
+    step ``CC3b`` while ``projected`` lost its edge to it in the same commit.
+    A control banning terminal states outright would have been in
+    contradiction with a locked ruling on the day it was written.  Grading the
+    conjunction admits that shape and still refuses this one.  (ruling#2888
+    overrode ruling 5, and step#1034, CC3b's card, took Credit out of the map
+    whole rather than building the shape.)
 
     Walks the maps themselves rather than a list of statuses somebody
     remembered to write down, so a future trapdoor fails here and has to be a
@@ -392,9 +381,12 @@ class TestNoStateIsBothReachableAndAbsorbing:
         THREE arms, because the first two each pass on a shape the other
         catches and neither can see an empty map:
 
-        1. the map holds exactly the seeded statuses -- without it every
-           assertion below is vacuous on a map that dropped a state, and
-           ``_trapdoors({})`` really does answer ``[]`` (measured);
+        1. the map holds exactly the seeded statuses its rows may be stored
+           in -- without it every assertion below is vacuous on a map that
+           dropped a state, and ``_trapdoors({})`` really does answer ``[]``
+           (measured).  Every seeded status but Credit for a transaction since
+           step#1034 (no row is stored in it, ruling#5552), so the drop is
+           this arm's decision and not an accident;
         2. no state is both REACHABLE and ABSORBING -- the trapdoor;
         3. every state has a PATH to Projected -- which is what
            ``entry_service.closed_purchases_refusal`` rests its *set the row back
@@ -407,6 +399,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
 
         expected = {
             ref_cache.status_id(member) for member in StatusEnum
+            if member is not StatusEnum.CREDIT
         } if context == "transaction" else {
             ref_cache.status_id(member) for member in (
                 StatusEnum.PROJECTED, StatusEnum.DONE, StatusEnum.CANCELLED,
@@ -464,12 +457,13 @@ class TestNoStateIsBothReachableAndAbsorbing:
             ]
 
     def test_it_ADMITS_a_retired_vocabulary_item(self, app):
-        """The predicate passes the shape ``credit_card`` CC3b will build.
+        """The predicate passes the shape ``credit_card`` CC3b was to build.
 
         ``credit: {credit}`` terminal WITH ``projected`` losing its edge to it,
         which is locked ruling 5 read as a map.  This is the half that makes
         the control a conjunction rather than a ban, and it fails the moment
-        somebody re-broadens it -- which is what would break CC3b.
+        somebody re-broadens it.  (step#1034 built no such shape: Credit left
+        the map whole, :class:`TestCorruptCurrentStateRejected`.)
         """
         with app.app_context():
             projected = ref_cache.status_id(StatusEnum.PROJECTED)
@@ -512,6 +506,25 @@ class TestCorruptCurrentStateRejected:
             # Message must name the unknown ID so an operator can
             # locate the offending row in the audit log.
             assert "-1" in str(excinfo.value)
+
+    def test_a_row_stored_in_credit_is_refused_as_corrupt(self, app):
+        """Credit is not in the transaction map: a row stored in it moves nowhere.
+
+        step#1034's migration put every old Credit row on the card
+        (ruling#5552), and its Undo CC, the ``credit -> projected`` edge's
+        one user, went with them.  Credit is the status a row on a card is
+        DRAWN as and never stored, so a row stored in it is corrupt, refused
+        even the move back to Projected, as a transfer in Credit is
+        (:meth:`TestTransferTransitions.test_credit_as_current_status_rejected_for_transfer`).
+        """
+        ids = _ids(app)
+        with app.app_context():
+            with pytest.raises(ValidationError) as excinfo:
+                verify_transition(_txn(ids["credit"]), ids["projected"])
+            assert str(excinfo.value) == (
+                f"Invalid transaction status transition: current status "
+                f"{ids['credit']} is not a recognised transaction status."
+            )
 
 
 # ── Transfer context: the smaller status vocabulary ─────────────────

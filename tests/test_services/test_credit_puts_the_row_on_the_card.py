@@ -27,10 +27,11 @@ from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import credit_workflow, movement_account, status_seam, transaction_service
+from app.services import movement_account, status_seam, transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._legacy_credit import live_payback
 from tests._test_helpers import (
     add_txn,
     create_account_via_service,
@@ -92,7 +93,7 @@ def _assert_untouched(row_id):
     row = db.session.get(Transaction, row_id)
     assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
     assert not row.entries
-    assert credit_workflow.get_active_payback(row_id) is None
+    assert live_payback(row) is None
 
 
 class TestThePressPutsTheRowOnTheCard:
@@ -106,7 +107,7 @@ class TestThePressPutsTheRowOnTheCard:
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert row.settled_on == _JAN_3
         assert [(m.account_id, m.amount) for m in row.entries] == [(card.id, _EIGHT_HUNDRED)]
-        assert credit_workflow.get_active_payback(row.id) is None
+        assert live_payback(row) is None
 
     def test_the_card_owes_it_from_its_date_and_checking_does_not_move(
         self, seed_user, seed_periods,
@@ -153,7 +154,7 @@ class TestThePressPutsTheRowOnTheCard:
 
         assert [m.id for m in row.entries] == [movement_id]
         assert row.settled_on == _JAN_3
-        assert credit_workflow.get_active_payback(row.id) is None
+        assert live_payback(row) is None
 
     def test_a_reverted_rows_kept_payment_goes_on_the_card(self, seed_user, seed_periods):
         """Paid on checking, reverted, then Credit: its one kept movement moves to the card."""

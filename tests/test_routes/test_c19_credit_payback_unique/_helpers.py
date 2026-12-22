@@ -65,7 +65,7 @@ def _insert_payback_directly(
     source_txn, period, account_id, scenario_id, category_id,
     amount="100.00", is_deleted=False,
 ):
-    """Insert a payback row that bypasses the credit_workflow service.
+    """Insert a payback row directly, as no service writes one since step#1034.
 
     Used for tests that exercise the database-level partial unique
     index in isolation -- the service layer is intentionally skipped,

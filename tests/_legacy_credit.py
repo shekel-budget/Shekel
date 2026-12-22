@@ -53,7 +53,7 @@ from app.services.amount_ownership import state_own_amount
 from app.services.settle_day import record_settle_day
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.pay_calendar import FiledRow, calendar_for
-from app.utils.balance_predicates import is_credit, is_projected
+from app.utils.balance_predicates import is_projected
 from tests._test_helpers import priced_alone
 
 #: The category the deleted writers filed every CC Payback under.
@@ -173,7 +173,9 @@ def plant_old_credit(txn: Transaction) -> Transaction:
             through the seam's state machine); a test that needs that
             refusal has no old shape to plant.
     """
-    if is_credit(txn):
+    # The column read as it is written two lines down: the app's predicate
+    # for a row stored in Credit went with the last such row (step#1034).
+    if txn.status_id == ref_cache.status_id(StatusEnum.CREDIT):
         existing = live_payback(txn)
         if existing is not None:
             return existing

@@ -6,9 +6,9 @@ offered Credit on a Projected row, and a Save picking it set the bare Credit
 status -- no CC Payback, no movement on the card -- so the row's $800 left
 checking's projection and nothing owed it anywhere.  Since task#2929 the
 Credit button puts a row on the card as Paid with its movement there
-(ruling#2887, ruling#2888), so the stored status is the old rows' alone: the state
-machine admits no move into it, the dropdown offers Credit only on a row drawn
-Credit (a row on the card, an old Credit row), and a Save posting it anywhere
+(ruling#2887, ruling#2888), and since step#1034 no row is stored in Credit: the
+state machine admits no move into it, the dropdown offers Credit only on a row
+drawn Credit (a row on the card), and a Save posting it anywhere
 else -- a crafted request, or a page drawn before this task -- is refused in
 words and writes nothing.
 
@@ -25,15 +25,15 @@ from decimal import Decimal
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import credit_workflow, status_seam, transaction_service
+from app.services import status_seam, transaction_service
 from app.utils.balance_predicates import is_balance_contributing
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._legacy_credit import plant_old_credit
-from tests._test_helpers import add_txn, one_off_row_of
+from tests._legacy_credit import live_payback
+from tests._test_helpers import add_txn
 from tests.test_routes._statement_forms import ReconcileFormReader
 
 _EIGHT_HUNDRED = Decimal("800.00")
@@ -128,21 +128,9 @@ class TestTheDropdownsCredit:
         assert "disabled" in option
         assert 'title="Not reachable from Projected"' in option
 
-    def test_an_old_credit_row_still_selects_credit(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """An old Credit row keeps Credit, selected and offered: staying put is its move."""
-        row = _groceries(seed_user, seed_periods_today)
-        plant_old_credit(row)
-        db.session.commit()
-
-        option = _credit_option(_popover(auth_client, row.id))
-
-        assert "selected" in option and "disabled" not in option
-
 
 class TestASaveCannotSetCredit:
-    """A Save posting Credit for a row not in it is refused, and nothing is written."""
+    """A Save posting Credit for a row not drawn as it is refused, and nothing is written."""
 
     def test_a_stale_save_posting_credit_writes_nothing(
         self, auth_client, seed_user, seed_periods_today,
@@ -174,7 +162,7 @@ class TestASaveCannotSetCredit:
         assert after.status_id == _status(StatusEnum.PROJECTED)
         assert (after.notes, after.version_id) == (None, version), "nothing written"
         assert not after.entries, "no movement on the card"
-        assert credit_workflow.get_active_payback(row.id) is None
+        assert live_payback(after) is None
         assert is_balance_contributing(after), "the $800 stays in checking's projection"
 
     def test_a_row_paid_from_checking_is_told_the_same(
@@ -226,52 +214,6 @@ class TestASaveCannotSetCredit:
             "go on a card."
         ) in response.get_data(as_text=True)
         assert _fresh(row.id).status_id == _status(StatusEnum.PROJECTED)
-
-class TestAnOldCreditRowOnATrackedItem:
-    """The deleted gate refused a Save posting Credit for an old Credit row whose item tracks purchases.
-
-    A browser's Save posted no status there before this task: the dropdown
-    drew the selected Credit option disabled, and a disabled option is not
-    submitted.  It is offered now, as on any old Credit row, so the Save
-    posts Credit and the door reads the identity move.
-    """
-
-    def test_its_untouched_save_keeps_it_and_its_payback(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """Credit to Credit moves nothing: the Save writes its note, and the payback stays."""
-        add_card(seed_user)
-        row = one_off_row_of(
-            seed_periods_today[_TODAY_PERIOD],
-            name="Groceries",
-            amount=_EIGHT_HUNDRED,
-            user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            category_id=seed_user["categories"]["Groceries"].id,
-            due_date=display_today(),
-        )
-        payback = plant_old_credit(row)
-        db.session.commit()
-        # Tracking turned on after the press: the popover's checkbox is drawn
-        # on a placed row whatever its status.
-        row.template.is_envelope = True
-        db.session.commit()
-        assert _fresh(row.id).tracks_purchases, "precondition: its item tracks purchases"
-
-        html = _popover(auth_client, row.id)
-        assert "disabled" not in _credit_option(html), "a browser posts only an enabled option"
-        save = _the_save(html, notes="from the old press")
-        assert save["status_id"] == str(_status(StatusEnum.CREDIT)), "the Save posts Credit"
-        response = auth_client.patch(f"/transactions/{row.id}", data=save)
-
-        assert response.status_code == 200, response.get_data(as_text=True)
-        after = _fresh(row.id)
-        assert (after.status_id, after.notes) == (
-            _status(StatusEnum.CREDIT), "from the old press",
-        )
-        assert credit_workflow.get_active_payback(row.id).id == payback.id
 
 
 class TestARowOnTheCardIsRefusedInItsDrawnWords:

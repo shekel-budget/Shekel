@@ -23,7 +23,6 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services import (
     category_service,
-    credit_workflow,
     definition_delete,
     movement_account,
     pay_period_service,
@@ -43,7 +42,6 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import FiledRow
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.auth_helpers import require_owner
-from app.utils.balance_predicates import is_credit
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
 from app.routes._period_options import period_move_options
@@ -245,16 +243,6 @@ def render_full_edit(txn, *, page_refusal):
         # asks too, task#3114).  ``None`` for a row holding no
         # payment; a withdrawal freeing nothing renders nothing.
         payment_withdraws=payment_withdraws,
-        # **What leaving Credit would WITHDRAW** -- Undo CC, or Status set
-        # back to Projected, deletes the row's CC payback (plan step
-        # ``credit_card:CC-5-4a-5``, ruling **R-CC80**: *"all three
-        # card-payback buttons name the bank line before you press"*), read
-        # through the doors' own twin over the same payback.  ``None`` for a
-        # row that is not Credit, whose card offers neither press.
-        payback_withdraws=(
-            credit_workflow.pending_for_credit_revert(txn)
-            if is_credit(txn) else None
-        ),
         # **Whether Undo CC takes the row's payment OFF THE CARD**
         # (task#3055): a row put on the card from another account, whose
         # revert moves its payment home and out of every match naming it on

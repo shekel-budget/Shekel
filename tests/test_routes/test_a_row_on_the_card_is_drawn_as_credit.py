@@ -170,30 +170,26 @@ class TestWhatTheDropdownOffersAndReadsBack:
     """The dropdown speaks the drawn status; the door reads Credit back as Paid."""
 
     def test_a_row_on_the_card_offers_credit_and_projected(self, seed_user, seed_periods_today):
-        """Credit in Paid's place, and Projected: no Paid, as an old Credit row offers none."""
+        """Credit in Paid's place, and Projected: no Paid."""
         _card, row = _on_the_card(seed_user, seed_periods_today)
 
         assert transaction_service.offerable_status_ids(_fresh(row.id)) == {
             _status(StatusEnum.CREDIT), _status(StatusEnum.PROJECTED),
         }
 
-    @pytest.mark.parametrize("shape, offered", [
-        ("paid on checking", (StatusEnum.DONE, StatusEnum.PROJECTED)),
-        ("old credit", (StatusEnum.CREDIT, StatusEnum.PROJECTED)),
-    ])
     def test_every_other_row_offers_the_state_machines_set(
-        self, seed_user, seed_periods_today, shape, offered,
+        self, seed_user, seed_periods_today,
     ):
-        """Paid on checking: Paid and Projected; an old Credit row: Credit and Projected."""
-        if shape == "paid on checking":
-            row = _paid_on_checking(seed_user, seed_periods_today)
-        else:
-            row = _groceries(seed_user, seed_periods_today)
-            plant_old_credit(row)
-            db.session.commit()
+        """Paid on checking: Paid and Projected.
+
+        An old Credit row's case (Credit and Projected) stood beside it until
+        step#1034 took Credit out of the state machine, no row being stored
+        in it (ruling#5552).
+        """
+        row = _paid_on_checking(seed_user, seed_periods_today)
 
         assert transaction_service.offerable_status_ids(_fresh(row.id)) == {
-            _status(member) for member in offered
+            _status(StatusEnum.DONE), _status(StatusEnum.PROJECTED),
         }
 
     @pytest.mark.parametrize("posted, applied", [

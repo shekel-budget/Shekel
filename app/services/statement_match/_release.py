@@ -384,11 +384,13 @@ def _container_survives(
     """
     if container.version_id != creation.created_version_id:
         return True
-    # **Read off the COLLECTION, which every purchase write expires.**  Both
-    # ``entry_service`` doors that add or remove one call ``sync_entry_payback``,
-    # which does ``db.session.expire(txn, ["entries"])`` on the parent, so a
-    # loaded collection cannot be behind the database for the row this asks
-    # about.  A per-container SELECT was the first spelling and it made the
+    # **Read off the COLLECTION, which every purchase write keeps current.**
+    # ``entry_service.create_entry`` expires the parent's ``entries`` and
+    # ``delete_entry``'s act takes the purchase out of them
+    # (``movement_removal.remove_movements``), so a loaded collection cannot
+    # be behind the database for the row this asks about.  Both doors' call
+    # to the CC payback's sync did the expiry until step#1034 deleted it.  A
+    # per-container SELECT was the first spelling and it made the
     # bulk fold pay one query per container -- measured, 8 acts cost 18
     # statements where 2 cost 12, which is the per-act cost :data:`~._acts._WHOLE_ACT`
     # exists to remove.  The PURCHASES, never the family (ruling R-BAL68):

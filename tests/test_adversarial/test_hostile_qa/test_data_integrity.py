@@ -13,19 +13,17 @@ from tests._test_helpers import (
     make_expense_template,
     one_off_row_of,
     resolved_amount,
-    settlement_if_settling,
 )
 
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
-from app.models.ref import Status, TransactionType
+from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services import (
     carry_forward_service,
-    credit_workflow,
     status_seam,
     transaction_service,
 )
@@ -173,41 +171,12 @@ class TestReferentialIntegrity:
 
 
 class TestCreditWorkflowEdgeCases:
-    """Probe credit_workflow.py for data loss and nonsensical states."""
+    """Probe the Credit press for data loss and nonsensical states.
 
-    def test_unmark_credit_deletes_done_payback(self, app, auth_client, seed_user, seed_periods):
-        """Unmark credit on a transaction whose payback is already marked done.
-
-        Bug: unmark_credit deletes the payback regardless of its status.
-        If the payback was already paid (done), this represents real money
-        lost from the tracking -- data loss.
-        """
-        with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods, period_index=0)
-            db.session.commit()
-
-            # The old Credit shape, a payback in the next period.
-            payback = plant_old_credit(txn)
-            db.session.commit()
-            payback_id = payback.id
-
-            # Simulate: payback was paid.
-            # Through the real seam, which writes the whole settlement record
-            # in one act -- a bare status assign leaves the row settled with no
-            # day and no figure, which the record's own CHECKs refuse.
-            done_status = db.session.query(Status).filter_by(name="Paid").one()
-            status_seam.apply_status_change(
-                payback, done_status.id,
-                settlement=settlement_if_settling(payback, done_status.id),
-            )
-            db.session.commit()
-
-            # Unmark credit -- payback is deleted even though it was done.
-            credit_workflow.unmark_credit(txn.id, seed_user["user"].id)
-            db.session.commit()
-
-            # Current behavior: done payback is deleted. Data loss.
-            assert db.session.get(Transaction, payback_id) is None
+    ``test_unmark_credit_deletes_done_payback`` stood here until step#1034: the
+    old Undo CC deleted an old Credit row's CC Payback though it was Paid
+    (finding#5102), and both went at that step (ruling#5552).
+    """
 
     def test_mark_credit_on_income_transaction(self, app, auth_client, seed_user, seed_periods):
         """Mark credit on an income transaction -- rejected by service.

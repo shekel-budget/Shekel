@@ -25,8 +25,8 @@ the worked example they share. The rulings made after them are named below the f
   restates what the card owes.
 - **ruling#2888, Credit stays** as the way he says a purchase went on the card. A Credit press puts
   the row's payment on the card from the row's own date (a movement on the card, as 3.2 has it) and
-  writes no payback; a payoff row in the next paycheck pays what the card owes then. Credit is not
-  retired (section 4); what the cutover does instead is `CC-7`'s (step#1034) re-plan, not 3.10.
+  writes no payback; a payoff row in the next paycheck pays what the card owes then. The word stays
+  and the stored status goes (ruling#5810, below).
 - **ruling#2889, a scheduled payment** is opt-in and takes the payoff row's place; before it is
   marked it is like any transfer, assumed on time for interest.
 - **ruling#2910, the next payday after a purchase pays it off**, and its date decides its statement,
@@ -35,9 +35,22 @@ the worked example they share. The rulings made after them are named below the f
   on the card counts on the card from its own date, marked or not; the grid's totals show what
   leaves checking.
 
-**Ruled after those five**, to 2026-12-21, and on cash back to 2026-12-22, by what each overrides
-here. step#1033 owns them all but the last entry's, which are step#1038's, and the tracker's answer
-(`quill show`) outranks this list, which stops at those days:
+**Ruled for the cutover** (`CC-7`, step#1034), 2026-12-21 and 2026-12-22. They replace `R-CC17`,
+`R-CC20` and `R-CC21`; 3.10 opens with what the cutover is now, and section 4 lists what went:
+
+- **ruling#5552, the old Credit rows become the card's history**: the CC Payback rows go and the
+  real card payments take their place.
+- **ruling#5572, the card's books open on checking's first day**, 2026-03-27, at the balance worked
+  back from the card's own 2026 file.
+- **ruling#5573, the release converts the old rows**, and refuses to install until the card exists.
+- **ruling#5810, Credit leaves the status list**: the screen works it out from the account the row's
+  payment is on.
+- **ruling#5811, the old columns go**, with the Payback category, and every row names a definition
+  and a due date.
+
+**Ruled after those first five**, to 2026-12-21, and on cash back to 2026-12-22, by what each
+overrides here. step#1033 owns them all but the last entry's, which are step#1038's, and the
+tracker's answer (`quill show`) outranks this list, which stops at those days:
 
 - **ruling#3227, Paid from never lists a card** (overrides 3.2's first door, a bill settled with the
   card as its tender): it lists the bill's own account and every cash account. Credit alone puts a
@@ -97,11 +110,11 @@ bank's do, so what the app thinks and what Capital One says are compared, never 
 payment is a recurring TRANSFER checking -> card priced by the card, which puts the card's cash back
 on checking's grid on the day it really leaves. Everything else -- the grid, the pay-period clock,
 envelopes, the fold, the level relation, the four-verb import -- the card inherits. The `/grid`
-cheat's frozen history converts with `$0.00` movement on checking's CASH fold by reading each
-payback as the movement it was, and its three live pairs are converted by the owner's own act at the
-new door once his card exists. Sections 3.3, 3.10 and 3.4 hold the forks the developer ruled, in
-that order; section 5 the re-minted leaves; section 8 of `credit_card_from_scratch_record.md` what a
-neutral review refuted in the first draft and what changed.
+cheat's history becomes the card's own: its old rows go on the card, its paybacks go, and the
+payments the bank shows take their place (3.10 as amended). Sections 3.3 and 3.4 hold the forks the
+developer ruled on where a bill is paid from and on the statement; section 5 the re-minted leaves;
+and in `credit_card_from_scratch_record.md`, section 8 what a neutral review refuted in the first
+draft and what changed, and section 9 the cutover's fork as it was ruled in September.
 
 Read against: the movement model AS IT WILL STAND (`from_scratch_architecture.md` 3.1-3.4 and 4.5
 leaves 3-5; `X-bi-4`, `X-bi-6` in the balance README), the flip's end state (`R-EB`, `X-f3c-5`: an
@@ -741,130 +754,36 @@ repo.
 
 ### 3.10 The cutover of the cheat -- FORK Q2 (the one that moves money)
 
-**Measured on production 2026-09-18** (the record's section 7): no Credit Card account exists; 19
-rows carry the `Credit` status, of which 16 have a PAID payback (`$4,629.16` -- the card was paid
-back, the source is frozen at Credit) and 3 have a PROJECTED payback (`$970.00`); 20 card-tender
-entries (`$2,372.75`) in 12 envelopes, ALL Paid on the purchases basis, every one with a PAID
-payback (`$2,315.63`; envelopes 2275 and 2276 differ from their purchases by +`$1.28` and `-$58.40`,
-the other ten are equal); 30 journal legs stand on the paid paybacks.
+*Corrected 2026-12-22. What was ruled here in September (`R-CC17`, `R-CC20`, `R-CC21`) was replaced
+before it was built, by ruling#5552, ruling#5572 and ruling#5573. It folded each old pair into one
+checking row, which erased that the money went on the card, and it was chosen to retire Credit,
+which stays (ruling#2888). This is what step#1034 built:*
 
-Three shapes for the history:
+- **The owner acts first** (ruling#5573). Before the release he adds the card, its books opening
+  2026-03-27 at the balance worked back from its 2026 file (ruling#5572), and imports that file. No
+  payment in full is asked for, and no payback has to be marked paid.
+- **The release refuses to install** on a database holding old rows whose owner does not have
+  exactly one active card, and while a card payment that one statement shows inside the books has no
+  partner on the other, so a card added without its file refuses too, wherever checking's statement
+  shows a payment to it. What that does not cover: an owner with the card, and no card payment on
+  either statement, passes. Their old rows go on the card and their paybacks go, with no payment in
+  the paybacks' place. A database with no old rows and no active card passes untouched.
+- **Each old row goes on the card, by a total rule** (migration `3dc073ccf390`). A row in Credit
+  becomes Paid with one payment on the card, at its payback's figure, on the day a Credit press
+  would give it. An envelope's purchase ticked CC moves onto the card, and no correction line is
+  written. Every CC Payback row is deleted.
+- **The real card payments take the paybacks' place** (migration `078c307c3932`). Each checking line
+  that paid the card, inside both accounts' books, pairs one to one by amount with the card's own
+  payment line, and becomes one settled transfer matched to both statements.
+- **It moves money on checking's past days**: they hold the bank's payments where they held the
+  paybacks, and each purchase counts once in the Spending report, under its own category.
+- **The old shape then goes** (migrations `b7bf7238c785` and `41dcb2a1f33f`; section 4). The first
+  two migrations' downgrades refuse: undoing them is a restore of the dump taken before the deploy.
+- **Afterward** the owner trues up the card's balance, then answers the card's statement review for
+  the charges no old row explains. The runbook is `CC-7o` (step#1243).
 
-| | (a) the payback WAS the movement (recommended for every frozen pair) | (b) freeze: `Credit` and `is_credit` retire as terminal vocabulary on the old rows (R-CC5 as ruled) | (c) open the card's books back at 2026-05-03 and reconcile its whole history through its statements |
-|---|---|---|---|
-| a frozen transaction-level pair (2773: Credit `$1,958.87` + Paid payback `$1,958.87`) | the source becomes a settled row whose covering movement is the payback's cash on CHECKING on the payback's own settle day; the payback row is deleted. Checking's CASH fold: byte-identical (same figure, same day). The BUDGET clock moves: the `$1,958.87` leaves the payback's period (P+1, category "CC Payback") and lands in the source's (P, Family) -- a correction of history, stated and graded per period. Lost: that it went via the card (the card's pre-books history, which no account holds) | untouched; the `Credit` status survives as `credit: {credit}` terminal with the R-HA obligation | the source becomes a card movement dated by rule; the payback becomes the checking leg of a payment transfer; the real ACH payments on the SECU export (9 lines, `-$7,412.94` through 07-17) match those legs as a group with named residuals |
-| a frozen entry-level pair (2276: purchases `$181.58` + payback `$123.18`) | as first drafted: the two card entries deleted and one line of the payback's figure written; AS RULED (the envelope clause below): the lines are KEPT and settled on the payback's day, and where the payback disagrees with the lines a correction line of the difference is written. Checking's cash fold: byte-identical either way. The envelope's recorded spend moves from `$505.91` to `$447.51` (2276) and by +`$1.28` (2275); ten envelopes are unchanged | untouched; `is_credit` survives on 20 rows with no writer, and `movement_cash_leg`'s zero arm survives for them | the two entries become card movements; as left |
-| the 3 live pairs (`$970.00`) | see the recommendation | the paybacks deleted, the sources freeze | the sources become card movements after the books open |
-| the posted ledger | the paybacks' posted legs (30 on the pre-3d census; X-bi-3d's resync re-posts a Paid row's cash from its movement, so the count and the linking column at CC-7 are the resync's) are REVERSED before the delete (the reverse-before-delete discipline; `journal_entries.transaction_id` is `SET NULL` on delete, `journal_entry.py:247-252`, and an orphaned leg is counted as RESIDUE by the walk, `account_posting_service/_walk.py:529-532`); the deploy resync (`scripts/init_database.py:238`) then re-derives the surviving rows' postings under the source's category | unchanged | rebuilt by the operator act |
-| fences left standing | none: `Credit`, `is_credit`, `credit_payback_for_id`, `credit_workflow.py`, `entry_credit_workflow.py`, `uq_transactions_credit_payback_unique` all go | the terminal status, the flag, the zero arm, the "destroy-but-not-correct" asymmetry R-CC5 names | none |
-| what the owner does | reads ONE statement balance for the opening, then converts three rows at the new door | nothing | reads the May statement balance; imports four months of card statements; answers ~40 lines and 9 payments in the inbox (X-bk's shape, for the card) |
-
-**Recommendation: (a) for every FROZEN pair, by a total rule in the cutover migration (R-BAL40's
-class: every column of the movement is a function of the payback's stored facts), graded on
-checking's CASH fold by equality AND on the budget clock by a stated per-period diff. The three LIVE
-pairs are the OWNER's act at the new door, not the migration's**, because no card ACCOUNT exists
-when the migration runs (R-BAL40 amends R-HJ to permit a cutover writing movements by a total rule;
-what it cannot do is write one on an account that is not there) and R-CC6's "deploy never bricks"
-forbids a migration that refuses: the migration retires the mark/unmark doors and the `Credit`
-transition (the status becomes unreachable), converts the frozen pairs, and leaves the three live
-rows standing until the owner (1) creates his card through the account door with its books opened on
-the day BEFORE the oldest of the three rows' dated days -- 2026-08-27 is row 2859's period start (it
-has no due date), 2731 is due 09-07, 2881 is due 09-10, so the books open on or before 2026-08-26 at
-the balance the August statement states; the boundary trigger reads `settled_on` strictly after
-`opened_on` (`_base.py:135`), so the refusal is against the DATED day, never the period -- and (2)
-presses "charge to card" on each: the ONE door of 3.2, which settles the row with its movement on
-the card dated by that rule (basis `entered`) and deletes its payback. The derived payment (3.5)
-then carries the `$970` to checking on the real due date, and the first cycle on the feed reconciles
-every purchase he did NOT type. Three rows under a retired status for the days between the deploy
-and his act is the honest state; `Credit`'s enum value is deleted by a later leaf once no row
-carries it. (Under `R-CC21` no row carries it after the migration, so CC-7 deletes the value in the
-same leaf: the "later leaf" was for live rows the prerequisite leaves none of.)
-
-This RE-OPENS **R-CC5** (freeze history; Credit as terminal vocabulary -- option (b), rejected:
-three fences for twenty rows forever) and **R-CC6** (the migration creates a `$0` card inline --
-rejected: an app-computed opening on a card whose real balance is known is a plug, and the owner's
-act through the door is R-HJ's shape). (c) for the whole history stays available to the developer
-later, since the opening can be restated backward through the door X-f3c-2b-2a shipped.
-
-**RULED 2026-09-18 (developer): (a), `credit_card:R-CC17`.** The option text as picked:
-
-> "Frozen pairs (16 + 12 envelopes) convert by a total rule in the cutover migration: the source row
-> settles with one covering movement on checking on the payback's settle day, the payback row is
-> deleted after its ledger legs are reversed; checking's cash fold is graded byte-identical and the
-> budget-clock diff is stated per period. The mark/unmark doors and the Credit transition are
-> retired in the same migration. The 3 live rows wait for your act: create the card with books
-> opened on or before 2026-08-26 at the August statement's balance, then 'charge to card' each; the
-> Credit enum value is deleted by a later leaf once no row carries it. Re-opens R-CC5 and R-CC6."
-
-**AMENDED 2026-09-18 (developer, the same day), twice, after the second neutral review.** What it
-refuted in the text as ruled: (1) the sentence "the source row settles with one covering movement on
-checking" cannot run for the 12 ENVELOPES, which are Paid on the `purchases` basis and carry no
-covering movement by the seam's own rule (`_covering.py:456-463`; `_record.py:71-80` refuses a
-purchases settlement with a figure), and the first draft's table deleted 20 itemised lines
-(`description` and `purchased_on`, `transaction_entry.py:321-324`) that the ruling never mentioned;
-(2) "books opened on or before 2026-08-26 at the August statement's balance" pairs a day with
-another day's figure, which `R-HG` forbids (the opening IS the closing balance for its own day,
-`_base.py:127-137` strict), and leaves STRADDLERS -- frozen pairs charged inside the opening figure
-whose payback settled after the opening day -- whose payback the conversion books on checking and
-the card's fold never sees; (3) "basis `entered`" was invented (the total rule copies the payback's
-own `settled_day_basis_id`); (4) "retired in the same migration" reads as the same LEAF (a door is a
-route). Measured for it (the record's section 7, part 4): an opening on any day Aug 20-26 has two
-straddlers, `$148.15`; Jul 31-Aug 4 none; Sep 11 or later none, but the three live rows inside the
-opening; and 0 of 28 paid paybacks carry a clearing link or a `statement_match_members` row, so
-nothing of that kind is lost to a delete's CASCADE today (`statement_match.py:281-285`). That census
-ran at alembic `d2e9f4a17c63`, BEFORE release #405 put X-bi-3d live the same afternoon
-(`ad573b07bede`): since then every Paid payback carries a covering movement (which a delete of the
-payback also CASCADEs, `fk_transaction_entries_parent_account`), so the total rule copies the day,
-the figure, both bases and the clearing link from the payback's MOVEMENT before the delete,
-re-points any match member to the source, and CC-7 re-runs the census on the post-3d shape rather
-than quoting this one.
-
-The ENVELOPE clause, `credit_card:R-CC20`, the option text as picked:
-
-> "Keep every card purchase line as the envelope's own purchase, settled on its payback's paid day
-> with the payback's own day-basis; delete the payback row. Where the payback's figure differs from
-> the lines' sum, the cutover adds one correction line in that envelope on the same day for the
-> difference, described 'card cutover: paid $X more than itemised' when positive (2275, +`$1.28`, a
-> purchase) or 'card cutover: $X itemised but never paid back' when negative (2276, `-$58.40`, which
-> the app shows as a refund against the envelope), so checking's balance is byte-identical and each
-> envelope's spend equals its cash. I can edit or delete a correction line later. Amends R-CC17 with
-> its envelope clause."
-
-A negative line is a REFUND under `R-II` (`transaction_entry.py:155-185`), which is what its
-description says it is not, so the description carries the fact. Rejected: booking the lines at
-`$181.58` on 06-23 (the Paid payback's `$123.18` is what left checking, `R-FM`); a migration that
-REFUSES on the two disagreeing envelopes (it blocks the deploy); a post-deploy hand fix (its only
-path runs through the doors this leaf retires); collapsing each envelope's lines into one line of
-the payback's figure (offered; loses what was bought and when).
-
-The OPERATOR step, `credit_card:R-CC21`, the option text as picked:
-
-> "The cutover is a coordinated release with one prerequisite act of mine: I pay the card in full,
-> mark every payback paid, and make no new card charges until the card exists in the app. The books
-> then open on the day of that payment at the card's balance at the end of it, verbatim (zero plus
-> any same-day charges). By construction no pair straddles and no charge is pre-books, so the
-> migration's one rule converts every pair and the door records only what comes after. A pair still
-> live at the release is reported, its payback deleted and its bill settled at `$0.00` on checking
-> with its cash inside the card's opening (the bill leaves that period's budget, stated per period).
-> Amends R-CC17's operator step."
-
-The two classes the first text had to represent -- a charge inside the opening with its payment
-outside it, and a live charge inside the opening -- are made EMPTY by the prerequisite rather than
-represented, which is the doctrine's own shape (a fence made structurally unnecessary); the `$0.00`
-settle is the one the seam already writes with no movement (`_covering.py:434-436`). The first
-derived payment after any opening pays the card's WHOLE balance then (3.5), cash the cheat never
-scheduled on the grid; under this rule it is near zero. Rejected: opening at the statement close
-before the live charges and re-filing each straddler's payback as a transfer into the card (no door
-writes "a settled bill with no movement" -- X-bi-3d made every settled row carry one -- so the act
-would have to be designed first); opening on or after the last frozen payback with the live bills
-settled at `$0.00` (the bills leave the budget clock for no reason the prerequisite does not
-remove); the ruled text corrected to one day with the opening restated at the first reconcile (a
-figure the app computed, `R-GX`'s plug). **The X-bi-7d window (`credit_card:CC-352`)**: `X-bi-7d`
-makes both SET NULL link keys RESTRICT, `fk_transactions_credit_payback_for`
-(`transaction.py:464-468`) among them, so until CC-7 deletes the payback rows a bulk delete of a
-`Credit` parent that today SET-NULL-orphans its payback is refused by the database; ruled 2026-09-18
-as a ledger row owned by the cutover leaf, no interim code (minted that day, on dev with #406, owner
-`CC3b` until the re-mint re-homes it).
+September's fork and rulings, which none of the code follows, are section 9 of
+`credit_card_from_scratch_record.md`.
 
 ### 3.11 The bank: the card's statements come in by Capital One's OFX file
 
@@ -904,28 +823,38 @@ These are bank_import steps, not card steps, and they are what make the card's h
 
 ## 4. What this deletes
 
-`credit_workflow.py` (666 lines) and `entry_credit_workflow.py` (414) whole; the `Credit` status as
-a reachable state and, after 3.10, as a stored one; `TransactionEntry.is_credit`,
-`credit_payback_id`, `Transaction.credit_payback_for_id`, `uq_transactions_credit_payback_unique`,
-`idx_transactions_credit_payback`, the third term of `ck_transactions_one_pricing_link`;
-`ck_transaction_entries_card_purchase_clears_nowhere`; the composite
-`fk_transaction_entries_parent_account` (a plain parent FK remains); the `is_credit -> 0.00` arm of
-`movement_cash_leg` and `credit_entry_sum`; the `transfer_id`-branches in the mark/unmark routes and
-`credit_workflow.py:367` (3 of X-bi-6's census of 20: `mutations.py:868`, `:901`, and the module);
-the "CC Payback" category as a system device; `EVT_CREDIT_*`; every template and JS branch on the
-Credit badge; the 2026-07-19 plan's `charged_from_account_id`, `card_charge_for_id`,
-`is_card_tender`, `system_origin_id`, `ref.transaction_origins`, the ghost-row derivation, the
-card-side aggregate row and its 2x2 sync matrix, `_revolving.py` and the REVOLVING kind -- none of
-them built.
+*Corrected 2026-12-22 to what step#1034 deleted. The first text also retired the Credit press, its
+events and its badge, which stay (ruling#2888).*
+
+- **Modules**: `credit_workflow.py` and `entry_credit_workflow.py` whole, `utils/entry_partition.py`
+  and `statement_match/_caveat.py`, and each arm elsewhere that read the old shape,
+  `credit_entry_sum` and `movement_cash_leg`'s zero for a flagged purchase among them.
+- **Columns**, with their keys, checks and indexes: `TransactionEntry.is_credit` (and
+  `ck_transaction_entries_card_purchase_clears_nowhere`), `TransactionEntry.credit_payback_id` and
+  `Transaction.credit_payback_for_id` (and `uq_transactions_credit_payback_unique` and
+  `idx_transactions_credit_payback`). The form field `is_credit` stays as the CC tick's name on the
+  page.
+- **`ck_transactions_one_pricing_link`** becomes `template_id` NOT NULL, since every row names a
+  definition. `due_date` is NOT NULL with it, so `ck_transactions_template_row_needs_due_date` and
+  `ck_transactions_carry_names_a_definition` go too.
+- **Credit as a stored status**: it is out of `ref.statuses` (ruling#5810). The word is drawn where
+  a Paid row's payment is on a card (`status_seam.settled_on_a_card`), so the press, Undo CC, the
+  badge and the `EVT_CREDIT_*` events stay.
+- **The "Credit Card: Payback" category**, where nothing uses it, and from a new sign-up's.
+- **`fk_transaction_entries_parent_account`**, the composite key, went earlier, with the
+  movement-on-card doors (`CC-5`); a plain parent key remains.
+- **Never built**: the 2026-07-19 plan's `charged_from_account_id`, `card_charge_for_id`,
+  `is_card_tender`, `system_origin_id`, `ref.transaction_origins`, the ghost-row derivation, the
+  card-side aggregate row and its 2x2 sync matrix, `_revolving.py` and the REVOLVING kind.
 
 **Rulings and steps this re-opens, named**: R-CC1 and R-CC9 (re-opened by R-CC15 on 2026-09-18);
-R-CC5 and R-CC6 (3.10); R-CC7 (the rename becomes a delete, 3.2); the step `CC0a`'s REVOLVING kind
-(3.1), `CC1a`/`CC1b` (dissolved by R-CC14), `CC2b`'s wait (it becomes CC-3i behind
-`recurrence:R16-d`, 3.6), `CC3a`-`CC3c`'s shapes (3.2), `CC4c`/`CC4d`'s sync-maintained row and
-typed FK (3.6), `CC5a`'s `system_origin_id` (3.7); `X-bi-6`'s NO ACTION restore clause (3.2). R-CC2,
-R-CC8, R-CC10, R-CC11, R-CC12 and R-CC13 (the per-leaf trace standard) stand; R-CC3 stands as
-AMENDED by R-CC18 (3.5) with its finance-charge clause deferred by R-CC19 (3.6), and R-CC4 as
-amended by 3.7's rulings.
+R-CC5 and R-CC6 (3.10), and then R-CC17, R-CC20 and R-CC21, which replaced them (3.10's correction);
+R-CC7 (the rename becomes a delete, 3.2); the step `CC0a`'s REVOLVING kind (3.1), `CC1a`/`CC1b`
+(dissolved by R-CC14), `CC2b`'s wait (it becomes CC-3i behind `recurrence:R16-d`, 3.6),
+`CC3a`-`CC3c`'s shapes (3.2), `CC4c`/`CC4d`'s sync-maintained row and typed FK (3.6), `CC5a`'s
+`system_origin_id` (3.7); `X-bi-6`'s NO ACTION restore clause (3.2). R-CC2, R-CC8, R-CC10, R-CC11,
+R-CC12 and R-CC13 (the per-leaf trace standard) stand; R-CC3 stands as AMENDED by R-CC18 (3.5) with
+its finance-charge clause deferred by R-CC19 (3.6), and R-CC4 as amended by 3.7's rulings.
 
 ## 5. What it costs, and the order (the re-minted leaves)
 
@@ -943,8 +872,8 @@ cards' blocked-by links hold.
 | CC-4 | the paycheck's plan items across "checking and its cards" (R-CC16): ONE predicate -- the owner's default grid account plus its active revolving accounts -- read by the grid, the dashboard's upcoming bills, the spending report and the calendar; the composed subtotal and its `elsewhere` term on the reconciliation row; the balance line any member of the set; the account on create; the chip per CELL (3.3) | CC-1 (`is_revolving` defines the set); nothing on the balance chain |
 | CC-5 | the movement-on-card doors: settle-with-tender (the door takes the movement's day, default the act's day, basis `entered`, refused on or before the card's opening) and the card purchase entry; the parent-account key re-cut to a plain FK; every reader in 3.2's census re-pointed onto the movement's account, the entry reduction gaining its account-keyed arm BESIDE the flag's (`_amounts.py`, `_cash_leg.py`: the balance and bank-import lanes' files, coordinated at build); the ownership gate against the ROW's owner; the movement chip (3.2). The flag itself survives to CC-7 | `X-bi-4`, with BOTH halves of the fork ruled on its entry: the key relaxed AND the fold's movement predicate `TransactionEntry.account_id` |
 | CC-6 | the payment (R-CC18 as amended by R-CC22): `card_payment_settings` with the four modes and a unique key over the card; the transfer setup flow, seated under R7f once ruled (else this leaf's loop rules the seat); the CARD amount rule pricing at the end of the day before the row's day less what is not yet inside that balance, floor zero, with its injected deriver; a mode switch as a recurrence rewrite plus regeneration; the typed-over row as the partial payment; the placed one-off as an extra payment; the payable on checking's grid; the underpayment notice (3.5). Owns **N-311** | CC-3, CC-5 |
-| CC-7 | the cutover of the cheat (3.10; R-CC17 as amended by R-CC20 and R-CC21): every frozen transaction-level pair by the total rule copying day, figure, both bases and the clearing link from the payback's covering movement, with the journal reversal and the match-member re-point; every envelope by the envelope clause with its correction lines; a still-live pair reported, its payback deleted, its bill settled at `$0.00`; `is_credit`, its reducer arm and `ck_transaction_entries_card_purchase_clears_nowhere` deleted once no line carries the flag; the mark/unmark doors, the `Credit` transition and the `Credit` status value retired; routes, templates and JS; `credit_workflow.py` and `entry_credit_workflow.py` deleted whole; graded on checking's cash fold by equality (`tests/manual/verify_balance_baseline.py`), on the budget clock by a stated per-period diff (`verify_grid_cutover.py`) and on the posted ledger for the reversed legs. **MOVES MONEY on the budget clock, `$0.00` on checking's cash fold.** Closes **CC-352**, **N-350**, **N-351** (credit_card), **N-337** (re-homed; its remedy re-cited from R-CC1 to R-CC15/R-CC18 and `X-gl`'s TRANSFER verb) | CC-5, CC-6 |
-| CC-7o | the RELEASE runbook (R-CC21; `salary:R18-d`'s shape under R-HJ): the prerequisite act (the card paid in full, every payback marked paid, no new charges), the release, the card created through the account door with its books opened on the payment day at that day's balance verbatim, the payment definition set up, the first cycle of statements reconciled; no per-row door act | CC-7, `X-hf` |
+| CC-7 | the cutover of the cheat (3.10 as corrected; ruling#5552, ruling#5572, ruling#5573): every old Credit row and every purchase ticked CC goes on the card by a total rule, every CC Payback row is deleted, and the real card payments become transfers matched to both statements; then the old shape's code, columns and stored status go (section 4; ruling#5810, ruling#5811). Refuses to install until the card exists. Graded on a same-day production dump by the release kit. **MOVES MONEY on checking's past days, by the difference between the paybacks and the real payments.** Its findings are the ones step#1034 owns | CC-5, CC-6 |
+| CC-7o | the RELEASE runbook (step#1243; ruling#5572, ruling#5573): before the release the card is added with its books opening 2026-03-27 and its 2026 file imported; after it, a true-up of the card's balance, then the card's statement review; no payment to set up, since adding the card makes it; no per-row door act | CC-7, `X-hf` |
 | CC-8 | the finance-charge definition and its rule (3.6); `template_id` is the pricing link R-IY names, so no fourth FK. Closes **N-264** | CC-3i, CC-6 |
 | CC-9 | rewards accrual and redemptions (3.7); no `system_origin_id` | CC-6 (ruled the tail by the 2026-09-15 order) |
 | CC-10 | the refusals (3.8) at both transfer doors; the `revolving` filter | CC-1 |
@@ -983,4 +912,4 @@ halves of the fork (the key relaxed AND the fold's movement predicate `Transacti
 which `_events.py:750` reads as the parent's today) and its `steps.md` sentence if that changes;
 `X-bi-6`'s entry loses its "restore NO ACTION" clause (3.2); `R-CC3` is recorded as amended by
 `R-CC18` with its finance-charge clause deferred by `R-CC19`; `R-CC17` as amended by `R-CC20` and
-`R-CC21`; `R-CC18` as amended by `R-CC22`.
+`R-CC21` (all three replaced since, 3.10); `R-CC18` as amended by `R-CC22`.

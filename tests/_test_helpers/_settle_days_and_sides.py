@@ -132,7 +132,7 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
         ``derived`` rather than manufacturing a human's figure nobody typed.
 
     ``None`` for a move that does not ENTER the settled band, which the seam
-    requires: a record offered beside a Projected / Credit / Cancelled status is
+    requires: a record offered beside a Projected / Cancelled status is
     refused, and leaving the band releases the ASSERTION while KEEPING the
     record.
 

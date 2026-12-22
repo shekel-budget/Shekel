@@ -1,9 +1,8 @@
 """
-Shekel Budget App -- Mark-Paid Entry Integration and Status Guard Tests
+Shekel Budget App -- Mark-Paid Entry Integration Tests
 
 Tests for Commit 5: auto-populating actual_amount from entries on
-mark-paid, Credit status guard on entry-capable transactions, and
-post-paid entry mutation actual_amount updates.
+mark-paid, and post-paid entry mutation actual_amount updates.
 
 Each test verifies exact Decimal values.  Arithmetic is documented
 inline so a reviewer can verify by hand.
@@ -22,8 +21,8 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 
-from app.services.credit_workflow import get_active_payback
 from app.services.row_valuation import settled_figure
+from tests._cards import add_card
 from tests._test_helpers import (
     typed,
     an_entered_day,
@@ -54,15 +53,17 @@ from app.services import entry_service, status_seam
 
 
 def _make_entry(txn_id, user_id, amount="50.00", description="Kroger",
-                purchased_on=None, is_credit=False):
+                purchased_on=None, account_id=None):
     """Create an entry directly via ORM (bypasses service validation).
 
     Uses IDs rather than ORM objects to avoid session detachment
-    issues when combined with auth_client HTTP requests.
+    issues when combined with auth_client HTTP requests.  *account_id* is
+    the account the purchase's money moved on, the parent's when ``None``;
+    a card's puts it on the card.
     """
     # The parent, resolved here rather than taken as an argument: this
     # helper's whole point is that a caller passes IDS.  The entry takes its
-    # account (the parent's, because no door here says otherwise -- it is the
+    # account (the parent's unless the caller names one -- it is the
     # movement's OWN since plan step credit_card:CC-5-1) and its owner (the
     # parent's, which ``fk_transaction_entries_owner_transaction`` refuses to
     # see any other way).
@@ -70,13 +71,12 @@ def _make_entry(txn_id, user_id, amount="50.00", description="Kroger",
     entry = TransactionEntry(
         **figure_source_columns(),
         transaction_id=txn_id,
-        account_id=parent.account_id,
+        account_id=parent.account_id if account_id is None else account_id,
         owner_id=parent.user_id,
         user_id=user_id,
         amount=Decimal(amount),
         description=description,
         purchased_on=purchased_on or date(2026, 1, 5),
-        is_credit=is_credit,
     )
     db.session.add(entry)
     db.session.flush()
@@ -156,13 +156,13 @@ class TestMarkPaidRecordsThePurchases:
             assert settled_figure(txn) == Decimal("400.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
 
-    def test_mark_done_actual_includes_credit_entries(
+    def test_mark_done_actual_includes_a_card_purchase(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Actual includes both debit and credit entries.
+        """Actual includes a purchase on a card like any other.
 
-        Setup: $300 debit + $100 credit.
-        Expected actual: 300 + 100 = $400 (credit is included for analytics).
+        Setup: $300 debit + $100 on a card.
+        Expected actual: 300 + 100 = $400 (the card's is included for analytics).
         """
         with app.app_context():
             txn = _create_tracked_txn(seed_user, seed_periods)
@@ -171,7 +171,7 @@ class TestMarkPaidRecordsThePurchases:
 
             _make_entry(txn_id, user_id, amount="300.00", description="Kroger")
             _make_entry(txn_id, user_id, amount="100.00",
-                        description="Amazon", is_credit=True)
+                        description="Amazon", account_id=add_card(seed_user).id)
             db.session.commit()
 
             resp = auth_client.post(f"/transactions/{txn_id}/mark-done")
@@ -281,70 +281,6 @@ class TestMarkPaidRecordsThePurchases:
             txn = db.session.get(Transaction, txn_id)
             assert settled_figure(txn) == Decimal("175.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-
-
-# ── Credit Status Guard ──────────────────────────────────────────
-
-
-class TestCreditStatusGuard:
-    """Tests for blocking Credit status on entry-capable transactions."""
-
-    def test_update_rejects_credit_status_tracked(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """PATCH with status_id=CREDIT on tracked transaction returns 400.
-
-        The Credit status conflicts with entry-level credit handling, and
-        the refusal says so (since task#3057 in the status door's
-        words, ``transaction_service.verify_requested_status``: no row enters
-        Credit, and this one puts each purchase on the card by its CC tick).
-        """
-        with app.app_context():
-            txn = _create_tracked_txn(seed_user, seed_periods)
-            txn_id = txn.id
-            credit_id = ref_cache.status_id(StatusEnum.CREDIT)
-
-            resp = auth_client.patch(
-                f"/transactions/{txn_id}",
-                data={"status_id": str(credit_id)},
-            )
-            assert resp.status_code == 400
-            assert b"tracks its purchases" in resp.data
-            assert b"each purchase goes on the card by its own CC tick" in resp.data
-
-            # Transaction status must be unchanged.
-            txn = db.session.get(Transaction, txn_id)
-            assert txn.status_id != credit_id
-
-    def test_update_refuses_credit_status_non_tracked(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """PATCH with status_id=CREDIT on non-tracked transaction is refused too.
-
-        It succeeded until task#3057 -- finding#2133: the Save
-        set the bare Credit status, with no payback and no movement, so the
-        row's money left checking's projection -- and this test, named
-        ``test_update_allows_credit_status_non_tracked``, pinned that.  No row
-        enters Credit now: the Credit button puts a row on the card
-        (ruling#2887, ruling#2888), the refusal points there, and the row is
-        untouched.
-        """
-        with app.app_context():
-            txn = _create_non_tracked_txn(seed_user, seed_periods)
-            txn_id = txn.id
-            credit_id = ref_cache.status_id(StatusEnum.CREDIT)
-
-            resp = auth_client.patch(
-                f"/transactions/{txn_id}",
-                data={"status_id": str(credit_id)},
-            )
-            assert resp.status_code == 400
-            assert b"open it and press Credit instead" in resp.data
-
-            txn = db.session.get(Transaction, txn_id)
-            assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert not txn.entries
-            assert get_active_payback(txn_id) is None
 
 
 # ── Post-Paid Entry Mutations ────────────────────────────────────

@@ -53,7 +53,6 @@ from tests._test_helpers import (
     load_migration_module,
     one_off_row_of,
     open_books_before_the_first_assertion,
-    payback_row_of,
     resolved_amount,
     run_migration_callable,
 )
@@ -190,10 +189,10 @@ def _plant_bare(  # pylint: disable=too-many-arguments
             INSERT INTO budget.transaction_entries
                 (transaction_id, account_id, owner_id, user_id, amount,
                  description, purchased_on, settled_on, settled_day_basis_id,
-                 is_credit, covers_settlement, figure_source_id, version_id,
+                 covers_settlement, figure_source_id, version_id,
                  created_at, updated_at)
             VALUES (:tid, :aid, :uid, :uid, :amt, :name, :son, :son, :sday,
-                    FALSE, TRUE, :fsrc, 1, now(), now())
+                    TRUE, :fsrc, 1, now(), now())
         """), {
             "tid": row_id, "aid": params["aid"], "uid": params["uid"],
             "amt": figure, "name": name, "son": settled_on,
@@ -374,15 +373,22 @@ class TestTheCutoverMintsADefinitionPerBareRow:
         15 of production's 34 bare rows are payback parents.  The payback
         carries ``credit_payback_for_id`` as its one link and is left alone
         (it is not bare); its parent becomes a placed row, and the pair
-        stays paired.
+        stays paired.  The payback is read by SQL: step#1034 deleted the
+        column from the model (migration ``b7bf7238c785``) and the model's
+        arms for a row naming no definition (task#5771), so the model has no
+        reading of it.
         """
         with app.app_context():
             step_down_through_the_default_amount_drop(db.session)
             _run(_MIGRATION.downgrade)
             parent = _plant_bare(
                 seed_user, seed_periods[1], name="Cube storage", amount="45.00",
-                status=StatusEnum.CREDIT, companion_visible=True,
+                companion_visible=True,
             )
+            db.session.execute(sa.text(
+                "UPDATE budget.transactions SET status_id = "
+                "(SELECT id FROM ref.statuses WHERE name = 'Credit') WHERE id = :id"
+            ), {"id": parent})
             db.session.commit()
             payback = db.session.execute(sa.text("""
                 INSERT INTO budget.transactions
@@ -407,15 +413,14 @@ class TestTheCutoverMintsADefinitionPerBareRow:
 
             db.session.expire_all()
             parent_row = db.session.get(Transaction, parent)
-            payback_row = db.session.get(Transaction, payback)
             assert parent_row.is_placed and parent_row.template.companion_visible
-            assert payback_row.credit_payback_for_id == parent
-            assert payback_row.template_id is None
-            assert resolved_amount(payback_row) == Decimal("45.00")
-            # A row with no definition answers False (ruling R-BAL73).
-            assert (payback_row.tracks_purchases, payback_row.visible_to_companion) == (
-                False, False,
-            )
+            assert tuple(db.session.execute(
+                sa.text(
+                    "SELECT credit_payback_for_id, template_id, estimated_amount "
+                    "FROM budget.transactions WHERE id = :id"
+                ),
+                {"id": payback},
+            ).one()) == (parent, None, Decimal("45.00"))
 
 
 class TestTheRefusals:
@@ -489,45 +494,29 @@ class TestTheRefusals:
             _assert_pre_cutover_schema()
             assert db.session.get(Transaction, survivor).template_id is None
 
-    def test_both_restrict_keys_refuse_the_delete_that_would_null_a_link(
+    def test_the_restrict_key_refuses_the_delete_that_would_null_a_link(
         self, app, db, seed_user, seed_periods,
     ):
-        """After the cutover a definition with a row, and a Credit source with a payback, cannot go alone.
+        """After the cutover a definition with a row cannot go alone.
 
-        The two deletes ``SET NULL`` used to perform silently: each would
-        have manufactured a zero-link row, and each is refused naming its
-        key.  The second is finding **CC-352**'s window, disclosed: the
-        bulk paths that delete a Credit source without its payback meet this
-        refusal until the card cutover deletes every payback (R-CC17).
+        The delete ``SET NULL`` used to perform silently would have
+        manufactured a zero-link row, and it is refused naming its key.  The
+        payback's key was the second until step#1034 deleted the payback
+        (ruling#5552).
         """
         with app.app_context():
-            open_books_before_the_first_assertion(
-                db.session, seed_user["account"],
-                also_before=seed_periods[0].start_date,
-            )
             envelope = _one_off(
                 seed_user, seed_periods[1], name="Card envelope", is_envelope=True,
             )
-            payback = payback_row_of(
-                db.session, seed_user, envelope, Decimal("30.00"),
-                seed_periods[1].start_date,
-            )
-            db.session.commit()
+            definition_id = envelope.template_id
 
             with pytest.raises(sa.exc.IntegrityError) as exc:
                 db.session.execute(sa.text(
                     "DELETE FROM budget.transaction_templates WHERE id = :d"
-                ), {"d": envelope.template_id})
+                ), {"d": definition_id})
             assert constraint_name_from(exc.value) == _TEMPLATE_KEY
             db.session.rollback()
-
-            with pytest.raises(sa.exc.IntegrityError) as exc:
-                db.session.execute(sa.text(
-                    "DELETE FROM budget.transactions WHERE id = :p"
-                ), {"p": envelope.id})
-            assert constraint_name_from(exc.value) == _PAYBACK_KEY
-            db.session.rollback()
-            assert db.session.get(Transaction, payback.id).credit_payback_for_id == envelope.id
+            assert db.session.get(Transaction, envelope.id).template_id == definition_id
 
 
 class TestTheResidueRowsAreReattached:

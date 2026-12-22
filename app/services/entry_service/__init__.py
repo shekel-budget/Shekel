@@ -2,10 +2,7 @@
 Shekel Budget App -- Transaction Entry Service
 
 CRUD operations, validation, and computation for individual purchase
-entries on entry-capable transactions.  This service is the foundation
-consumed by the balance calculator (Commit 3), entry credit workflow
-(Commit 4), mark-paid logic (Commit 5), and all entry UI (Commits
-7, 8, 10).
+entries on entry-capable transactions.
 
 **The OUTSTANDING SET left this module at plan step X-f2-c1** for
 :mod:`app.services.reconcile_service`: "which of these had the bank taken by
@@ -67,7 +64,6 @@ from ._refusals import (
 )
 from ._removals import (
     PurchaseControls,
-    PurchaseRemoval,
     purchase_controls,
     purchase_removals,
 )
@@ -101,7 +97,6 @@ __all__ = [
     "pct_complete",
     "purchase_amount",
     "PurchaseControls",
-    "PurchaseRemoval",
     "purchase_controls",
     "purchase_removals",
     "resolve_owner_id",

@@ -511,8 +511,8 @@ class TestTheBillsAreLegsReadOffTheParent:
         """A $400.00 transfer to Sweep Target due 2026-03-24 is one due-soon bill.
 
         Keyed by its ``(transfer id, account id)`` pair, named from its
-        endpoints ("Transfer to Sweep Target"), priced at its $400.00 plan
-        with no tracked base, and counted in the period's $400.00 still due.
+        endpoints ("Transfer to Sweep Target"), priced at its $400.00 plan,
+        not tracked, and counted in the period's $400.00 still due.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -535,7 +535,6 @@ class TestTheBillsAreLegsReadOffTheParent:
             assert bill["id"] == (transfer.id, checking.id)
             assert bill["name"] == "Transfer to Sweep Target"
             assert bill["amount"] == Decimal("400.00")
-            assert bill["amount_base"] is None
             assert bill["is_tracked"] is False
             assert bill["days_until_due"] == (date(2026, 3, 24) - _TODAY).days
 

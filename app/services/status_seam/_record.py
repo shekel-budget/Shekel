@@ -49,7 +49,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -555,13 +555,13 @@ def card_paid_on(row: Transaction) -> Optional[Account]:
 
     **What Credit IS since task#2929** (ruling#2887,
     ruling#2888): a row put on the card is stored as Paid with its one covering
-    movement on the card, and drawn as Credit (:func:`drawn_status_id`), so
-    the movement's account is the fact's one home and this reads it there.
-    The analytics calendar draws the row on the day this card counts it from,
-    whatever account it is filed on (``calendar_items._drawn_days``,
-    task#5095); a Credit press naming another card or day is refused by it
-    (``transaction_service._credit``); and :func:`settled_on_a_card` asks
-    whether there is one.
+    movement on the card, and drawn as Credit
+    (``grid_view_service.drawn_status``), so the movement's account is the
+    fact's one home and this reads it there.  The analytics calendar draws
+    the row on the day this card counts it from, whatever account it is filed
+    on (``calendar_items._drawn_days``, task#5095); a Credit press naming
+    another card or day is refused by it (``transaction_service._credit``);
+    and :func:`settled_on_a_card` asks whether there is one.
 
     **Paid, not the settled band** (task#3054).  Credit is an
     expense's (the press refuses income), and Paid is the one settled status
@@ -600,8 +600,11 @@ def settled_on_a_card(row: Transaction) -> bool:
     """Return whether *row* is Paid with its money moved on a credit card.
 
     :func:`card_paid_on` as a yes or no: what draws a row Credit
-    (:func:`drawn_status_id`), and what tells a Credit press it was already
-    made (``transaction_service._credit``).
+    (``grid_view_service.drawn_status``), Credit being no status a row holds
+    (ruling#5810); what tells a Credit press it was already made
+    (``transaction_service._credit``); and what words the refusal of a Status
+    pick such a row cannot take (``transaction_service
+    .verify_requested_status``).
 
     Args:
         row: The transaction, with ``entries`` loaded or loadable.
@@ -648,35 +651,6 @@ def revert_moves_payment_home(row: Transaction) -> bool:
     if not settled_on_a_card(row):
         return False
     return covering_movement_of(row).account_id != row.account_id
-
-
-def drawn_status_id(row: Transaction) -> int:
-    """Return the status *row* is DRAWN as: Credit when it is on a card.
-
-    **The one answer to "what status does the owner see"**
-    (task#3054), because since task#2929 the screen and the column differ on
-    one shape: a row put on the card is stored Paid and drawn Credit
-    (:func:`settled_on_a_card`).  Every other row is drawn as it is stored.
-    Read by the grid's drawing (``grid_view_service.drawn_status``: the
-    badge, the chip, the status's name, the Undo CC button), and by the
-    popover's Status dropdown and the door that reads what it posts back
-    (``transaction_service.offerable_status_ids`` and
-    ``requested_status_id``), so what the dropdown selects and what an
-    untouched Save means cannot part.
-
-    Args:
-        row: The transaction, with ``entries`` loaded or loadable.
-
-    Returns:
-        The ``ref.statuses.id`` of Credit for a row on a card, else
-        ``row.status_id``.
-
-    Raises:
-        ValueError: From :func:`covering_movement_of`, on a row holding two.
-    """
-    if settled_on_a_card(row):
-        return ref_cache.status_id(StatusEnum.CREDIT)
-    return row.status_id
 
 
 def _movement_settlement(movement) -> Settlement:

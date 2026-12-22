@@ -87,7 +87,7 @@ class RowOnAccount(NamedTuple):
     """
 
     account_id: int
-    due_date: date | None
+    due_date: date
 
 
 @dataclass(frozen=True)

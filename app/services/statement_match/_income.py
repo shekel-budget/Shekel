@@ -100,11 +100,10 @@ asks its direction but the words that name it.  As a purchase it would count a
 reward taken back as spending and earn cash back on it.
 
 **What it deliberately does NOT do.**  It does not touch the PARKED lines
-(ruling **R-GJ**): those are outflows whose money the budget already holds in
-another shape, so recording them is the `$7,412.94` double count that ruling
-closed.  Their disposition is a group match, and where no group exists the
-badge stays non-zero because the books really are missing that money -- which
-is the card arc's to dissolve (**N-337**, ``credit_card:CC3b``).
+(ruling **R-GJ**): each is a payment to another account the owner holds, so
+recording one as a row of its own is the `$7,412.94` double count that ruling
+closed.  It is matched to the transfer that made it, or TRANSFER makes that
+transfer (step#5047).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
 frozen dataclass out, no Flask import.  It MUTATES and does NOT commit -- the

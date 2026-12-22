@@ -108,7 +108,7 @@ def not_a_cash_back_item(template_id: ColumnElement) -> ColumnElement:
         template_id: The definition's id column in the query being narrowed.
 
     Returns:
-        A ``NOT EXISTS`` clause, true for a row naming no definition.
+        A ``NOT EXISTS`` clause.
     """
     return ~(
         db.session.query(CardCashBackItem.id)

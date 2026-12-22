@@ -301,10 +301,11 @@ def _reject_drifted_under_the_act(
     a set of rows that does not add up to the lines it explains.
 
     **A settle verb CAN move a sibling, and this package has measured it.**
-    ``entry_service.update_entry`` re-derives the envelope's CC Payback through
-    ``sync_entry_payback`` and WRITES its ``estimated_amount``; that payback is
-    a candidate on the same account and a SIBLING of the purchase rather than
-    its parent, so no reading of a parent and its own purchase sees it.
+    ``entry_service.update_entry`` re-derived the envelope's CC Payback through
+    ``sync_entry_payback`` and WROTE its ``estimated_amount`` until step#1034
+    deleted the sync; that payback was a candidate on the same account and a
+    SIBLING of the purchase rather than its parent, so no reading of a parent
+    and its own purchase saw it.
     ``_scope`` and ``_resolve`` both record that measurement (2026-08-19) as
     the reason a price is re-read per ACT; this is the same answer applied
     WITHIN one.
@@ -316,8 +317,10 @@ def _reject_drifted_under_the_act(
     over the one to four rows an act names.
 
     **It is a designed refusal rather than a loud failure**, because it is
-    reachable from an ordinary submission: the hand-build form offers a debit
-    purchase and its envelope's payback side by side.  A refusal rolls the item
+    reachable from an ordinary submission: one Apply matching a bill on the
+    card at the bank's figure and, after it, the card's worked-out payment,
+    whose price the bill's new figure moved (task#2859;
+    ``_scope`` says why the pass cannot see it).  A refusal rolls the item
     back and leaves nothing behind, which is the honest outcome for an act this
     door cannot honour.
 
@@ -788,11 +791,11 @@ def record_match(
     # **What a settle verb writes can move a member's price, and a first
     # version of this comment claimed it could not.**  That claim is the one
     # ``_scope`` and ``_resolve`` both record as MEASURED FALSE on 2026-08-19:
-    # settling a matched purchase runs ``entry_service.update_entry``, which
-    # re-derives a SIBLING CC Payback's ``estimated_amount`` -- a row no
-    # reading of a parent and its own purchase sees.  So the sides are
-    # re-derived below rather than argued about.  Found by two independent
-    # adversarial reviews 2026-08-23.
+    # settling a matched purchase re-derived a SIBLING CC Payback's amount
+    # then, a row no reading of a parent and its own purchase saw, and
+    # settling a bill on a card moves the card's worked-out payment now.  So
+    # the sides are re-derived below rather than argued about.  Found by two
+    # independent adversarial reviews 2026-08-23.
     minted = (
         mint(sides.difference, residual_period, scope, lines, days)
         if residual_period is not None

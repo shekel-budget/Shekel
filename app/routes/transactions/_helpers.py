@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Transaction route package: shared helpers.
 
-The Marshmallow schema singletons, the credit-payback unique-index name
-constant, and the private render / ownership / FK helpers shared across the
+The Marshmallow schema singletons and the private render / ownership / FK
+helpers shared across the
 transaction route sub-modules.  The response-surface bundle and the phone
 card they answer with are shared with the transfer routes
 (:mod:`app.routes._mobile_card`, **ruling#1983**).  Schema
@@ -114,10 +114,9 @@ _delete_dialog_schema = TransactionDeleteSchema()
 # press puts on the card (ruling **R-CC127**).
 _credit_press_schema = CreditPressSchema()
 
-# Undo CC's: the bank lines the page named for what it frees -- the payback an
-# old Credit row's Undo CC deletes, or the payment one put on the card takes off
-# it -- a DELETE's query string (plan step ``credit_card:CC-5-4a-5``, ruling
-# **R-CC80**; task#3055).
+# Undo CC's: the bank lines the page named for what it frees, the payment it
+# takes off the card -- a DELETE's query string (plan step
+# ``credit_card:CC-5-4a-5``, ruling **R-CC80**; task#3055).
 _undo_credit_schema = ShownLinesSchema()
 
 
@@ -517,12 +516,10 @@ def _update_schema_for(txn):
     declares no flag, so a flag in a crafted PATCH is dropped by
     ``Meta.unknown = EXCLUDE`` before any code could write it: a RECURRING
     definition's row since leaf 7b-2 (the writer finding **BAL-484**
-    recorded), and a transfer shadow or a CC payback since the family's
-    cutover (plan step ``balance:X-bi-7d-2``, ruling **R-BAL73**) -- such a
-    row has no definition and no cell of its own, so there is nothing for a
-    flag to land on.  Until that cutover the item schema was loaded for
-    every non-recurring row, because a legacy link-less one-off stated its
-    flags in cells of its own.
+    recorded), which is every other row (``Transaction.recurs`` says why).
+    Until the family's cutover (plan step ``balance:X-bi-7d-2``, ruling
+    **R-BAL73**) the item schema was loaded for every non-recurring row,
+    because a legacy link-less one-off stated its flags in cells of its own.
 
     Args:
         txn: The row being edited.

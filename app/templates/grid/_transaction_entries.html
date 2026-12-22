@@ -19,7 +19,7 @@
                           ``movement_account.tick_cards``): no tick when
                           empty, the tick alone for one card, and a "Which
                           card" pick beside it for two or more.  Ticked, the
-                          purchase goes ON the card and no CC payback is made;
+                          purchase goes ON the card;
                           on the edit form, changing it MOVES the purchase
                           (task#3142).
      cards_on          -- {entry id: Account or None}: the card each purchase
@@ -27,10 +27,10 @@
                           the edit form's pick is drawn as and its tick's
                           title and caption name.
      on_a_card         -- {entry id: bool}: whether each purchase is on a card
-                          (``movement_account.on_a_card``: the old CC flag, or
-                          a card other than the row's account;
-                          task#3143), the one predicate the cell's "on CC"
-                          sum reads too.  The display row's CC badge and the
+                          (``movement_account.on_a_card``: a card other than
+                          the row's account; task#3143), the one predicate
+                          the cell's "on CC" sum reads too.  The display
+                          row's CC badge and the
                           edit form's tick, drawn ticked, read it; the posted
                           indicator does not (its comment says why).  A map,
                           so a caller that forgets it raises rather than
@@ -51,8 +51,9 @@
                           changes it by correcting the purchase's POSTING DATE,
                           which is the fact itself.
      out_of_period_ids -- set of entry IDs with dates outside the pay period
-     removals          -- {entry id: entry_service.PurchaseRemoval}: what each
-                          purchase's X, CC un-tick and CC move would leave
+     removals          -- {entry id: MatchWithdrawal}: what taking each
+                          purchase out of its matches, by its X or its CC
+                          tick's move, would leave
                           unexplained on the statement screen (plan step
                           credit_card:CC-5-4a-5, ruling R-CC80), from the one
                           producer of this context
@@ -147,31 +148,23 @@
           picks its card, ``movement_account.purchase_card``), so an
           untouched Save posts back what it drew and moves nothing.  Drawn
           where there is a card it could mean and where the purchase is on a
-          card already: on one, or an old flagged line, which keeps its flag
-          while ticked and loses it when un-ticked (its CC payback deleted or
-          re-priced) and draws no pick: it is on no card to name.  It posts
-          as `is_credit`, loaded as `on_card`, as the add tick does.
+          card already.  It posts as `is_credit`, loaded as `on_card`, as
+          the add tick does.
 
           **What the save would FREE is named below the button row and posted
           back** (rulings R-CC80 / R-CC127): a move takes the purchase out of
-          every match naming it (`removal.own`), and an old flagged line's
-          un-tick, on the envelope's last card purchase, deletes its CC
-          payback and a match naming that payback's payment
-          (`removal.uncredit`).  The owner's form always posts the field,
-          empty when it names nothing; a companion's names no bank line
-          (R-CC132), and its door refuses a save that would free one, naming
-          the purchase or the payback. -#}
+          every match naming it (`removal`).  The owner's form always posts
+          the field, empty when it names nothing; a companion's names no bank
+          line (R-CC132), and its door refuses a save that would free one,
+          naming the purchase. -#}
       {% set removal = removals[entry.id] %}
       {% set its_card = cards_on[entry.id] %}
       {% set draws_tick = tick_cards or on_a_card[entry.id] %}
-      {% set draws_pick = draws_tick and not entry.is_credit
-         and tick_cards | length > 1 %}
-      {% set uncredit_caption = owner_viewing and draws_tick and entry.is_credit
-         and removal.uncredit.frees_a_line %}
-      {% set move_caption = owner_viewing and draws_tick and not entry.is_credit
-         and removal.own.frees_a_line %}
+      {% set draws_pick = draws_tick and tick_cards | length > 1 %}
+      {% set move_caption = owner_viewing and draws_tick
+         and removal.frees_a_line %}
       {% if owner_viewing %}
-      <input type="hidden" name="shown_lines" value="{{ shown_line_ids(removal.uncredit) if uncredit_caption else shown_line_ids(removal.own) if move_caption else '' }}">
+      <input type="hidden" name="shown_lines" value="{{ shown_line_ids(removal) if move_caption else '' }}">
       {% endif %}
       <div class="d-flex gap-1 align-items-end mb-1">
         {# **THE BOUND IS BACK, because the box now holds a MAGNITUDE**
@@ -252,14 +245,14 @@
         <div class="form-check form-check-inline mb-0">
           <input type="checkbox" name="is_credit" value="true"
                  class="form-check-input" id="edit-cc-{{ entry_list_host_id }}-{{ entry.id }}"
-                 {%- if uncredit_caption or move_caption %} aria-describedby="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}"{% endif %}
+                 {%- if move_caption %} aria-describedby="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}"{% endif %}
                  {{ 'checked' if on_a_card[entry.id] else '' }}>
           <input type="hidden" name="is_credit" value="false">
           {#- The form's word that the box is drawn as the purchase IS, not as
               the old CC flag alone (the schema's `tick_drawn`). -#}
           <input type="hidden" name="tick_drawn" value="true">
           <label class="form-check-label small" for="edit-cc-{{ entry_list_host_id }}-{{ entry.id }}"
-                 title="{% if its_card %}On {{ its_card.name }}{% elif entry.is_credit %}Repaid by this envelope's CC payback{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">CC</label>
+                 title="{% if its_card %}On {{ its_card.name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">CC</label>
         </div>
         {#- The pick names the card the purchase is on; with none of the
             offered cards its own (an archived card), its prompt stands and
@@ -285,17 +278,13 @@
           <i class="bi bi-x"></i>
         </button>
       </div>
-      {%- if uncredit_caption %}
+      {%- if move_caption and its_card %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}">
-        Un-ticking CC deletes this envelope's CC payback and {{ frees_lines(removal.uncredit) }}.
-      </div>
-      {%- elif move_caption and its_card %}
-      <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}">
-        Moving this off {{ its_card.name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, {{ frees_lines(removal.own) }}.
+        Moving this off {{ its_card.name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, {{ frees_lines(removal) }}.
       </div>
       {%- elif move_caption %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}">
-        Ticking CC puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }} and {{ frees_lines(removal.own) }}.
+        Ticking CC puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }} and {{ frees_lines(removal) }}.
       </div>
       {%- endif %}
     </form>
@@ -310,8 +299,8 @@
       <span class="text-muted fs-xs">
         {{ entry.purchased_on.strftime('%m/%d') }}
       </span>
-      {#- On a card (task#3143): the old flag, or a card other than
-          the row's account, whose chip below names it. -#}
+      {#- On a card (task#3143): a card other than the row's account,
+          whose chip below names it. -#}
       {% if on_a_card[entry.id] %}
       <span class="badge bg-warning-subtle text-warning" title="Credit card">CC</span>
       {% endif %}
@@ -332,7 +321,6 @@
       </span>
       {% endif %}
       <span class="font-mono">{{ money(entry.amount) }}</span>
-      {% if not entry.is_credit %}
       {# Read-only POSTED indicator (ruling **R-FM**).  A purchase whose bank
          posting day is recorded has left the account and is a cash movement of
          its own, so it is subtracted from the budget reservation; one that has
@@ -341,11 +329,10 @@
          icon and the number beside it cannot disagree.  Not clickable: the
          manual toggle it replaced let the indicator and the projection be set
          against each other, and the fact that is actually wrong when this is
-         wrong is the POSTING DATE -- which the edit form above carries.  Hidden
-         for an old FLAGGED line alone: it is a movement on no account (every
-         fold and every statement offer leaves out ``is_credit``, and its CC
-         Payback settles it), so its posting day moves nothing and the question
-         does not apply.  NOT for every purchase on a card (`on_a_card`, the
+         wrong is the POSTING DATE -- which the edit form above carries.
+         Drawn for EVERY purchase (it was hidden for an old FLAGGED line, a
+         movement on no account, until step#1034 put each on the card:
+         finding#2975), a purchase on a card included (`on_a_card`, the
          badge's predicate; the review of task#3143): a purchase the
          tick or "Paid from" put on a card is a movement ON the card, in flight
          until its posting day and booked on it after
@@ -369,7 +356,6 @@
           {%- if has_posted %}{{ 'Marked as posted' if counts_on_a_card[entry.id] else 'Already left your account' }}{% else %}Still outstanding{% endif -%}
         </span>
       </span>
-      {% endif %}
       <button type="button" class="btn btn-link btn-sm p-0 text-primary"
               hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, editing=entry.id, host=entry_list_host) }}"
               hx-target="#{{ entry_list_host_id }}"
@@ -379,15 +365,14 @@
       </button>
       {#- **The X says what it frees first, and sends it back** (plan step
           credit_card:CC-5-4a-5).  The owner's confirmation names the bank
-          lines deleting this purchase leaves unexplained -- its own, and,
-          on the envelope's last card purchase, its CC payback's, which the
-          same press deletes -- in ruling R-CC80's words, and the X posts
+          lines deleting this purchase leaves unexplained -- its own -- in
+          ruling R-CC80's words, and the X posts
           them back for the removal act to compare (R-CC127).  A COMPANION
           is never shown the owner's lines: over a purchase whose own line
           the X would free there is no X, and the sentence of ruling R-CC132
           ("Refuse, shown first") stands under the row instead. -#}
       {% set removal = removals[entry.id] %}
-      {% set withheld = not owner_viewing and removal.own.frees_a_line %}
+      {% set withheld = not owner_viewing and removal.frees_a_line %}
       {% if withheld %}
       <i class="bi bi-lock text-muted" aria-hidden="true"></i>
       {% else %}
@@ -396,9 +381,9 @@
               hx-target="#{{ entry_list_host_id }}"
               hx-swap="outerHTML"
               {%- if owner_viewing %}
-              hx-vals='{"shown_lines": "{{ shown_line_ids(removal.delete) }}"}'
+              hx-vals='{"shown_lines": "{{ shown_line_ids(removal) }}"}'
               {%- endif %}
-              hx-confirm="{% if owner_viewing and removal.delete.frees_a_line %}Delete {{ entry.description }} {{ money(entry.amount) }}? {{ unexplained_again(removal.delete) }}{% else %}Delete this entry?{% endif %}"
+              hx-confirm="{% if owner_viewing and removal.frees_a_line %}Delete {{ entry.description }} {{ money(entry.amount) }}? {{ unexplained_again(removal) }}{% else %}Delete this entry?{% endif %}"
               aria-label="Delete entry">
         <i class="bi bi-x-circle"></i>
       </button>
@@ -492,7 +477,7 @@
       {#- **The CC tick puts the purchase ON the card** (task#2930,
           ruling#2888: "the tick stays the one control, with a pick only
           for two or more cards").  The door files it on the owner's card,
-          dated the day it was bought, and makes no CC payback: checking pays
+          dated the day it was bought, and checking pays
           the card through the card's payoff row.  Drawn only where there is
           a card it could mean and the row does not already live on one
           (`tick_cards`); a companion's tick files on the owner's card.  It

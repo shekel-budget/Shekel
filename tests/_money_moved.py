@@ -24,16 +24,13 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.services import entry_service
 from tests._cards import add_card_with_its_payoff
-from tests._legacy_credit import plant_old_flagged_purchase
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
     freeze_today,
     generate_row_of,
     make_expense_template,
-    typed,
 )
 
 
@@ -148,24 +145,6 @@ def swiped_in_a_closed_envelope(world):
     world.buy(row, "165.00", is_credit="true")
     world.buy(row, "100.00")
     world.paid(row)
-
-
-def flagged(world) -> Transaction:
-    """A $500.00 checking envelope holding an old $165.00 CC line, its payback made."""
-    row = world.envelope("500.00")
-    plant_old_flagged_purchase(
-        row.id, world.seed_user["user"].id, entry_service.EntryDetails(
-            figure=typed(Decimal("165.00")), description="Kroger",
-            purchased_on=date(2026, 1, 7),
-        ),
-    )
-    db.session.commit()
-    return row
-
-
-def flagged_in_a_closed_envelope(world):
-    """That old CC line's envelope, closed on it alone."""
-    world.paid(flagged(world))
 
 
 def checking_bill_paid_from_savings(world):

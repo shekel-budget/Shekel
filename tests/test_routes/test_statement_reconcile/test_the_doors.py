@@ -569,7 +569,7 @@ class TestAVerbWithNoDoorRendersNoControl:
         ADD is shut by ruling **R-GJ**'s bar and its TRANSFER and SKIP have no
         door, but its MATCH tab is open like any other card's -- the pass's
         unexplained rows are a fact about the PASS -- so the owner may still
-        group-match a card payment against the paybacks it covers, and that
+        group-match a card payment against the rows it covers, and that
         act needs the ``ok`` checkbox in the document.  Gating the checkbox on
         the summary button is what made that act dead in a browser
         (:attr:`LineCard.takes_ok`).

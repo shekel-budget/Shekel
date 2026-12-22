@@ -235,7 +235,6 @@ _CASH_BACK_ONE_OFFS_SQL = f"""
       JOIN row_line rl ON rl.transaction_id = t.id
       LEFT JOIN cash_back_line cb ON cb.line_id = rl.line_id
      WHERE k.has_revolving_credit
-       AND t.template_id IS NOT NULL
        AND t.transaction_type_id = {_INCOME_SQL}
        AND NOT EXISTS (SELECT 1 FROM budget.recurrence_rules r
                         WHERE r.transaction_template_id = t.template_id)

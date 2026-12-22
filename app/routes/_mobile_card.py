@@ -214,8 +214,7 @@ def render_mobile_card(
     # calendar was two queries for a value nothing reads).  The build is
     # gated with it rather than left to that filter because the builder asks
     # every item it is handed for its purchase controls BEFORE it filters,
-    # which reads a row's id -- a side has none -- and costs a bill's card a
-    # payback query whose answer the filter then dropped (ruling#1983's
+    # which reads a row's id, and a side has none (ruling#1983's
     # route fold, which made this one card for both shapes).
     #
     # The paycheck the row is FILED in, DERIVED (pay-calendar plan step

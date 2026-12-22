@@ -138,8 +138,8 @@ def log_use_resolved(
 
     **The ONE statement of what a resolution reports**, for both engines'
     ``resolve_conflicts``: the rows handed back to their definition, the ids
-    skipped (gone, not the owner's, or naming no definition: the rule's
-    :attr:`~app.services.use_the_template.UseRestore.orphaned`, ledger
+    skipped (gone, not the owner's, or a transfer naming no definition: the
+    rule's :attr:`~app.services.use_the_template.UseRestore.orphaned`, ledger
     row **N-440**), and the deleted rows left deleted because the unarchive
     would not restore them (through the chooser: their books hold them,
     ruling **R-BAL253**).  The three sum to the ids handed in.  Spelled in
@@ -256,9 +256,9 @@ def resolve_conflicts(
         # **What the unarchive would leave deleted, "use" leaves deleted**
         # (ruling **R-BAL253**): asked once, of every picked row as it stands,
         # through the one rule the transfer twin asks too.  A row the answer
-        # holds is left exactly as found -- flags, figure and all -- and so is
-        # a row that names no definition (ledger row **N-440**, a guard this
-        # resolver spelled for itself until it moved into the rule).
+        # holds is left exactly as found -- flags, figure and all.  Every row
+        # here names a definition (``Transaction.recurs`` says why), so the
+        # rule's orphaned set, a transfer's (ledger row **N-440**), is empty.
         use = restored_by_use(picked, ctx, effective_from)
         for txn in use.handed_back:
             txn.is_override = txn.id in use.keep_their_hold

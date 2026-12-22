@@ -35,8 +35,6 @@ land, these tests will be updated alongside them.
 from datetime import timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -45,6 +43,7 @@ from app.models.transfer_template import TransferTemplate
 from app.models.ref import Status, TransactionType
 from app.services import cash_ledger, status_seam
 from app.services.balance_at import BalanceContext
+from app.services.grid_view_service import drawn_status
 
 from tests._test_helpers import (
     current_pay_period,
@@ -54,7 +53,7 @@ from tests._test_helpers import (
     one_off_row_of,
     priced_alone,
 )
-from tests._cards import add_card, add_card_by_its_door
+from tests._cards import DRAWN_CREDIT, add_card, add_card_by_its_door
 
 
 class TestPaydayWorkflowRegression:
@@ -298,13 +297,13 @@ class TestPaydayWorkflowRegression:
 
     def test_mark_credit_puts_the_row_on_the_card(self, app, auth_client,
                                                   seed_user, seed_periods_today):
-        """Marking an expense as credit puts it on the card, with no payback.
+        """Marking an expense as credit puts it on the card.
 
         Covers Step 6: the user indicates an expense was charged to a
         credit card rather than paid from checking.  Since
         task#2929 (ruling#2887 / ruling#2888) the row settles with its
-        $75.00 moved on the card and no CC Payback row is written; until then
-        it took status Credit and a payback in the next pay period.
+        $75.00 moved on the card; until then it took status Credit and a
+        payback in the next pay period.
         """
         with app.app_context():
             card = add_card(seed_user)
@@ -336,9 +335,6 @@ class TestPaydayWorkflowRegression:
             assert (movement.account_id, movement.amount) == (
                 card.id, Decimal("75.00"),
             )
-            assert db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn.id,
-            ).count() == 0
 
     # -- C-0-6 -------------------------------------------------------
 
@@ -510,7 +506,7 @@ class TestPaydayWorkflowRegression:
                 p for p in seed_periods_today
                 if derived_span(p).period_index == derived_span(current_period).period_index - 1
             )
-            # Future period: immediately after current (payback target).
+            # Future period: immediately after current, the card's payoff row's.
             future_period = next(
                 p for p in seed_periods_today
                 if derived_span(p).period_index == derived_span(current_period).period_index + 1
@@ -615,9 +611,7 @@ class TestPaydayWorkflowRegression:
             assert past_expense.pay_period_id == current_period.id
             assert expense_done.status.name == "Paid"
             # Drawn as Credit, its $300.00 moved on the card.
-            assert status_seam.drawn_status_id(expense_credit) == (
-                ref_cache.status_id(StatusEnum.CREDIT)
-            )
+            assert drawn_status(expense_credit) == DRAWN_CREDIT
             assert [(m.account_id, m.amount) for m in expense_credit.entries] == [
                 (card.id, Decimal("300.00")),
             ]

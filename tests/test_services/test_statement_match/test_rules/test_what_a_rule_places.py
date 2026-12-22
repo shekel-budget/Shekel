@@ -205,8 +205,9 @@ class TestWhatARuleResolvesTo:
 
         Capital One Credit Card is 9 of the developer's 91 unexplained outflows
         and `-$7,412.94` of the `-$11,336.36` in that list, and every one of
-        them must never become a purchase -- the app holds that money as CC
-        Payback rows already.  Until plan step ``bank_import:X-ga`` this answer
+        them must never become a purchase -- the app held that money as CC
+        Payback rows then, and holds it as the card's purchases since
+        step#1034.  Until plan step ``bank_import:X-ga`` this answer
         produced a ``NOT_A_PURCHASE`` placement, which withheld a sweep value
         and printed a sentence -- beside a destination select that still
         offered every envelope in the period, and above a create door that read

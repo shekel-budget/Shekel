@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from app.services import entry_service
 from app.services.row_valuation import purchases_total
+from tests._cards import add_card
 
 from ._helpers import _make_entry
 
@@ -43,16 +44,17 @@ class TestComputeEntrySums:
     ):
         """Mixed entries: (150, 80).
 
-        Debit: $100 + $50 = $150.  Credit: $80.
+        Debit: $100 + $50 = $150.  Credit, the purchase on the card: $80.
         """
         with app.app_context():
+            card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
             entries = [
                 _make_entry(txn, user, amount="100.00"),
                 _make_entry(txn, user, amount="50.00"),
-                _make_entry(txn, user, amount="80.00", is_credit=True),
+                _make_entry(txn, user, amount="80.00", account_id=card.id),
             ]
 
             sum_debit, sum_credit = entry_service.compute_entry_sums(entries)
@@ -84,11 +86,12 @@ class TestComputeEntrySums:
     def test_compute_entry_sums_single_credit(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """Single credit entry: (0, 75)."""
+        """Single purchase on a card: (0, 75)."""
         with app.app_context():
+            card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
             entry = _make_entry(
-                txn, seed_user["user"], amount="75.00", is_credit=True,
+                txn, seed_user["user"], amount="75.00", account_id=card.id,
             )
 
             sum_debit, sum_credit = entry_service.compute_entry_sums([entry])
@@ -99,17 +102,18 @@ class TestComputeEntrySums:
     def test_compute_entry_sums_all_credit(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """All credit entries: (0, 250).
+        """All purchases on a card: (0, 250).
 
         $100 + $150 = $250 credit, $0 debit.
         """
         with app.app_context():
+            card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="100.00", is_credit=True),
-                _make_entry(txn, user, amount="150.00", is_credit=True),
+                _make_entry(txn, user, amount="100.00", account_id=card.id),
+                _make_entry(txn, user, amount="150.00", account_id=card.id),
             ]
 
             sum_debit, sum_credit = entry_service.compute_entry_sums(entries)
@@ -184,21 +188,22 @@ class TestComputeRemaining:
 
             assert remaining == Decimal("0")
 
-    def test_compute_remaining_with_credit_entries(
+    def test_compute_remaining_with_a_card_purchase(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """Credit entries count toward budget consumption.
+        """A purchase on a card counts toward budget consumption.
 
-        remaining = 500 - (200 debit + 100 credit) = 200.
+        remaining = 500 - (200 debit + 100 on the card) = 200.
         Payment method doesn't affect remaining budget.
         """
         with app.app_context():
+            card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
             entries = [
                 _make_entry(txn, user, amount="200.00"),
-                _make_entry(txn, user, amount="100.00", is_credit=True),
+                _make_entry(txn, user, amount="100.00", account_id=card.id),
             ]
 
             remaining = entry_service.compute_remaining(
@@ -375,21 +380,22 @@ class TestPurchasesTotal:
     The tests stay here, beside the envelope behaviour they describe.
     """
 
-    def test_purchases_total_includes_credit(
+    def test_purchases_total_includes_a_card_purchase(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """Actual = sum of all entries (debit + credit).
+        """Actual = sum of all entries (debit + on a card).
 
-        $200 debit + $100 debit + $100 credit = $400.
+        $200 debit + $100 debit + $100 on the card = $400.
         """
         with app.app_context():
+            card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
             entries = [
                 _make_entry(txn, user, amount="200.00"),
                 _make_entry(txn, user, amount="100.00"),
-                _make_entry(txn, user, amount="100.00", is_credit=True),
+                _make_entry(txn, user, amount="100.00", account_id=card.id),
             ]
 
             actual = purchases_total(entries)
@@ -412,20 +418,21 @@ class TestPurchasesTotal:
             actual = purchases_total([entry])
             assert actual == Decimal("42.50")
 
-    def test_purchases_total_all_credit(
+    def test_purchases_total_all_on_a_card(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """All credit entries: actual still equals their sum.
+        """All purchases on a card: actual still equals their sum.
 
         $80 + $120 = $200 (total spending regardless of payment method).
         """
         with app.app_context():
+            card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
 
             entries = [
-                _make_entry(txn, user, amount="80.00", is_credit=True),
-                _make_entry(txn, user, amount="120.00", is_credit=True),
+                _make_entry(txn, user, amount="80.00", account_id=card.id),
+                _make_entry(txn, user, amount="120.00", account_id=card.id),
             ]
 
             actual = purchases_total(entries)

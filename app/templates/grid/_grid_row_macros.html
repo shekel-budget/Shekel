@@ -73,14 +73,14 @@
    line.
 
    Jinja globals consumed (registered in app/jinja_globals.py):
-     STATUS_PROJECTED, STATUS_CREDIT; and `drawn_status`
-     (app/jinja_filters.py), the status an item is DRAWN as -- Credit for a
-     row put on the card, which is stored Paid (task#3054) -- so
-     the mobile card's and the Plan row's badges and labels say what the
-     desktop cell says; and `draws_blank` (`grid_view_service`), whether a
-     card's payoff row has nothing to pay and so draws no figure
-     (task#3698), which the three ask alike; and `other_accounts`
-     (`grid_view_service`), the accounts an item's chips name.
+     STATUS_PROJECTED; and `drawn_status` (app/jinja_filters.py), what an
+     item's status is DRAWN as -- Credit for a row put on the card, which is
+     stored Paid (task#3054) -- so the mobile card's and the Plan row's
+     badges and labels say what the desktop cell says; and `draws_blank`
+     (`grid_view_service`), whether a card's payoff row has nothing to pay
+     and so draws no figure (task#3698), which the three ask alike; and
+     `other_accounts` (`grid_view_service`), the accounts an item's chips
+     name.
 #}
 
 {% macro mstart(periods, idx) -%}
@@ -467,7 +467,7 @@
       is what a template cannot read half of. -#}
   {% set is_leg = txn is transfer_leg %}
   {% set key = cell_key(txn) %}
-  {#- The status the card DRAWS: Credit for a row put on the card
+  {#- What the card DRAWS of the status: Credit for a row put on the card
       (task#3054), `drawn_status`, as the desktop cell draws it. -#}
   {% set drawn = drawn_status(txn) %}
   {% set est_display = budgets[key] %}
@@ -507,7 +507,7 @@
         {% if drawn %}
           {% if drawn.is_settled %}
             <span class="badge-done ms-1">&#10003;</span>
-          {% elif drawn.id == STATUS_CREDIT %}
+          {% elif drawn.on_card %}
             <span class="badge-credit ms-1">CC</span>
           {% endif %}
         {% endif %}
@@ -516,9 +516,6 @@
         {% endif %}
         {% if redemption_note is not none %}
           <i class="bi bi-piggy-bank text-accent ms-1 small" aria-hidden="true"></i>
-        {% endif %}
-        {% if not is_leg and txn.credit_payback_for_id %}
-          <span class="badge-credit ms-1">CC</span>
         {% endif %}
         {#- The account chips (plan steps credit_card:CC-4-2 and CC-5-2): the
             row's own account and its movements' accounts, less the balance
@@ -731,9 +728,9 @@
 
     Badges preserved from the interactive card header so a glance at
     the Plan tab still distinguishes transfer legs
-    (`bi-arrow-left-right`) and CC-payback rows (`badge-credit`) from
-    plain expenses.  The settled checkmark and the CC status badge
-    only fire on non-Projected statuses; future-period transactions
+    (`bi-arrow-left-right`) and rows on a card (`badge-credit`) from
+    plain expenses.  The settled checkmark and the CC badge
+    only fire on a Paid or Received row; future-period transactions
     are normally Projected so those branches are usually dormant, but
     the conditional is kept so the rare edge (a Projected transaction
     in a "future" period that has nevertheless been advanced) renders
@@ -751,7 +748,7 @@
       is what a template cannot read half of. -#}
   {% set is_leg = txn is transfer_leg %}
   {% set key = cell_key(txn) %}
-  {#- The DRAWN status, as on the interactive card: `drawn_status`. -#}
+  {#- What is DRAWN of the status, as on the interactive card. -#}
   {% set drawn = drawn_status(txn) %}
   {% set est_display = budgets[key] %}
   {# The row's RECORDED figure where its money has moved, else its plan
@@ -771,16 +768,13 @@
       {% if drawn %}
         {% if drawn.is_settled %}
           <span class="badge-done ms-1">&#10003;</span>
-        {% elif drawn.id == STATUS_CREDIT %}
+        {% elif drawn.on_card %}
           <span class="badge-credit ms-1">CC</span>
         {% endif %}
       {% endif %}
       {% if is_leg %}
         <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
         {{ redemption_marker(redemption_notes[key]) }}
-      {% endif %}
-      {% if not is_leg and txn.credit_payback_for_id %}
-        <span class="badge-credit ms-1">CC</span>
       {% endif %}
       {#- The account chips, as on the interactive card: `account_chips`
           above, the one rule. -#}

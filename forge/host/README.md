@@ -17,9 +17,12 @@ and gives Josh the commit to apply.
 
 1. It refuses unless it runs as root and from a terminal, and while another apply holds its lock.
 2. It fetches the commit into root's own mirror of the source holding it, never from a checkout. The
-   sources are `sources.toml`, beside the program (`sources.py`). Today it names one: Shekel's
+   sources are `sources.toml`, beside the program (`sources.py`). Today it names two: Shekel's
    `dev`, whose rule takes a commit `dev` holds, so only what landed past CI is installed, and which
-   may install `homelab-apply` alone.
+   may install `homelab-apply` alone; and the `main` of the homelab's private repository, whose rule
+   takes a commit that descends from the one installed, and which may install `homelab-notify` and
+   `homelab-backup`. Every source is fetched at each apply, whichever holds the commit, and one that
+   cannot be fetched refuses it.
 3. Of the packages the commit holds (`packages/NAME/PKGBUILD`, `convention.py`), it builds those the
    branch taking the commit names, and says why it leaves out each other. Every chosen package is
    built and installed at every apply, so the machine matches the commit, not only where the commit
@@ -73,14 +76,60 @@ On the host:
 | `/usr/lib/systemd/system/root-inputs-check.*` | The check's service and timer, and the link in `timers.target.wants` that enables the timer. | root, the package's |
 | `/var/lib/homelab-apply/mirrors/NAME.git` | Root's mirror of each source. Its refs `refs/homelab-apply/installed/BRANCH` record the commit last installed from each branch. | root, 0700 |
 | `/var/lib/homelab-apply/builds/`, `lock` | Each apply's build, removed when it ends, and the lock one apply holds. | root, 0700 |
-| `/etc/homelab-apply/keys/NAME`, `known_hosts` | Root's key for a source reached by `ssh`, and the host keys it trusts. Made by hand, in no package. Shekel's source needs neither. | root |
+| `/etc/homelab-apply/keys/NAME`, `known_hosts` | Root's key for a source reached by `ssh`, and the host keys it trusts. Made by hand, in no package ("Root's key for the homelab"). Shekel's source needs neither. | root |
+
+## Root's key for the homelab
+
+The homelab's repository is private, and root moves its `main` to each commit it installs, so root
+needs a GitHub key that can read and write that repository and no other: a deploy key.
+**It is made before a `homelab-apply` whose sources name the homelab is installed**, on a new
+machine too. From then on every apply fetches the homelab, and without the key each is refused with
+`homelab's branch main cannot be fetched`, one of a Shekel commit included.
+
+1. Make the key, and the host keys root trusts for GitHub, which GitHub publishes over HTTPS:
+
+   ```bash
+   sudo /usr/bin/bash -euo pipefail -c '
+   export PATH=/usr/bin
+   umask 077
+   mkdir -p /etc/homelab-apply/keys
+   [ -e /etc/homelab-apply/keys/homelab ] ||
+       ssh-keygen -q -t ed25519 -N "" -C homelab-apply -f /etc/homelab-apply/keys/homelab
+   curl -fsS https://api.github.com/meta |
+       jq -er ".ssh_keys[] | \"github.com \" + ." >/etc/homelab-apply/known_hosts.new
+   mv /etc/homelab-apply/known_hosts.new /etc/homelab-apply/known_hosts
+   cat /etc/homelab-apply/keys/homelab.pub
+   '
+   ```
+
+   It prints the key's public half, one line that begins `ssh-ed25519`. Run again, it keeps the key
+   it made.
+
+2. On GitHub, in the homelab repository's Settings, Deploy keys, Add deploy key: paste that line,
+   and tick **Allow write access**.
+
+3. Ask GitHub who the key is:
+
+   ```bash
+   sudo ssh -F none -o BatchMode=yes -o IdentitiesOnly=yes \
+       -i /etc/homelab-apply/keys/homelab \
+       -o UserKnownHostsFile=/etc/homelab-apply/known_hosts -o StrictHostKeyChecking=yes \
+       -T git@github.com
+   ```
+
+   It answers `Hi SaltyReformed/homelab!`, naming the repository, and exits 1, as GitHub gives no
+   shell. `Permission denied (publickey)` means step 2 is not done.
+
+To take the key away, delete it on that GitHub page, then `sudo rm` its two files. No apply runs
+after that until another is made.
 
 ## Installing it the first time
 
 `homelab-apply` installs itself: its first install runs the program from a root-only copy of the
 commit, which reads that copy's own `sources.toml`, and the apply is the same as every later one.
-The commit is one of `dev`'s that holds this folder and its package. No file of a checkout runs as
-root: root fetches the commit itself into a folder of its own, and stops unless `dev` holds it.
+The commit is one of `dev`'s that holds this folder and its package. Root's key for the homelab
+comes first (above), since that file names the homelab. No file of a checkout runs as root: root
+fetches the commit itself into a folder of its own, and stops unless `dev` holds it.
 
 ```bash
 sudo /usr/bin/bash -euo pipefail -c '
@@ -120,10 +169,19 @@ public.
 5. It prints pacman's output and each step after it: the commit recorded, the units restarted and
    started, and the check finding nothing.
 
-A source whose rule is `descends from installed` (the homelab's, once it is a source) takes only a
-commit whose history holds the one installed from its branch, and the branch's newest commit, so an
-approved change is never undone silently, and root moves the branch to each commit it installs
-(ruling#5336).
+A source whose rule is `descends from installed`, the homelab's, takes only a commit whose history
+holds the one installed from its branch, and the branch's newest commit, so an approved change is
+never undone silently, and root moves the branch to each commit it installs (ruling#5336). So a
+homelab change is a commit on a branch of its own, pushed, never on `main`: the apply is what puts
+it there.
+
+Until step#5340, `/opt/docker` is a checkout of the homelab's `main` that the nightly snapshot and
+`update-stack` also commit to and push. So, around an apply of a homelab commit:
+
+- **Before:** run `/opt/docker/scripts/git-snapshot.sh`, so `main` holds every change made there,
+  then merge `main` into the branch and push it. The commit to apply is that merge.
+- **After:** run `git -C /opt/docker pull --ff-only`, as `josh`. Until then the next snapshot's push
+  is refused, since `main` has moved on without that checkout.
 
 ## Undoing an apply
 

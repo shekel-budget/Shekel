@@ -20,7 +20,7 @@ repository, and each table under its ``branches`` one branch it installs from (r
 
     [homelab.branches.main]
     rule = "descends from installed"
-    packages = ["backup"]
+    packages = ["homelab-notify", "homelab-backup"]
 
 - ``url`` is where root fetches the source from.
 - Each branch is fetched with every apply.  A fetch that would move it backwards, or onto another

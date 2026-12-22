@@ -34,6 +34,12 @@ three tiers -- the ORM listener, ``budget.refuse_append_only_change`` and the
 ``BEFORE TRUNCATE`` arm beside it (rulings **R-HY**, **R-IC**) -- so "restate"
 can only ever mean "say a new thing", never "erase the old one".
 
+**A credit card's books open holding its cash back too** (step#1038,
+**ruling#5567**): :attr:`BooksOpening.rewards`, on the same row and dated by
+the same day, so restating one restates the other.  The one writer refuses a
+stated figure on any account that is not a card
+(:func:`_reject_rewards_off_a_card`).
+
 **Five rules bound the day (:func:`_reject_restatement_day`), and the one that
 is NOT among them is the point.**  The first two:
 
@@ -85,6 +91,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.account_opening import AccountOpening
 from app.services import cash_ledger, planned_rows_books
+from app.services.account_projection import is_revolving
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceGenerationError, RecurrenceResolutionError
 from app.utils.dates import display_today
@@ -157,13 +164,21 @@ class OpeningRestatementOutcome(enum.Enum):
 
 @dataclass(frozen=True)
 class BooksOpening:
-    """What an account's books opened with: a civil day and the capital.
+    """What an account's books opened with: a civil day, the capital and the cash back.
 
-    Two values that are ONE fact -- "this account's books opened on day D
-    holding $E" -- so the door takes them together rather than as a widening
-    keyword list, and so a caller cannot supply one without the other.  The
-    same argument :class:`app.routes.accounts.anchor._AnchorSubmission` makes
-    for the assertion pair one table over.
+    Three values that are ONE fact -- "this account's books opened on day D
+    holding $E, and, a card, holding $R of cash back at that day's close" -- so
+    the door takes them together rather than as a widening keyword list, and so
+    a caller cannot supply one without the others.  The same argument
+    :class:`app.routes.accounts.anchor._AnchorSubmission` makes for the
+    assertion pair one table over.
+
+    **The cash back has no default, and that is the point of it** (step#1038,
+    **ruling#5567**).  An opening is appended whole and the latest governs, so
+    a restatement that left the figure out would append "not stated" over a
+    card's stated figure: restating the day alone would silently drop it.
+    Every caller says what the figure is, ``None`` included, for the reason
+    :func:`stage_account_opening` gives its ``source`` no default.
 
     **It is NOT a bounded-day type, and that is deliberate**, because the two
     events that reach this module bound their day DIFFERENTLY and a shared type
@@ -184,10 +199,50 @@ class BooksOpening:
             exactly as an assertion's ``anchor_balance`` is -- positive for an
             asset's opening capital, negative for a liability's.  ``Decimal``
             money, never ``float``.
+        rewards: The cash back a credit card held, earned and not yet
+            redeemed, at the close of :attr:`opened_on`, or ``None`` for "not
+            stated".  Only a revolving account may state one
+            (:func:`_reject_rewards_off_a_card`); never negative, which the
+            forms' schemas refuse and ``ck_account_openings_opening_rewards``
+            backstops.  ``Decimal`` money, never ``float``.
     """
 
     opened_on: date
     equity: Decimal
+    rewards: Decimal | None
+
+
+def _reject_rewards_off_a_card(account: Account, rewards: Decimal | None) -> None:
+    """Refuse a stated cash back figure on an account that is not a credit card.
+
+    **Only a revolving account earns cash back** (step#1038,
+    **ruling#5567**), and the opening record cannot say so itself: the kind
+    lives on ``ref.account_types``, which a check on
+    ``budget.account_openings`` cannot read, so the column is nullable for
+    every account and this is the rule that keeps it NULL off a card.  Asked
+    by the one writer, so the create door and the restatement door share it,
+    and before anything is staged.
+
+    It reads the account's type as it stands, so a card re-typed into another
+    kind in a second tab is refused here when its open form still sends the
+    figure, which is the stale state saying so rather than a figure stored
+    where nothing reads it.
+
+    Args:
+        account: The account whose books are being opened or restated, its
+            ``account_type`` loadable.
+        rewards: The submitted figure, ``None`` for "not stated".
+
+    Raises:
+        ValidationError: When *rewards* is stated and *account* is not
+            revolving, naming the figure.
+    """
+    if rewards is None or is_revolving(account):
+        return
+    raise ValidationError(
+        f"Only a credit card holds cash back, and this account is not one: "
+        f"leave its cash back blank (${rewards} was entered)."
+    )
 
 
 def _reject_future_opening(opened_on: date) -> None:
@@ -534,8 +589,8 @@ def stage_account_opening(
     Args:
         account: An attached :class:`~app.models.account.Account` row, already
             flushed so ``account.id`` is set.  Caller owns the ownership check.
-        opening: The :class:`BooksOpening` to record -- the day and the
-            capital, already bounded by the caller.
+        opening: The :class:`BooksOpening` to record -- the day, the
+            capital and the cash back, the day already bounded by the caller.
         source: Where the figure came from
             (:class:`~app.enums.AccountOpeningSourceEnum`).  **Required with no
             default**, because its two values are *a human stated this* and
@@ -550,12 +605,22 @@ def stage_account_opening(
         ``True`` when a row was appended to the session; ``False`` when the
         submission matched the governing opening and nothing was staged.  The
         caller decides what unchanged means for ITS transaction.
+
+    Raises:
+        ValidationError: When *opening* states cash back on an account that
+            is not a credit card (:func:`_reject_rewards_off_a_card`), before
+            anything is read or staged.
     """
+    _reject_rewards_off_a_card(account, opening.rewards)
     source_id = ref_cache.account_opening_source_id(source)
     governing = cash_ledger.governing_account_opening(account.id)
+    # The cash back is part of the compare because it is part of the fact
+    # (ruling#5567): the same day and capital with a new figure is a new
+    # statement, and appends.
     if governing is not None and (
-        (governing.opened_on, governing.opening_equity, governing.source_id)
-        == (opening.opened_on, opening.equity, source_id)
+        (governing.opened_on, governing.opening_equity, governing.source_id,
+         governing.opening_rewards)
+        == (opening.opened_on, opening.equity, source_id, opening.rewards)
     ):
         return False
 
@@ -564,14 +629,17 @@ def stage_account_opening(
         opened_on=opening.opened_on,
         opening_equity=opening.equity,
         source_id=source_id,
+        opening_rewards=opening.rewards,
     ))
     # Both events reach this line, so the audit trail is uniform whichever one
     # wrote the row -- an origination or a restatement -- and the PROVENANCE is
     # logged beside the figure, because "who said this" is the fact that
     # separates a corrected opening from the guess it replaced.
     logger.info(
-        "Books opening staged: account %d opens %s at $%s (%s)",
-        account.id, opening.opened_on.isoformat(), opening.equity, source.value,
+        "Books opening staged: account %d opens %s at $%s, cash back %s (%s)",
+        account.id, opening.opened_on.isoformat(), opening.equity,
+        "not stated" if opening.rewards is None else f"${opening.rewards}",
+        source.value,
     )
     return True
 
@@ -627,11 +695,11 @@ def apply_opening_restatement(
     Args:
         account: An attached :class:`~app.models.account.Account`.  Caller owns
             the ownership check (routes 404 for cross-owner access).
-        opening: The :class:`BooksOpening` submitted -- the day and the
-            capital.  Bounded HERE rather than by the caller, so every entrance
-            to this door shares one rule; the route adds no bound of its own
-            and must not, or two entrances would answer one submission
-            differently.
+        opening: The :class:`BooksOpening` submitted -- the day, the capital
+            and the cash back.  Bounded HERE rather than by the caller, so
+            every entrance to this door shares one rule; the route adds no
+            bound of its own and must not, or two entrances would answer one
+            submission differently.
 
     Returns:
         The :class:`OpeningRestatementOutcome`.  ``UNCHANGED`` when the
@@ -646,8 +714,10 @@ def apply_opening_restatement(
             recorded movement or a matched bank line, after an assertion, or
             where it would strand a still-projected recurring row (ruling
             **R-PC88**) -- or where no walk can tell, because a recurring
-            definition's stored rule cannot be read.  Raised before anything
-            is staged.
+            definition's stored rule cannot be read.  And when it states cash
+            back on an account that is not a credit card
+            (:func:`stage_account_opening`).  Raised before anything is
+            staged.
     """
     acct_type = account.account_type
     if acct_type is not None and acct_type.has_amortization:

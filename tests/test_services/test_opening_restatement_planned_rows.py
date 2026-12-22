@@ -75,7 +75,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             with pytest.raises(ValidationError, match=r"still projected and due"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(first_due, Decimal("0.00")),
+                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
                 )
 
             # Refused before anything is staged: no restatement row appended.
@@ -90,7 +90,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             day = min(row.due_date for row in rows) - _ONE_DAY
 
             outcome = apply_opening_restatement(
-                account=account, opening=BooksOpening(day, Decimal("0.00")),
+                account=account, opening=BooksOpening(day, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -109,6 +109,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
                     account=account,
                     opening=BooksOpening(
                         first.due_date + _ONE_DAY, Decimal("0.00"),
+                        rewards=None,
                     ),
                 )
 
@@ -130,7 +131,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
 
             outcome = apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(first.due_date, Decimal("0.00")),
+                opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -147,7 +148,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
 
             outcome = apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(first.due_date, Decimal("0.00")),
+                opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -178,6 +179,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
                 account=account,
                 opening=BooksOpening(
                     seed_periods[1].start_date, Decimal("0.00"),
+                    rewards=None,
                 ),
             )
 
@@ -216,7 +218,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             with pytest.raises(ValidationError, match=r"Monthly save"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(first_due, Decimal("0.00")),
+                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
                 )
 
 
@@ -249,7 +251,7 @@ class TestWhichRowsTheRefusalIsOver:
             with pytest.raises(ValidationError, match=r"Recurring rent"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(first.due_date, Decimal("0.00")),
+                    opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
                 )
 
 
@@ -323,7 +325,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
             day = min(row.due_date for row in rows)
 
             outcome = apply_opening_restatement(
-                account=account, opening=BooksOpening(day, Decimal("0.00")),
+                account=account, opening=BooksOpening(day, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -346,7 +348,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(last_day, Decimal("0.00")),
+                    opening=BooksOpening(last_day, Decimal("0.00"), rewards=None),
                 )
 
             message = str(refused.value)
@@ -365,7 +367,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
             day = seed_periods[1].start_date - 2 * _ONE_DAY
 
             outcome = apply_opening_restatement(
-                account=account, opening=BooksOpening(day, Decimal("0.00")),
+                account=account, opening=BooksOpening(day, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -404,7 +406,7 @@ class TestTheDefinitionsAccountsBoundItsRows:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=old,
-                    opening=BooksOpening(first_due, Decimal("0.00")),
+                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
                 )
 
             assert (
@@ -425,7 +427,7 @@ class TestTheDefinitionsAccountsBoundItsRows:
 
             outcome = apply_opening_restatement(
                 account=old,
-                opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00")),
+                opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -442,7 +444,7 @@ class TestTheDefinitionsAccountsBoundItsRows:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=new,
-                    opening=BooksOpening(first.due_date, Decimal("0.00")),
+                    opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
                 )
 
             assert f"and due {first.due_date.isoformat()}" in str(refused.value)
@@ -478,7 +480,7 @@ class TestAScheduleThatCannotBeWalkedRefusesTheRestatement:
 
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
-                    account=account, opening=BooksOpening(day, Decimal("0.00")),
+                    account=account, opening=BooksOpening(day, Decimal("0.00"), rewards=None),
                 )
 
             assert str(refused.value) == (

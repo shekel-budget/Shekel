@@ -126,15 +126,17 @@ posted, so no session follows its stale section 0:
 A stop writes no status into memory (ruling#5458). The card, the task the next session resumes
 and where the work stands are the tracker's and git's, and the alert carries `Resume task#T`. The
 memory index is loaded into every session within a fixed byte budget, and a status kept there goes
-stale when the card lands. A memory file in
+stale when the card lands. An indexed entry in
 `~/.claude/projects/-home-josh-projects-Shekel/memory/` holds only a fact that outlives the card,
 such as a trap, a lesson or a way Josh asked to work, and its `hook:` names that fact. A stop that
 leaves no such fact touches no memory file.
 
-Once the card's pull request has landed (step 5), the lane moves each lasting fact its memory file
-holds into an entry of its own, checking first that no entry already holds it, and retires the file:
-`indexed: false` and a `retired_note` naming the merge (ruling#5473). The lane's last session is the
-only one that knows which of its facts died with the card.
+Once the card's pull request has landed (step 5), the lane reads each memory file it wrote for the
+card. An entry whose hook names a fact that outlives the card stays. A file about the card itself
+(its decisions, its traps while it was built) is retired, `indexed: false` and a `retired_note`
+naming the merge, once each fact in it that outlives the card has moved into an entry of its own,
+checked first against the entries that exist (ruling#5473). The lane's last session is the only one
+that knows which of its facts died with the card.
 
 A memory file written or retired regenerates the index:
 
@@ -143,8 +145,10 @@ python3 ~/.claude/projects/-home-josh-projects-Shekel/build_memory_index.py; ech
 ```
 
 Exit 0. It names each file it refuses and why. A hook naming a task to resume (`Resume task#N`,
-`Resume step#N` or `Resume plan#N`, ruling#5472) is retired, never reworded. Over its byte budget,
-shorten a hook or retire an entry that no longer holds.
+`Resume step#N` or `Resume plan#N`, ruling#5472) or saying a card landed is retired, never
+reworded, whoever's file it is: the file stays on disk for its lane, and every session's index
+write is refused until it is retired. Over its byte budget, shorten a hook or retire an entry that
+no longer holds.
 
 ## 7. The alert
 

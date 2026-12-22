@@ -67,19 +67,24 @@ def holds_no_purchase_clause():
     return ~Transaction.entries.any(~covering_clause())
 
 
-def payment_recorded_elsewhere_clause(account_id: int):
+def payment_recorded_elsewhere_clause():
     """Return the SQL form of *this row's payment is recorded on another account*.
 
     A row holding no purchase (:func:`holds_no_purchase_clause`) whose
     covering movement -- its payment, dated or kept un-dated by a revert --
-    sits on an account other than *account_id*: a bill planned on Savings,
+    sits on an account other than the ROW'S OWN: a bill planned on Savings,
     marked paid from Checking and reopened (one put on the card and reopened
     takes its payment home, ruling#3104).  Such a row settles from its
-    figure, and a settle naming *account_id* as the tender would move that
-    payment onto it (``_covering._re_point``).
+    figure, and a settle naming the row's account as the tender would move
+    that payment onto it (``_covering._re_point``).
 
-    **ONE predicate for every screen that reads a statement of**
-    ``account_id`` (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2a).  The
+    **It compares the two accounts the books hold and takes none** (step#5197):
+    both of its readers ask it of rows ON the account whose statement is being
+    read, so the account they passed was the row's own said twice, and a
+    reader of several accounts at once has no one account to pass.
+
+    **ONE predicate for every screen that reads an account's own rows
+    against its statement** (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2a).  The
     reconcile panel leaves such a row off the account's own list (ruling
     **R-CC126**, developer 2026-09-30: *"Each list offers only money that
     moved on its own account, so reconciling never moves a payment. A bill
@@ -92,9 +97,6 @@ def payment_recorded_elsewhere_clause(account_id: int):
     which is the ruling's "stays on its own list".  So the popover's 'Paid
     from' is the one door that moves a bill's payment between accounts.
 
-    Args:
-        account_id: The account whose statement is being read.
-
     Returns:
         A SQLAlchemy boolean expression over ``Transaction``.
     """
@@ -102,7 +104,7 @@ def payment_recorded_elsewhere_clause(account_id: int):
         holds_no_purchase_clause(),
         Transaction.entries.any(and_(
             covering_clause(),
-            TransactionEntry.account_id != account_id,
+            TransactionEntry.account_id != Transaction.account_id,
         )),
     )
 

@@ -53,7 +53,7 @@ from app.services.cash_ledger import (
 )
 
 from ._bars import CreationBars, is_a_holding_state
-from ._candidates import matched_subjects, unclaimed
+from ._claims import matched_subjects, unclaimed
 from ._gaps import bounded_lines
 from ._offers import as_bank_line
 from ._propose import ProposedMatches, propose
@@ -95,7 +95,7 @@ def _spoken_for(account_id: int):
     # **Every line membership is a claim** (plan step
     # ``credit_card:CC-5-4a-4``, ruling **R-CC54**): an act naming a line and
     # no movement is unrepresentable now rather than filtered here, so this
-    # and ``_candidates.matched_subjects`` read the members as they stand and
+    # and ``_claims.matched_subjects`` read the members as they stand and
     # cannot disagree about what "explained" means.
     return (
         db.session.query(StatementMatchMember.bank_statement_line_id)
@@ -187,7 +187,7 @@ def skipped_among(
     is not a reason a reader can check.
 
     **Read per ACT and never cached on the pass**, which is
-    :class:`~._candidates.MatchedSubjects`' own rule for the same reason: a
+    :class:`~._claims.MatchedSubjects`' own rule for the same reason: a
     batch's fourth item has to see what its third item wrote, and a value read
     once at the top of the pass could not.
 

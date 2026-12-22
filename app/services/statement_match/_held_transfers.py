@@ -40,7 +40,7 @@ posts a day later passes, and made a transfer to the card it counts the
 money twice beside the paybacks: finding#5475, owned by step#1034, the
 cutover that retires paybacks.  And a transfer only
 PLANNED is held only where this account's statement could have shown it
-(ruling#4889, ``_reads._could_have_been_shown``): one planned in the next
+(ruling#4889, ``_covered.covered_paychecks``): one planned in the next
 paycheck is not asked about when the line is the newest the file holds,
 which is step#5198's question for a deposit.
 

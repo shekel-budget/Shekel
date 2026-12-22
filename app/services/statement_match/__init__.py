@@ -216,10 +216,8 @@ from ._removals import (
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._came_back import FormEcho, refused_adds, refused_transfers
 from ._container import MintedEnvelopes
-from ._candidates import (
-    candidates_for,
-    matched_subjects,
-)
+from ._candidates import candidates_for
+from ._claims import matched_subjects
 from ._create import create_purchase_from_line
 from ._creations import (
     NEW_ENVELOPE,

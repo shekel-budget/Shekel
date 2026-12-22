@@ -56,7 +56,7 @@ class _TestTheMatchPaneIsReachableWithNoScriptMembers:
 
         **A SECOND recorded line is staged and it is load-bearing.**  The
         pass's ``held_rows`` is already bounded to the span the recorded
-        lines cover (``_reads._could_have_been_shown``), so without a line in
+        lines cover (``_covered.covered_paychecks``), so without a line in
         the earlier period the row there is not offered by ANY surface and
         this class would be grading the bound rather than the reach.
 

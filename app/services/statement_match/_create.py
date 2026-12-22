@@ -104,7 +104,7 @@ from ._container import (
     ActReads,
 )
 from ._resolve import load_lines
-from ._candidates import MatchedSubjects, matched_subjects
+from ._claims import MatchedSubjects, matched_subjects
 from ._creations import (
     CreatedPurchase,
     CreatedSubject,

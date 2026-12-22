@@ -249,7 +249,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         """Checking's side names the card, and is correctable until the card's line is matched.
 
         Checking's statement holds a line, so the planned transfer is one it
-        could have shown (``_reads._could_have_been_shown``).
+        could have shown (``_covered.covered_paychecks``).
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)

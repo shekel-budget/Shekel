@@ -58,7 +58,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._acts import acts_of, named_rows
 from app.services.statement_match._offers import day_made
-from app.services.statement_match._candidates import (
+from app.services.statement_match._claims import (
     MatchedSubjects,
     unmatched_rows,
 )

@@ -365,12 +365,11 @@ class TestPropertyEquityChartProducer:
         equity band equals ``home_equity.equity`` to the cent -- both read from
         the SAME single resolution.  This needs REAL confirmed history: settling
         monthly payments INTO the loan books confirmed payments the resolver
-        replays.  The reconciliation month is the LAST CONFIRMED month, NOT
-        ``today_index`` -- a still-projected current month sits one payment below
-        ``current_balance``, which is exactly why the identity test alone is not
-        enough.  Today is frozen to April with the last confirmed payment in
-        March, so the reconciliation month strictly PRECEDES today's month and
-        the test can prove today's month does not reconcile.
+        replays.  The reconciliation month is found from the last confirmed row,
+        NOT from ``today_index``: today is frozen to April and that row is the
+        March 1 installment, so the month strictly PRECEDES today's and the two
+        are graded apart.  Today's month reconciles as well, since no payment
+        settles between them and the fold values it on the read day itself (C5).
         """
         freeze_today(monkeypatch, date(2026, 4, 20))
         today = date(2026, 4, 20)
@@ -477,7 +476,7 @@ class TestPropertyEquityChartProducer:
             assert chart.equity[chart.today_index] == equity.equity
 
     def test_debt_span_ends_at_the_derived_payoff(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The axis runs to the DERIVED payoff, not the schedule's endpoint (C8d).
 
@@ -487,18 +486,35 @@ class TestPropertyEquityChartProducer:
         outlive or fall short of the payoff rendered beside it.
 
         The loan here is trued up $500 ABOVE its contractual schedule and paid
-        by a recurring payment at its level P&I, so the fold clears it two
-        installments LATE (the C8c window): the two producers disagree, and
-        the last charted month must be the fold's.  The recurring payment is
-        what parts them: a loan with none is planned as its contract line and
-        closes on the contract's date with the balloon (ruling#3982), and
-        this fixture had none until plan step recurrence:R16-f.
+        by a recurring payment at its level P&I, $1,288.37, so the fold clears
+        it two installments LATE (the C8c window): the two producers disagree,
+        and the last charted month must be the fold's.  Replayed with each
+        month's interest rounded to the cent: the contract's last installment
+        (2056-04-01) leaves $2,235.51, May's leaves $956.45 and June's $960.44
+        clears it.
+
+        **The payment STATES its figure, and that is what parts the two.**  A
+        loan with no recurring payment is planned as its contract line and
+        closes on the contract's date with the balloon (ruling#3982), and a
+        DERIVE-mode payment bills that balloon on the term's last installment
+        (ruling#3980).
+
+        **The payoff is pinned to its date because ``derived > contractual``
+        alone does not grade the $500**: untrued, the rounding of the stated
+        payment leaves $1.65 at the contract's last installment, and the loan
+        clears in May.
+
+        **The pay periods are the literal ones (ruling#5876).**
+        ``seed_periods_today`` builds them before this body freezes today, so
+        they followed the day the suite ran; the installments due before the
+        first payday then went unpaid (ruling#423), which made the payoff later
+        or left none at all.
         """
         freeze_today(monkeypatch, date(2026, 4, 20))
         today = date(2026, 4, 20)
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                db, seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session, name="Underpaid Mortgage",
@@ -506,7 +522,10 @@ class TestPropertyEquityChartProducer:
                 origination_date=date(2026, 4, 1), payment_day=1,
             )
             loan.collateral_account_id = prop.id
-            make_loan_payment_template(db.session, seed_user, loan)
+            make_loan_payment_template(
+                db.session, seed_user, loan, amount="1288.37",
+                derive_from_loan=False,
+            )
             db.session.commit()
             insert_trueup_event(
                 load_loan_params(loan.id), Decimal("240500.00"),
@@ -524,6 +543,7 @@ class TestPropertyEquityChartProducer:
                 "precondition: the underpayment must push the fold past the "
                 "contractual date, or this test cannot tell the two apart"
             )
+            assert derived == date(2056, 6, 1)
 
             series = _series_for(prop, loan, today)
             last_month = max(series.month_balances)
@@ -534,7 +554,7 @@ class TestPropertyEquityChartProducer:
             )
 
     def test_a_retired_loan_spans_only_its_history(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """A retired loan (derived payoff ``None``) charts to today, not beyond.
 
@@ -547,7 +567,7 @@ class TestPropertyEquityChartProducer:
         today = date(2026, 4, 20)
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                db, seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session, name="Retired Mortgage",
@@ -566,7 +586,7 @@ class TestPropertyEquityChartProducer:
             assert max(series.month_balances) == (today.year, today.month)
 
     def test_a_loan_that_never_clears_still_charts_its_future(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The OTHER ``None``: a loan that never pays off keeps a forward line.
 
@@ -589,7 +609,7 @@ class TestPropertyEquityChartProducer:
         today = date(2026, 4, 20)
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                db, seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session, name="Negam Mortgage",
@@ -616,27 +636,27 @@ class TestPropertyEquityChartProducer:
                 "a loan that never pays off must still chart its future debt; "
                 "ending the span at today draws phantom debt-free equity"
             )
-            # It runs to the plan's last modelled installment, and the debt is
-            # still real there (growing, not zero).
+            # It runs to the plan's last modelled installment, and the debt has
+            # GROWN there, past the $900,000.00 it was trued up to.
             plan_end = max(
                 payment.due_date
                 for payment in memoized_plan(loan, ctx).payments
             )
             assert last_month == (plan_end.year, plan_end.month)
-            assert series.month_balances[last_month][0] > Decimal("240000.00")
+            assert series.month_balances[last_month][0] > Decimal("900000.00")
 
     def test_a_matured_loan_still_owing_spans_only_its_history(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """A loan whose TERM has run out while it still owes charts no future.
 
         The empty-plan case, and it is not a degenerate: the loan has no
         recurring payment, so it is planned as its contract line
         (ruling#3982), and its record -- the balance stated today -- is past
-        every installment of its term, so the contract bills nothing after it.  The loan is not retired (it
-        owes $50,000, asserted TODAY) and has no derived payoff, so it takes the
-        never-clears branch -- which must fall back to today rather than index
-        an empty plan.
+        every installment of its term, so the contract bills nothing after it.
+        The loan is not retired (it owes $50,000, asserted TODAY) and has no
+        derived payoff, so it takes the never-clears branch -- which must fall
+        back to today rather than index an empty plan.
 
         The $50,000 is asserted today rather than on the helper's default
         (the day after origination) since plan step R16-b-2 (ruling R-R71): a
@@ -652,7 +672,7 @@ class TestPropertyEquityChartProducer:
         today = date(2026, 4, 20)
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                db, seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             # 10-year term from 2005: matured 2015.
             loan = create_loan_account(

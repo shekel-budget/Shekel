@@ -102,7 +102,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): ORM reads in, SQL
 criteria and a sentence out; no Flask symbol, no write, no clock.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import NamedTuple
 
@@ -333,8 +333,9 @@ def own_books_day(
     and the balance counts every row on its own day -- and the one picker
     (:func:`~app.utils.books_boundary.row_books_day`) chooses between its
     due day and its paycheck's last day (an envelope, ruling **R-PC89**).
-    A row the save being graded REWRITES is judged on the due day the
-    rewrite gives it, in the paycheck it keeps: the pass writes no paycheck.
+    A row the save being graded REWRITES is judged on the due day and in the
+    paycheck the rewrite gives it: a change of the schedule's dates moves a row
+    to its place's new date and the paycheck holding it (step#5216).
 
     Args:
         row: The :class:`~app.models.transaction.Transaction` or
@@ -349,7 +350,9 @@ def own_books_day(
     placed = row if rewrite is None else rewrite
     return row_books_day(
         placed.due_date,
-        calendar.require_period(FiledRow.for_row(row)).end_date,
+        calendar.require_period(
+            replace(FiledRow.for_row(row), period_id=placed.pay_period_id),
+        ).end_date,
         is_envelope=is_envelope,
     )
 
@@ -386,8 +389,9 @@ def own_day_held(
 
     **Asked of the row as the save being graded LEAVES it** (ruling
     **R-PC91**, the C18-a round-7 review's M1): an edit's own regeneration
-    rewrites the due day and accounts of every row it brings into line, so
-    such a row is judged on those (*rewrite*), in the paycheck it keeps.
+    rewrites the due day and accounts of every row it brings into line, and
+    the paycheck of one its schedule's new dates move, so such a row is judged
+    on those (*rewrite*).
     Judged as stored instead, one save that unticked an envelope and moved
     its due day was refused over a day the save itself moves the row off,
     where the same two edits as two saves passed.
@@ -405,8 +409,8 @@ def own_day_held(
         rewrite: The fields the save's own regeneration writes onto *row*
             (a value of
             :attr:`~app.services.recurrence_engine.RegenerationPreview.rewrites`:
-            its due day and the accounts it moves money in), or ``None`` for
-            a row the save leaves as stored.
+            its due day, its paycheck and the accounts it moves money in), or
+            ``None`` for a row the save leaves as stored.
 
     Returns:
         The :class:`OwnDayHeld`, or ``None`` when no account it sits on has

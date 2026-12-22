@@ -200,6 +200,7 @@ class RowDating:
 
     def of_a_kept_row(
         self, row: Transaction | Transfer, period: DerivedPeriod | None,
+        occurrence: date | None = None,
     ) -> RowDates:
         """Return the dates an edit leaves on *row*, which its definition's pass keeps.
 
@@ -207,9 +208,13 @@ class RowDating:
             row: The row, before any write.
             period: The paycheck the rule funds its occurrence in, which is not the one
                 it sits in when its owner moved it.  ``None`` for a row left over from an
-                ended paycheck on a date the rule names no more: it is still owed for the
-                day it was due, so its own date stands (:meth:`_its_own_day`), and with it
-                the price on that date.
+                ended paycheck on a date the rule names no more, and for one its line's
+                new dates leave on the day it has
+                (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`): it
+                is still owed for the day it was due, so its own date stands
+                (:meth:`_its_own_day`), and with it the price on that date.
+            occurrence: The date its place in its line moves to, for a row the pass
+                re-dates (step#5216); ``None`` for one keeping the date it answers.
 
         Returns:
             Its :class:`RowDates`, on the card since :meth:`came_on`'s day.  The day its
@@ -219,7 +224,9 @@ class RowDating:
         """
         day = (
             self._its_own_day(row) if period is None
-            else compute_due_date(self.rule, row.occurs_on, period)
+            else compute_due_date(
+                self.rule, row.occurs_on if occurrence is None else occurrence, period,
+            )
         )
         first = day if row.first_due_on is None else row.first_due_on
         if self.today is None:

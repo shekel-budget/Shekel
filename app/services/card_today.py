@@ -149,14 +149,34 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
     Returns:
         ``True`` when the row's date is the owner's to type.
     """
-    if (
-        not row.is_override
-        or row.occurs_on is None
-        or card_today_of_repeating_row(row) is None
-    ):
-        return False
-    rule = row.template.recurrence_rule
-    own = period_of_occurrence(rule, row.occurs_on, calendar)
+    return (
+        row.is_override
+        and row.occurs_on is not None
+        and card_today_of_repeating_row(row) is not None
+        and sits_off_its_rule_day(row, calendar)
+    )
+
+
+def sits_off_its_rule_day(row: Transaction | Transfer, calendar: PayCalendar) -> bool:
+    """Whether repeating *row* sits outside its date's paycheck, or is due another day.
+
+    The comparison :func:`date_left_by_a_move` makes of a row on a card, asked too of a
+    held row on any account when its schedule's dates move
+    (:meth:`~app.services._line_dates.LineDates.moves`): the owner put this one where it
+    is, so the move is not the schedule's to make.  Its rule's funding is read as it
+    stands, with what that cannot tell (:func:`date_left_by_a_move`).
+
+    Args:
+        row: A row answering an occurrence, its ``template`` and rule loaded or loadable.
+        calendar: The owner's calendar.
+
+    Returns:
+        ``True`` when the row's paycheck is not the one its ``occurs_on`` falls in, or
+        its due date is not the one its rule gives it there (:func:`rule_day_of_row`).
+    """
+    own = period_of_occurrence(
+        row.template.recurrence_rule, row.occurs_on, calendar,
+    )
     if own is None or row.pay_period_id != own.period_id:
         return True
     return row.due_date != rule_day_of_row(row, own)

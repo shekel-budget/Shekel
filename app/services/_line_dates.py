@@ -1,0 +1,156 @@
+"""
+Shekel Budget App -- The dates a schedule's line gives its places, and which rows move onto them
+
+A recurring definition's line is its occurrences in order, and a row is known by its
+place in it (step#5216, **ruling#5682**).  A change of when the bills fall due gives the
+same places new dates: an edit of the schedule, a rebuilt pay calendar, a card's corrected
+terms.  :class:`LineDates` is one maintain pass's answer to what each row then does.
+
+**An unpaid row moves to its place's new date only when that date is today or later**
+(**ruling#5204**), and otherwise keeps the day it has: rent on the 25th moved to the 10th
+on the 16th stays due the 25th this month and falls due the 10th from the next.  The rule
+stores what the owner stated and no cut worked out from it, so this is the one place the
+"today or later" is read.
+
+**So a row's ``occurs_on`` is its date and not its name.**  It equals the walk's date for
+the row's place while the row moves with its line, and parts from it for a row that kept
+its old day, a settled one and a deleted one, none of which a re-dating writes.
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): rows and plain values in, an
+answer out; no Flask symbol, no query, no write, and today is handed in.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date
+
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.services.card_today import sits_off_its_rule_day
+from app.services.pay_calendar import PayCalendar
+from app.services.recurrence import OccurrencePlacement, ResolvedRecurrence
+
+
+@dataclass(frozen=True)
+class LineDates:
+    """What one pass reads of a definition's line: each place's date, and who moves to it.
+
+    Attributes:
+        resolved: The definition's recurrence, whose current dates start at its
+            ``starts_at_place`` and stop at its ``closing``.
+        dates: ``{place: placement}`` for every occurrence the walk names through the
+            schedule's horizon, those its books drop included.
+        open_to_rows: ``{place: placement}`` for those of :attr:`dates` a row may move to:
+            dated today or later, in a saved paycheck.  **One the books hold is among
+            them**: no opening is in the future, so that is today, on the day the books
+            open, and the row stated there is what the edit's books check refuses
+            (ruling **R-PC91**).  Left out, the row had no date of its line's and the
+            pass deleted an unpaid bill with no word.
+        calendar: The owner's pay calendar.
+        today: The owner's day.
+    """
+
+    resolved: ResolvedRecurrence
+    calendar: PayCalendar
+    today: date
+    dates: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
+    open_to_rows: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
+
+    @classmethod
+    def of(
+        cls, resolved: ResolvedRecurrence, calendar: PayCalendar, today: date, *,
+        placements: tuple[OccurrencePlacement, ...],
+        below_the_books: tuple[OccurrencePlacement, ...],
+    ) -> "LineDates":
+        """Return the line's dates from one walk of it.
+
+        Args:
+            resolved: See :attr:`resolved`.
+            calendar: See :attr:`calendar`.
+            today: See :attr:`today`.
+            placements: The walk's placements its books admit
+                (:attr:`~app.services.recurrence.RuleReading.placements`).
+            below_the_books: Those its books drop.
+
+        Returns:
+            The :class:`LineDates`.
+        """
+        return cls(
+            resolved=resolved,
+            calendar=calendar,
+            today=today,
+            dates={
+                placement.place_in_line: placement
+                for placement in (*placements, *below_the_books)
+            },
+            open_to_rows={
+                placement.place_in_line: placement
+                for placement in (*placements, *below_the_books)
+                if placement.occurrence >= today
+                and placement.period is not None
+                and placement.period.period_id is not None
+            },
+        )
+
+    def moves(self, row: Transaction | Transfer) -> OccurrencePlacement | None:
+        """Return the placement *row* moves to, or ``None`` when it stays where it is.
+
+        **Every unpaid row of the line is asked, wherever it sits**: one left in a
+        paycheck that has ended is the same bill, and its place's new date can be ahead.
+        A row the owner gave a price of its own moves with it (**ruling#5682**: what the
+        owner did to an occurrence belongs to its place), and so does one holding their
+        records.
+
+        Args:
+            row: A row of the definition, before any write.
+
+        Returns:
+            The placement whose date and paycheck it takes.  ``None`` for a row with no
+            place, one already on its place's date, a settled or deleted one (a deleted
+            one moves when it is restored), one whose new date is past or in no saved
+            paycheck, and one whose owner put it on another date or in another paycheck
+            (:func:`~app.services.card_today.sits_off_its_rule_day`), which is theirs.
+        """
+        placement = self.open_to_rows.get(row.place_in_line)
+        if placement is None or placement.occurrence == row.occurs_on:
+            return None
+        if row.is_deleted or (row.status is not None and row.status.is_immutable):
+            return None
+        if row.is_override and sits_off_its_rule_day(row, self.calendar):
+            return None
+        return placement
+
+    def leaves_on_its_own_day(self, row: Transaction | Transfer) -> bool:
+        """Whether *row* answers an occurrence of the line on a date the walk does not give it.
+
+        The rows a pass keeps though no date it walks is theirs, and never deletes as
+        dropped:
+
+        * **one at a place before the current dates start** (``starts_at_place``,
+          **ruling#5685**): an occurrence of the dates before a re-dating.  It is in the
+          line while the schedule's end admits it, so a schedule cut short afterwards still
+          drops it;
+        * **one whose place's new date has passed** (**ruling#5204**).
+
+        Args:
+            row: A row of the definition, dated, before any write.
+
+        Returns:
+            ``True`` when the row keeps its own day.
+        """
+        place = row.place_in_line
+        if place is None:
+            return False
+        if place < self.resolved.starts_at_place:
+            return self.resolved.closing.admits(
+                place_in_line=place, occurrence=row.occurs_on,
+            )
+        placement = self.dates.get(place)
+        return (
+            placement is not None
+            and placement.occurrence != row.occurs_on
+            and placement.occurrence < self.today
+        )
+
+
+__all__ = ["LineDates"]

@@ -100,6 +100,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
 from app.services.amount_ownership import derived_ownership
+from app.services.card_row_dates import RowDates
 from app.services.card_today import today_on_a_card
 from app.services.one_off import RowToMove, due_date_after_move
 from app.services.pay_calendar import DerivedPeriod
@@ -259,13 +260,14 @@ def take_the_places_away(template: TransferTemplate) -> None:
     template is the one definition whose schedule a door clears: a transaction
     definition's update schema refuses "Does not repeat" (ruling **R-BAL23**).
 
-    No two live transfers of the template share a date as their places go, so
-    the narrowed date index (``idx_transfers_template_scenario_occurrence``)
-    they come under refuses none of them: generation writes one place per date
-    the walk names, never on a date a transfer with no place answers, and the
-    migration placed only transfers on dates their schedule's walk named, one
-    live transfer each under the date index then.  A re-dating of the line
-    (step#5216's task#5689) keeps that true.
+    The transfers come under the narrowed date index
+    (``idx_transfers_template_scenario_occurrence``) as their places go, which
+    refuses two live ones on one date.  Generation and the migration
+    (``6b51949c2c1b``) wrote none: one place per date the walk names, never on a
+    date a transfer with no place answers.  **A re-dating can**: a transfer its
+    owner put elsewhere, or one paid, keeps its day while another place moves
+    onto it, both truly owed.  Clearing such a schedule meets the index, and
+    task#5915 has the clear refuse first.
 
     Args:
         template: The transfer template whose schedule is being cleared.  Its
@@ -307,6 +309,39 @@ def take_into_the_line(xfer: Transfer, place_in_line: int) -> None:
         place_in_line: The place the schedule's walk gives the transfer's date.
     """
     xfer.place_in_line = place_in_line
+
+
+def re_date(
+    xfer: Transfer, occurs_on: date, pay_period_id: int, dates: RowDates,
+) -> None:
+    """Move unpaid *xfer* to the date its place in its schedule's line now has.
+
+    **The schedule speaking, never the owner** (step#5216, **ruling#5682**: a change of
+    when a transfer falls due re-dates the same transfer).  The maintain pass's writer
+    calls it (``transfer_recurrence._apply_maintain_work``) for the rows
+    :meth:`~app.services._line_dates.LineDates.moves` decided, which holds the refusals:
+    only an unpaid, live transfer its owner has not put elsewhere, to a date of today or
+    later in a saved paycheck.
+
+    **It writes the columns itself rather than through**
+    :func:`~app.services.transfer_service.update_transfer`, whose paycheck is an owner's
+    move: that raises the row's hold, dates it on a card by the day of the move and
+    cancels a payoff row it takes to a later paycheck (**ruling#4909**), none of which a
+    schedule's change of date does.  A Projected transfer has moved no money, so there is
+    no record or posting to carry.
+
+    Args:
+        xfer: The transfer.  Written through the ORM under its version counter; nothing
+            is flushed here.
+        occurs_on: The date it answers from now on.
+        pay_period_id: The saved paycheck that funds that date.
+        dates: Its :class:`~app.services.card_row_dates.RowDates` there.
+    """
+    xfer.occurs_on = occurs_on
+    xfer.pay_period_id = pay_period_id
+    xfer.due_date = dates.due_date
+    xfer.on_card_from = dates.on_card_from
+    xfer.first_due_on = dates.first_due_on
 
 
 def reject_a_day_another_row_answers(xfer: Transfer, day: date | None) -> None:

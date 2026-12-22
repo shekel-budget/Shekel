@@ -74,7 +74,7 @@ class RowOnAccount(NamedTuple):
     """A row as a "Move to" would leave it: on *account_id*, due on *due_date*.
 
     The rewrite :func:`~app.services.definition_unarchive.own_day_held`
-    reads (its accounts and its due day), so the books question is asked of
+    reads (its accounts, due day and paycheck), so the books question is asked of
     the row where the move puts it -- the shape a regeneration's own rewrite
     gives a row it moves (``RegenerationPreview.rewrites``).
 
@@ -84,10 +84,12 @@ class RowOnAccount(NamedTuple):
             passed and the new account is a card
             (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`, which
             the engine's move writes too).
+        pay_period_id: The paycheck it sits in, which the move keeps.
     """
 
     account_id: int
     due_date: date | None
+    pay_period_id: int
 
 
 @dataclass(frozen=True)
@@ -175,6 +177,7 @@ def account_question(
     moved = {
         row.id: RowOnAccount(
             template.account_id, dating.of_a_row_put_here(row).due_date,
+            row.pay_period_id,
         )
         for row in rows
     }

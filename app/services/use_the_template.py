@@ -26,6 +26,8 @@ from sqlalchemy import select
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services._line_dates import LineDates
+from app.services._occurrence_claims import answer_key, occurrence_keys
 from app.services.balance_at import BalanceContext
 from app.services.card_today import date_left_by_a_move
 from app.services.definition_unarchive import (
@@ -196,9 +198,12 @@ def _keeps_its_place(
 
     Asked of a row its owner put on a card's date or on another account, to settle
     whether "use" leaves it held there.  It has none only where the pass would delete it:
-    nothing names its date, and a paycheck the pass writes into first funded it.
+    its line names it no more, and a paycheck the pass writes into first funded it.
 
-    * **A date the definition's books drop is still named.**  Such a row stays where it
+    * **It is asked by the key it holds** (step#5216,
+      :func:`~app.services._occurrence_claims.answer_key`): its place in its schedule's
+      line, or with none its date, so a row whose line's dates moved is still its line's.
+    * **An occurrence the definition's books drop is still named.**  Such a row stays where it
       is because that is why the page offers it no move (ruling **R-PC99**).
     * **A row left over from an ended paycheck stays whatever the rule names**
       (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`,
@@ -217,10 +222,15 @@ def _keeps_its_place(
     if row.occurs_on is None:
         return True
     reading = read_definition(row.template, ctx)
-    if row.occurs_on in {
-        placement.occurrence
+    if reading.resolved is not None and LineDates.of(
+        reading.resolved, ctx.calendar(), ctx.as_of,
+        placements=reading.placements, below_the_books=reading.below_the_books,
+    ).leaves_on_its_own_day(row):
+        return True
+    if any(
+        answer_key(row) in occurrence_keys(placement)
         for placement in (*reading.placements, *reading.below_the_books)
-    }:
+    ):
         return True
     return GenerationSchedule.for_pass(ctx).is_left_over(row, effective_from)
 

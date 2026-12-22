@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import transfer_service
+from app.services._occurrence_claims import answer_key
 from app.services.card_today import today_on_a_card
 from app.services.cash_ledger import AmountBasis, amount_basis
 from app.services.generation_schedule import GenerationSchedule
@@ -575,12 +576,14 @@ def _leftover_recipient(mutable):
     # multi-row target, not the rarer one.
     if any(row.is_override for row in mutable):
         return None
-    occurrences = [row.occurs_on for row in mutable]
-    if any(day is None for day in occurrences):
+    if any(row.occurs_on is None for row in mutable):
         return None
-    if len(set(occurrences)) != len(occurrences):
+    if len({answer_key(row) for row in mutable}) != len(mutable):
         return None
-    return min(mutable, key=lambda row: row.occurs_on)
+    # The date is not a name since step#5216: a row that kept its day through a change
+    # of its schedule's dates can share one with another place, and the earlier place
+    # is the next obligation.  Rows with no place share no date.
+    return min(mutable, key=lambda row: (row.occurs_on, row.place_in_line or 0))
 
 
 def _states_and_records_nothing(row: Transaction) -> bool:

@@ -411,12 +411,15 @@ class Transaction(
     # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
     # template's cadence named when the recurrence engine wrote it (plan step
     # **R17**, the first leaf of **R5**); a one-off's is its due date (ruling
-    # **R-BAL25**).  It is the row's IDENTITY under its definition, which is why it
+    # **R-BAL25**).  Since step#5216 it is a row's identity only while it holds no
+    # place in a schedule's line (``place_in_line``, ruling#5682): a placed row's is
+    # its DATE, which a change of its schedule's dates moves.  Either way it
     # sits here beside ``template_id`` / ``pay_period_id`` / ``scenario_id``
     # (what the row IS) and deliberately NOT in
     # ``recurrence_engine._amounts.DerivedRowFields`` (what the definition
-    # DERIVES for a period).  A maintain pass therefore never rewrites it: a
-    # row's occurrence does not change because its definition did.
+    # DERIVES for a period).  A maintain pass rewrites it for one reason alone:
+    # the row's place in its line has a new date, today or later (ruling#5204,
+    # ``app/services/_line_dates.py``).
     #
     # **It is what makes a MOVED row durable**, which is finding **D57**.  The
     # generate pass used to ask "does this PAY PERIOD hold a row", so a row the
@@ -424,8 +427,8 @@ class Transaction(
     # named and the next whole-schedule pass wrote a second one -- measured on
     # a production clone 2026-08-27 at **8 rows / $1,482.93 from ONE pass**,
     # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
-    # owner may move it; this column is the cadence, and only re-placing a
-    # one-off's date rewrites it (``one_off.state_due_date``, and
+    # owner may move it; this column is the cadence, and besides that pass only
+    # re-placing a one-off's date rewrites it (``one_off.state_due_date``, and
     # carry-forward's ``re_placed`` pass, which states the same rule in
     # SQL).
     #

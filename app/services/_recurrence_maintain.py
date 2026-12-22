@@ -187,11 +187,29 @@ class NamedOccurrences(NamedTuple):
             is but with a ``period`` that may be ``None`` or unsaved: what a row with
             no place is taken into (:attr:`MaintainWork.taken_into_line`).  Empty
             for a definition that repeats no more.
+        dates: The line's :class:`~app.services._line_dates.LineDates`, asked which
+            rows move to the date their place now has
+            (:attr:`MaintainWork.re_dated`); ``None`` for a definition that repeats
+            no more, whose rows move nowhere.
     """
 
     placements: tuple
     kept: dict
     line: tuple
+    dates: object
+
+
+class ReDatedRow(NamedTuple):
+    """An unpaid row whose place in its schedule's line has a new date (ruling#5682).
+
+    Attributes:
+        row: The Transaction or Transfer, before any write.
+        placement: The ``recurrence.OccurrencePlacement`` it moves to: the date it
+            answers from now on and the saved paycheck that funds it there.
+    """
+
+    row: object
+    placement: object
 
 
 class MaintainWork(NamedTuple):
@@ -225,6 +243,12 @@ class MaintainWork(NamedTuple):
             answers the occurrence by the key a re-dating carries
             (:func:`_taken_into_line`).  A row here may also be in *update* or a
             conflict list; the place is the one thing written on a paid one.
+        re_dated: One :class:`ReDatedRow` per unpaid row whose place now has another
+            date, today or later (:meth:`~app.services._line_dates.LineDates.moves`,
+            **ruling#5204**): its date, its paycheck and its due dates are written,
+            wherever it sits.  A row here may also be in *update* or a conflict list:
+            a row its owner priced by hand moves and keeps its price, and is still
+            asked about when the price it would follow changed.
         overridden_ids: Conflicts -- the owner set this row's amount by hand.
         deleted_ids: Conflicts -- the owner removed this row.
         retained_ids: Conflicts -- the row carries the owner's own records, and
@@ -236,6 +260,7 @@ class MaintainWork(NamedTuple):
     create_in: "list[PlacedRow]"
     retire: list
     taken_into_line: "list[tuple[object, int]]"
+    re_dated: "list[ReDatedRow]"
     overridden_ids: "list[int]"
     deleted_ids: "list[int]"
     retained_ids: "list[int]"
@@ -514,7 +539,7 @@ def classify_maintain_work(
         The :class:`MaintainWork` this pass should apply.
     """
     work = MaintainWork(
-        update=[], create_in=[], retire=[], taken_into_line=[],
+        update=[], create_in=[], retire=[], taken_into_line=[], re_dated=[],
         overridden_ids=[], deleted_ids=[], retained_ids=[],
     )
     for row in existing:
@@ -574,7 +599,33 @@ def classify_maintain_work(
         if not claims.blocks(placement)
     )
     work.taken_into_line.extend(_taken_into_line(claimants, named.line))
+    work.re_dated.extend(_re_dated(claimants, named.dates))
     return work
+
+
+def _re_dated(claimants, dates) -> "list[ReDatedRow]":
+    """Return each of *claimants* its line moves to a new date, with where it goes.
+
+    **Asked of the claimants, which no paycheck bounds, and not of the pass's own
+    window** (step#5216): that window opens at the form's "Amount effective from" day,
+    which can be later than a row that moves, and a row left unpaid in an ended
+    paycheck moves too.  Every row holding one of the line's places is a claimant.
+
+    Args:
+        claimants: The rows the claims read returned for the rule's whole line, less
+            those the pass retires.
+        dates: :attr:`NamedOccurrences.dates`.
+
+    Returns:
+        The :class:`ReDatedRow` values, in the order the rows were read.
+    """
+    if dates is None:
+        return []
+    moves = ((row, dates.moves(row)) for row in claimants)
+    return [
+        ReDatedRow(row, placement) for row, placement in moves
+        if placement is not None
+    ]
 
 
 def _taken_into_line(claimants, line) -> "list[tuple[object, int]]":

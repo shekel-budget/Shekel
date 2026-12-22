@@ -168,10 +168,58 @@ class DerivedRows(NamedTuple):
         kept: ``{row id: <the engine's derived fields>}`` for ``MaintainWork.update``.
         added: ``{place_in_line: <the engine's derived fields>}`` for
             ``MaintainWork.create_in``.
+        re_dated: ``{row id: its RowDates}`` for ``MaintainWork.re_dated``, a row its
+            line moves (step#5216).  A map of its own because such a row may be one the
+            pass writes no other field of: a price typed by hand holds it back.
     """
 
     kept: dict
     added: dict
+    re_dated: dict
+
+
+class RowAsLeft(NamedTuple):
+    """A row as a save's regeneration leaves it: its due date, paycheck and accounts.
+
+    What the books questions read of a rewritten row
+    (:func:`~app.services.definition_unarchive.own_day_held`), under the names the row
+    itself carries, so each reads a row and its rewrite alike.
+
+    Attributes:
+        due_date: The day it is due once the pass has run.
+        pay_period_id: The paycheck it is in then: another one where its line moved it.
+        account_id: A transaction's account, else ``None``.
+        from_account_id: A transfer's source, else ``None``.
+        to_account_id: A transfer's destination, else ``None``.
+    """
+
+    due_date: object
+    pay_period_id: int
+    account_id: "int | None"
+    from_account_id: "int | None"
+    to_account_id: "int | None"
+
+    @classmethod
+    def of(cls, on, dates, pay_period_id: int) -> "RowAsLeft":
+        """Return one row as the pass leaves it.
+
+        Args:
+            on: What carries its accounts: the derived fields the pass writes onto it,
+                or the row itself where the pass moves it and writes nothing else.
+            dates: What carries its due date: the same fields, or a moved row's
+                :class:`~app.services.card_row_dates.RowDates`.
+            pay_period_id: The paycheck the pass leaves it in.
+
+        Returns:
+            The :class:`RowAsLeft`.
+        """
+        return cls(
+            due_date=dates.due_date,
+            pay_period_id=pay_period_id,
+            account_id=getattr(on, "account_id", None),
+            from_account_id=getattr(on, "from_account_id", None),
+            to_account_id=getattr(on, "to_account_id", None),
+        )
 
 
 def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
@@ -184,8 +232,13 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
     its line rather than owing the date again (R-BAL25, R-BAL94): the place is
     written onto it (``MaintainWork.taken_into_line``, task#5768).  The claims
     the create arm reads ask the same key, so a row this keeps is never written
-    beside.  A dated row is kept for one of three reasons, asked in this order:
+    beside.  A dated row is kept for one of five reasons, asked in this order:
 
+    * **its line leaves it on its own day**
+      (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`): the line's
+      dates changed and this occurrence keeps the one it had (**ruling#5204**);
+    * **its line moves it** (:meth:`~app.services._line_dates.LineDates.moves`), to a
+      date the definition's books may hold, which the rule then names in no paycheck;
     * **the rule names its occurrence in a paycheck this pass writes into**: the
       row is the one the pass would write;
     * **the rule names it out of the pass's reach**
@@ -209,6 +262,7 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
         The :class:`~app.services._recurrence_maintain.NamedOccurrences`.
     """
     placements = () if plan is None else plan.placements
+    dates = None if plan is None else plan.dates
     # The paycheck each named occurrence is funded in, under each key a row may
     # answer it by.  The ones in reach are read last, so one of them wins a
     # key both name, as it did while this map was keyed by date alone.
@@ -223,7 +277,12 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
         if row.occurs_on is None:
             continue
         key = answer_key(row)
-        if key in funded_in:
+        moving = None if dates is None else dates.moves(row)
+        if dates is not None and dates.leaves_on_its_own_day(row):
+            kept[row.id] = None
+        elif moving is not None:
+            kept[row.id] = moving.period
+        elif key in funded_in:
             own = funded_in[key]
             kept[row.id] = (
                 schedule.calendar.period_by_id(row.pay_period_id)
@@ -233,6 +292,7 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
             kept[row.id] = None
     return NamedOccurrences(
         placements=placements, kept=kept, line=() if plan is None else plan.line,
+        dates=dates,
     )
 
 
@@ -258,10 +318,21 @@ def _derived_rows(
         placement.place_in_line: placement.period for placement in named.placements
     }
     dating = RowDating.of(template, comes_on=schedule.comes_on)
+    # A row its line moves is dated where it goes, whether or not the pass writes
+    # its other fields too.
+    re_dated = {
+        move.row.id: dating.of_a_kept_row(
+            move.row, move.placement.period, move.placement.occurrence,
+        )
+        for move in work.re_dated
+    }
     return DerivedRows(
+        re_dated=re_dated,
         kept={
             row.id: acts.derive_for(
-                template, dating.of_a_kept_row(row, named.kept[row.id]),
+                template,
+                re_dated[row.id] if row.id in re_dated
+                else dating.of_a_kept_row(row, named.kept[row.id]),
             )
             for row in work.update
         },
@@ -327,10 +398,9 @@ class RegenerationPreview(NamedTuple):
     treats as rewritten or deleted are the ones the pass rewrites and deletes.
 
     Attributes:
-        rewrites: ``{row id: <the engine's derived fields>}`` for every row
-            the pass updates in place -- the mapping its writer assigns them
-            from (:attr:`DerivedRows.kept`).  A field the class does not carry (the
-            row's paycheck, its occurrence) the pass leaves as it is.
+        rewrites: ``{row id: RowAsLeft}`` for every row the pass updates in place
+            or moves to its place's new date (:attr:`DerivedRows.kept`,
+            :attr:`DerivedRows.re_dated`), read off the values its writer assigns.
         retires: The ids of the rows it deletes: those whose occurrence the
             rule no longer names, first funded by a paycheck it could write into,
             and which carry nothing of the owner's.
@@ -447,11 +517,39 @@ def preview_regeneration(
             rewrites={}, retires=frozenset(), overridden_ids=(), deleted_ids=(),
         )
     return RegenerationPreview(
-        rewrites=decision.derived.kept,
+        rewrites=_as_left(decision),
         retires=frozenset(row.id for row in decision.work.retire),
         overridden_ids=tuple(decision.work.overridden_ids),
         deleted_ids=tuple(decision.work.deleted_ids),
     )
+
+
+def _as_left(decision: _Decision) -> "dict[int, RowAsLeft]":
+    """Return every row *decision* rewrites or moves, as the pass would leave it.
+
+    Args:
+        decision: The pass's :class:`_Decision`.
+
+    Returns:
+        :attr:`RegenerationPreview.rewrites`.
+    """
+    work, derived = decision.work, decision.derived
+    moved_into = {
+        move.row.id: move.placement.period.period_id for move in work.re_dated
+    }
+    held = {
+        move.row.id: RowAsLeft.of(
+            move.row, derived.re_dated[move.row.id], moved_into[move.row.id],
+        )
+        for move in work.re_dated
+    }
+    return held | {
+        row.id: RowAsLeft.of(
+            derived.kept[row.id], derived.kept[row.id],
+            moved_into.get(row.id, row.pay_period_id),
+        )
+        for row in work.update
+    }
 
 
 def regenerate_definition(
@@ -466,7 +564,10 @@ def regenerate_definition(
     destroyed and rebuilt, which is what stops a rename taking an envelope's
     purchases with it (finding **N-292**).
 
-    Four outcomes, one per occurrence the pass considers:
+    **A row whose place in its line has a new date moves to it first**
+    (``MaintainWork.re_dated``, **ruling#5682** and **ruling#5204**): its date, its
+    paycheck and its due dates, wherever it sits.  Then four outcomes, one per
+    occurrence the pass considers:
 
       1. the rule names the occurrence and an auto-generated row answers it, or
          the row is left over from a paycheck that has ended

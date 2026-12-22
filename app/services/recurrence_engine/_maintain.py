@@ -354,18 +354,17 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     Returns:
         ``(created, updated)`` -- the rows this pass added and the rows it
         brought into line.  A row taken into the line
-        (``work.taken_into_line``) is in neither unless the update loop also
-        reached it.
+        (``work.taken_into_line``) or moved to its place's new date
+        (``work.re_dated``) is in neither unless the update loop also reached it.
     """
     # ``occurs_on`` and ``place_in_line`` are deliberately absent from the
     # update loop, and that is plan step **R17**'s central claim: a row's OCCURRENCE
     # is what it IS, not something its definition re-derives per pass.  Neither
     # is in ``DerivedRowFields``, so this splat cannot reach them, and a
-    # maintained row therefore keeps the occurrence it was created for.  What a
-    # pass should do when a rule EDIT moves the occurrence set out from under an
-    # existing row is the re-dating's question (a day change re-dates the line,
-    # task#5689, ruling#5204); baking the answer in here would decide it
-    # silently.
+    # maintained row therefore keeps the occurrence it was created for.  The
+    # place is that occurrence (step#5216, ruling#5682), and no pass changes
+    # one a row holds; its DATE moves when the line's dates do, which is its own
+    # loop below over the rows the pass decided move (``work.re_dated``).
     #
     # **The AMOUNT travels as one attribute since plan step X-au-k**, and this
     # loop is why that matters.  ``DerivedRowFields`` carries
@@ -398,6 +397,14 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # blocks its create.
     for row, place in work.taken_into_line:
         row.place_in_line = place
+
+    for move in work.re_dated:
+        dates = derived.re_dated[move.row.id]
+        move.row.occurs_on = move.placement.occurrence
+        move.row.pay_period_id = move.placement.period.period_id
+        move.row.due_date = dates.due_date
+        move.row.on_card_from = dates.on_card_from
+        move.row.first_due_on = dates.first_due_on
 
     updated = []
     for row in work.update:

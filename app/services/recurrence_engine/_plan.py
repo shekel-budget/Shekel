@@ -41,6 +41,7 @@ from app.services.recurrence import (
     definition_recurs,
 )
 from app.services.recurring_definition import read_definition
+from app.services._line_dates import LineDates
 from app.services._recurrence_common import check_scenario_ownership
 
 logger = logging.getLogger(__name__)
@@ -134,6 +135,9 @@ class GenerationPlan(NamedTuple):
             occurrence by its date (**R-BAL25**, **R-BAL94**), wherever it sits,
             so the place is the line's to write onto it, never the pass's reach
             to decide.
+        dates: The line's :class:`~app.services._line_dates.LineDates`: which rows
+            move to their place's new date and which keep their own (step#5216).
+            ``None`` for an owner with no pay periods, who has no rows.
         projected_id: The ``Projected`` status id every generated row carries.
 
     **It carried a fourth field until plan step C2-b2**, ``gaps`` -- the
@@ -154,6 +158,7 @@ class GenerationPlan(NamedTuple):
     placements: tuple[PlannedOccurrence, ...]
     out_of_reach: tuple[OccurrencePlacement, ...]
     line: tuple[OccurrencePlacement, ...]
+    dates: LineDates | None
     projected_id: int
 
 
@@ -391,5 +396,10 @@ def resolve_generation_plan(
         placements=tuple(placements),
         out_of_reach=_named_out_of_reach(reading, schedule, effective_from),
         line=(*reading.placements, *reading.below_the_books),
+        dates=None if reading.resolved is None else LineDates.of(
+            reading.resolved, schedule.calendar, schedule.ctx.as_of,
+            placements=reading.placements,
+            below_the_books=reading.below_the_books,
+        ),
         projected_id=ref_cache.status_id(StatusEnum.PROJECTED),
     )

@@ -708,7 +708,7 @@ def _create_from_definition(
 def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     """Write one classified maintain pass, through the transfer service.
 
-    The only writer in this engine's maintain path, and every one of its three
+    The only writer in this engine's maintain path, and every one of its
     arms goes through ``transfer_service``, which ``CLAUDE.md`` (Architecture)
     sends every write of a transfer through: a maintain pass that assigned to a
     transfer's columns would skip its refusals and the copies it keeps in step
@@ -766,14 +766,21 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     Returns:
         ``(created, updated)`` -- the rows this pass added and the rows it
         brought into line.  A transfer taken into the line
-        (``work.taken_into_line``) is in neither unless the update arm also
-        sent it fields.
+        (``work.taken_into_line``) or moved to its place's new date
+        (``work.re_dated``) is in neither unless the update arm also sent it
+        fields.
     """
     # A transfer with no place on a date the rule names is taken into its line
     # in whatever state (task#5768), through the transfer service's own act for
     # it: ``update_transfer`` refuses a deleted transfer.
     for xfer, place in work.taken_into_line:
         transfer_service.take_into_the_line(xfer, place)
+
+    for move in work.re_dated:
+        transfer_service.re_date(
+            move.row, move.placement.occurrence,
+            move.placement.period.period_id, derived.re_dated[move.row.id],
+        )
 
     updated = []
     for xfer in work.update:

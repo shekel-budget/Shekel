@@ -28,6 +28,7 @@ rules was measured to be load-bearing on the developer's own production clone
   is arithmetic dressed as a finding.
 """
 
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -364,18 +365,22 @@ class TestItOffersNothingTheDoorWouldREFUSE:
     :attr:`~._subjects.CandidateRow.figure_is_correctable` exists for.
     """
 
-    def test_a_TRANSFER_LEG_is_not_offered(self):
-        """A transfer's two halves move its ONE figure, so neither is corrected alone.
+    def test_a_TRANSFER_side_another_statement_showed_is_not_offered(self):
+        """A transfer's two halves move its ONE figure, and the other bank has stated it.
 
-        Correcting one means correcting the TRANSFER, which is not this door,
-        so the pairing is never put in front of the owner as an accept.  It
-        is the figure-not-its-own refusal's one member since step#1034's
-        task#5717 (finding#5716): a row whose figure was its purchases or the
-        card spend it repaid reached it until then, and its case went with it.
+        The two statements disagree about the transfer, and the door refuses
+        to choose between them, so the pairing is never put in front of the
+        owner as an accept.
+        It is the refusal's one member since step#1034's task#5717
+        (finding#5716): a row whose figure was its purchases or the card
+        spend it repaid reached it until then, and its case went with it.
         """
         proposals, undecided = _offered(
             [_line(1, "-178.29")],
-            [_row(1, "-178.32", transfer_id=77, kind=RowKind.LEG)],
+            [replace(
+                _row(1, "-178.32", transfer_id=77, kind=RowKind.LEG),
+                other_side_matched=True,
+            )],
         )
 
         assert proposals == []
@@ -432,11 +437,23 @@ class TestTheCorrectableAccessorItself:
             1, "-25.00", kind=RowKind.PURCHASE,
         ).figure_is_correctable is True
 
-    def test_a_TRANSFER_LEG_is_not(self):
-        """A transfer's two halves move its ONE figure, so neither is correctable."""
+    def test_a_TRANSFER_side_another_statement_showed_is_not(self):
+        """A transfer's two halves move its ONE figure, and the other bank has stated it.
+
+        ruling#5258: until another account's statement has shown the other
+        half, the bank's figure is the transfer's, so the side IS correctable
+        (:meth:`test_a_TRANSFER_side_no_other_statement_showed_is`).
+        """
+        assert replace(
+            _row(1, "-25.00", transfer_id=77, kind=RowKind.LEG),
+            other_side_matched=True,
+        ).figure_is_correctable is False
+
+    def test_a_TRANSFER_side_no_other_statement_showed_is(self):
+        """ruling#5258: the bank's figure is the transfer's, so matching writes it."""
         assert _row(
             1, "-25.00", transfer_id=77, kind=RowKind.LEG,
-        ).figure_is_correctable is False
+        ).figure_is_correctable is True
 
 
 class TestAContestIsREPORTEDRatherThanSettled:

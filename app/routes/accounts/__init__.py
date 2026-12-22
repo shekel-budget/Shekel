@@ -62,6 +62,9 @@ Module map:
   outstanding set and ``history``'s record of past assertions -- and the only
   one of them sourced from outside the app.  It RECORDS and does not
   reconcile.
+* :mod:`app.routes.accounts.statement_lines` -- One day's recorded bank
+  lines, each with its own Remove (step#1241): the repair a reworded line
+  owes, which the import refusals lead to.
 * :mod:`app.routes.accounts.statement_merchants` -- WHERE YOUR MERCHANTS GO
   (plan step ``bank_import:X-gk``, ruling **bank_import:R-IC**): one row per
   merchant this account has ever seen, carrying its standing answer or *You
@@ -98,6 +101,9 @@ Module map:
   already hold a line as, for the envelope the owner just picked on the
   Reconcile page's ADD tab (ruling#5151).  A read ``statement_reconcile`` has
   no room for.
+* :mod:`app.routes.accounts.statement_transfer` -- What a Transfer asks for
+  the account the owner just picked on the TRANSFER tab: the rows the line
+  could already be, and a loan's month (step#5047).  Its twin.
 * :mod:`app.routes.accounts.bank_agreement` -- The two records SIDE BY SIDE
   (plan step ``bank_import:X-f6e-2``, ruling R-GF): a per-day comparison of
   what the app's own rows moved against what the bank's lines did, and of the
@@ -109,7 +115,8 @@ Module map:
 * :mod:`app.routes.accounts.detail` -- Per-account detail pages.  The
   Fable 5 overhaul merged the former checking / interest pages into one
   ``cash_detail`` page serving every cash account kind (checking,
-  ``has_interest`` types, and plain Savings / Credit Card / custom);
+  ``has_interest`` types, and plain Savings / custom) but a credit card,
+  which it sends to its own page (``card.dashboard``, step#1035);
   ``checking_detail`` / ``interest_detail`` remain as redirect stubs.
   Also hosts ``update_interest_params`` and the ``property_detail`` /
   ``update_appreciation_params`` pair.  Balances route through the
@@ -146,8 +153,10 @@ from app.routes.accounts import opening  # noqa: F401, E402
 from app.routes.accounts import types  # noqa: F401, E402
 from app.routes.accounts import detail  # noqa: F401, E402
 from app.routes.accounts import statements  # noqa: F401, E402
+from app.routes.accounts import statement_lines  # noqa: F401, E402
 from app.routes.accounts import statement_reconcile  # noqa: F401, E402
 from app.routes.accounts import statement_held  # noqa: F401, E402
+from app.routes.accounts import statement_transfer  # noqa: F401, E402
 from app.routes.accounts import statement_merchants  # noqa: F401, E402
 from app.routes.accounts import bank_agreement  # noqa: F401, E402
 

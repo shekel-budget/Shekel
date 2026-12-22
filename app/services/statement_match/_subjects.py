@@ -159,6 +159,28 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             re-derive that would be a second place for the partition to be
             stated.  For a LEG it is :attr:`row_id` again, the one value the
             leg's constructor reads both from.
+        other_account_id: The account at the transfer's OTHER end, for one
+            side of a transfer, else ``None``.  Carried so the TRANSFER door
+            can ask which of the transfers this account holds run between
+            the line's account and the one the owner named
+            (:class:`~._already_held.TransferHome`, ruling#5461), off the
+            row the offer set already priced.
+        other_side_matched: Whether a bank line on the OTHER account is
+            matched to the transfer's other side, for one side of a transfer;
+            ``False`` for every other row.  The transfer's one figure is then
+            a bank's already, so this side cannot take a different one
+            (:attr:`figure_is_correctable`): the two statements disagree, and
+            nothing here can say which is wrong.  Read in one statement per
+            offer set (:func:`~._leg_valuation.matched_elsewhere`).
+        into_a_liability: Whether this row is one side of a transfer whose
+            money goes INTO an account the owner owes on, a card or a loan
+            (:func:`~app.services.account_category.is_liability_account` of
+            its ``to_account``); ``False`` for every other row.  Carried
+            because a line the bank files as paying another account the
+            owner holds is suggested only such a side
+            (:func:`~._undisposed.inbox_partition`, ruling#5704,
+            ruling#5793), and the grid's badge asks that of rows it builds
+            without a session read per row.
         parent_id: The envelope a PURCHASE belongs to, or the row a
             SETTLEMENT is the payment of, else ``None`` -- a transaction IS a
             parent and names no other, and a leg's payment pays no row (its
@@ -263,6 +285,9 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     is_settled: bool
     version_id: int
     transfer_id: "int | None" = None
+    other_account_id: "int | None" = None
+    other_side_matched: bool = False
+    into_a_liability: bool = False
     parent_id: "int | None" = None
     envelope_definition_id: "int | None" = None
     category_id: "int | None" = None
@@ -544,11 +569,18 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         still refused would offer a near miss whose Accept can never succeed.
         That is the shape this package has now named five times.
 
-        **That shape is one side of a TRANSFER**: a transfer is one row, whose
-        one figure both of its sides carry (the transfer paragraph of
-        ``CLAUDE.md``'s Architecture), so the correction is to the TRANSFER.
-        :attr:`transfer_id` is that fact, for a LEG and a leg's payment
-        alike.  The accept door's sentence is worded for it.
+        **That shape is one side of a TRANSFER whose OTHER side a bank line on
+        the other account is matched to** (:attr:`other_side_matched`), for a
+        LEG and a leg's payment alike.  A transfer is one row, whose one
+        figure both of its sides carry (the transfer paragraph of
+        ``CLAUDE.md``'s Architecture), so the bank's figure is written to the
+        TRANSFER, and both sides move with it.  That is what a bank showing
+        one side may do while nobody has read the other's statement
+        (ruling#5258: the line *is* that transfer, at the bank's amount);
+        once a statement has shown the other side, its figure is a bank's too
+        and this one disagrees with it.  Until step#5047 every side of a
+        transfer was refused here, and the owner was sent to change the
+        transfer and come back.
 
         **A second term, a row whose figure is not its own to state, went at
         step#1034's task#5717** (finding#5716): no candidate has such a
@@ -565,7 +597,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         about the two sides disagreeing.
 
         **A PURCHASE gets no branch of its own**, and the omission is
-        deliberate: it belongs to no transfer, so the one term already
+        deliberate: it is no side of a transfer, so the one term already
         answers for it and a short-circuit on :attr:`kind` would be a second
         spelling that could disagree with the first.  One under a paid
         envelope is corrected like any other (rulings **R-GE**,
@@ -575,7 +607,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             Whether :func:`~._variance._reject_uncorrectable_row` would let a
             differing figure through for this row.
         """
-        return self.transfer_id is None
+        return not self.other_side_matched
 
 
 @dataclass(frozen=True)
@@ -687,8 +719,15 @@ class Candidates:
             A held row nothing could price is among :attr:`unpriceable`
             instead, and one worth ``0.00`` is in neither, as a ``0.00`` row
             is offered nowhere (:func:`~._valuation.held_elsewhere_of`).
+        transfer_sides: The transfer sides among :attr:`rows`, in the order a
+            payment line is offered them
+            (:attr:`~._transfer_sides.TransferSides.rows`, task#5273).  The
+            producer's own value rather than a filter over :attr:`rows`, so the
+            Reconcile page and the grid's badge, which reads the sides alone,
+            propose a payment line against one statement of them.
     """
 
     rows: "list[CandidateRow]"
     unpriceable: "tuple[tuple[RowKind, int], ...]"
     held_elsewhere: "tuple[HeldElsewhere, ...]"
+    transfer_sides: "tuple[CandidateRow, ...]"

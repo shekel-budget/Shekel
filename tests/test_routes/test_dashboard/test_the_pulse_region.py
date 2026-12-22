@@ -1,0 +1,530 @@
+"""The page's pulse region: the hero's figure, the still-due totals, the chart's JSON, the STREET
+band's events, the peak chip, the next period's caption link, and the hero's captions
+(staleness, a negative balance's sign).
+"""
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+from app import ref_cache
+from app.enums import StatusEnum, TxnTypeEnum
+from tests._test_helpers import (
+    one_off_row_of,
+    figure_source_columns,
+    last_covered_day,
+    add_anchor_history as _add_anchor_history,
+    add_txn as _add_txn,
+    create_savings_account,
+    create_transfer,
+    current_pay_period,
+    generate_row_of,
+    make_expense_template,
+)
+from app.models.amount_ownership import AmountOwnership
+
+
+# ── Page rendering: the pulse region ────────────────────────────────
+
+
+class TestDashboardPulseRendering:
+    """The rebuilt page renders the pulse region (canvas / street / chips)."""
+
+    def test_root_serves_dashboard(self, app, auth_client, seed_user, seed_periods_today):
+        """GET / returns 200 with the pulse hero label."""
+        with app.app_context():
+            resp = auth_client.get("/")
+            assert resp.status_code == 200
+            assert b"End of this period" in resp.data
+
+    def test_dashboard_url_still_works(self, app, auth_client, seed_user, seed_periods_today):
+        """GET /dashboard returns 200 with the same pulse content.
+
+        Re-pointed off the removed "Due Soon" header (audit "Rebuild
+        decisions" anatomy item 3) to the surviving street-band head, which
+        labels the day-by-day per-bill surface.
+        """
+        with app.app_context():
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            assert b"This period, day by day" in resp.data
+
+    def test_root_does_not_contain_grid(self, app, auth_client, seed_user, seed_periods_today):
+        """GET / does NOT contain grid-specific content."""
+        with app.app_context():
+            resp = auth_client.get("/")
+            assert resp.status_code == 200
+            assert b"grid-table" not in resp.data
+
+    def test_dashboard_has_open_grid_link(self, app, auth_client, seed_user, seed_periods_today):
+        """The pulse sky carries an 'Open Grid' link to the working surface."""
+        with app.app_context():
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            assert b"Open Grid" in resp.data
+
+    def test_hero_money_string_renders(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """The hero shows the as-of-today balance via the money macro.
+
+        seed_user's account is anchored at $1,000.00 with no transactions,
+        so the as-of-today projected balance is exactly $1,000.00, rendered
+        ``$1,000.00`` by the shared money macro.
+        """
+        with app.app_context():
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            # The click-to-edit hero control carries the figure.
+            assert 'id="balance-display"' in html
+            assert "$1,000.00" in html
+
+    def test_still_due_total_renders(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """The still-due-this-period total renders the floored remaining sum.
+
+        Current period bills (B4a remaining basis, transfers included):
+          * untracked Rent $300.00 -> contributes effective $300.00.
+        Still-due total = $300.00, rendered ``$300.00``.
+        """
+        with app.app_context():
+            cur = current_pay_period(seed_user["user"].id)
+            _add_txn(
+                db.session, seed_user, cur, "Rent", "300.00",
+                due_date=cur.start_date + timedelta(days=2),
+            )
+            db.session.commit()
+
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            assert "Still due this period" in html
+            # The total appears in the sky chip and the street head -- the
+            # period's single still-due figure.  (The "Due Soon" header that
+            # also carried it was removed: audit "Rebuild decisions" anatomy
+            # item 3.)
+            assert "$300.00" in html
+
+    def test_still_due_floors_over_budget_envelope_and_includes_transfer(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """Still-due = floored-remaining for tracked rows + transfer included.
+
+        Hand-computed current-period total (B4a remaining floored at zero,
+        B4b transfers included):
+          * untracked Rent $300.00          -> $300.00
+          * over-budget envelope ($100 est,  -> $0.00 (floored, not -$30)
+            $130 entries)
+          * projected transfer-out $200.00   -> $200.00 (included)
+        Total = 300.00 + 0.00 + 200.00 = $500.00.
+        """
+        # pylint: disable=import-outside-toplevel
+        from app.models.ref import AccountType
+        from app.models.transaction_entry import TransactionEntry
+        from app.services import account_service, transfer_service
+
+        with app.app_context():
+            cur = current_pay_period(seed_user["user"].id)
+
+            _add_txn(
+                db.session, seed_user, cur, "Rent", "300.00",
+                due_date=cur.start_date + timedelta(days=2),
+            )
+
+            # Over-budget tracked envelope: $100 budget, $130 spent.  The
+            # definition's own row (the engine's, plan step balance:X-cf-4),
+            # due on the paycheck's start as an every-paycheck row is.
+            template = make_expense_template(
+                db.session, seed_user, amount="100.00", name="Groceries",
+                category_key="Groceries", is_envelope=True,
+            )
+            envelope = generate_row_of(template, cur)
+            db.session.add(TransactionEntry(
+                **figure_source_columns(),
+                transaction_id=envelope.id, account_id=envelope.account_id, owner_id=envelope.user_id,
+                user_id=seed_user["user"].id,
+                amount=Decimal("130.00"),
+                description="overspend",
+                purchased_on=cur.start_date + timedelta(days=1),
+            ))
+
+            # Projected transfer-out from checking -> savings, $200.00.
+            savings_type = (
+                db.session.query(AccountType).filter_by(name="Savings").one()
+            )
+            savings = account_service.create_account(
+                account_service.AccountSpec(
+                    user_id=seed_user["user"].id,
+                    account_type_id=savings_type.id,
+                    name="Sweep",
+                    anchor_balance=Decimal("0.00"),
+                ),
+            )
+            db.session.add(savings)
+            db.session.flush()
+            transfer_service.create_transfer(
+                transfer_service.TransferSpec(
+                    user_id=seed_user["user"].id,
+                    from_account_id=seed_user["account"].id,
+                    to_account_id=savings.id,
+                    pay_period_id=cur.id,
+                    scenario_id=seed_user["scenario"].id,
+                    amount_ownership=AmountOwnership.own(Decimal("200.00")),
+                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+                    category_id=None,
+                    due_date=cur.start_date + timedelta(days=4),
+                ),
+            )
+            db.session.commit()
+
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            # 300.00 + 0.00 (floored) + 200.00 = 500.00.
+            assert "$500.00" in html
+
+    def test_chart_json_present_and_first_value_equals_hero(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """data-chart JSON is present; its first value equals the hero figure.
+
+        With no transactions, the as-of-today hero ($1,000.00) equals the
+        current period's projected end balance, which is the chart's first
+        point by construction.  The route serializes that to a float, so
+        the chart's first value is ``1000.0``.
+        """
+        # pylint: disable=import-outside-toplevel
+        import html as html_mod
+        import json
+        import re
+
+        with app.app_context():
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            # The canvas carries the serialized chart contract.  Jinja
+            # HTML-escapes the JSON string into the attribute, so unescape
+            # before parsing (the established chart-JSON route-test pattern).
+            match = re.search(r"data-chart='([^']*)'", html)
+            assert match is not None, "data-chart attribute missing"
+            chart = json.loads(html_mod.unescape(match.group(1)))
+            assert chart["labels"], "chart has no labels"
+            assert chart["values"], "chart has no values"
+            # First value == hero == $1,000.00 -> 1000.0 (float boundary).
+            assert chart["values"][0] == 1000.0
+            # The hero money string is on the page for the same figure.
+            assert "$1,000.00" in html
+
+    def test_due_soon_rows_render_with_dual_entry_amount(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """Dated rows render as STREET events; a tracked row shows dual amount.
+
+        A tracked envelope ($500 budget, $200 entries) renders its dual
+        ``$200.00 / $500.00`` amount, and a plain bill renders its single
+        amount.  Re-pointed off the removed Due Soon list (audit "Rebuild
+        decisions" anatomy item 3) to the STREET band, which now carries
+        the per-bill rows via the SAME money-macro output: both bills are
+        dated, so both render as street events.
+        """
+        # pylint: disable=import-outside-toplevel
+        from app.models.transaction_entry import TransactionEntry
+
+        with app.app_context():
+            cur = current_pay_period(seed_user["user"].id)
+            _add_txn(
+                db.session, seed_user, cur, "Rent", "1200.00",
+                due_date=cur.start_date + timedelta(days=1),
+            )
+            # The tracked definition's own row (the engine's, plan step
+            # balance:X-cf-4): dated on the paycheck's start, so a STREET
+            # event like the Rent beside it.
+            template = make_expense_template(
+                db.session, seed_user, amount="500.00", name="Groceries",
+                category_key="Groceries", is_envelope=True,
+            )
+            tracked = generate_row_of(template, cur)
+            db.session.add(TransactionEntry(
+                **figure_source_columns(),
+                transaction_id=tracked.id, account_id=tracked.account_id, owner_id=tracked.user_id,
+                user_id=seed_user["user"].id,
+                amount=Decimal("200.00"),
+                description="groceries",
+                purchased_on=cur.start_date + timedelta(days=1),
+            ))
+            db.session.commit()
+
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            assert "Rent" in html
+            assert "Groceries" in html
+            # Plain bill single amount; tracked bill dual amount -- both in
+            # the STREET event labels.
+            assert "$1,200.00" in html
+            assert "$200.00 / $500.00" in html
+
+    def test_due_soon_excludes_settled_bill(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """A settled (done) expense renders no STREET event -- it is paid.
+
+        Re-pointed off the removed Due Soon list (audit "Rebuild decisions"
+        anatomy item 3): a paid row drops out of the unpaid-rows query that
+        feeds the street, so its name never reaches the response.
+        """
+        with app.app_context():
+            cur = current_pay_period(seed_user["user"].id)
+            _add_txn(
+                db.session, seed_user, cur, "Already Paid", "500.00",
+                status_enum=StatusEnum.DONE, settled_amount="500.00",
+                due_date=cur.start_date,
+            )
+            db.session.commit()
+
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            assert "Already Paid" not in resp.data.decode()
+
+    def test_due_soon_empty_state(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """No current-period bills -> page renders, $0.00 totals, no events.
+
+        Re-pointed under the audit's "Rebuild decisions" anatomy item 3:
+        the removed Due Soon list took its "No upcoming bills" empty-state
+        copy with it.  What is true now is asserted instead -- the page
+        renders, the still-due total floors to $0.00 (sky chip + street
+        head), and the STREET renders NO per-bill events (the state-suffixed
+        ``street__event--`` class is the discriminator; the always-present
+        Today marker and period-end station use other classes) and no
+        "anytime this period" shelf.
+        """
+        with app.app_context():
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            assert "Still due this period" in html
+            assert "$0.00" in html
+            # No dated bill events and no undated shelf with zero due rows.
+            assert "street__event--" not in html
+            assert "Anytime this period" not in html
+
+    def test_an_undated_transfer_sits_on_the_shelf(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """A $50.00 transfer to savings with no due date: on the shelf at $50.00.
+
+        It has no day to be drawn on, so the axis draws no bill for it.
+        """
+        with app.app_context():
+            savings = create_savings_account(
+                seed_user, db.session, "Rainy Day", Decimal("0.00"),
+            )
+            transfer = create_transfer(
+                seed_user, seed_user["account"], savings,
+                current_pay_period(seed_user["user"].id),
+                amount=Decimal("50.00"),
+            )
+            db.session.commit()
+            assert transfer.due_date is None, "precondition: undated"
+
+            html = auth_client.get("/dashboard").data.decode()
+
+            shelf = html[html.index("Anytime this period:"):]
+            shelf = " ".join(shelf[:shelf.index("</div>")].split())
+            assert "Transfer to Rainy Day" in shelf
+            assert '<span class="font-mono">$50.00</span>' in shelf
+            assert "street__station-name" not in html
+
+    def test_peak_chip_renders_highest_point_ahead(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """The peak chip renders 'Highest point ahead' + money + grid link.
+
+        A $1,200.00 projected income two periods out (offset 2) lifts that
+        period's projected end balance -- and every period from it forward,
+        which carries the windfall -- to 1,000.00 + 1,200.00 = $2,200.00,
+        the highest point in the otherwise-flat horizon.  The peak is the
+        FIRST period to reach it (offset 2; the earlier flat periods stay
+        at 1,000.00).  The peak chip mirrors the trough: the label
+        'Highest point ahead', the $2,200.00 money string, and the grid
+        deep-link at the peak's offset (``/grid?offset=2`` -- a distinct
+        offset no other chip emits, so the link proves the PEAK chip
+        rendered).
+
+        NOTE: the peak chip template markup is being added in parallel by
+        the design session.  Until that lands this test FAILS (the producer
+        already supplies ``pulse.peak``); the failure is expected-pending-
+        template, not a producer defect.
+        """
+        with app.app_context():
+            # POSITIONAL, not resolved through the app's own search (plan step
+            # C2-f1).  ``seed_periods_today`` puts today in index 4; the peak
+            # chip's ``offset=2`` is what this asserts, so a fixture that
+            # picked its period with ``period_starting_after`` -- the same
+            # search the producer walks -- would move WITH a defect in it and
+            # the test would still pass.  Never a producer as its own oracle
+            # (``docs/plans/verification.md`` #2).
+            cur = seed_periods_today[4]
+            assert cur.start_date <= date.today() <= last_covered_day(cur)
+            nxt = seed_periods_today[5]
+            peak_period = seed_periods_today[6]
+            one_off_row_of(
+                peak_period,
+                name="Windfall",
+                amount=Decimal("1200.00"),
+                user_id=peak_period.user_id,
+                account_id=seed_user["account"].id,
+                scenario_id=seed_user["scenario"].id,
+                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+            )
+            db.session.commit()
+
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            assert "Highest point ahead" in html
+            # 1,000.00 anchor + 1,200.00 income = $2,200.00.
+            assert "$2,200.00" in html
+            # The peak's grid deep-link at offset 2 (distinct from any other
+            # chip's link), proving the PEAK chip rendered it.
+            assert 'href="/grid?offset=2"' in html
+
+    def test_next_period_total_renders_in_chip_caption_link(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """The next-period still-due total is the still-due chip caption link.
+
+        Re-pointed off the removed Due Soon section's next-period footer
+        line (audit "Rebuild decisions" anatomy item 3, consequence (a):
+        the next-period TOTAL moves into the still-due chip as a caption
+        link to ``grid.index?offset=1``).  A $175.00 projected bill in the
+        NEXT period appears only as that caption total -- its row lives on
+        the grid -- so the chip reads "next period $175.00 . view in grid"
+        and links to ``/grid?offset=1``.
+        """
+        with app.app_context():
+            # POSITIONAL -- see the peak test above for why the fixture does
+            # not ask the search this asserts on.
+            cur = seed_periods_today[4]
+            assert cur.start_date <= date.today() <= last_covered_day(cur)
+            nxt = seed_periods_today[5]
+            _add_txn(
+                db.session, seed_user, nxt, "Next Period Bill", "175.00",
+                due_date=nxt.start_date + timedelta(days=1),
+            )
+            db.session.commit()
+
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            # The chip caption link carries the next-period total and the
+            # grid deep-link (the template renders lowercase "next period").
+            assert "next period" in html
+            assert "$175.00" in html
+            assert "view in grid" in html
+            assert 'href="/grid?offset=1"' in html
+            # The next-period bill's ROW is NOT on the dashboard (grid only).
+            assert "Next Period Bill" not in html
+
+    def test_bill_due_on_period_end_does_not_overlap_terminus(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """A bill due on the period-end date is pinned clear of the terminus.
+
+        Such a bill's day_offset equals days_total, so its station sits on
+        the exact point as the "period ends / end balance" terminus marker.
+        The street pins that station below the line and drops its duplicate
+        dot (the ``street__event--at-end`` modifier), so the bill and the
+        terminus no longer print on top of each other.
+        """
+        with app.app_context():
+            cur = current_pay_period(seed_user["user"].id)
+            _add_txn(
+                db.session, seed_user, cur, "End Day Bill", "250.00",
+                due_date=last_covered_day(cur),
+            )
+            db.session.commit()
+
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            # The end-date bill renders with the at-end modifier that pins it
+            # below the line and drops its duplicate dot.
+            assert "street__event--at-end" in html
+            assert "End Day Bill" in html
+            # The terminus marker is still present (now clear of the bill).
+            assert "period ends" in html
+
+
+# ── Hero captions: staleness, money-macro negative formatting ───────
+
+
+class TestHeroCaptions:
+    """The hero's last-updated caption (staleness) and money formatting."""
+
+    def test_stale_anchor_caption_warns(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """An anchor older than the threshold renders the stale caption.
+
+        The seeded account asserts on the owner's bootstrap day, which is
+        years before the 20-days-ago row appended here, so that row is the
+        latest.  20 > 14 (default threshold), so the hero's last-updated
+        caption carries the stale class + icon.
+
+        *It used to DELETE the origination first, on the ground that the
+        factory wrote it "at NOW".  Neither half survives plan step X-f3c-2c:
+        the row is dated on the bootstrap day rather than now, and the table is
+        append-only, so nothing may delete it.*
+        """
+        with app.app_context():
+            _add_anchor_history(
+                db.session, seed_user["account"], "1000.00", days_ago=20,
+            )
+            db.session.commit()
+
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            assert "last updated" in html
+            # The stale fragment carries the warning class on the caption.
+            assert "pulse-stale" in html
+
+    def test_negative_balance_uses_sign_before_dollar(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """A negative as-of-today balance renders -$X.XX, never $-X.XX.
+
+        Anchor $100.00, a $500.00 projected expense due TODAY drives the
+        as-of-today balance to 100.00 - 500.00 = -$400.00.  The shared
+        money macro must place the sign before the dollar symbol.
+        """
+        with app.app_context():
+            cur = current_pay_period(seed_user["user"].id)
+            account = seed_user["account"]
+            # The assertion IS the anchor since ruling R-EH; the cache column
+            # this used to set beside it is deleted.  The row added below is
+            # dated yesterday and the seeded origination on the owner's
+            # bootstrap day years earlier, so this one GOVERNS -- which is what
+            # the figure below is computed from.
+            #
+            # *It used to delete the origination first, to make this the
+            # account's only assertion.  The table is append-only since plan
+            # step X-f3c-2c, and superseding is what an owner does anyway.*
+            _add_anchor_history(
+                db.session, account, "100.00", days_ago=1,
+            )
+            _add_txn(
+                db.session, seed_user, cur, "Big Bill", "500.00",
+                due_date=date.today(),
+            )
+            db.session.commit()
+
+            resp = auth_client.get("/dashboard")
+            assert resp.status_code == 200
+            html = resp.data.decode()
+            assert "-$400.00" in html
+            assert "$-400.00" not in html

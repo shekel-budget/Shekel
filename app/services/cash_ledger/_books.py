@@ -241,7 +241,7 @@ def _movement_refusal(start: BooksStart, day: date) -> str:
     figure, because no page shows a loan's opening record: the opening card
     is not built for an amortizing account (``routes/accounts/opening.py``),
     and the balance history that lists an opening is on the cash detail
-    page, which refuses one (``account_resolver.serves_cash_detail``).
+    page, which refuses one (``account_resolver.holds_anchored_cash``).
 
     Args:
         start: Where the account's books start, which does not hold *day*.

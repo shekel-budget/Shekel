@@ -132,7 +132,7 @@
         <p class="mb-1" id="card-payment-repeat">{{ recurrence_cell(card_payment_lock.repeat) }}</p>
         <div id="card-payment-repeat-help" class="form-text mb-2">
           {{ card_payment_lock.repeat_reason }}
-          <a href="{{ url_for('accounts.cash_detail', account_id=card_payment_lock.card_id) }}#card-payment">Open {{ card_payment_lock.card_name }}'s page</a>
+          <a href="{{ url_for('card.dashboard', account_id=card_payment_lock.card_id) }}#card-payment">Open {{ card_payment_lock.card_name }}'s page</a>
         </div>
         {% else %}
         {{ recurrence_cadence_controls(recurrence.picker, recurrence.selected_cadence) }}

@@ -510,6 +510,7 @@ nvim
 Inside nvim:
 
 1. Create a test file: `:e test_setup.py`
+
 2. Type:
 
    ```python
@@ -519,8 +520,11 @@ Inside nvim:
    ```
 
 3. After typing `app.`, you should see autocomplete suggestions from pyright (route, config, etc.).
+
 4. Delete the file: `:!rm test_setup.py`
+
 5. Run `:LspInfo` -- should show pyright attached.
+
 6. Run `:Mason` -- should show pyright, ruff, and pylint installed.
 
 ### Pylint

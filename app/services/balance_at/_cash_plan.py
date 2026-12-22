@@ -140,6 +140,28 @@ class OwnDatedItem:
 
 
 @dataclass(frozen=True)
+class HeldItem:
+    """A priced plan item and the day the account's running total takes it in.
+
+    One element of :attr:`_CashPlan.held`.
+
+    Attributes:
+        item: A still-Projected row, the account's side of a transfer, or a
+            purchase in flight; never a card's worked-out payment, which is
+            priced off this very running total.
+        held_from: The day the running total takes it in: the day it lands
+            (ruling R-G, :attr:`_CashPlan.by_day`), or on a card the day it
+            counts from by its own date (:attr:`OwnDatedItem.day`).
+        net: What it moves the account by, signed into the account: the plan's
+            one price for it (:attr:`_CashPlan.deltas`).
+    """
+
+    item: _PlanItem
+    held_from: date
+    net: Decimal
+
+
+@dataclass(frozen=True)
 class _CashPlan:
     """The account's still-Projected rows, loaded and dated once.
 
@@ -241,6 +263,32 @@ class _CashPlan:
             for day, items in self.on_their_dates.items()
             for item in items
         )
+
+    @cached_property
+    def held(self) -> "tuple[HeldItem, ...]":
+        """Every priced item and the day the running total takes it in, listed once per plan.
+
+        The items the running total steps on, one at a time: those of
+        :attr:`by_day` on the day each lands, then those of
+        :attr:`priced_on_their_dates` on the day each counts from, each at the
+        plan's one price (:attr:`deltas`), so a reader listing the plan's
+        money by the day the balance holds it reads the days and figures the
+        balance does.  The money into a card its payment rule reads
+        (:func:`~._card_credits._planned_credits`) and the charges on it
+        (:func:`~._card_charges.card_charges_in`) are this list, each by its
+        sign.  A card's worked-out payments are not here, as they are not in
+        :attr:`by_day`.
+        """
+        landing = (
+            HeldItem(item=item, held_from=lands_on, net=self.deltas[item])
+            for lands_on, items in self.by_day.items()
+            for item in items
+        )
+        own_dated = (
+            HeldItem(item=priced.item, held_from=priced.day, net=priced.net)
+            for priced in self.priced_on_their_dates
+        )
+        return (*landing, *own_dated)
 
     @property
     def card_items(self) -> "tuple[OwnDatedItem, ...] | None":

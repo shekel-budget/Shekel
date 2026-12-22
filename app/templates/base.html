@@ -106,7 +106,11 @@
   <link href="{{ url_for('static', filename='css/grid.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/dashboard.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/accounts.css') }}" rel="stylesheet">
+  {# reconcile.css was accounts.css's tail (step#1035): it loads straight
+     after it, so every tie between their rules resolves as it did. #}
+  <link href="{{ url_for('static', filename='css/reconcile.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/loan.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/card.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/analytics.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/retirement.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/salary.css') }}" rel="stylesheet">

@@ -178,6 +178,7 @@ from sqlalchemy.orm import selectinload
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatch, StatementMatchMember
+from app.models.transfer import Transfer
 from app.services import transfer_legs
 from app.services.match_press import NOTHING_SHOWN, Press, Silent
 from app.services.transfer_legs import TransferLeg
@@ -439,6 +440,7 @@ def _summarise(
     transaction_ids: "set[int]",
     entry_ids: "set[int]",
     lines: "dict[int, FreedLine]",
+    transfer_ids: "set[int] | frozenset[int]" = frozenset(),
 ) -> MatchWithdrawal:
     """Return what withdrawing *acts* comes to, WITHOUT withdrawing them.
 
@@ -451,6 +453,8 @@ def _summarise(
         entry_ids: Purchase ids about to leave the table, likewise.
         lines: :func:`_freed_lines` over *acts* or over a superset of them,
             so many withdrawals read their lines in one query.
+        transfer_ids: Transfer ids the press deletes, likewise (task#5267):
+            only a transfer's delete hands one over, and no page captions it.
 
     Returns:
         Their :class:`MatchWithdrawal`, its lines ordered by the day the
@@ -470,6 +474,7 @@ def _summarise(
             for creation in act.creations
             if creation.transaction_id not in transaction_ids
             and creation.transaction_entry_id not in entry_ids
+            and creation.transfer_id not in transfer_ids
         ),
     )
 
@@ -892,11 +897,11 @@ def take_out_of_matches(
             :data:`RE_RECORDED`, :data:`MOVED_ACCOUNTS`).
         press: The door's open :class:`Press`, or ``None`` for a door that
             named nothing.
-        rows_leaving: The rows going in the same press, soft or hard (a
-            recurring occurrence's tombstone counts as gone, ruling
-            **R-CC84**), when the caller is a row delete -- so a creation that
-            names one is not reported as kept (:func:`_summarise`).  Empty
-            when only movements go.
+        rows_leaving: The plan parents going in the same press, soft or hard
+            (a recurring occurrence's tombstone counts as gone, ruling
+            **R-CC84**): deleted rows, or a deleted transfer (task#5267) --
+            so a creation naming one is not reported as kept
+            (:func:`_summarise`).  Empty when only movements go.
 
     Returns:
         What was withdrawn, as the dialog's read would have printed it.
@@ -923,10 +928,12 @@ def _take_out(
         What was withdrawn.
     """
     entry_ids = {entry.id for entry in entries}
-    leaving_ids = {row.id for row in rows_leaving}
+    # Each parent table's ids apart: a row and a transfer may share one.
+    leaving_ids = {p.id for p in rows_leaving if not isinstance(p, Transfer)}
+    transfer_ids = {p.id for p in rows_leaving if isinstance(p, Transfer)}
     emptied, surviving = _partition(_acts_naming(entry_ids), entry_ids)
     planned = _summarise(
-        emptied, leaving_ids, entry_ids, _freed_lines(emptied),
+        emptied, leaving_ids, entry_ids, _freed_lines(emptied), transfer_ids,
     )
     press.take(planned)
     if emptied:

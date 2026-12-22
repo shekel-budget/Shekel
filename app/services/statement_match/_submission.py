@@ -465,6 +465,32 @@ _LINE_TOKEN_FIELDS: int = 2
 _DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
 
+def parse_day(raw: str) -> date:
+    """Return the day *raw* spells, read as this app's pages spell one.
+
+    The ONE reader of a submitted day: :data:`_DAY` first, then
+    ``date.fromisoformat`` for the calendar.  Two tokens carry a day, the
+    reviewed line's and the loan month a Transfer answers (task#5274), so it
+    is a function rather than a second pattern beside the first.
+
+    Args:
+        raw: The submitted text.
+
+    Returns:
+        The :class:`~datetime.date`.
+
+    Raises:
+        ValueError: When *raw* is not ``YYYY-MM-DD``, or names no day on the
+            calendar.
+    """
+    if not _DAY.match(raw):
+        raise ValueError("that is not a day this page could have shown")
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise ValueError("that is not a day this page could have shown") from exc
+
+
 @dataclass(frozen=True)
 class ReviewedLine:
     """One bank line a submission names, AS THE SCREEN SHOWED IT.
@@ -523,7 +549,7 @@ class ReviewedLine:
         **Total over every ``str``**, for :meth:`ReviewedRow.from_token`'s
         reason: the id goes through :func:`~app.utils.digit_strings
         .parse_row_id` as every other id on this screen does, and the day
-        through :data:`_DAY` before ``date.fromisoformat`` sees it.
+        through :func:`parse_day`.
 
         Args:
             raw: One submitted ``line-<line_id>`` value.
@@ -545,15 +571,7 @@ class ReviewedLine:
         parsed_id = parse_row_id(line_id)
         if parsed_id is None:
             raise ValueError("that is not a line this page could have shown")
-        if not _DAY.match(day):
-            raise ValueError("that is not a day this page could have shown")
-        try:
-            happened_on = date.fromisoformat(day)
-        except ValueError as exc:
-            raise ValueError(
-                "that is not a day this page could have shown"
-            ) from exc
-        return cls(line_id=parsed_id, happened_on=happened_on)
+        return cls(line_id=parsed_id, happened_on=parse_day(day))
 
     def disagrees_with(self, line) -> "str | None":
         """Return why *line*'s day is no longer what was reviewed, or ``None``.

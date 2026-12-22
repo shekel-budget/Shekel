@@ -47,8 +47,10 @@ from app.utils.log_events import (
 )
 
 from ._acts import NAMES_A_BANK_LINE, acts_of, named_rows
-from ._release import PlannedRemovals, planned_removals
+from ._release import planned_removals
+from ._removals import PlannedRemovals
 from ._sides import MatchSides
+from ._verbs import Verb
 
 _logger = logging.getLogger(__name__)
 
@@ -83,10 +85,10 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
 
     Pylint: ``too-many-instance-attributes`` (9/7) -- **nine because the two
     surfaces that render an act read nine disjoint facts about it**, not
-    because the value wants splitting.  The ninth is
-    :attr:`created_every_row`, which the Reconcile screen's card reads to say
-    ADD or MATCH and which nothing else can answer: the act's members and its
-    creations are both loaded here and nowhere downstream.  The eighth is
+    because the value wants splitting.  The ninth is :attr:`verb`, which the
+    Reconcile screen's card opens on and which nothing else can answer: the
+    act's members and its creations are both loaded here and nowhere
+    downstream.  The eighth is
     :attr:`applied_by_rule`, which arrived with plan step ``bank_import:X-ge``
     and is the whole reason ruling **R-GT** stores a column at all: WHICH rule
     fired is derivable from the matched line, and THAT one fired is not, so a
@@ -135,16 +137,22 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
             claims the first by omission.  It defaulted to ``False`` until an
             adversarial security review named it, 2026-08-26: the DISPLAY half
             of a consent fact may no more assume consent than the writing half.
-        created_every_row: Whether EVERY row this act names is one it made,
-            which is the difference between ADD and MATCH in the Reconcile
-            screen's vocabulary (ruling **bank_import:R-HP**, plan step
-            ``bank_import:X-gj-1a``).  A MATCH says *this line IS a row the
+        verb: What the act DID, in the Reconcile screen's vocabulary (ruling
+            **bank_import:R-HP**, plan step ``bank_import:X-gj-1a``): MATCH,
+            ADD or TRANSFER, which the settled card opens on in the past
+            tense.  MATCH unless EVERY row this act names is one it made
+            (:attr:`created_every_row`): a MATCH says *this line IS a row the
             books already hold*, so an act naming even one row it did not
-            create is one.
-            **It is NOT "did this act create anything"**, and that reading is
-            wrong on the case this whole arc exists for: an unbalanced group
-            mints ruling **R-FN**'s residual row and records it as a creation
-            (:func:`~._accept.accept_match`), so a payroll MATCH -- seven
+            create is one.  An act that made every row it names is a TRANSFER
+            when what it names is a transfer's side, the Transfer button's
+            act (task#5267 under step#5047), and an ADD otherwise.  An act
+            HANDED the record of a transfer it names (ruling#5259) did not
+            make it, so it stays a MATCH (task#5650).
+            **Made every row is NOT "did this act create anything"**, and
+            that reading is wrong on the case this whole arc exists for: an
+            unbalanced group mints ruling **R-FN**'s residual row and records
+            it as a creation (:func:`~._accept.accept_match`), so a payroll
+            MATCH -- seven
             deposits and `$18,132.63` on the developer's own account -- creates
             something while matching rows that already existed, and would have
             been captioned *Added*.  Reproduced by adversarial review
@@ -170,10 +178,22 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
     amount: Decimal
     descriptions: "tuple[str, ...]"
     rows: "tuple[AcceptedRow, ...]"
-    created_every_row: bool
+    verb: Verb
     agrees: bool
     removes: PlannedRemovals
     applied_by_rule: bool
+
+    @property
+    def created_every_row(self) -> bool:
+        """Return whether EVERY row this act names is one it made.
+
+        The question :attr:`verb` turns on (see it): an ADD or a TRANSFER
+        made all of it, and a MATCH named something the books already held.
+
+        Returns:
+            ``False`` exactly for a MATCH.
+        """
+        return self.verb is not Verb.MATCH
 
 
 def accepted_groups(
@@ -284,11 +304,8 @@ def accepted_groups(
         # its creation here, and a payment member is never mistaken for a
         # purchase the act would have had to create.  A transfer side's
         # payment names its LEG (a ``(transfer id, account id)`` pair, plan
-        # step ``balance:X-bi-6-4d-2``), which no creation's key can equal.
-        created_keys = {
-            (creation.transaction_id, creation.transaction_entry_id)
-            for creation in match.creations
-        }
+        # step ``balance:X-bi-6-4d-2``), which only a transfer this act made
+        # can equal (:func:`_made_by`).
         named_items, named_purchases = named_rows(match)
         member_keys = (
             {(item, None) for item in named_items}
@@ -303,16 +320,77 @@ def accepted_groups(
             ),
             descriptions=tuple(line.description for line in match_lines),
             rows=tuple(rows),
-            # **An act naming NO row created nothing it names**, so the empty
-            # case is a MATCH rather than vacuously an ADD -- which is what a
-            # bare subset test would answer for a group every one of whose
-            # rows a cascade has removed.
-            created_every_row=bool(member_keys) and member_keys <= created_keys,
+            verb=_verb(member_keys, _made_by(match), named_items),
             agrees=_still_holds(rows, match_lines, posts_on),
             removes=planned_removals(match),
             applied_by_rule=match.applied_by_rule,
         ))
     return groups
+
+
+def _made_by(match: StatementMatch) -> "set[tuple]":
+    """Return what *match* CREATED, keyed as its named members are.
+
+    The keys :func:`accepted_groups` builds from :func:`~._acts.named_rows`:
+    a row as ``(row id, None)``, a purchase as ``(None, entry id)``.  **A
+    transfer the act made is BOTH its legs**, ``(leg key, None)`` for each,
+    the leg key being ``transfer_legs.cell_key``'s ``(transfer id, account
+    id)`` pair (task#5267): making a transfer made both its sides, the act
+    names the one on its own account, and keying both asks the creation
+    nothing about which account that is.
+
+    **A record the act was HANDED is not one it made** (task#5650,
+    ``StatementMatchCreation.inherited``): an undo of the act whose
+    Transfer press made a transfer passes its record to the act naming the
+    other side (ruling#5259), which only matched the transfer, so that act
+    stays a MATCH.
+
+    Args:
+        match: The act, its creations' transfers loaded
+            (:data:`~._acts._WHOLE_ACT`).
+
+    Returns:
+        The set of keys.
+    """
+    made: "set[tuple]" = set()
+    for creation in match.creations:
+        if creation.inherited:
+            continue
+        if creation.transfer_id is None:
+            made.add((creation.transaction_id, creation.transaction_entry_id))
+            continue
+        made.update(
+            (transfer_legs.cell_key(leg), None)
+            for leg in transfer_legs.side_legs(creation.transfer)
+        )
+    return made
+
+
+def _verb(
+    member_keys: "set[tuple]", made: "set[tuple]",
+    named_items: "set[int | tuple[int, int]]",
+) -> Verb:
+    """Return what an accepted act DID: MATCH, ADD or TRANSFER.
+
+    :attr:`AcceptedGroup.verb` states the rule.  **An act naming NO row
+    created nothing it names**, so the empty case is a MATCH rather than
+    vacuously an ADD -- which is what a bare subset test would answer for a
+    group every one of whose rows a cascade has removed.
+
+    Args:
+        member_keys: What the act names, keyed as :func:`_made_by` keys.
+        made: What it created (:func:`_made_by`).
+        named_items: The plan items it names (:func:`~._acts.named_rows`),
+            a leg by its pair (``transfer_legs.is_leg_key``).
+
+    Returns:
+        The :class:`~._verbs.Verb`.
+    """
+    if not member_keys or not member_keys <= made:
+        return Verb.MATCH
+    if any(transfer_legs.is_leg_key(item) for item in named_items):
+        return Verb.TRANSFER
+    return Verb.ADD
 
 
 #: How many SETTLED acts the register renders before it stops.

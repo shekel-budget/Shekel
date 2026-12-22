@@ -20,10 +20,11 @@ half has a transaction twin since plan step ``balance:X-bi-7a``
 (:mod:`app.routes.templates._instances`), because the rows such a definition
 holds -- a one-off's placed rows, a cleared cadence's survivors -- are
 reached by nothing else.  A
-transfer template with no rule still moves money exactly once: this module
-materialises that single Transfer (one row since plan step
-``balance:X-bi-6-4d-2`` deleted its two shadow transactions) and then keeps it
-equal to the definition, because the
+transfer template with no rule still moves money exactly once: the form's
+"Does not repeat" makes that single Transfer (one row since plan step
+``balance:X-bi-6-4d-2`` deleted its two shadow transactions) with its
+definition, through :mod:`app.services.one_time_transfer` since task#5266,
+and this module then keeps it equal to the definition, because the
 regeneration path that does that job for every recurring template
 deliberately skips a rule-less one -- which is what stops a rename from
 destroying it (defect D16).
@@ -38,17 +39,19 @@ from flask import flash, redirect, url_for
 from flask_login import current_user
 
 from app.exceptions import (
+    ConflictError,
     NotFoundError,
     ValidationError as ShekelValidationError,
 )
 from app.extensions import db
+from app.models.account import Account
 from app.models.transfer import Transfer
-from app.services import transfer_recurrence
+from app.services import one_time_transfer, transfer_recurrence
 from app.services.card_today import today_on_a_card
 from app.services.one_off import due_date_for
-from app.services.one_time_transfer import place_one_time_transfer
 from app.services.scenario_resolver import require_baseline_scenario
 from app.utils.balance_predicates import is_projected_clause
+from app.utils.dates import display_today
 from app.routes._retained_notice import flash_retained_notice
 from app.routes._transfer_creation_helpers import (
     generate_transfers_for_all_periods,
@@ -62,13 +65,24 @@ ONE_TIME_TRANSFER_NEEDS_PERIOD: str = (
 """Refusal shown when a non-repeating transfer names no pay period."""
 
 
+TRANSFER_NAME_TAKEN_MESSAGE: str = "A transfer with that name already exists."
+"""Refusal shown when the create form names a transfer the owner already has.
+
+The create form's one sentence for it, whichever way the form was set: a
+repeating definition's flush meets ``uq_transfer_templates_user_name``
+(``_transfer_creation_helpers.flush_template_or_namedup_redirect``), and a
+one-time transfer's producer refuses the name before writing
+(:func:`create_one_time_transfer`).
+"""
+
+
 def _rollback_and_refuse(message):
     """Roll the pending create back, flash *message*, return to the form.
 
-    The single refusal shape every branch of :func:`materialize_initial_transfers`
-    shares.  The template and any rule are already FLUSHED by the time
-    materialization runs, so a refusal has to roll back or it leaves a
-    transfer definition behind that generated nothing.
+    The refusal shape :func:`create_one_time_transfer` and
+    :func:`materialize_initial_transfers` share.  The template and any rule
+    may already be FLUSHED when they refuse, so a refusal has to roll back or
+    it leaves a transfer definition behind that generated nothing.
 
     Args:
         message: The flash text explaining what was refused.
@@ -81,82 +95,89 @@ def _rollback_and_refuse(message):
     return redirect(url_for("transfers.new_transfer_template"))
 
 
-def _materialize_one_time_transfer(template, start_period):
-    """Create the single Transfer a NON-REPEATING transfer template stands for.
+def create_one_time_transfer(data, amount, start_period):
+    """Create the definition and the one Transfer a NON-REPEATING transfer is.
 
     A transfer that does not repeat still moves money exactly once, so unlike
     a rule-less transaction template -- which generates nothing and waits for
-    the user to add rows by hand -- this materializes one Transfer in the
-    chosen period, through
-    :func:`~app.services.one_time_transfer.place_one_time_transfer`, the one
-    act every door placing such a row takes (the card page's payment toward a
-    statement is the other, task#4119), which writes through
-    ``transfer_service`` as every write of a transfer does (``CLAUDE.md``,
-    Architecture).
+    the user to add rows by hand -- the form's "Does not repeat" makes one
+    Transfer in the chosen period.  **What it makes is the service's**
+    (task#5266): :func:`app.services.one_time_transfer.place_one_time_transfer`
+    writes the rule-less definition, states its price and places the
+    transfer through ``transfer_service``, the same producer the card page's
+    payment toward a statement (task#4119) and the Transfer button on a bank
+    line call.  This route-layer half asks what only the request can, and
+    answers each refusal in the words the form has always used.
 
     **It TAKES the resolved period, and re-fetches nothing** (plan step
-    ``pay_calendar:C13-b``).  This ran ``db.session.get(PayPeriod, ...)``
-    followed by ``period.user_id != current_user.id`` -- one of the EIGHT
-    primary-key refetches finding **P75** counts, and the SECOND resolution of
-    an id :func:`~.templates._settle_create_references` had already resolved in
-    the same request.  The route resolves it once, against the owner's derived
-    calendar where a foreign id is simply absent, and hands the value down.
-    ``transfer_service`` still asks its own tier's question
-    (``_ownership._get_owned_period``), which is the guarantee a caller that
-    skips this route cannot escape.
+    ``pay_calendar:C13-b``).  It ran ``db.session.get(PayPeriod, ...)``
+    followed by ``period.user_id != current_user.id`` until then -- one of
+    the EIGHT primary-key refetches finding **P75** counts, and the SECOND
+    resolution of an id :func:`~.templates._settle_create_references` had
+    already resolved in the same request.  The route resolves it once,
+    against the owner's derived calendar where a foreign id is simply
+    absent, and hands the value down.  ``transfer_service`` still asks its
+    own tier's question (``_ownership._get_owned_period``), which is the
+    guarantee a caller that skips this route cannot escape.
 
-    An ABSENT period is still refused here rather than at the route, so the two
-    "this transfer has nowhere to land" answers sit together.  Both refusals
-    roll back: this runs after the template is flushed.
+    **Any transfer but an extra payment to a card is due on the CHOSEN
+    period's start** (ruling **R-BAL22**, ``one_off.due_date_for``): the
+    period *start_period* names, which is not necessarily the one the
+    transfer sits in later.  Before plan step R2e-3
+    this ran ``compute_due_date`` against the template's ``Once`` RULE,
+    which returned exactly that: a form-authored ``Once`` rule carries no
+    ``day_of_month`` (verified: all four live ``Once`` rules had it NULL),
+    and ``compute_due_date`` falls back to the period's start when there is
+    none.  Verified against both live ``Once`` transfers on production -- id
+    154 due 2026-04-23 and id 409 due 2026-07-30, each equal to its CHOSEN
+    period's start.  Transfer 409 has since been moved to an earlier period
+    and its ``due_date`` no longer matches the period it sits in, which is
+    why the property is stated against the chosen period and not the
+    current one.  It differed only when a day LEAKED in -- the day input is
+    hidden for a non-repeating pattern but a hidden input still submits, so
+    switching the picker away from Monthly left the typed day on the payload
+    and silently re-dated the transfer.  With no rule there is nothing to
+    read it from.
 
-    **An extra payment to a card is due today once the CHOSEN period has started**
-    (**ruling#2965**, :func:`~app.services.one_off.due_date_for`), because a
-    true-up includes a transfer dated on or before it (**ruling#2963**): this
-    form offers no date, and dated the period's start a true-up since then would
-    hold money the owner has only now added.
+    **An extra payment to a card is due today once the CHOSEN period has
+    started** (**ruling#2965**, :func:`~app.services.one_off.due_date_for`),
+    because a true-up includes a transfer dated on or before it
+    (**ruling#2963**): this form offers no date, and dated the period's start
+    a true-up since then would hold money the owner has only now added.
+    This door resolves that day and states it to the producer, as the
+    budget-line twin's door states its own
+    (``routes/transactions/create``); only the destination is asked, since
+    a card is refused as a source
+    (``transfer_service._validation._reject_unmodeled_source``).
 
-    **Any other transfer's due date is the CHOSEN period's start** -- the period
-    *start_period* names, which is not necessarily the one the transfer sits in
-    later.  Before plan step R2e-3 this ran ``compute_due_date`` against the
-    template's ``Once`` RULE, which returned exactly that: a form-authored
-    ``Once`` rule carries no ``day_of_month`` (verified: all four live ``Once``
-    rules have it NULL), and ``compute_due_date`` falls back to the period's
-    start when there is none.  Verified against both live ``Once`` transfers on
-    production -- id 154 due 2026-04-23 and id 409 due 2026-07-30, each equal
-    to its CHOSEN period's start.  Transfer 409 has since been moved to an
-    earlier period and its ``due_date`` no longer matches the period it sits
-    in, which is why the property is stated against the chosen period and not
-    the current one.
+    **The price is stated from today**, the day the Transfers page has
+    stated it from since plan step X-au-a; the producer's module docstring
+    works out why that day and not the due date.
 
-    It differed only when a day LEAKED in -- the day input is hidden for a
-    non-repeating pattern but a hidden input still submits, so switching the
-    picker away from Monthly left the typed day on the payload and silently
-    re-dated the transfer.  With no rule there is nothing to read it from.
+    Three refusals, each rolled back, though only the last follows a write:
 
-    **The transfer records that day as the occurrence it answers** (plan
-    step ``balance:X-ci-1``, ruling **R-BAL94**: ``occurs_on = due_date`` on
-    a one-time transfer, the twin of ``one_off.place_row_of``'s birth
-    write).  It was born answering NO occurrence until then -- the one-time
-    branch was this table's last writer of the undated, definition-linked
-    shape finding **REC-516** names, and the rule ``recurrence:R19-b``
-    waited on for this table -- so a cadence added to the definition later
-    that names this day adopts the transfer as its occurrence, and one that
-    does not retains it when it holds the owner's records and retires
-    (hard-deletes) a record-free Projected one that is not overridden
-    (R-BAL94, REC-516's stated cost).  Every later writer of the date keeps the pair
-    equal inside ``transfer_service.update_transfer`` (**R-BAL96**); the
-    two transfers born before this leaf are backfilled at ``X-ci-3``.
+    * no period: the transfer has nowhere to land
+      (:data:`ONE_TIME_TRANSFER_NEEDS_PERIOD`);
+    * a name the owner already uses: the producer refuses it before writing
+      (``ConflictError``), answered as the repeating path's flush answers
+      ``uq_transfer_templates_user_name`` -- the same warning and the same
+      redirect to the list;
+    * ``transfer_service`` refusing the transfer, e.g. a credit card or a
+      loan as the source account: "Could not create transfer: ..." on the
+      create form.
 
     Args:
-        template: The persisted (flushed) TransferTemplate, with no rule.
+        data: The validated payload, its recurrence keys, period and amount
+            already popped: the name, both accounts and the category, each
+            proved the owner's by :func:`~.templates._settle_create_references`.
+        amount: The price the form stated.
         start_period: The paycheck the transfer lands in, already resolved
             against the owner's calendar by the route, or ``None`` when the
             submission named none.
 
     Returns:
-        A redirect ``Response`` on an absent period or a service rejection
-        (e.g. a loan as the source account) -- the caller returns it verbatim;
-        ``None`` on success so the caller proceeds to commit.
+        A redirect ``Response`` on a refusal -- the caller returns it
+        verbatim; ``None`` on success so the caller proceeds to commit.
 
     Raises:
         BaselineMissingError: When the owner has no baseline scenario, so the
@@ -176,61 +197,68 @@ def _materialize_one_time_transfer(template, start_period):
     # and the app already has one place that says so.
     scenario = require_baseline_scenario(current_user.id)
     # Only the destination is asked: a card is refused as a source
-    # (``transfer_service._validation._reject_unmodeled_source``).
+    # (``transfer_service._validation._reject_unmodeled_source``), the
+    # account ``_settle_create_references`` has proved the owner's.
     due = due_date_for(
-        None, start_period, card_today=today_on_a_card(template.to_account),
+        None, start_period,
+        card_today=today_on_a_card(
+            db.session.get(Account, data["to_account_id"]),
+        ),
     )
 
-    # The one act every door placing a one-time transfer's row takes
-    # (task#4119): its definition prices it, and it answers its due date's
-    # occurrence (``one_time_transfer``'s docstring states each rule).
+    # The one producer every door making a one-time transfer calls
+    # (task#5266): it writes the definition and its price and places the
+    # transfer, answering its due date's occurrence (``one_time_transfer``'s
+    # docstring states each rule).
     try:
-        place_one_time_transfer(
-            template, start_period.period_id, scenario.id, due,
+        one_time_transfer.place_one_time_transfer(
+            one_time_transfer.OneTimeTransferToPlace(
+                user_id=current_user.id,
+                from_account_id=data["from_account_id"],
+                to_account_id=data["to_account_id"],
+                name=data["name"],
+                amount=amount,
+                category_id=data["category_id"],
+            ),
+            start_period,
+            scenario_id=scenario.id,
+            today=display_today(),
+            due_date=due,
         )
+    except ConflictError:
+        db.session.rollback()
+        flash(TRANSFER_NAME_TAKEN_MESSAGE, "warning")
+        return redirect(url_for("transfers.list_transfer_templates"))
     except (NotFoundError, ShekelValidationError) as exc:
         return _rollback_and_refuse(f"Could not create transfer: {exc}")
     return None
 
 
-def materialize_initial_transfers(template, rule, start_period, *, comes_on):
-    """Create the initial transfer instance(s) for a freshly built template.
+def materialize_initial_transfers(template, *, comes_on):
+    """Fan a freshly built REPEATING template out across every period.
 
-    Two shapes, and ``rule`` is what tells them apart since plan step R2e-3:
-
-    * ``rule is None`` -- the template does not repeat, so exactly one
-      Transfer lands in the chosen period (:func:`_materialize_one_time_transfer`).
-      This used to be the ``Once`` PATTERN, whose rule is what made a rename
-      destroy the transfer: regeneration swept the row and the pattern's own
-      suppression guard generated nothing back (defect **D16**, measured
-      1 transfer + 2 shadows -> 0 + 0).  A rule-less template is skipped by
-      that sweep's gate entirely, which is what closes it.
-    * a rule -- hand the template to the recurrence engine to fan out across
-      every period.
+    The repeating half of the create form only since task#5266: a template
+    that does not repeat never reaches here, because the create route hands
+    "Does not repeat" to :func:`create_one_time_transfer`, which writes the
+    definition and its one transfer together.  It took the rule and the
+    start period until then and branched on ``rule is None``, the branch
+    that used to be the ``Once`` PATTERN, whose rule made a rename destroy
+    the transfer: regeneration swept the row and the pattern's own
+    suppression guard generated nothing back (defect **D16**, measured 1
+    transfer + 2 shadows -> 0 + 0).  A rule-less template is skipped by that
+    sweep's gate entirely, which is what closes it.
 
     Args:
-        template: The persisted (flushed) TransferTemplate.
-        rule: The template's RecurrenceRule, or ``None`` when it does not
-            repeat.
-        start_period: The submitted start period, already resolved against
-            the owner's calendar by the route (``None`` when none was
-            submitted).  Required by the rule-less path, which refuses without
-            it; ignored for a recurring rule, which fans out across the whole
-            schedule.
-        comes_on: What the create says of the rows it makes, the "Starts on" day
-            the form stated (:class:`~app.services.recurrence.RowsComeOn`);
-            ``None`` when the template does not repeat.  A transfer into a card
-            is dated from it (**ruling#4837**).
+        template: The persisted (flushed) TransferTemplate, with its rule.
+        comes_on: What the create says of the rows it makes, the "Starts on"
+            day the form stated (:class:`~app.services.recurrence.RowsComeOn`).
+            A transfer into a card is dated from it (**ruling#4837**).
 
     Returns:
-        A redirect ``Response`` when either path hits an invalid period or the
-        service rejects the transfer (e.g. a loan as the source account) -- the
-        caller returns it verbatim; ``None`` on success so the caller proceeds
-        to commit.
+        A redirect ``Response`` when the service rejects a transfer (e.g. a
+        loan as the source account) -- the caller returns it verbatim;
+        ``None`` on success so the caller proceeds to commit.
     """
-    if rule is None:
-        return _materialize_one_time_transfer(template, start_period)
-
     # **Nothing binds the rule to the destination loan here any more** (plan
     # step R7d-g-2, ruling **R-R85**).  From plan step C9a to R7d-g-1 this
     # called ``loan_recurrence_sync.bind_rule_to_loan`` before generating --
@@ -247,12 +275,11 @@ def materialize_initial_transfers(template, rule, start_period, *, comes_on):
     # **R-R81**), it silently overwrote the date the owner typed with the
     # contract's -- the one thing it still did.
     #
-    # Recurring transfer: delegate to the recurrence engine.  Wrap in the
-    # SAME guard the one-time branch uses: the recurrence engine fans out
-    # through ``create_transfer``, which rejects a loan as the source account
-    # (a transfer OUT of an amortizing loan), so an unhandled rejection here
-    # would 500 on a clean, user-reachable action (the transfer form offers
-    # every active account as a source).
+    # Wrapped in the SAME guard the one-time door uses: the recurrence engine
+    # fans out through ``create_transfer``, which rejects a loan as the
+    # source account (a transfer OUT of an amortizing loan), so an unhandled
+    # rejection here would 500 on a clean, user-reachable action (the
+    # transfer form offers every active account as a source).
     try:
         generate_transfers_for_all_periods(template, comes_on=comes_on)
     except (NotFoundError, ShekelValidationError) as exc:
@@ -274,7 +301,7 @@ def non_repeating_live_transfers(template):
 
     Returns:
         The matching ``Transfer`` rows, newest last.  Normally exactly one --
-        the row :func:`_materialize_one_time_transfer` created -- but a
+        the transfer ``one_time_transfer.place_one_time_transfer`` placed -- but a
         template whose recurrence was CLEARED keeps whatever survived that
         sweep, and this must be correct for both.
     """
@@ -359,6 +386,8 @@ def propagate_to_non_repeating_transfers(template):
 
 __all__ = [
     "ONE_TIME_TRANSFER_NEEDS_PERIOD",
+    "TRANSFER_NAME_TAKEN_MESSAGE",
+    "create_one_time_transfer",
     "materialize_initial_transfers",
     "non_repeating_live_transfers",
     "propagate_to_non_repeating_transfers",

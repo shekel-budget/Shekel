@@ -409,6 +409,8 @@ def corrected_figure(
     # non-negative figure (``estimated_amount >= 0``;
     # ``status_seam.Settlement`` refuses a negative record) whose direction
     # comes from the transaction TYPE rather than from the figure, so the
-    # magnitude really is what it should book.  Only a PURCHASE stores a
-    # signed amount.
+    # magnitude really is what it should book.  So does one side of a
+    # TRANSFER (step#5047), whose figure is the transfer's, unsigned, and
+    # whose direction is which side it is.  Only a PURCHASE stores a signed
+    # amount.
     return round_money(abs(bank_cash))

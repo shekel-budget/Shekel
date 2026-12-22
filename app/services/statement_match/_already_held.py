@@ -27,8 +27,10 @@ checked against a purchase recorded as paid from checking (step#5197).
 
 **What makes a candidate count** is that it names the line's merchant, or that
 it is where recording the line would put it: in one of the envelopes a charge
-or a refund would go in (:class:`EnvelopeHome`), or among the income a deposit
-would join (:class:`IncomeHome`).
+or a refund would go in (:class:`EnvelopeHome`), among the income a deposit
+would join (:class:`IncomeHome`), or among the transfers between the two
+accounts a TRANSFER would make one more of (:class:`TransferHome`,
+ruling#5461: the Transfer button asks this question, not one of its own).
 
 **A different amount does not clear a row that counts.**  A purchase
 logged at ``$50.00`` for a ``$54.12`` swipe is wrong in exactly the amount.
@@ -201,6 +203,30 @@ class HeldRows:
         """
         return any(held.is_offered_to(line) for held in self.rows)
 
+    def offers_a_transfer_to(self, line: "BankLine") -> bool:
+        """Return whether a transfer this line could be is offered to it.
+
+        task#5274 of step#5047: where the books hold one, MATCH is what the
+        card names (item 4 of the card).  **A transfer that fits THIS line**:
+        one side of a transfer, moving the line's way near its day
+        (:func:`_could_be`, the test TRANSFER's own question asks), that the
+        line's MATCH pane offers.  *It was any transfer arriving in the
+        account, at any day* (``ReviewSet.offers_a_transfer_in``), so one
+        planned for next spring told a payment today to match it.
+
+        Args:
+            line: The bank line a card is about.
+
+        Returns:
+            Whether any such row is offered to it.
+        """
+        return any(
+            held.row.transfer_id is not None
+            and _could_be(held.row, line)
+            and held.is_offered_to(line)
+            for held in self.rows
+        )
+
 
 @dataclass(frozen=True)
 class EnvelopeHome:
@@ -295,6 +321,65 @@ class IncomeHome:
 
 
 @dataclass(frozen=True)
+class TransferHome:
+    """The transfers a TRANSFER would make one more of: those with the other account.
+
+    step#5047, ruling#5258 and ruling#5461.  A transfer the owner planned or
+    recorded between the line's account and the one they named could be
+    this line at any figure: a $450.00 card payment planned, and the bank's
+    $500.00 paying it.
+
+    Attributes:
+        other_account_id: The account the owner named as the other end.
+        other_account_name: What it is called, for the sentences.
+    """
+
+    other_account_id: int
+    other_account_name: str
+
+    @property
+    def glyph_where(self) -> str:
+        """Return what the glyph's title adds about where the rows were found.
+
+        Returns:
+            The clause, naming the other account.
+        """
+        return (
+            f", named for this merchant or moving to or from "
+            f"{self.other_account_name}"
+        )
+
+    @property
+    def where(self) -> str:
+        """Return where a row this home holds was found, for a sentence.
+
+        Returns:
+            ``moving to or from Everyday Card``.
+        """
+        return f"moving to or from {self.other_account_name}"
+
+    def holds(self, row: "CandidateRow", _line: "BankLine") -> bool:
+        """Return whether *row* is one side of a transfer with the other account.
+
+        Planned or settled, at any figure: :func:`_could_be` has already asked
+        that it moves the line's way near its day, and the figure is what the
+        question is for.
+
+        Args:
+            row: A candidate for the line, on the line's account.
+
+        Returns:
+            Whether the row is a side of a transfer whose other end is the
+            account the owner named (:attr:`~._subjects.CandidateRow
+            .other_account_id`).
+        """
+        return (
+            row.transfer_id is not None
+            and row.other_account_id == self.other_account_id
+        )
+
+
+@dataclass(frozen=True)
 class AlreadyHeld:
     """The rows that could be one bank line, and the words that say so.
 
@@ -310,7 +395,7 @@ class AlreadyHeld:
     """
 
     line: "BankLine"
-    home: "EnvelopeHome | IncomeHome"
+    home: "EnvelopeHome | IncomeHome | TransferHome"
     named_for_merchant: "tuple[CandidateRow, ...]"
     inside_destination: "tuple[CandidateRow, ...]"
     suggested_elsewhere: "tuple[HeldRow, ...]"
@@ -445,7 +530,8 @@ class AlreadyHeld:
 
 
 def already_held(
-    held: HeldRows, line: "BankLine", home: "EnvelopeHome | IncomeHome",
+    held: HeldRows, line: "BankLine",
+    home: "EnvelopeHome | IncomeHome | TransferHome",
 ) -> "AlreadyHeld | None":
     """Return the rows that could already be *line*, or ``None``.
 

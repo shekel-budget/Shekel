@@ -24,8 +24,9 @@ is what makes a batch safe** (plan step ``bank_import:X-f6a-3c-2``).  These two
 producers answer what an account COULD offer, which does not change while a
 review pass runs; :func:`matched_subjects` answers what a match has already
 claimed, which is exactly what the pass changes.  So the pass derives the offer
-sets ONCE -- 3.6 s on the developer's own account -- and every act inside it
-re-reads the claims for itself and narrows through :func:`unmatched_rows`
+sets ONCE -- 205 ms on production's copy of 2026-12-21, 3.6 s when this was
+first measured -- and every act inside it re-reads the claims for itself and
+narrows through :func:`unmatched_rows`
 (and the destinations through ``_destinations.current_destinations``, which
 re-asks the rows themselves).  Stating the narrowing once, outside the
 producers, is what stops a snapshot offering a row an earlier item in the same
@@ -65,10 +66,11 @@ and dropped the row column (ruling **R-CC45**, migration ``2eabfa596ee0``).
 
 **A still-planned TRANSFER is offered as its LEG, and a paid one's side as its
 leg's covering movement** (leaf ``balance:X-bi-6-4c-1``, rulings **R-BAL87**,
-**R-BAL106**, **R-BAL159**): :func:`_leg_candidates` offers each Projected
-transfer's side on this account from ``transfer_legs.offerable_transfer_legs``
-(keyed by the transfer on this screen), and :func:`_leg_settlement_candidates`
-each paid side's movement from ``transfer_legs.recorded_transfer_legs`` -- the
+**R-BAL106**, **R-BAL159**): :func:`~._transfer_sides._leg_candidates` offers
+each Projected transfer's side on this account from
+``transfer_legs.offerable_transfer_legs`` (keyed by the transfer on this
+screen), and :func:`~._transfer_sides._leg_settlement_candidates` each paid
+side's movement from ``transfer_legs.recorded_transfer_legs`` -- the
 owner, live, status and period clauses read off the TRANSFER in both.  Through
 leaf ``X-bi-6-4c-2`` a transfer was offered as its SHADOW row on this account,
 a TRANSACTION, and its paid side as the shadow's movement joined to the shadow,
@@ -100,7 +102,7 @@ data in, frozen dataclasses out, no Flask import, no clock read.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -109,7 +111,6 @@ from sqlalchemy.orm import contains_eager, joinedload, selectinload
 from app.extensions import db
 from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
-from app.models.transfer import Transfer
 from app.models.transaction_entry import TransactionEntry
 from app.services import cash_ledger, status_seam, transfer_legs
 from app.utils.balance_predicates import (
@@ -117,12 +118,11 @@ from app.utils.balance_predicates import (
     is_projected_clause,
 )
 
-from ._leg_valuation import leg_candidate, offered_legs
 from ._settle_price import settle_prices
 from ._subjects import CandidateRow, Candidates, HeldElsewhere, RowKind
+from ._transfer_sides import transfer_sides
 from ._valuation import (
     held_elsewhere_of,
-    leg_settlement_candidate,
     purchase_candidate,
     settlement_candidate,
     settlement_prices,
@@ -340,10 +340,27 @@ def unmatched_rows(
     Returns:
         The rows still offerable, in *candidates*' own order.
     """
-    return [
-        row for row in candidates.rows
-        if not _is_claimed(row, matched)
-    ]
+    return unclaimed(candidates.rows, matched)
+
+
+def unclaimed(
+    rows: "Iterable[CandidateRow]", matched: MatchedSubjects,
+) -> "list[CandidateRow]":
+    """Return the rows of *rows* no accepted match has claimed.
+
+    :func:`unmatched_rows` over any run of an account's candidates rather than
+    the whole set: the transfer sides a payment line is offered alone
+    (task#5273), which the grid's badge reads without the rest
+    (:func:`~._undisposed.awaiting_review_count`).
+
+    Args:
+        rows: Candidates of one account.
+        matched: The claims as of NOW.
+
+    Returns:
+        The rows still offerable, in *rows*' own order.
+    """
+    return [row for row in rows if not _is_claimed(row, matched)]
 
 
 def _is_claimed(row: CandidateRow, matched: MatchedSubjects) -> bool:
@@ -399,8 +416,9 @@ def _transaction_candidates(
       it is what keeps another owner's rows out of the answer, which holds for
       every request kind and for every CLI caller;
     * a still-planned transfer is not one of these rows: it is offered as
-      its LEG by :func:`_leg_candidates`, keyed by the transfer, whose owner,
-      live, status and period clauses read off the TRANSFER
+      its LEG by :func:`~._transfer_sides._leg_candidates`, keyed by the
+      transfer, whose owner, live, status and period clauses read off the
+      TRANSFER
       (``transfer_legs.offerable_transfer_legs``).  Until leaf
       ``balance:X-bi-6-4c-1`` its shadow was offered here, behind a clause
       admitting it only while its parent transfer stood
@@ -573,7 +591,8 @@ def _settlement_candidates(
       OWNER's saved periods -- the row arm's clauses, applied to the parent
       for the same reasons;
     * its parent is a ROW, by the join on ``transaction_id``: a paid
-      transfer's side is offered by :func:`_leg_settlement_candidates` as its
+      transfer's side is offered by
+      :func:`~._transfer_sides._leg_settlement_candidates` as its
       LEG's record (leaf ``balance:X-bi-6-4c-1``), the transfer's clauses
       read off the transfer, where this arm joined the movement to its shadow
       row until that leaf.
@@ -644,122 +663,6 @@ def _by_recorded_day(row: CandidateRow):
     either way, so the settled rows keep the order they had.
     """
     return (row.settled_on is None, row.settled_on, row.row_id)
-
-
-def _leg_candidates(
-    account_id: int, calendar: "PayCalendar",
-    period_ids: "Collection[int]",
-    basis: "cash_ledger.AmountBasis",
-) -> "tuple[list[CandidateRow], list[tuple[RowKind, int]]]":
-    """Return the still-planned transfer LEGS on *account_id* a statement could be showing.
-
-    **The fourth subject's arm** (leaf ``balance:X-bi-6-4c-1``, rulings
-    **R-BAL87**, **R-BAL106**, **R-BAL159**): one side of a Projected transfer
-    whose money has not moved on this account, offered as the TRANSFER and
-    keyed by it, where :func:`_transaction_candidates` offered the transfer's
-    shadow row until that leaf.  The scope is
-    ``transfer_legs.offerable_transfer_legs``' -- the reconcile panel's since
-    leaf ``X-bi-6-4c-2`` -- and every clause is the row arm's, read off the
-    TRANSFER:
-
-    * this account is one of its endpoints (either side);
-    * it is Projected and live (ruling **R-JM**: a transfer leg reads its
-      parent), so neither side holds a dated movement (the status-band
-      rule; ruling **R-BAL79** had the movement decide a side until plan
-      step ``balance:X-bi-6-5``'s third leaf);
-    * its pay period is one of the OWNER's saved periods -- the owner the
-      calendar is, the scope's ownership clause.
-
-    When it replaced the row arm's shadow offer, it offered exactly the
-    transfers whose shadow that arm had offered on every door-written state
-    (a Projected parent's two shadows were Projected, live and filed in its
-    period -- Transfer Invariants 1, 3 and 4).  Priced by
-    :func:`~._settle_price.settle_prices`, off the transfer alone: a transfer
-    whose twin pair was DAMAGED was offered like any other (ruling
-    **R-BAL235**; it was counted among the unpriceable and not offered,
-    ruling **R-BAL158**, until plan step ``balance:X-bi-6-4d-2``), and a
-    transfer has no twin pair now.  Not scoped by scenario, for
-    :func:`_transaction_candidates`' reason.
-
-    Args:
-        account_id: The cash account the statement is for.
-        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`
-            -- whose ``user_id`` is the owner the loader scopes by.
-        period_ids: The owner's saved pay-period ids.
-        basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`.
-
-    Returns:
-        ``(candidates, unpriceable)`` -- one :class:`~._subjects.CandidateRow`
-        per offerable leg, by transfer id (every leg here carries no day), and
-        the ``(kind, id)`` of the legs that could not be priced.
-    """
-    candidates = []
-    unpriceable = []
-    legs = offered_legs(account_id, calendar.user_id, period_ids)
-    # The arm's legs priced as ONE set (ruling#4557).
-    prices = settle_prices(legs, basis)
-    for leg in legs:
-        amount = prices[leg.cell_key]
-        if amount is None:
-            unpriceable.append((RowKind.LEG, leg.transfer.id))
-            continue
-        candidate = leg_candidate(leg, calendar, amount)
-        if candidate is not None:
-            candidates.append(candidate)
-    candidates.sort(key=lambda row: row.row_id)
-    return candidates, unpriceable
-
-
-def _leg_settlement_candidates(
-    account_id: int, calendar: "PayCalendar",
-    period_ids: "Collection[int]",
-) -> "list[CandidateRow]":
-    """Return the paid transfer legs' covering movements on *account_id*.
-
-    :func:`_settlement_candidates`' LEG twin (leaf ``balance:X-bi-6-4c-1``):
-    a side whose money moved on this account is offered as its covering
-    movement, the leg's RECORD (``transfer_legs.recorded_transfer_legs``,
-    ruling **R-BAL80**), through the loader that reaches a movement's
-    transfer and side by its side link.  Every clause is the row arm's, read
-    off the TRANSFER:
-
-    * the MOVEMENT is on this account (a transfer's is on its own side's);
-    * the transfer CONTRIBUTES and is live, and is filed in one of the
-      OWNER's saved periods;
-    * the movement is DATED -- a settled leg is its dated covering movement
-      (ruling **R-BAL80**), and a side of a still-Projected transfer is on
-      the plan (:func:`_leg_candidates`), so one side is offered once.  An
-      un-dated record under a Paid or Received transfer -- a state the
-      database refuses -- is offered by neither arm (under a Cancelled
-      one the contributing clause already excludes it);
-      :func:`~._valuation.leg_settlement_candidate` carries why, and re-asks
-      the day in Python for :func:`~._valuation.repriced`'s sake.
-
-    No leg payment is ever unpriceable: its figure is the one its transfer
-    stores (``cash_ledger.movement_cash_leg`` reads it off the transfer),
-    which no amount model can refuse.
-
-    Args:
-        account_id: The cash account the statement is for.
-        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`.
-        period_ids: The owner's saved pay-period ids.
-
-    Returns:
-        One :class:`~._subjects.CandidateRow` per offerable movement,
-        UNORDERED (:func:`candidates_for` sorts it with the row payments).
-    """
-    candidates = []
-    for leg in transfer_legs.recorded_transfer_legs(
-        TransactionEntry.account_id == account_id,
-        Transfer.user_id == calendar.user_id,
-        balance_contributing_clause(Transfer),
-        Transfer.pay_period_id.in_(period_ids),
-        TransactionEntry.settled_on.isnot(None),
-    ):
-        candidate = leg_settlement_candidate(leg, calendar, account_id)
-        if candidate is not None:
-            candidates.append(candidate)
-    return candidates
 
 
 def _purchase_candidates(
@@ -912,24 +815,20 @@ def candidates_for(
     settlements, unpriceable_settlements = _settlement_candidates(
         account_id, calendar, period_ids, basis,
     )
-    leg_settlements = _leg_settlement_candidates(
-        account_id, calendar, period_ids,
-    )
+    sides = transfer_sides(account_id, calendar, period_ids, basis)
     transactions, unpriceable_transactions, held_elsewhere = (
         _transaction_candidates(account_id, calendar, period_ids, basis)
     )
-    legs, unpriceable_legs = _leg_candidates(
-        account_id, calendar, period_ids, basis,
-    )
     return Candidates(
         rows=(
-            sorted(settlements + leg_settlements, key=_by_recorded_day)
-            + transactions + legs
+            sorted(settlements + sides.paid, key=_by_recorded_day)
+            + transactions + sides.planned
             + _purchase_candidates(account_id, calendar, period_ids)
         ),
         unpriceable=(
             *unpriceable_settlements, *unpriceable_transactions,
-            *unpriceable_legs,
+            *sides.unpriceable,
         ),
         held_elsewhere=held_elsewhere,
+        transfer_sides=sides.rows,
     )

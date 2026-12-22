@@ -275,9 +275,12 @@ def _is_a_near_miss(line: BankLine, row: CandidateRow) -> bool:
       answered;
     * a row whose figure is not correctable
       (:attr:`~._subjects.CandidateRow.figure_is_correctable`), one side of a
-      transfer.  Measured live when the clause also held rows whose figure
-      was not their own: 2 of the 4 uncorroborated near candidates on the
-      developer's own clone were CC paybacks, refused by the door by name;
+      transfer another account's statement has already shown (a side nobody's
+      statement has shown is offered since step#5047, the door writing the
+      bank's figure to the transfer).  Measured live when the clause also held
+      rows whose figure was not their own: 2 of the 4 uncorroborated near
+      candidates on the developer's own clone were CC paybacks, refused by the
+      door by name;
     * the bound, and the merchant (:func:`names_the_merchant`);
     * the day window (:func:`~._pairing.within_window`), which is the pair
       legality test the exact tier already uses -- INCLUDING the purchase

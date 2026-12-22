@@ -276,9 +276,9 @@ Against an image with no label it stops at the label and runs no check (measured
 
 ### 2.4 First-Time Setup
 
-A new install follows the README's Quick Start. The host-side jobs of 1's Cron Schedule
-(`backup.sh`, `backup_retention.sh`, `verify_backup.sh`) are neither among the files it downloads
-nor in the image, so they run from a checkout of this repository.
+A new install follows the README's Quick Start. The backup scripts (`backup.sh`,
+`backup_retention.sh`, `verify_backup.sh`; `docs/backup_runbook.md` 3.1 schedules them) are neither
+among the files it downloads nor in the image, so they run from a checkout of this repository.
 
 ### 2.5 Shared-mode Deployment and Config Sync
 
@@ -486,8 +486,8 @@ the trigger. What it prints last is what to run next, and it asks the pinned ima
   and makes them 0640; an image from before ruling#5382 runs as uid 1000, the host files' owner, and
   reads them as such (ruling#5384). `valkey_password` is 0644: the valkey container (uid 999 gid
   1000) and the app both read it, and no one group holds both. The script sets each group and mode
-  on every run, so a file left at another is put right: an `app_role_password` an earlier run wrote
-  0600, when the app alone read it, becomes 0644.
+  on every run, so a file left at another is put right: an `app_role_password` an earlier run
+  wrote 0600, when the app alone read it, becomes 0644.
 
 - **Repo `deploy/nginx-shared/nginx.conf` drift.** The audit B7 hardening (`limit_req_zone`,
   `client_*_timeout`, `client_max_body_size`, narrowed `set_real_ip_from`) was applied to the

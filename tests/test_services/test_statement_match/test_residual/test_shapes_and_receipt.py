@@ -227,6 +227,7 @@ class TestTheReceiptNamesIt:
 
         outcome = statement_match.apply_reviewed(
             statement_match.ReviewedBatch(
+                transfers=(),
                 skips=(),
                 consent=statement_match.Consent.TICKED,
                 incomes=(),
@@ -281,6 +282,7 @@ class TestTheReceiptNamesIt:
 
         outcome = statement_match.apply_reviewed(
             statement_match.ReviewedBatch(
+                transfers=(),
                 skips=(),
                 consent=statement_match.Consent.TICKED,
                 incomes=(),

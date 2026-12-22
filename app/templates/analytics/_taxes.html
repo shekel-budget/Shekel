@@ -1,11 +1,10 @@
 {% from "_money_macros.html" import money %}
 {% from "_tax_rules_macros.html" import rules_year_phrase, rules_note %}
 {# Taxes tab -- HTMX partial (T-P4), per the locked anatomy in
-   docs/design/analytics_audit.md: hero band (refund hero + chips + YTD
-   checkpoint card + assumptions card) over the derivation ledger, the
+   docs/design/analytics_audit.md: hero band (refund hero + chips +
+   year-to-date card + assumptions card) over the derivation ledger, the
    hybrid W-2 preview, and the Schedule A check. NO chart in v1 (the
-   estimate-convergence line stays deferred until checkpoint history
-   exists).
+   estimate-convergence line stays deferred).
 
    Context contract (analytics.taxes_tab):
      report           -- TaxReport, or None (empty state).
@@ -13,8 +12,6 @@
      available_years  -- year-selector options.
      display          -- route-computed magnitudes/flags/percents
                          (analytics_view.build_taxes_display; templates do no money math).
-     profile, checkpoint, errors, save_error, form_values
-                      -- the YTD checkpoint card partial's contract (T-P2).
 
    Basis honesty: every figure on this tab is a MODELED estimate (the
    audit's "modeled, labeled, calibrated" cell); the caption and the
@@ -115,17 +112,68 @@
       <div class="pulse-chip">
         <div class="pulse-chip__label">Next pay stub</div>
         <div class="pulse-chip__value font-mono">{{ report.chips.next_stub.strftime('%b %-d') }}</div>
-        <div class="calendar-chip-cap">update the checkpoint then</div>
+        <div class="calendar-chip-cap">enter it then</div>
       </div>
       {% endif %}
     </div>
   </div>
 </div>
 
-{# ── Checkpoint + assumptions cards ────────────────────────────── #}
+{# ── Year-to-date + assumptions cards ──────────────────────────── #}
 <div class="row g-3 mb-3">
   <div class="col-lg-6">
-    {% include "analytics/_tax_checkpoint_card.html" %}
+    {# The measured side, per job, as its pay stub prints it (step#2637,
+       ruling#5247): the latest stub of the year used for pricing that
+       records its year-to-date column, the one the paycheck engine counts
+       the year from (report.withholding.measured_from).  The figures are
+       typed on the stub's own page, so the card links there, or to enter a
+       stub; the job is named only when more than one is active. #}
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0">Year to date, from your pay stub</h6>
+        <span class="text-muted small">{{ year }}</span>
+      </div>
+      <div class="card-body">
+        {% for side in report.withholding.measured_from %}
+        <div{% if not loop.last %} class="mb-3"{% endif %}>
+          {% if report.assumptions.active_profile_count > 1 %}
+          <p class="mb-1 small fw-semibold">{{ side.job }}</p>
+          {% endif %}
+          {% if side.stub is not none %}
+          <p class="mb-2 small text-muted">
+            Measured through {{ side.stub.payday.strftime('%b %-d, %Y') }}, as your
+            <a href="{{ url_for('salary.view_stub', stub_id=side.stub.id) }}">{{ side.stub.payday.strftime('%b %-d') }} pay stub</a>
+            prints it.
+          </p>
+          <dl class="row mb-0 small">
+            {# The stub's year-to-date Gross Pay, never the money paid: it
+               counts an amount taxed but not paid to you (imputed income),
+               and it is the year's wages (step#2638, task#5279). #}
+            <dt class="col-7 fw-normal">Gross Pay</dt>
+            <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.wages) }}</dd>
+            <dt class="col-7 fw-normal">Federal</dt>
+            <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.federal) }}</dd>
+            <dt class="col-7 fw-normal">State</dt>
+            <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.state) }}</dd>
+            <dt class="col-7 fw-normal">Social Security</dt>
+            <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.social_security) }}</dd>
+            <dt class="col-7 fw-normal">Medicare</dt>
+            <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.medicare) }}</dd>
+          </dl>
+          {% else %}
+          <p class="mb-2 small text-muted">
+            No {{ year }} pay stub used for pricing has its year-to-date
+            figures entered yet, so withholding is fully modeled.
+          </p>
+          <a class="btn btn-sm btn-outline-secondary"
+             href="{{ url_for('salary.new_stub', profile_id=side.profile_id) }}">
+            <i class="bi bi-receipt"></i> Enter a pay stub
+          </a>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
   </div>
   <div class="col-lg-6">
     <div class="card h-100">
@@ -198,8 +246,8 @@
           </dd>
           <dt class="col-6 fw-normal">Measured through</dt>
           <dd class="col-6 text-end mb-1">
-            {%- if report.assumptions.disclosures.checkpoint_as_of_date -%}
-            {{ report.assumptions.disclosures.checkpoint_as_of_date.strftime('%b %-d, %Y') }}
+            {%- if report.withholding.measured_through -%}
+            {{ report.withholding.measured_through.strftime('%b %-d, %Y') }}
             {%- else -%}
             fully modeled
             {%- endif -%}
@@ -234,8 +282,8 @@
       <table class="table table-sm mb-0 tax-ledger">
         <tbody>
           <tr>
-            <td>Wages <small class="text-muted">(measured + modeled gross)</small></td>
-            <td class="text-end font-mono">{{ money(report.withholding.total.gross) }}</td>
+            <td>Wages <small class="text-muted">(measured + modeled, with any amount taxed but not paid to you)</small></td>
+            <td class="text-end font-mono">{{ money(report.withholding.total.wages) }}</td>
           </tr>
           <tr>
             <td>Less pre-tax deductions <small class="text-muted">(modeled)</small></td>

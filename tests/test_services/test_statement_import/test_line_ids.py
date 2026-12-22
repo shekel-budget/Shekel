@@ -194,10 +194,16 @@ class TestTheIdStaysWithItsLine:
             _record(monkeypatch, seed_user, [_line("TRN-881", day=_OCT_9)])
 
         assert caught.value.recorded == (_OCT_8, Decimal(_COFFEE))
-        assert "delete every import that shows it" in str(caught.value)
-        assert "even after the import that first showed it is deleted" in str(
-            caught.value
+        # The line in the way is on the day the id is HELD, not the day the
+        # file states it: that is the day the import door leads to.
+        assert caught.value.posted_on == _OCT_8
+        assert str(caught.value).endswith(
+            "A source names one line per id, so while that line is recorded "
+            "the app will not record a second under it.  If the recorded line "
+            f"is the wrong one, remove it on the page of bank lines posted on "
+            f"{_OCT_8}, then import this file again."
         )
+        assert "delete" not in str(caught.value)
         # -42.17 is the one coffee; the refused file added nothing.
         record = bank_record(seed_user["account"].id)
         assert record.days == [_OCT_8]
@@ -345,7 +351,12 @@ class TestTwoIdsOneLine:
 
         assert caught.value.external_ids == ("TRN-881", "TRN-999")
         assert caught.value.recorded == (_OCT_8, Decimal(_COFFEE))
-        assert "delete every import that shows it" in str(caught.value)
+        assert caught.value.posted_on == _OCT_8
+        assert str(caught.value).endswith(
+            "If the recorded line is the wrong one, remove it on the page of "
+            f"bank lines posted on {_OCT_8}, then import this file again."
+        )
+        assert "delete" not in str(caught.value)
         assert db.session.query(StatementLineSighting).count() == sightings
         assert _lines(db) == [(_OCT_8, Decimal(_COFFEE))]
         assert _ids(db) == [("TRN-881", _OCT_8), ("TRN-999", _OCT_8)]

@@ -266,8 +266,9 @@ class CashAnchorFact:
 class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     """One dated movement's signed effect on the account, when, and whose column.
 
-    Pylint: ``too-many-instance-attributes`` (12/7) -- one movement, its two
-    parent links (a plan row's, a transfer's) and what the fold reads of it.
+    Pylint: ``too-many-instance-attributes`` (14/7) -- one movement, its two
+    parent links (a plan row's, a transfer's), what the fold reads of it and
+    what it is called.
     A leg's fact carries both until ``X-bi-6-4d`` (its shadow's id and its
     transfer's); from then the table takes an exactly-one-parent shape
     (ruling **R-BAL88**), and one tagged field would hide it.
@@ -406,6 +407,12 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
             ``None`` for every other.  Its one reader is that replay
             (:meth:`~._clearing.StatementCoverage.first_after`).
+        description: What the movement is called: the purchase's own
+            description, or for a covering movement the plan's name as it read
+            at the settle (``status_seam``), a transfer side's its leg's label.
+            Read off the movement the walk already loaded, so a reader listing
+            the walk's movements by name issues no query for them.  Its one
+            reader is a card's charges (``balance_at._card_charges``, step#1035).
 
     **There is no instant on this record, and its absence is the ruling** (R-DH).
     It carried ``occurred_at`` -- ``paid_at`` normalized to UTC -- until
@@ -432,6 +439,7 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     is_purchase: bool
     on_the_owners_word: bool
     after_balance_id: "int | None"
+    description: str
 
 
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
@@ -733,6 +741,7 @@ def _source_fact(entry, parent, *, transfer_id: "int | None") -> CashSourceFact:
         after_balance_id=(
             None if transfer_id is None else parent.after_balance_id
         ),
+        description=entry.description,
     )
 
 

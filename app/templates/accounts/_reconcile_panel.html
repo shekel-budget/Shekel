@@ -1,5 +1,5 @@
 {% from "_balance_question.html" import balance_question_fields %}
-{% from "_money_macros.html" import money %}
+{% from "_money_macros.html" import money, worded %}
 {% from "_withdrawal_macros.html" import frees_lines, posted_ids, shared_match, shown_line_ids %}
 {% macro period_span(period) -%}
 {#- WHICH paycheck a block belongs to, in this panel's narrow register.
@@ -253,7 +253,10 @@
                            is what those not in it come to.  None off a card.
      reconciled_through -- the civil day of the account's latest asserted
                            balance.  Ticking stamps this day.
-     anchor_balance     -- the balance asserted for that day, for context.
+     anchor_balance     -- the balance asserted for that day, for context, in
+                           the page's words (``liability_sign.WordedBalance``,
+                           ruling#5542): "$640.00 owed" on a card's page, the
+                           held balance on every other.
      on_a_card          -- whether the account is a credit card.  A card's
                            company leaves a pending charge out of the balance it
                            shows, so an unticked purchase counts on top of the
@@ -287,7 +290,7 @@
     <p class="small text-body-secondary mb-3">
       Your balance for
       <strong>{{ reconciled_through.strftime('%b %-d') }}</strong> is
-      <strong>{{ money(anchor_balance) }}</strong>.
+      <strong>{{ worded(anchor_balance) }}</strong>.
       {%- if outstanding.groups %}
       {# One line, deliberately: a route test asserts this sentence as a byte
          string to prove the prompt rides on the true-up's own response, and a

@@ -122,7 +122,7 @@ class TestTheSetDoor:
         response = _set(auth_client, card.id, apr_days.past, "24.99")
 
         assert response.status_code == 302
-        assert response.headers["Location"].endswith(f"/accounts/{card.id}/details")
+        assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
         assert _rows_of(card) == [(apr_days.past, Decimal("0.24990"))]
 
     def test_the_same_date_again_rewrites_the_rate(self, apr_days, auth_client, seed_user):
@@ -215,7 +215,7 @@ class TestTheRemoveDoor:
         response = _remove(auth_client, card.id, doomed)
 
         assert response.status_code == 302
-        assert response.headers["Location"].endswith(f"/accounts/{card.id}/details")
+        assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
         assert _rows_of(card) == [(apr_days.past, Decimal("0.24990"))]
 
     def test_an_unknown_row_is_404(self, auth_client, seed_user):
@@ -298,7 +298,7 @@ class TestThePageShowsTheApr:
         """Terms first: no section, no form, no door named."""
         card = _card(seed_user)
 
-        response = auth_client.get(f"/accounts/{card.id}/details")
+        response = auth_client.get(f"/accounts/{card.id}/card")
 
         assert response.status_code == 200
         assert b"Card terms" in response.data
@@ -308,38 +308,49 @@ class TestThePageShowsTheApr:
     def test_a_configured_card_with_no_rows_renders_the_empty_section(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The section, its two empty states, and the set form's door."""
+        """The summary says none is recorded; no history to open; the set form's door.
+
+        The Card terms summary states the APR (ruling#5674); with no row there
+        is no rate in effect and no series, so no "APR history" link or list.
+        """
         card = _configured_card(seed_user)
 
-        response = auth_client.get(f"/accounts/{card.id}/details")
+        response = auth_client.get(f"/accounts/{card.id}/card")
 
         assert response.status_code == 200
-        assert b"No APR in effect today." in response.data
-        assert b"No APR recorded." in response.data
-        assert f'action="/accounts/{card.id}/card/rate"'.encode() in response.data
-        assert f"/accounts/{card.id}/card/rate/".encode() not in response.data
+        page = response.data.decode()
+        today = re.search(
+            r'id="card-apr-today">(.*?)</dd>', page, re.DOTALL,
+        ).group(1)
+        assert today == "none recorded"
+        assert "APR history" not in page
+        assert 'id="card-apr-history' not in page
+        assert f'action="/accounts/{card.id}/card/rate"' in page
+        assert f"/accounts/{card.id}/card/rate/" not in page
 
     def test_the_series_renders_newest_first_with_todays_rate(
         self, apr_days, auth_client, seed_user, seed_periods_today,
     ):
         """Three rows -- one future -- list newest first as percents, each
         with its remove form; today's rate is the latest PAST row's, not
-        the future one's (24.990%, not 29.990%)."""
+        the future one's (24.990%, not 29.990%), stated with the day it took
+        effect (ruling#5674), and the history link counts all three."""
         card = _configured_card(seed_user)
         earlier = _row(card, apr_days.earlier, "0.1999")
         past = _row(card, apr_days.past, "0.2499")
         future = _row(card, apr_days.future, "0.2999")
 
-        response = auth_client.get(f"/accounts/{card.id}/details")
+        response = auth_client.get(f"/accounts/{card.id}/card")
 
         assert response.status_code == 200
         page = response.data.decode()
         today = re.search(
-            r'id="card-apr-today">(.*?)</p>', page, re.DOTALL,
+            r'id="card-apr-today">(.*?)</dd>', page, re.DOTALL,
         ).group(1)
-        assert "In effect today:" in today
-        assert "24.990%" in today
-        assert "29.990%" not in today
+        assert re.sub(r"<[^>]+>", "", today) == (
+            f"24.990% since {apr_days.past.strftime('%b %-d, %Y')}"
+        )
+        assert ">APR history (3)</a>" in page
         history = re.search(
             r'id="card-apr-history">(.*?)</ul>', page, re.DOTALL,
         ).group(1)

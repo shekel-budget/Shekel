@@ -321,6 +321,7 @@ def test_a_scope_serves_the_screen_and_the_doors_alike(app, db, seed_user):
         assert len(review.proposals) == 1
         proposal = review.proposals[0]
         outcome = statement_match.apply_reviewed(ReviewedBatch(
+            transfers=(),
             consent=Consent.TICKED,
             incomes=(),
             skips=(),

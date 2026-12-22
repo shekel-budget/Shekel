@@ -257,13 +257,19 @@ def _reject_uncorrectable_row(
     record, so where it names ONE row it is simply written to that row.
 
     One row shape is still refused, and it is a genuine indeterminacy rather
-    than a tolerance: one side of a TRANSFER, a LEG or a leg's payment
+    than a tolerance: one side of a TRANSFER, a LEG or a leg's payment, whose
+    OTHER side a bank line on the other account is matched to
     (:attr:`~._subjects.CandidateRow.figure_is_correctable`, which the
     PROPOSER asks too, so a near miss is never offered on one).  A transfer
     is one row, whose one figure both of its sides carry (the transfer
-    paragraph of ``CLAUDE.md``'s Architecture), so correcting one side means
-    correcting the TRANSFER, which is not this door.  The sentence below is
-    worded for it, that accessor's one term.
+    paragraph of ``CLAUDE.md``'s Architecture), so the bank's figure is
+    written to the TRANSFER (:func:`~._moving._apply_day`) -- until another
+    bank has shown that figure, when the two statements disagree and nothing
+    here can say which is wrong.  The sentence below is worded for it, that
+    accessor's one term.  **Every side of a transfer was refused here until
+    step#5047** (ruling#5258), and the owner was sent to change the transfer
+    by hand and match it again: the same result, and the same money, in two
+    trips.
 
     **A second shape, a row whose figure is not its own to state, was
     refused here until step#1034's task#5717** (finding#5716): no candidate
@@ -292,9 +298,12 @@ def _reject_uncorrectable_row(
     if not row.figure_is_correctable:
         raise ValidationError(
             f"Your bank shows {sides.bank:+,.2f} and these do not match it.  "
-            f'"{row.label}" is one half of a transfer, and a transfer\'s two '
-            f"halves must stay equal, so change the transfer itself and then "
-            f"match it." + _NOTHING
+            f'"{row.label}" is one half of a transfer whose other half the '
+            f"other account's statement already shows, which holds this half "
+            f"at {row.cash_amount:+,.2f}.  A transfer's two halves must stay "
+            f"equal, so the two statements disagree about it: check both, and "
+            f"undo the other account's match first if that one is wrong."
+            + _NOTHING
         )
 
 

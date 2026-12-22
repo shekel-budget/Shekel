@@ -18,7 +18,7 @@ from tests._test_helpers import (
     start_test_pay_list,
 )
 from app.services.payroll_basis import PayrollBasis
-from tests._tax_configs import tax_configs_for
+from tests._tax_configs import payroll_on, tax_configs_for
 from app.services.pay_calendar import (
     PayCalendar,
     calendar_for,
@@ -269,9 +269,8 @@ class TestThirdPaycheckDetection:
 
             configs = tax_configs_for(profile, 2026)
             breakdowns = paycheck_calculator.project_salary(
-                PayrollBasis(profile, calendar),
+                payroll_on(PayrollBasis(profile, calendar), {2026: configs}),
                 [p for p in calendar.saved() if p.start_date.year == 2026],
-                configs,
             )
             engine_months = {
                 period.start_date.month

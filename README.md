@@ -134,10 +134,12 @@ together, so an update takes both. From your `shekel` directory:
 
 1. Run the block of [step 2](#2-download-configuration-files) that pulls the image and downloads the
    files again.
+
 2. Once, for an install from before the rate limiter moved from Redis to Valkey: if `.env` names
    `SHEKEL_REDIS_PASSWORD`, rename it to `SHEKEL_VALKEY_PASSWORD`, keeping its value. The app now
    names its store itself, the bundled Valkey, so if `.env` sets `RATELIMIT_STORAGE_URI`, delete the
    line: nothing reads it, and a store of your own is no longer supported.
+
 3. Once, for an install from before the deploy moved into the `migrate` service: its database has no
    owner login yet. Add `OWNER_ROLE_PASSWORD` to `.env` (step 3's table), then make the database
    container again with its new settings and run its provisioning script in it, which makes the
@@ -153,6 +155,7 @@ together, so an update takes both. From your `shekel` directory:
    `app-state-65520` volume, which holds no record of the first user's seed, so the seed runs again:
    it creates no user, as yours exists, but a `SEED_USER_PASSWORD` under 12 characters, or
    `.env.example`'s, stops the update.
+
 5. Start the new release:
 
    ```bash
@@ -369,13 +372,17 @@ If you expose Shekel outside your local network, take these additional steps:
 1. **Verify public registration is disabled.** `REGISTRATION_ENABLED` defaults to `false` in
    production (set in `docker-compose.yml` and enforced by `ProdConfig`). Confirm with
    `docker exec shekel-prod-app env | grep REGISTRATION_ENABLED` -- the value should be `false`.
+
 2. **Every account uses two-factor.** The app holds each account, yours too, at two-factor setup at
    its first sign-in until it has set it up, and no account can turn it off. This requires
    `TOTP_ENCRYPTION_KEY` to be set (see [MFA Setup](#mfa-setup) below).
+
 3. **Verify HTTPS.** Cloudflare Tunnel and Tailscale handle TLS automatically. If using a different
    method, ensure your reverse proxy terminates HTTPS.
+
 4. **Set your own seed password before the first boot.** The deploy refuses to seed `.env.example`'s
    published `ChangeMe!2026`, so the first boot stops until `SEED_USER_PASSWORD` holds another.
+
 5. **Scrub seed credentials from `.env` after the first successful boot.** Only the deploy, the
    `migrate` service, is given them. Remove the `SEED_USER_EMAIL` and `SEED_USER_PASSWORD` lines
    from `.env`, then run `docker compose up -d`, which makes the `migrate` container again without
@@ -451,7 +458,7 @@ git clone https://github.com/shekel-budget/Shekel.git
 cd Shekel
 
 # Create .venv and install exactly what uv.lock pins: the runtime packages plus
-# the test, lint and build tools (no new package without the developer's approval)
+# the test, lint and build tools (a new package follows the policy in CLAUDE.md)
 uv sync --locked
 source .venv/bin/activate
 ```
@@ -625,8 +632,6 @@ Last evaluated: 2026-03-23
 | UI/UX                    | Remediation                    | Complete    | Nav restructure, settings consolidation, polish     |
 | --                       | Production Readiness Audit     | Complete    | IDOR fixes, ownership guards, pool config, docs     |
 | **Status key:** Complete | In Progress                    | Not Started | Deferred                                            |
-
-See [docs/project_roadmap_v5.md](docs/project_roadmap_v5.md) for the project roadmap.
 
 ---
 

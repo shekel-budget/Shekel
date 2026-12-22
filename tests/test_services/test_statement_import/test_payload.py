@@ -52,3 +52,16 @@ def test_an_amount_the_database_would_refuse_is_refused_FIRST(cell, said):
     """In a sentence that names the figure, with nothing staged."""
     with pytest.raises(StatementParseError, match=said):
         _parse_debit(cell)
+
+
+def test_the_largest_amount_the_database_holds_is_read_to_the_cent():
+    """The refusal above is past the column's width, never at it.
+
+    ``Numeric(12, 2)`` holds ten integer digits and two decimal places, so
+    9,999,999,999.99 is storable and a file stating it is recorded as stated.
+    """
+    row = build.row(date(2026, 3, 2), "-9999999999.99", "CORNER BOOKSHOP")
+    statement = parse_statement(
+        StatementSourceEnum.SECU_CHECKING_CSV, build.build([row]),
+    )
+    assert statement.lines[0].amount == Decimal("-9999999999.99")

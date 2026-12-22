@@ -22,11 +22,9 @@ to May 8, every one in the past.  The owner's card (:func:`tests._cards.add_card
 and Checking open their books before the first of them.
 
 **The twin** (:func:`a_twin`) is the same payment made through the doors that
-write that fact today, in the order a card statement payment makes and matches
-one: the one-time definition and its price
-(``card_statement_payment.place_statement_payment``'s two writes), the transfer
-(``one_time_transfer.place_one_time_transfer``), then each statement's line
-matched to it (``statement_match.accept_match``).
+write that fact today: the one-time definition, its price and its transfer
+(``one_time_transfer.place_one_time_transfer``, the one producer of the three),
+then each statement's line matched to it (``statement_match.accept_match``).
 """
 
 from dataclasses import dataclass
@@ -41,9 +39,11 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import StatementImport
 from app.models.transfer import Transfer
-from app.models.transfer_template import TransferTemplate
-from app.services import template_amount_service
-from app.services.one_time_transfer import place_one_time_transfer
+from app.services.one_time_transfer import (
+    OneTimeTransferToPlace,
+    place_one_time_transfer,
+)
+from app.services.pay_calendar import calendar_for
 from app.services.statement_match import accept_match
 from tests._test_helpers import load_migration_module, run_migration_callable
 
@@ -149,11 +149,10 @@ class Statements:
 def a_twin(statements: Statements, period, lines, name: str) -> Transfer:
     """The payment *lines* show, made through the doors; return its transfer, committed.
 
-    The definition and its price as the card statement payment writes them
-    (``card_statement_payment.place_statement_payment``), priced at the card
-    line's figure from the database's today, the day the migration prices
-    from; the transfer due on the paying line's day in *period*
-    (``place_one_time_transfer``); then the paying line matched to its side on
+    The one-time definition, priced at the card line's figure from the
+    database's today, the day the migration prices from, and its transfer, due
+    on the paying line's day in *period* (``place_one_time_transfer``); then
+    the paying line matched to its side on
     the paying account's statement, which settles it, and the card's line to
     its side on the card's (``accept_match``).
 
@@ -167,17 +166,16 @@ def a_twin(statements: Statements, period, lines, name: str) -> Transfer:
     card = db.session.get(Account, statements.card.account_id)
     paying = db.session.get(Account, statements.paying.account_id)
     card_line, paying_line = lines
-    template = TransferTemplate(
-        user_id=seed_user["user"].id, from_account_id=paying.id,
-        to_account_id=card.id, name=name,
-    )
-    db.session.add(template)
-    template_amount_service.set_amount(
-        template, card_line.amount, effective_on=database_today(),
-    )
-    db.session.flush()
     transfer = place_one_time_transfer(
-        template, period.id, seed_user["scenario"].id, paying_line.posted_on,
+        OneTimeTransferToPlace(
+            user_id=seed_user["user"].id, from_account_id=paying.id,
+            to_account_id=card.id, name=name, amount=card_line.amount,
+            category_id=None,
+        ),
+        calendar_for(seed_user["user"].id).period_by_id(period.id),
+        scenario_id=seed_user["scenario"].id,
+        today=database_today(),
+        due_date=paying_line.posted_on,
     )
     db.session.commit()
     for account, line in ((paying, paying_line), (card, card_line)):

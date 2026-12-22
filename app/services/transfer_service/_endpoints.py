@@ -59,7 +59,7 @@ from app.services.transfer_service._side_days import (
     resolve_pair_days,
 )
 from app.services.transfer_service._ownership import _get_owned_account
-from app.services.transfer_service._validation import _reject_unmodeled_source
+from app.services.transfer_service._validation import reject_unmodeled_source
 from app.utils.dates import display_today
 
 
@@ -157,7 +157,7 @@ def _resolve_endpoints(
             response rule collapses "not found" and "not yours" to one answer.
         ValidationError: If the move would leave the two endpoints equal, or
             if it MOVES the source onto an account no engine models a transfer
-            OUT of (:func:`._validation._reject_unmodeled_source`, the ONE set
+            OUT of (:func:`._validation.reject_unmodeled_source`, the ONE set
             both doors call): an amortizing loan -- a disbursement
             (:func:`._validation._reject_transfer_out_of_loan`) -- or, since
             plan step ``credit_card:CC-10``, a credit card -- a cash advance or
@@ -195,7 +195,7 @@ def _resolve_endpoints(
     # made the vacated-source arm of the vacated-loan re-sync unreachable;
     # task#3075 deleted that re-sync.)
     if vacated_source is not None:
-        _reject_unmodeled_source(from_account)
+        reject_unmodeled_source(from_account)
     return _Endpoints(from_account, to_account, True)
 
 

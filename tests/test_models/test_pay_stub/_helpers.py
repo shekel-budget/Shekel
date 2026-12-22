@@ -30,6 +30,26 @@ _KIND_MIGRATION = load_migration_module(
 )
 
 
+#: Its later child, which records the stub's year-to-date column (step#2637).
+_YTD_MIGRATION = load_migration_module(
+    "59ed0a8d3ea0_a_pay_stub_records_its_year_to_date_column.py",
+)
+
+
+def _stated_checks(table):
+    """Every CHECK the migrations state on *table*, as ``{name: SQL}``.
+
+    Two revisions state them: the one that made the four tables, and the
+    year-to-date column's (step#2637), which adds one to ``pay_stubs`` and one
+    to ``pay_stub_withholdings``.  Each states its own in a module-level
+    ``_CHECKS``, read here to compare a model against.
+    """
+    # Pylint: ``protected-access`` -- ``_CHECKS`` is each migration's own
+    # statement of its CHECKs, which no public name carries.
+    first, later = _MIGRATION._CHECKS, _YTD_MIGRATION._CHECKS  # pylint: disable=protected-access
+    return {**first[table], **later.get(table, {})}
+
+
 #: The four ``salary`` tables this leaf creates, each audited.
 _STUB_TABLES = (
     "pay_stubs",

@@ -6,11 +6,12 @@ the Net Worth Cockpit's per-card cell, the investment / retirement hero and the
 cash detail hero -- and its Cancel has always drawn each screen's own display.
 Its SAVE did not: it answered with the grid's cell whichever screen opened it,
 until ``balanceChanged`` re-rendered the screen's region one round trip later.
+A sixth screen joined them at step#1035: a credit card's own page's hero.
 Since plan step credit_card:CC-5-5c the cockpit tile shows what a debt OWES,
 so a card owing $1,200.00 saved from /savings showed ``-$1,200.00`` -- the
 grid's held figure -- for that round trip.
 
-R-CC77's shape is ONE table (``accounts.anchor._SURFACES``) naming each
+R-CC77's shape is ONE table (``accounts._anchor_surfaces.SURFACES``) naming each
 screen's Cancel page and its draw function, a draw each screen's route module
 owns and both its Cancel GET and the save call.  So the property graded here is
 the ONE-function property itself: for every screen, the save's primary fragment
@@ -182,9 +183,12 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
                 "cash", _checking, "1234.56", Decimal("1234.56"),
                 'id="cash-balance-hero"', "$1,234.56", id="cash",
             ),
+            # A card's hero is its own page's since step#1035: the figure, then
+            # the word at half size (ruling#5673).
             pytest.param(
-                "cash", _card, "1200.00", Decimal("-1200.00"),
-                'id="cash-balance-hero"', "-$1,200.00", id="cash-card",
+                "card", _card, "1200.00", Decimal("-1200.00"),
+                'id="card-balance-hero"',
+                '$1,200.00<span class="cardp-hero__word">owed</span>', id="card",
             ),
         ],
     )
@@ -196,9 +200,10 @@ class TestTheSaveAnswersWithTheOpenersDisplay:
 
         The Cancel GET runs AFTER the save, so both draw the post-write state;
         a save answering with any other screen's display -- the grid's cell was
-        the defect -- fails the prefix check.  The cash detail page shows a
-        card's HELD balance (its rows are summed in it), so ``-$1,200.00`` is
-        that screen's own figure, and the cockpit's is what the card owes.
+        the defect -- fails the prefix check.  A card's own page and the
+        cockpit both show what the card owes, the page as ``$1,200.00 owed``
+        (ruling#5542, amending R-CC57's held figure there), its word at half
+        size (ruling#5673).
         """
         with app.app_context():
             account_id = build(seed_user)

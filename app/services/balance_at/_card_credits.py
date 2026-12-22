@@ -4,10 +4,10 @@ Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and ruling#2666.
 Each movement into the card, recorded or planned, as the two days the rule
 reads of it (:class:`_Credit`), which of it is a payment
 (:func:`_payments_apart`, ruling#4258), the sums the rule takes over them
-(:func:`_money_coming`, :func:`_counted_after`), and the first payment after a
-statement's due date (:func:`_first_paid_after`, task#4189).  The rule
-itself, and why each day is the one it reads, is :mod:`._card_payment`'s module
-docstring.
+(:func:`_money_coming`, :func:`_counted_after`), payments taken a day at a time
+(:func:`_payment_days`), and the first payment after a statement's due date
+(:func:`_first_paid_after`, task#4189).  The rule itself, and why each day is
+the one it reads, is :mod:`._card_payment`'s module docstring.
 
 **A module of its own since task#4185**, a pure move: :mod:`._card_payment`
 stood at 944 lines against the 1,000-line ceiling, and the statements' choices
@@ -146,28 +146,46 @@ def _payments_apart(
     return payments, rest
 
 
-def _first_day_of(
-    dated: "Iterable[tuple[date, Decimal]]",
-) -> "NextCardPayment | None":
-    """Return the first day among *dated*, and what is paid that day together.
+def _payment_days(payments: "Iterable[_Credit]") -> "list[NextCardPayment]":
+    """Return each day among *payments*, in order, as one payment.
 
-    The one spelling of "the next payment" both questions ask
-    (:class:`~._statements_due.NextCardPayment`): two payments dated one day
-    are one payment that day.
+    The one spelling of "two payments dated one day are one payment that day"
+    (:class:`~._statements_due.NextCardPayment`), which every question about
+    a card's payments to come asks: the next payment (:func:`_first_day_of`)
+    and the payments a figure is already net of
+    (:func:`~._card_payment_doors.card_payments_through`).
 
     Args:
-        dated: Each payment's day and figure.
+        payments: The payments, each dated by its row.
+
+    Returns:
+        One :class:`~._statements_due.NextCardPayment` per day, ascending;
+        empty for none.
+    """
+    amounts: "dict[date, Decimal]" = {}
+    for credit in payments:
+        amounts[credit.dated_on] = (
+            amounts.get(credit.dated_on, ZERO) + credit.amount
+        )
+    return [
+        NextCardPayment(dated_on=day, amount=amounts[day])
+        for day in sorted(amounts)
+    ]
+
+
+def _first_day_of(payments: "Iterable[_Credit]") -> "NextCardPayment | None":
+    """Return the first day among *payments*, and what is paid that day together.
+
+    The next payment both questions ask (:class:`~._statements_due.NextCardPayment`),
+    the first of :func:`_payment_days`.
+
+    Args:
+        payments: The payments, each dated by its row.
 
     Returns:
         The :class:`~._statements_due.NextCardPayment`, or ``None`` for none.
     """
-    by_day: "dict[date, Decimal]" = {}
-    for dated_on, amount in dated:
-        by_day[dated_on] = by_day.get(dated_on, ZERO) + amount
-    if not by_day:
-        return None
-    first = min(by_day)
-    return NextCardPayment(dated_on=first, amount=by_day[first])
+    return next(iter(_payment_days(payments)), None)
 
 
 def _first_paid_after(
@@ -194,7 +212,7 @@ def _first_paid_after(
         of *payments* dated after *day* paying anything.
     """
     return _first_day_of(
-        (credit.dated_on, credit.amount) for credit in payments
+        credit for credit in payments
         if credit.dated_on > day and credit.amount > ZERO
     )
 
@@ -269,11 +287,12 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
     """Return the money the card's plan brings in, its worked-out rows aside.
 
     Listed one item at a time, because the rule reads each credit's own two
-    days, each at the plan's one price for it
-    (:attr:`~._cash_plan._CashPlan.deltas`): an item landing by ruling R-G,
-    and one counted from its own date
-    (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`), which it is held
-    from but for a refund made by the books' opening, held from the day after.
+    days: the day the running total takes it in and its price, the plan's
+    own (:attr:`~._cash_plan._CashPlan.held`): an item landing by ruling R-G
+    on its landing day, and one counted from its own date
+    (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`) from that date but
+    for a refund made by the books' opening, held from the day after; and the
+    day its row is dated (:func:`~._cash_plan.dated_on_a_card`).
 
     Args:
         plan: The card's plan.
@@ -282,23 +301,17 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
     Returns:
         One :class:`_Credit` per planned item worth more than zero.
     """
-    coming = [
-        (item, lands_on, plan.deltas[item])
-        for lands_on, items in plan.by_day.items()
-        for item in items
-    ]
-    coming.extend(
-        (priced.item, priced.day, priced.net)
-        for priced in plan.priced_on_their_dates
-    )
     return [
         _Credit(
-            dated_on=dated_on_a_card(item, calendar),
-            held_from=held_from,
-            amount=net,
-            transfer_id=item.transfer.id if isinstance(item, TransferLeg) else None,
-            is_payment=isinstance(item, TransferLeg),
+            dated_on=dated_on_a_card(held.item, calendar),
+            held_from=held.held_from,
+            amount=held.net,
+            transfer_id=(
+                held.item.transfer.id if isinstance(held.item, TransferLeg)
+                else None
+            ),
+            is_payment=isinstance(held.item, TransferLeg),
         )
-        for item, held_from, net in coming
-        if net > ZERO
+        for held in plan.held
+        if held.net > ZERO
     ]

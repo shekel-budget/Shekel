@@ -1,7 +1,7 @@
 """the old Credit rows go on the card, and the CC Payback rows go
 
 Revision ID: 3dc073ccf390
-Revises: a7c4e9b2d6f1
+Revises: e11ecf940de6
 Create Date: 2026-12-21
 Review: Josh, 2026-12-21 (ruling#5552: the CC Payback rows are deleted and the
 old Credit rows become the card's history; ruling#5573: the release converts
@@ -164,7 +164,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = "3dc073ccf390"
-down_revision = "a7c4e9b2d6f1"
+down_revision = "e11ecf940de6"
 branch_labels = None
 depends_on = None
 
@@ -753,5 +753,5 @@ def downgrade():
         "once every later revision is reverted, in one transaction "
         "(psql --single-transaction -f FILE), with FILE holding:\n"
         f"{HAND_REVERT_SQL}"
-        "and then: UPDATE public.alembic_version SET version_num = 'a7c4e9b2d6f1';"
+        "and then: UPDATE public.alembic_version SET version_num = 'e11ecf940de6';"
     )

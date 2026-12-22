@@ -177,6 +177,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             scope = a_scope(seed_user)
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     consent=Consent.TICKED,
                     incomes=(),
                     skips=(),

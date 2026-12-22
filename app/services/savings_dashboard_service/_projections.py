@@ -10,6 +10,11 @@ off the read pass's ONE
 :class:`~app.services.balance_at._resolution.ResolvedLoan`, and shows no projected
 horizons.
 
+A credit card's tile reads its figure through the same rule as every other
+non-loan account, and beside it its credit used and its next payment
+(:class:`~.._types.CardDetail`, ruling#5672), from the producers its own page
+reads.
+
 This module no longer imports the resolver or the clock.  It used to load a
 loan's context and anchor facts and run ``resolve_loan`` twice per loan (once
 for the tile, once for a ``date.max`` "ever paid off" probe); both reads now
@@ -28,12 +33,21 @@ from app.services import balance_at
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
+    is_revolving,
 )
 from app.services.account_category import account_category
-from app.services.savings_dashboard_service._tile import tile_balance_on
+from app.services.card_figures import credit_used, next_payment
+from app.services.card_terms import load_card_term_versions
+from app.services.liability_sign import owed
+from app.services.savings_dashboard_service._tile import (
+    tile_balance_on,
+    tile_reading_on,
+)
 from app.services.savings_dashboard_service._types import (
     AccountProjection,
+    CardDetail,
     LoanDetail,
+    _CardAccountResult,
     _LoanAccountResult,
     _SeamBatches,
 )
@@ -122,9 +136,16 @@ def _seam_batches(accounts, ctx):
         if loan_result is not None:
             loan_results[acct.id] = loan_result
 
+    balance_maps = balance_at.build_maps(accounts, ctx.balance_ctx)
     return _SeamBatches(
-        balance_maps=balance_at.build_maps(accounts, ctx.balance_ctx),
+        balance_maps=balance_maps,
         loan_results=loan_results,
+        # After the maps: a card's tile reading indexes its own column.
+        card_results={
+            acct.id: _compute_card_account(acct, ctx, balance_maps[acct.id])
+            for acct in accounts
+            if is_revolving(acct)
+        },
     )
 
 
@@ -183,6 +204,55 @@ def _compute_loan_account(acct, acct_loan_params, ctx):
     )
 
 
+def _compute_card_account(acct, ctx, balances):
+    """Read a credit card's tile figure and the figures its tile states under it.
+
+    The figure is the tile's rule (:func:`.._tile.tile_reading_on`, ruling
+    R-CC88), read as every non-loan account's is: the card's column for the
+    paycheck holding the pass's day.  A card is never a configured loan
+    (``ck_account_types_revolving_is_plain``), so the loan test is not asked.
+    The reading also names the day that figure is as of, and the credit limit
+    is the one in force that day, as on the card's own page
+    (:func:`app.services.card_page.card_page_figures`), so the two state one
+    percent from one figure.
+
+    **The next payment reads the card's fold this projection already
+    assembled** for its balance map
+    (:func:`app.services.balance_at.next_card_payment`, the Recurring page's
+    answer), not the card's statements to the horizon, so it prices nothing a
+    second time.  Each card adds three small reads, its terms and its
+    payment's settings among them: measured 2026-12-22 at 3, 6 and 9 more
+    statements for a render with one, two and three cards.
+
+    Args:
+        acct: The credit card.
+        ctx: The shared :class:`~.._types._ProjectionContext`.
+        balances: The card's dense period map from
+            :func:`app.services.balance_at.build_maps`.
+
+    Returns:
+        The :class:`~.._types._CardAccountResult`: the tile's HELD figure and
+        the card's :class:`~.._types.CardDetail`.
+
+    Raises:
+        KeyError: See :func:`.._tile.tile_reading_on`.
+        AmountUnresolvable: See :func:`app.services.card_figures.next_payment`.
+    """
+    reading = tile_reading_on(
+        acct, ctx.balance_ctx, ctx.balance_ctx.as_of,
+        is_loan=False, balances=balances,
+    )
+    return _CardAccountResult(
+        current_balance=reading.held,
+        detail=CardDetail(
+            credit_used=credit_used(
+                load_card_term_versions(acct.id), owed(reading.held), reading.on,
+            ),
+            next_payment=next_payment(acct, ctx.balance_ctx),
+        ),
+    )
+
+
 def _compute_needs_setup(
     acct, kind, acct_interest_params, acct_loan_params, acct_investment_params,
 ):
@@ -230,7 +300,10 @@ def _project_one_account(acct, ctx, batches):
     use).  A loan tile instead reads the batch's resolved
     :class:`~.._types._LoanAccountResult` -- a rich-primitive consumer for its
     current balance, payment, rate, and payoff -- and shows no projected
-    horizons.
+    horizons.  A credit card's tile reads the batch's
+    :class:`~.._types._CardAccountResult`: its figure from its own map, read
+    once with its credit used and next payment, and no horizons either
+    (ruling#5672).
 
     **Every account carries its dense map, and the loan's balance is still the
     SCALAR** (plan step X-w, ruling R-CG).  The two are the same figure -- the
@@ -274,6 +347,7 @@ def _project_one_account(acct, ctx, batches):
     acct_investment_params = ctx.params.investment_params_map.get(acct.id)
 
     loan_result = batches.loan_results.get(acct.id)
+    card_result = batches.card_results.get(acct.id)
     # EVERY kind's dense period map, from the one batch the seam already built
     # (plan step X-w).  A loan's tile reads none of it, but the net-worth trend,
     # the composition split and the sparklines read every kind's, which is why
@@ -285,6 +359,12 @@ def _project_one_account(acct, ctx, batches):
         # :func:`_compute_loan_account`) -- the balance from ``balance_at``, the
         # payment / rate / payoff from ``loan_figures``.  It renders no horizons.
         current_bal = loan_result.current_balance
+        projected = {}
+    elif card_result is not None:
+        # Card tile: the tile's figure read where its credit used was (see
+        # :func:`_compute_card_account`).  It renders no horizons: under what
+        # it owes it states its credit used and its next payment (ruling#5672).
+        current_bal = card_result.current_balance
         projected = {}
     else:
         # Every non-loan kind picks the current balance and the horizons out of
@@ -356,6 +436,8 @@ def _project_one_account(acct, ctx, batches):
         # ``LoanDetail`` composes the seam's value for that reason, so a field
         # the seam grows arrives at every consumer by construction.
         loan=loan_result.detail if loan_result is not None else None,
+        # The card half, under the one condition its batch was built on.
+        card=card_result.detail if card_result is not None else None,
     )
 
 

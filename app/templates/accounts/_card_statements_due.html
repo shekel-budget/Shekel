@@ -1,7 +1,8 @@
 {% from "_money_macros.html" import money %}
+{% from "card/_card_macros.html" import true_up_drop %}
 {# The card's statements the plan pays short by their due dates
    (task#4119; ruling#4116, ruling#4117, ruling#4118, ruling#4159 and ruling#4178), above
-   the balance band on the cash detail page, nearest due date first.
+   the band on the card's own page (card/dashboard.html), nearest due date first.
 
    Below the minimum: a warning naming the payments by the due date apart from
    a refund or other money in, which lowers what is owed but is no payment
@@ -96,10 +97,7 @@
       {% endif %}
       {% set drop = statement.lowered_by_true_ups %}
       {% if drop is not none %}
-      <p class="mb-1 small" id="card-statement-{{ key }}-true-ups">
-        The balance went down <span class="font-mono">{{ money(drop.by) }}</span> by {{ drop.on.strftime('%b %-d') }}
-        with no payment recorded. If that was a payment, record it.
-      </p>
+      <p class="mb-1 small" id="card-statement-{{ key }}-true-ups">{{ true_up_drop(drop) }}</p>
       {% endif %}
       {% if card_plan_from is not none and warning.stated_note is none %}
       <form method="POST" class="mt-2"

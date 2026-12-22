@@ -15,7 +15,8 @@ card's own payment then counts (rule **R-CC22**).
 has exactly one definition; the card design,
 ``docs/design/credit_card_from_scratch.md`` 3.5: "a placed one-off into the card
 is a second, rule-less definition ... and an extra payment").  It is the
-transfer form's one-time shape, its row placed by the one act both doors take
+transfer form's one-time shape, made by the one producer every door making a
+one-time transfer calls
 (:func:`app.services.one_time_transfer.place_one_time_transfer`), and it is
 dated the due date, never ruling#2965's day: the due date is what the payment is
 for.
@@ -23,7 +24,8 @@ for.
 **Its name says what it is for**: ``Pay <card> by <due date>``.  A definition's
 name is unique to its owner (``uq_transfer_templates_user_name``), so a second
 payment toward the same statement, the minimum and then the rest, is named
-``Pay <card> by <due date> (2)``; each press plans one payment.
+``Pay <card> by <due date> (2)`` by the producer's
+:func:`~app.services.one_time_transfer.free_name`; each press plans one payment.
 
 **The figures are the pass's, never the form's.**  The door re-reads the card's
 statements still to fall due (:func:`app.services.balance_at.statements_to_fall_due`)
@@ -59,18 +61,19 @@ from decimal import Decimal
 
 from app.enums import CardPaymentModeEnum
 from app.exceptions import ValidationError
-from app.extensions import db
 from app.models.account import Account
 from app.models.card_payment_settings import CardPaymentSettings
 from app.models.transfer import Transfer
-from app.models.transfer_template import TransferTemplate
-from app.services import template_amount_service
 from app.services.balance_at import (
     BalanceContext,
     statement_choices,
     statements_to_fall_due,
 )
-from app.services.one_time_transfer import place_one_time_transfer
+from app.services.one_time_transfer import (
+    OneTimeTransferToPlace,
+    free_name,
+    place_one_time_transfer,
+)
 from app.utils.money import ZERO
 
 #: How a payment toward a statement names the day it is due, in its name and
@@ -80,9 +83,6 @@ DAY_IN_WORDS = "%b %-d, %Y"
 #: A payment toward a statement's name: the card's and the due date's, in plain
 #: words (task#2933's rule for the card's own payment).
 STATEMENT_PAYMENT_NAME = "Pay {card} by {due}"
-
-#: The name of a second, third ... payment toward one statement.
-_ANOTHER_PAYMENT_NAME = "{name} ({count})"
 
 #: What the card's page posts for each choice: one of the three amounts the
 #: card works out, by its figure still to pay, or ``None`` for an amount typed.
@@ -268,41 +268,25 @@ def plan_statement_payment(
             "paychecks, but a statement is listed only to the saved horizon."
         )
     payment = settings.template
-    template = TransferTemplate(
-        user_id=payment.user_id,
-        from_account_id=payment.from_account_id,
-        to_account_id=payment.to_account_id,
-        name=_free_name(
-            payment.user_id,
-            STATEMENT_PAYMENT_NAME.format(
-                card=payment.to_account.name, due=due_on.strftime(DAY_IN_WORDS),
+    return place_one_time_transfer(
+        OneTimeTransferToPlace(
+            user_id=payment.user_id,
+            from_account_id=payment.from_account_id,
+            to_account_id=payment.to_account_id,
+            name=free_name(
+                payment.user_id,
+                STATEMENT_PAYMENT_NAME.format(
+                    card=payment.to_account.name, due=due_on.strftime(DAY_IN_WORDS),
+                ),
             ),
+            amount=amount,
+            # No category, as the card page has planned this payment since
+            # task#4119: the owner picked an amount toward a statement, and
+            # nothing about what it is for beyond that.
+            category_id=None,
         ),
+        period,
+        scenario_id=ctx.scenario_id,
+        today=ctx.as_of,
+        due_date=due_on,
     )
-    db.session.add(template)
-    template_amount_service.set_amount(template, amount, effective_on=ctx.as_of)
-    db.session.flush()
-    return place_one_time_transfer(template, period.period_id, ctx.scenario_id, due_on)
-
-
-def _free_name(user_id: int, name: str) -> str:
-    """Return *name*, or the first ``name (n)`` no transfer of the owner's has.
-
-    Args:
-        user_id: The owner, whose definition names are unique.
-        name: The payment's name.
-
-    Returns:
-        A name no definition of the owner's holds.
-    """
-    taken = {
-        held for (held,) in db.session.query(TransferTemplate.name).filter(
-            TransferTemplate.user_id == user_id,
-            TransferTemplate.name.startswith(name, autoescape=True),
-        )
-    }
-    candidate, count = name, 1
-    while candidate in taken:
-        count += 1
-        candidate = _ANOTHER_PAYMENT_NAME.format(name=name, count=count)
-    return candidate

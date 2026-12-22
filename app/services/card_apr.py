@@ -31,8 +31,8 @@ table has today, reported at CC-3 rather than changed by it.
 
 Nothing prices off the card's APR until plan step **CC-3i** gives the finance
 charge to `recurrence:R16-d`'s one interest producer (ruling **R-CC19**); until
-then :func:`apr_in_effect` serves the cash detail page's "APR in effect
-today" (developer ruling **R-CC28**).
+then :func:`apr_in_effect` serves the card page's APR in effect today
+(developer ruling **R-CC28**; the card's own page since step#1035).
 
 **The two writes are the card's own** (developer ruling **R-CC27**,
 2026-09-18): :func:`set_apr` sets the row FOR a date -- one
@@ -105,8 +105,8 @@ def load_card_aprs(account_id: int) -> list[CardApr]:
     ]
 
 
-def apr_in_effect(aprs: list[CardApr], day: date) -> Decimal | None:
-    """Return the APR in effect on *day*, or ``None`` before the first row.
+def apr_in_effect(aprs: list[CardApr], day: date) -> CardApr | None:
+    """Return the APR row in effect on *day*, or ``None`` before the first row.
 
     The ONE effective-dated walk (:func:`app.utils.effective_dated.in_effect_on`,
     the escrow versions' too; the two walks with fallbacks of their own that
@@ -118,16 +118,18 @@ def apr_in_effect(aprs: list[CardApr], day: date) -> Decimal | None:
     nothing the owner stated applies there -- and ``None`` says so rather than
     a zero that would price a finance charge at nothing.
 
+    The whole row, not its rate alone: the card's page states the rate with
+    the day it took effect ("28.990% since Sep 1, 2026", ruling#5674).
+
     Args:
         aprs: The card's :class:`CardApr` rows (:func:`load_card_aprs`).
         day: The day to resolve.
 
     Returns:
-        The fraction in effect, or ``None`` when no row is dated on or before
-        *day*.
+        The :class:`CardApr` in effect, its :attr:`~CardApr.apr` the fraction,
+        or ``None`` when no row is dated on or before *day*.
     """
-    row = in_effect_on(aprs, day)
-    return None if row is None else row.apr
+    return in_effect_on(aprs, day)
 
 
 def set_apr(account_id: int, effective_date: date, apr: Decimal) -> None:

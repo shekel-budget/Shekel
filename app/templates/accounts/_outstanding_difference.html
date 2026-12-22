@@ -1,4 +1,4 @@
-{% from "_money_macros.html" import money %}
+{% from "_money_macros.html" import money, worded %}
 {# Outstanding difference: what this account's own books cannot explain.
 
    Plan step balance:X-f3c-3, rulings R-FN and R-GY.  The owner's latest
@@ -32,7 +32,8 @@
 
    NEITHER THE ARITHMETIC NOR THE VERDICT IS HERE.  Every figure arrives
    computed with Decimal from the balance seam
-   (``balance_at.cash_outstanding_difference``) and every count from
+   (``balance_at.cash_outstanding_difference``), stated in the page's words in
+   the route (``figures``, ruling#5542), and every count from
    ``outstanding_difference.span_agreement``; ``verdict`` arrives decided in
    the route.  A sign comparison spelled in Jinja would be a second statement
    of the convention -- the same reason ``_anchor_difference.html`` takes a
@@ -51,22 +52,32 @@
                        tier is not being reconciled against a bank statement,
                        and the same subtraction there is its gain (R-FO,
                        finding N-213).  The cash detail page serves those kinds
-                       too, so the card has to be able to not exist.
+                       too, so the card has to be able to not exist.  Its HELD
+                       figures are not printed; the card reads its days, its
+                       flags and ``paid_since`` off it.
+     figures        -- the figures printed, in the page's words
+                       (``accounts.outstanding._StatedFigures``, ruling#5542):
+                       on a card's page each balance is what it owes
+                       ("$640.00 owed", "$640.00 owed at opening") and the
+                       difference keeps its sign in owed terms; on every other
+                       page, a custom debt's included, each is held, with no
+                       word (ruling R-CC57, liability_sign.page_speaks_owed).
      verdict        -- which of ``verdicts``' three names the sign means.
      verdicts       -- the three DIFF_* names, so the branches below compare
                        against THEM and not against re-typed literals.
      reconciliation -- SpanAgreement, or None when no statement has been
                        imported for the account at all.
-     owes           -- True for a debt, whose balance is negative while money
-                       is owed.  The figures keep that sign, as the page around
-                       the card does (ruling R-CC57); the sentences say what is
-                       OWED, because "more than the account holds" reads
-                       backwards beside a negative balance.
+     owes           -- True for a debt, whose sentences say what is OWED,
+                       because "more than the account holds" reads backwards
+                       over a debt.  Its figures are ``figures``': owed on a
+                       card's page, held on a custom debt's, as the page
+                       around the card states them.
      panel_id       -- the page region's DOM id.
      account_id     -- for the link to the day-by-day comparison.
 #}
 {% if books_difference.difference is not none %}
 {% set d = books_difference.difference %}
+{% set f = books_difference.figures %}
 {% set r = books_difference.reconciliation %}
 <div class="card mb-3">
   <div class="card-header">
@@ -88,25 +99,25 @@
             {{ d.asserted_on.strftime('%b %-d, %Y') }}
           </span>
         </dt>
-        <dd class="font-mono mb-0">{{ money(d.asserted) }}</dd>
+        <dd class="font-mono mb-0">{{ worded(f.asserted) }}</dd>
       </div>
       <div class="d-flex justify-content-between gap-3">
         <dt class="fw-normal text-body-secondary">
           Your books produce
           <span class="fs-xs">
-            {{ money(d.opening_equity) }} opening, plus every transaction you
-            have recorded since &mdash; ignoring every balance you have
-            declared
+            {{ worded(f.opening) }}{% if f.opening.word is not none %} at opening{% else %} opening{% endif %},
+            plus every transaction you have recorded since &mdash; ignoring
+            every balance you have declared
           </span>
         </dt>
-        <dd class="font-mono mb-0">{{ money(d.books) }}</dd>
+        <dd class="font-mono mb-0">{{ worded(f.books) }}</dd>
       </div>
       {# The books figure above leaves these out, so "every transaction" is untrue
          without this line (ruling#5060): a card's purchases nobody has seen
          post, which the recorded balance does not hold either. #}
       {% if d.leaves_purchases_out %}
       <div class="text-body-secondary fs-xs">
-        Leaves out {{ money(d.on_top) }} of purchases not ticked as posted by
+        Leaves out {{ money(f.on_top) }} of purchases not ticked as posted by
         that day. They count on top of the balance you recorded.
       </div>
       {% endif %}
@@ -120,7 +131,7 @@
       {% endif %}
       <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">
         <dt>Outstanding difference</dt>
-        <dd class="font-mono mb-0">{{ money(d.amount) }}</dd>
+        <dd class="font-mono mb-0">{{ money(f.amount) }}</dd>
       </div>
     </dl>
 

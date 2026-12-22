@@ -18,8 +18,8 @@ on a date the switch takes away
 question a change of terms asks).  A question rolls the write back, and its
 Apply posts this door again.
 
-A redirect-style POST handler, flashing and returning to the cash detail page
-that hosts the form (developer ruling **R-CC25**), as the terms doors do.
+A redirect-style POST handler, flashing and returning to the card's page that
+hosts the form (``card.dashboard``), as the terms doors do.
 """
 
 import logging

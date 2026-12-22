@@ -94,11 +94,12 @@ def card_payment_or_404(card: Account) -> CardPaymentSettings:
 
 
 def back_to_card(account_id: int) -> RedirectTarget:
-    """The cash detail page every card door returns to, as a redirect target.
+    """The card's own page every card door returns to, as a redirect target.
 
-    One spelling for the two terms doors and the two APR doors (developer
-    rulings **R-CC25** and **R-CC28**: the page that hosts every card form
-    until CC-11's cockpit).
+    One spelling for every door in this package: the terms doors, the APR
+    doors, the payment door and the statement payment's (developer rulings
+    **R-CC25** and **R-CC28** put them on the cash detail page; step#1035 gave
+    the card its own page, ``card.dashboard``, which hosts every card form).
 
     Args:
         account_id: The card's id.
@@ -106,4 +107,4 @@ def back_to_card(account_id: int) -> RedirectTarget:
     Returns:
         The :class:`~app.routes._redirect_target.RedirectTarget`.
     """
-    return RedirectTarget("accounts.cash_detail", {"account_id": account_id})
+    return RedirectTarget("card.dashboard", {"account_id": account_id})

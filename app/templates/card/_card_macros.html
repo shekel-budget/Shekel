@@ -1,0 +1,18 @@
+{% from "_money_macros.html" import money %}
+{# A card's page's shared sentences.
+
+   Usage:
+     {% from "card/_card_macros.html" import true_up_drop %}
+
+   true_up_drop(drop): what true-ups since a statement's balance was taken
+   lowered the card by, with no payment recorded, asking that the payment be
+   recorded if it was one (ruling#4159's words; ruling#4178 adds the true-ups
+   up).  A short statement's warning states it beside its shortfall
+   (accounts/_card_statements_due.html), and the band states it of the latest
+   statement whenever it is set (card/_band.html, ruling#5786), so the one
+   sentence is spelled here and each caller wraps it in its own element.
+   drop is a balance_at.TrueUpDrop. #}
+{% macro true_up_drop(drop) -%}
+The balance went down <span class="font-mono">{{ money(drop.by) }}</span> by {{ drop.on.strftime('%b %-d') }}
+        with no payment recorded. If that was a payment, record it.
+{%- endmacro %}

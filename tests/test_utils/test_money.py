@@ -20,6 +20,8 @@ boundaries that matter:
   step#2682), half a dollar up and written at the cent.
 - ``TypeError`` on ``float`` so callers cannot bypass the Decimal
   contract by accident.
+- ``percent_complete`` at a whole percent (task#5764): the ratio rounded
+  once, half up, never its two-place figure rounded again.
 
 Test IDs C1-1..C1-10 trace to remediation_plan.md Section 9 "Commit 1"
 subsection E.
@@ -29,6 +31,7 @@ from decimal import Decimal
 import pytest
 
 from app.utils.money import (
+    percent_complete,
     round_money,
     round_money_ceiling,
     round_money_floor,
@@ -191,3 +194,27 @@ class TestRoundMoneyToDollar:
         """round_money_to_dollar(94.5) raises TypeError, as each sibling helper does."""
         with pytest.raises(TypeError, match="round_money_to_dollar expects Decimal"):
             round_money_to_dollar(94.5)
+
+
+class TestPercentCompleteWhole:
+    """Hand-computed pins for ``percent_complete`` asked for a whole percent.
+
+    A card's credit used is printed as a whole percent (task#5764), rounded
+    half up once from the ratio, as the two-place figure is.
+    """
+
+    WHOLE = Decimal("1")
+
+    def test_half_rounds_up(self):
+        """125.00 / 1,000.00 = 12.5% -> 13, where banker's rounding would give 12."""
+        assert str(percent_complete(Decimal("125.00"), Decimal("1000.00"), self.WHOLE)) == "13"
+
+    def test_the_ratio_is_rounded_once(self):
+        """124.95 / 1,000.00 = 12.495% -> 12; its two places, 12.50, would round to 13."""
+        assert percent_complete(Decimal("124.95"), Decimal("1000.00")) == Decimal("12.50")
+        assert str(percent_complete(Decimal("124.95"), Decimal("1000.00"), self.WHOLE)) == "12"
+
+    def test_over_the_target_is_100_at_its_quantum(self):
+        """1,000.00 / 600.00 = 166.67% clamps to 100, written at the quantum asked for."""
+        assert str(percent_complete(Decimal("1000.00"), Decimal("600.00"), self.WHOLE)) == "100"
+        assert str(percent_complete(Decimal("1000.00"), Decimal("600.00"))) == "100.00"

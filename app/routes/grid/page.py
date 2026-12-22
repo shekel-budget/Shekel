@@ -29,8 +29,8 @@ from app.services import (
     pay_period_rolling,
 )
 from app.services.account_resolver import (
+    holds_anchored_cash,
     resolve_cash_flow_set,
-    serves_cash_detail,
 )
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
@@ -656,7 +656,7 @@ def _bank_control(account, calendar) -> "_BankControl | None":
     """Return the grid's bank statement control, or ``None`` for no control.
 
     **Gated on the target page's own kind rule**
-    (:func:`~app.services.account_resolver.serves_cash_detail`), not on the
+    (:func:`~app.services.account_resolver.holds_anchored_cash`), not on the
     grid's.  The two differ: :func:`~app.services.account_resolver
     .is_cash_flow_account` refuses only amortizing loans, so an owner with no
     checking account can have a Property or a Roth IRA resolved as their grid
@@ -698,7 +698,7 @@ def _bank_control(account, calendar) -> "_BankControl | None":
         four lines from where the read was added.  ``CLAUDE.md`` rule 13: no
         error handling for a state that cannot arrive here.
     """
-    if account is None or not serves_cash_detail(account):
+    if account is None or not holds_anchored_cash(account):
         return None
     return _BankControl(
         account_id=account.id,

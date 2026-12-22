@@ -1,7 +1,7 @@
 {# Shared money / verdict display macros.
 
    Usage:
-     {% from "_money_macros.html" import money, pace_pill, dti_badge %}
+     {% from "_money_macros.html" import money, worded, pace_pill, dti_badge %}
 
    ``money`` is the ONE currency formatter for templates (Gate B7): it
    renders negatives with the sign before the dollar symbol (-$1,234.56,
@@ -18,6 +18,15 @@
 {%- macro money(value, cents=true) -%}
 {%- set fmt = "{:,.2f}" if cents else "{:,.0f}" -%}
 {%- if value < 0 -%}-${{ fmt.format(-value) }}{%- else -%}${{ fmt.format(value) }}{%- endif -%}
+{%- endmacro -%}
+
+{%- macro worded(balance, cents=true) -%}
+{#- A balance as an account's own page states it (ruling#5542):
+    ``liability_sign.worded_balance``'s figure, then its word where it has one.
+    "$1,000.00 owed" and "$50.00 credit" on a card's page; on every other page,
+    a custom debt's included, the held balance exactly as ``money`` prints it.  The word is decided in Python, so no
+    template states the sign rule a second time. -#}
+{{ money(balance.figure, cents=cents) }}{% if balance.word is not none %} {{ balance.word }}{% endif %}
 {%- endmacro -%}
 
 {%- macro limit_note(contribution) -%}

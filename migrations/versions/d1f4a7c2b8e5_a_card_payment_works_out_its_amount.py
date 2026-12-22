@@ -30,8 +30,8 @@ changes no row; step#2311 plans the same key for the loan's settings.  The owner
 ``fk_card_payment_settings_owner`` is ``pay_calendar:C13-c``'s shape, onto
 ``uq_accounts_id_user``.
 
-**Only a credit card can be the card**: :mod:`app.card_payment_infrastructure`'s
-trigger, attached to the settings table and ``budget.accounts`` (deferred)
+**Only a credit card can be the card**: :mod:`app.card_only_infrastructure`'s
+payment rule (``CARD_PAYMENT_RULE``), attached to the settings table and ``budget.accounts`` (deferred)
 and ``ref.account_types`` (at the end of its statement), the backstop behind the doors' refusals.
 
 **No figure moves.**  The table is created EMPTY and nothing backfills it;
@@ -48,7 +48,7 @@ on the criteria that keep every other ref catalogue out.
 idempotent reseed (the dual-seed pattern
 ``tests/test_models/test_posting_ref_seed_parity.py`` guards).
 
-**One import from ``app``**: :mod:`app.card_payment_infrastructure`, so the
+**One import from ``app``**: :mod:`app.card_only_infrastructure`, so the
 trigger's SQL has ONE home shared with ``scripts/init_database.py`` and the
 test template -- the construction ``af07125d00f1`` uses for
 :mod:`app.sighting_infrastructure`.
@@ -59,9 +59,10 @@ the catalogue, in that order; it loses only the modes owners chose.
 from alembic import op
 import sqlalchemy as sa
 
-from app.card_payment_infrastructure import (
-    apply_card_payment_infrastructure,
-    remove_card_payment_infrastructure,
+from app.card_only_infrastructure import (
+    CARD_PAYMENT_RULE,
+    apply_card_only_rule,
+    remove_card_only_rule,
 )
 
 
@@ -190,7 +191,7 @@ def upgrade():
         ['id', 'to_account_id'], schema='budget',
     )
     _create_card_payment_settings()
-    apply_card_payment_infrastructure(op.execute)
+    apply_card_only_rule(op.execute, CARD_PAYMENT_RULE)
 
 
 def downgrade():
@@ -199,7 +200,7 @@ def downgrade():
     The table's audit trigger and its own constraints go with it; the
     superkey can go only once the key onto it has.
     """
-    remove_card_payment_infrastructure(op.execute)
+    remove_card_only_rule(op.execute, CARD_PAYMENT_RULE)
     op.drop_table('card_payment_settings', schema='budget')
     op.drop_constraint(
         'uq_transfer_templates_id_to_account', 'transfer_templates',

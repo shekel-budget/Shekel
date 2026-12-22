@@ -356,3 +356,51 @@ take that checker's verdict, and wiring stays while anything it runs stays.
 | T-219, the rest | not a fence | each is a setting, or lets something past a stock rule, and refuses nothing itself |
 | T-220 | gone | the plan server holds these rules now; step#4282 deletes the copy left here, which only quill's old GitHub client loads |
 | T-221 | not a fence | Jinja's own parser, run over every template |
+| T-08 | fence | step#1217: what it keeps apart is made right for whoever calls it, and it goes last |
+| T-15 | fence | step#5932: the app's templates have no `safe` filter to write |
+| T-17 | fence | step#5918: djlint's own H021 refuses the same |
+| T-33 | not a fence | it builds the image and signs it; the deploy's check of the signature is what refuses |
+| T-35 | fence | step#5934: one general rule shows whatever a page hides, and names nothing |
+| T-38, the count of the signal's listeners (`:675`) | fence | step#5933: the app's own class opens the transaction, before any listener |
+| T-38, the rest | not a fence | each sends a request and asks PostgreSQL what mode it ran in |
+| T-41 | fence | step#1076: a service that reads the request fails loudly wherever there is none |
+| T-44 | fence | step#5935: the form that does the act is inside the question that asks |
+| T-46 | fence | step#1076: a second `@login_required` refuses only what the gate already has |
+| T-47 | fence | step#1073: the test database is built by the deploy's own function, so one program runs the migrations |
+| T-62b | fence | step#5918: it is SHK01 itself |
+| T-64, its import half | fence | step#1051: a recurring item's row carries the finished phrase and not the stored rule |
+| T-71 | fence | step#1076: a query written there reads the same true rows |
+| T-82 | fence | step#1076: the test after it loads the page and reads the buttons' own numbers |
+| T-84 | fence | step#1076: it looks for the words of a removed feature |
+| T-89 | gone | the constant is deleted and `PayCadence` is the one producer; step#1076 deletes the scan, with a test at a weekly cadence |
+| T-98, its property half | fence | step#5937: the server renders the form's controls, so no script reads a fact by its name |
+| T-99 | fence | step#1076: the browser refuses such a handler, so it never works for whoever writes it |
+| T-100 | fence | step#5936: the fingerprint in the list is a copy of what git holds |
+| T-101, the two pinned lists (`:76`, `:91`) | fence | step#1076: each is a second copy of a list in `app/login_gate.py` |
+| T-101, the rest | not a fence | it asks the running app for every page, signed out |
+| T-200, the 187 tests that run a script, a server or a parser of its own, and the 3 that check their set-up | not a fence | each starts the thing and looks at what it did |
+| T-200, what a container of ours holds, can write and is reached by | fence | step#5942: CI starts every compose file we ship and asks the containers; step#5943 writes the hardening block once |
+| T-200, the image production runs | fence | step#5223: the deploy compares what runs with what was asked for |
+| T-200, the Dockerfile's base image, the state sentinel's path and the secret-key rule | fence | step#1075: each is stated once |
+| T-200, the image and the Valkey settings dev and production share | fence | step#2561: one service file that both extend |
+| T-200, the container's name and entrypoint, and the credential names, in two scripts | fence | step#5947: the deploy asks compose, and one file lists the names |
+| T-200, the image's Python release | fence | step#4959: one place says it |
+| T-200, the image's clock | fence | step#1068: no process clock is left to set |
+| T-200, what the build context leaves out | fence | step#1074: a list of what goes in |
+| T-200, the settings template, the sign-up default and the private files kept out of git | fence | step#5944: a script writes them outside the checkout |
+| T-200, the bundled tunnel and the addresses it is trusted by | fence | step#4218: the tunnel is a service, on a socket |
+| T-200, what our Nginx files do | fence | step#5945: a running Nginx is asked |
+| T-200, how the image is signed, and the scan's label | fence | step#4380 and step#4366: the key is in a service the deploy checks, and a scan that finds no container says so |
+| T-200, where the image is published, in the documents | fence | step#5948: the deploy script alone says it |
+| T-200, the database's encrypted connections | fence | step#5950: the database refuses any other |
+| T-200, the user's number, OpenSSL, uv's image, the digests and the watcher's labels | fence | step#5949: the image, docker and the watcher are asked |
+| T-200, 62 tests that guard nothing | fence | step#5946: a run already answers, or no wrong result can be named |
+| T-204, production's range | fence | step#3922: the app trusts Nginx's one address |
+| T-204, the bundled Nginx's trusted range | fence | step#4218: it is reached on a socket, so no address is trusted |
+| T-204, the bundled backend's range, written twice | fence | step#5943: one anchor holds it |
+| T-205, the refusal | too high | step#1063: `tests/test_deploy/conftest.py` answers the same question its own way, and takes `CI=false` for CI |
+| T-205, its tests | not a fence | they run the wrapper and look at what it did |
+| T-222 | fence | step#5933: the app's URL map is made with our converter, so no route can be added before it |
+| T-223 | not a fence | it asks the running app for every page, for an owner with no baseline scenario; the test beside it checks that none was left out |
+| T-227, its source half | fence | step#1076: the half that runs the script reads what it printed |
+| T-227, its run half | not a fence | it runs the script |

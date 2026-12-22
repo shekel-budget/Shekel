@@ -462,6 +462,22 @@ class TestTheCreditUsedChip:
             "Credit used 100% $400.00 over the $500.00 limit",
         )
 
+    @pytest.mark.parametrize(("limit", "words"), [
+        ("7200.00", "Credit used 13% $6,300.00 of $7,200.00 left"),
+        ("7202.88", "Credit used 12% $6,302.88 of $7,202.88 left"),
+    ])
+    def test_its_whole_percent_rounds_half_up_once(
+        self, auth_client, seed_user, seed_periods, limit, words,
+    ):
+        """$900.00 of $7,200.00 is 12.50%: 13%, which half to even read 12% (task#5764).
+
+        $900.00 of $7,202.88 is 12.495002%: its two places, 12.50, rounded again
+        would read 13%, where the ratio itself rounds to 12%.
+        """
+        card = self._limited(seed_user, seed_periods, limit)
+
+        assert _chip(_page(auth_client, card), "card-chip-credit") == (["pulse-chip"], words)
+
 
 class TestACardInCredit:
     """Every figure in the page's words: a credit says so, never with a minus sign."""

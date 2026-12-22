@@ -191,14 +191,16 @@
 
       {# A credit card's credit-used meter, under what it owes (ruling#5672,
          step#1035): the share of the limit the tile's figure uses, the
-         producer's percent (0 to 100, app.services.card_figures.credit_used).
+         producer's percent (0 to 100, app.services.card_figures.credit_used),
+         its words the whole percent the card page's chip prints too
+         (CreditUsed.whole_percent).
          Outside the balance cell, which the anchor editor replaces.  Its
          width comes from data-progress-pct (progress_bar.js: the CSP refuses a
          style attribute).  Over the limit it fills in the warning ink, and the
          caption below says by how much, so color is not the only signal. #}
       {% set credit = ad.card.credit_used if ad.card is not none else none %}
       {% if credit is not none %}
-      {% set used_pct = "{:.0f}".format(credit.percent) %}
+      {% set used_pct = credit.whole_percent %}
       <div class="progress progress-h-8 acct-cell__credit{% if credit.over_by is not none %} acct-cell__credit--over{% endif %}"
            id="acct-credit-{{ ad.account.id }}"
            role="meter"

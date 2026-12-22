@@ -38,6 +38,10 @@ from app.utils.money import percent_complete
 if TYPE_CHECKING:
     from app.models.credit_card_params import CreditCardParams
 
+#: The step credit used is printed at, a whole percent: the card page's chip
+#: and the Accounts tile both state it (:attr:`CreditUsed.whole_percent`).
+_WHOLE_PERCENT = Decimal("1")
+
 
 @dataclass(frozen=True)
 class CreditUsed:
@@ -55,12 +59,29 @@ class CreditUsed:
             one percent contract (:func:`app.utils.money.percent_complete`):
             ``0`` to ``100``, so a card over its limit reads ``100.00`` and a
             card in credit ``0``; :attr:`left` says by how much it is over.
+            At two places, the Accounts tile's meter's width and value; the
+            figure printed is :attr:`whole_percent`.
     """
 
     limit: Decimal
     owed: Decimal
     left: Decimal
     percent: Decimal
+
+    @property
+    def whole_percent(self) -> Decimal:
+        """:attr:`owed` as a whole percent of :attr:`limit`: the one figure printed.
+
+        The card page's Credit used chip and the Accounts tile's caption and
+        meter label each print this (task#5764), so both read one value,
+        rounded half up as the one percent contract
+        (:func:`app.utils.money.percent_complete`) rounds, here to a whole
+        percent.  It rounds the ratio itself once, never :attr:`percent`
+        again: $124.95 of a $1,000.00 limit is 12.495%, whose two-place 12.50
+        would read 13 where the ratio reads 12.  ``0`` to ``100``, as
+        :attr:`percent` is.
+        """
+        return percent_complete(self.owed, self.limit, _WHOLE_PERCENT)
 
     @property
     def over_by(self) -> Decimal | None:

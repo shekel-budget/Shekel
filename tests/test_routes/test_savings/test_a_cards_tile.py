@@ -129,3 +129,19 @@ def test_no_payment_draws_no_payment_line(app, auth_client, seed_user, seed_peri
         assert _tile(auth_client, card) == (
             ("20.00", False), "20% used \u00b7 $4,000 left",
         )
+
+
+def test_a_half_percent_rounds_up(app, auth_client, seed_user, seed_periods):
+    """An $8,000.00 limit: 1,000 / 8,000 = 12.50%, so "13% used", as the card's page reads.
+
+    The meter is drawn at 12.50, and its words and its label say 13%, which
+    half to even read 12% (task#5764); 8,000 - 1,000 = $7,000 left.
+    """
+    with app.app_context():
+        card = _card(seed_user, seed_periods, Decimal("8000.00"))
+
+        html = auth_client.get("/savings").get_data(as_text=True)
+
+        assert _card_tile(html, card.id) == (("12.50", False), "13% used \u00b7 $7,000 left")
+        tag = re.search(f'<div [^>]*id="acct-credit-{card.id}"[^>]*>', html).group(0)
+        assert 'aria-label="Visa: 13% of the $8,000 credit limit used"' in tag

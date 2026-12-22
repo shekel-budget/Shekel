@@ -93,7 +93,7 @@
       {% if credit is not none %}
       <div class="pulse-chip{% if credit.over_by is not none %} pulse-chip--warning{% endif %}" id="card-chip-credit">
         <div class="pulse-chip__label">Credit used</div>
-        <div class="pulse-chip__value font-mono">{{ "%.0f"|format(credit.percent) }}%</div>
+        <div class="pulse-chip__value font-mono">{{ credit.whole_percent }}%</div>
         <div class="cardp-chip__sub">
           {%- if credit.over_by is not none %}<span class="font-mono">{{ money(credit.over_by) }}</span> over the <span class="font-mono">{{ money(credit.limit) }}</span> limit
           {%- else %}<span class="font-mono">{{ money(credit.left) }}</span> of <span class="font-mono">{{ money(credit.limit) }}</span> left

@@ -486,8 +486,8 @@ the trigger. What it prints last is what to run next, and it asks the pinned ima
   and makes them 0640; an image from before ruling#5382 runs as uid 1000, the host files' owner, and
   reads them as such (ruling#5384). `valkey_password` is 0644: the valkey container (uid 999 gid
   1000) and the app both read it, and no one group holds both. The script sets each group and mode
-  on every run, so a file left at another is put right: an `app_role_password` an earlier run wrote
-  0600, when the app alone read it, becomes 0644.
+  on every run, so a file left at another is put right: an `app_role_password` an earlier run
+  wrote 0600, when the app alone read it, becomes 0644.
 
 - **Repo `deploy/nginx-shared/nginx.conf` drift.** The audit B7 hardening (`limit_req_zone`,
   `client_*_timeout`, `client_max_body_size`, narrowed `set_real_ip_from`) was applied to the

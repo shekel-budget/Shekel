@@ -694,8 +694,9 @@ def calculate_state_withholding(
     4 allowances): (78,000 - 12,750 - 10,000) x 4.09% / 26 = 86.91 -> $87.
 
     Args:
-        taxable_pay: One paycheck's state taxable wages: its gross less the
-            pre-tax deductions, floored at zero.
+        taxable_pay: One paycheck's state taxable wages, its income-tax
+            wage: the money paid and every amount taxed and never paid to
+            you (step#2638), less the pre-tax deductions, floored at zero.
         pay_periods: How many paychecks a year the rhythm in force on the
             payday pays: what the pay is annualised by and divided back by.
         state_config: The year's
@@ -802,8 +803,9 @@ def capped_social_security(gross, cumulative_wages, fica_config):
 
     Args:
         gross:            The Social Security wages for this pay period
-                          (NOT annualized): the gross less the lines that
-                          leave them (plan step salary:S11-e).
+                          (NOT annualized): the gross and every amount
+                          taxed and never paid to you (step#2638), less the
+                          lines that leave them (plan step salary:S11-e).
         cumulative_wages: Year-to-date Social Security wages BEFORE this
                           period.
         fica_config:      The year's :class:`app.tax_law.FicaRules`, with
@@ -839,8 +841,10 @@ def calculate_fica(annual_gross, fica_config, cumulative_wages=ZERO):
 
     Args:
         annual_gross:     The Social Security and Medicare wages for this pay
-                          period (NOT annualized): the gross less the
-                          lines that leave them (plan step salary:S11-e).
+                          period (NOT annualized): the gross and every
+                          amount taxed and never paid to you (step#2638),
+                          less the lines that leave them (plan step
+                          salary:S11-e).
         fica_config:      The year's :class:`app.tax_law.FicaRules` (rates and thresholds).
         cumulative_wages: Year-to-date Social Security and Medicare wages
                           BEFORE this period.

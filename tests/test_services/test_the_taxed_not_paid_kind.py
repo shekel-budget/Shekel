@@ -16,8 +16,10 @@ expected figure is worked by hand from the published 2026 law:
 * federal (Pub 15-T 2026, single, a blank W-4): the period's wages times 26,
   less the $16,100.00 standard deduction, through 10% to $12,400.00, 12% to
   $50,400.00 and 22% to $105,700.00, divided back by 26;
-* North Carolina: 3.99% of the period's wages times 26, less the $12,750.00
-  standard deduction, rounded to the cent and divided back by 26;
+* North Carolina's withholding, NC-30 (step#2682): the period's wages times
+  26, less the $12,750.00 withholding deduction (with no NC-4 on file it
+  withholds as single, with no allowances), at the year's rate plus 0.1%,
+  3.99% + 0.1% = 4.09%, divided back by 26 and rounded to the whole dollar;
 * Social Security 6.2% on a $184,500.00 wage base; Medicare 1.45%, and 0.9%
   more on the wages over $200,000.00 in the year.
 
@@ -30,14 +32,16 @@ expected figure is worked by hand from the published 2026 law:
               1,240.00 + 4,560.00                   1,240.00 + 4,560.00
               + 11,630.00 x 22% = 2,558.60          + 11,500.00 x 22% = 2,530.00
               8,358.60 / 26 = 321.4846 -> 321.48    8,330.00 / 26 = 320.3846 -> 320.38
-    state     (78,130.00 - 12,750.00) x 3.99%       (78,000.00 - 12,750.00) x 3.99%
-              = 2,608.662 -> 2,608.66               = 2,603.475 -> 2,603.48
-              / 26 = 100.3331 -> 100.33             / 26 = 100.1338 -> 100.13
+    state     (78,130.00 - 12,750.00) x 4.09%       (78,000.00 - 12,750.00) x 4.09%
+              = 2,674.042 / 26 = 102.8478           = 2,668.725 / 26 = 102.6433
+              -> 103.00                             -> 103.00
     SS        3,005.00 x 6.2%  = 186.31             186.00
     Medicare  3,005.00 x 1.45% = 43.5725 -> 43.57   43.50
 
-So the line costs ``1.10 + 0.20 + 0.31 + 0.07 = 1.68`` of tax a paycheck: its
-22%, 3.99% and 7.65%.
+So the line costs ``1.10 + 0.00 + 0.31 + 0.07 = 1.48`` of tax a paycheck: its
+22% and 7.65%.  Its 4.09%, about 0.20 a paycheck, is there, but NC-30's whole
+dollar hides it at this pay, so :class:`TestNorthCarolinaWithholdsOnIt`
+prices an amount that crosses a dollar.
 """
 
 from dataclasses import replace
@@ -80,17 +84,18 @@ _PRINTED_WITHOUT_IT = {
 }
 
 
-def _profile(db, seed_user, pay="3000.00", *, with_line=True):
+def _profile(db, seed_user, pay="3000.00", *, with_line=True, line="5.00"):
     """The module docstring's owner, committed: ``{"profile", "life"}``.
 
-    ``life`` is the ``$5.00`` "Group Life" line of the kind, on every
-    paycheck, or ``None`` when *with_line* is false.
+    ``life`` is the "Group Life" line of the kind, *line* (the module
+    docstring's ``$5.00``) on every paycheck, or ``None`` when *with_line* is
+    false.
     """
     profile = make_salary_profile(
         seed_user, db.session, name="Day Job", pay=Decimal(pay), pay_from=date(2026, 1, 2),
     )
     db.session.flush()
-    life = make_flat_paycheck_line(profile, "Group Life", "5.00", _KIND) if with_line else None
+    life = make_flat_paycheck_line(profile, "Group Life", line, _KIND) if with_line else None
     db.session.commit()
     return {"profile": profile, "life": life}
 
@@ -125,14 +130,14 @@ class TestTheFormulasChargeEveryTaxOnIt:
         """The 01-16 paycheck: the four taxes on 3,005.00, the gross and the deposit on 3,000.00.
 
         The module docstring's "with the line" column: federal 321.48, state
-        100.33, Social Security 186.31, Medicare 43.57, together 651.69, so::
+        103.00, Social Security 186.31, Medicare 43.57, together 654.36, so::
 
             gross    3,000.00                       (the money paid)
             taxable  3,005.00                       (the income-tax wage)
-            net      3,000.00 - 651.69 = 2,348.31
+            net      3,000.00 - 654.36 = 2,345.64
 
-        Without the line the net would be ``3,000.00 - 650.01 = 2,349.99``:
-        the amount lowers the deposit by its tax, 1.68, and never raises it.
+        Without the line the net would be ``3,000.00 - 652.88 = 2,347.12``:
+        the amount lowers the deposit by its tax, 1.48, and never raises it.
         The line is priced and listed, and is in neither the taxable earnings
         the gross holds nor the deductions.
         """
@@ -140,11 +145,11 @@ class TestTheFormulasChargeEveryTaxOnIt:
         breakdown = _priced(owner, date(2026, 1, 16))
         assert breakdown.taxes.stub_payday is None
         assert _four(breakdown) == (
-            Decimal("321.48"), Decimal("100.33"), Decimal("186.31"), Decimal("43.57"),
+            Decimal("321.48"), Decimal("103.00"), Decimal("186.31"), Decimal("43.57"),
         )
         assert breakdown.earnings.gross_biweekly == Decimal("3000.00")
         assert breakdown.earnings.taxable_income == Decimal("3005.00")
-        assert breakdown.earnings.net_pay == Decimal("2348.31")
+        assert breakdown.earnings.net_pay == Decimal("2345.64")
         assert [(line.name, line.amount) for line in breakdown.priced_lines] == [
             ("Group Life", Decimal("5.00")),
         ]
@@ -160,9 +165,9 @@ class TestTheFormulasChargeEveryTaxOnIt:
         ``t1``): the 01-16 paycheck is charged Social Security and Medicare
         on 3,000.00, the module docstring's "without it" column, 186.00 and
         43.50, and the two income taxes on 3,005.00, its "with the line"
-        column, 321.48 and 100.33::
+        column, 321.48 and 103.00::
 
-            net  3,000.00 - (321.48 + 100.33 + 186.00 + 43.50 = 651.31) = 2,348.69
+            net  3,000.00 - (321.48 + 103.00 + 186.00 + 43.50 = 653.98) = 2,346.02
 
         Until task#5450 both wages started from the taxed gross, which the
         income-tax column fills, so the change left Social Security and
@@ -175,10 +180,42 @@ class TestTheFormulasChargeEveryTaxOnIt:
         owner = _profile(db, seed_user)
         breakdown = _priced(owner, date(2026, 1, 16))
         assert _four(breakdown) == (
-            Decimal("321.48"), Decimal("100.33"), Decimal("186.00"), Decimal("43.50"),
+            Decimal("321.48"), Decimal("103.00"), Decimal("186.00"), Decimal("43.50"),
         )
         assert breakdown.earnings.taxable_income == Decimal("3005.00")
-        assert breakdown.earnings.net_pay == Decimal("2348.69")
+        assert breakdown.earnings.net_pay == Decimal("2346.02")
+
+
+@pytest.mark.usefixtures("seed_periods")
+class TestNorthCarolinaWithholdsOnIt:
+    """NC-30 withholds on the income-tax wage, the amount in it, to the whole dollar."""
+
+    def test_an_amount_that_crosses_a_dollar_moves_the_state_line(
+        self, db, seed_user, monkeypatch,
+    ):
+        """A 25.00 line: state 104.00 on 3,025.00; with the table's income-tax entry 0, 103.00.
+
+        The module docstring's 5.00 moves the state by 0.20, inside one
+        dollar, so the case there cannot see the state wage leave it out.
+        25.00 crosses the dollar (2026, no NC-4 on file)::
+
+            with it       (78,650.00 - 12,750.00) x 4.09% = 2,695.31
+                          / 26 = 103.6658 -> 104.00
+            without it    (78,000.00 - 12,750.00) x 4.09% = 2,668.725
+                          / 26 = 102.6433 -> 103.00
+
+        The 01-16 paycheck, no stub, priced first with the kind table as it
+        ships, then with the kind's income-tax entry 1 -> 0, which the state
+        wage reads (task#5450).
+        """
+        owner = _profile(db, seed_user, line="25.00")
+        assert _priced(owner, date(2026, 1, 16)).taxes.state == Decimal("104.00")
+
+        monkeypatch.setitem(
+            paycheck_line_kinds.EFFECTS, _KIND,
+            replace(paycheck_line_kinds.EFFECTS[_KIND], income_tax_wage=0),
+        )
+        assert _priced(owner, date(2026, 1, 16)).taxes.state == Decimal("103.00")
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -247,11 +284,11 @@ class TestThroughAPayStub:
         out (the module docstring's columns)::
 
             federal   300.00 + 320.38 - 321.48 = 298.90
-            state     100.33 + 100.13 - 100.33 = 100.13
+            state     100.33 + 103.00 - 103.00 = 100.33
             SS        186.31 + 186.00 - 186.31 = 186.00
             Medicare   43.57 +  43.50 -  43.57 =  43.50
 
-        net ``3,000.00 - 628.53 = 2,371.47``.
+        net ``3,000.00 - 628.73 = 2,371.27``.
         """
         owner = _profile(db, seed_user)
         make_line_cadence_rule(db.session, owner["life"], 24)
@@ -273,9 +310,9 @@ class TestThroughAPayStub:
         assert third.priced_lines == ()
         assert third.taxes.stub_payday == date(2026, 1, 16)
         assert _four(third) == (
-            Decimal("298.90"), Decimal("100.13"), Decimal("186.00"), Decimal("43.50"),
+            Decimal("298.90"), Decimal("100.33"), Decimal("186.00"), Decimal("43.50"),
         )
-        assert third.earnings.net_pay == Decimal("2371.47")
+        assert third.earnings.net_pay == Decimal("2371.27")
 
     def test_a_stub_that_does_not_record_it_counts_its_tax_twice(self, db, seed_user):
         """The card's stated cost: a stub transcribed without the amount double-counts its tax.
@@ -286,12 +323,12 @@ class TestThroughAPayStub:
         so the 02-13 paycheck adds the amount's tax to figures that hold it::
 
             federal   300.00 + 321.48 - 320.38 = 301.10
-            state     100.33 + 100.33 - 100.13 = 100.53
+            state     100.33 + 103.00 - 103.00 = 100.33
             SS        186.31 + 186.31 - 186.00 = 186.62
             Medicare   43.57 +  43.57 -  43.50 =  43.64
 
-        631.89 together, 1.68 more than with the amount recorded (the case
-        above's 630.21); net ``3,000.00 - 631.89 = 2,368.11``.  Recording the
+        631.69 together, 1.48 more than with the amount recorded (the case
+        above's 630.21); net ``3,000.00 - 631.69 = 2,368.31``.  Recording the
         amount on the stub is the fix, so the owner adds the line and corrects
         the stubs in one sitting.
         """
@@ -304,9 +341,9 @@ class TestThroughAPayStub:
         breakdown = _priced(owner, date(2026, 2, 13))
         assert breakdown.taxes.stub_payday == date(2026, 1, 16)
         assert _four(breakdown) == (
-            Decimal("301.10"), Decimal("100.53"), Decimal("186.62"), Decimal("43.64"),
+            Decimal("301.10"), Decimal("100.33"), Decimal("186.62"), Decimal("43.64"),
         )
-        assert breakdown.earnings.net_pay == Decimal("2368.11")
+        assert breakdown.earnings.net_pay == Decimal("2368.31")
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -348,12 +385,13 @@ class TestAOneOffOfTheKind:
         paycheck's on 3,000.00 (the owner has no line of the kind)::
 
             federal   300.10 + 320.38 - 321.48 = 299.00
-            state     100.33 + 100.13 - 100.33 = 100.13
+            state     100.33 + 103.00 - 103.00 = 100.33
             SS        186.31 + 186.00 - 186.31 = 186.00
             Medicare   43.57 +  43.50 -  43.57 =  43.50
 
-        Had the stub's side left the one-off out, each would be the stub's
-        printed figure, the tax on 5.00 that 02-13 never earns.
+        Had the stub's side left the one-off out, each but the state, whose
+        whole dollar hides 5.00 here, would be the stub's printed figure, the
+        tax on 5.00 that 02-13 never earns.
         """
         owner = _profile(db, seed_user, with_line=False)
         stub = add_test_pay_stub(
@@ -366,5 +404,5 @@ class TestAOneOffOfTheKind:
         breakdown = _priced(owner, date(2026, 2, 13))
         assert breakdown.taxes.stub_payday == date(2026, 1, 30)
         assert _four(breakdown) == (
-            Decimal("299.00"), Decimal("100.13"), Decimal("186.00"), Decimal("43.50"),
+            Decimal("299.00"), Decimal("100.33"), Decimal("186.00"), Decimal("43.50"),
         )

@@ -28,7 +28,7 @@ it as the credential's account::
         http://127.0.0.1:3000/<owner>/<name>.git <folder> <dev-commit>
 
 The folder ``CREDENTIALS_DIRECTORY`` names holds ``gitea``, the account and its token
-(:func:`tools.update.gitea.credential`).  It prints a line for each branch, what it did, and
+(:func:`tools.update.gitea_access.credential`).  It prints a line for each branch, what it did, and
 exits as :mod:`tools.update.publishing` says; 1 too where the credential cannot be read.
 """
 from __future__ import annotations
@@ -45,7 +45,8 @@ from tools.ci.gitcmd import DEV, GitError, git, is_ancestor, tracking
 from tools.ci.gitcmd import run as git_run
 from tools.update import folder, publishing
 from tools.update.app import INTO
-from tools.update.gitea import CREDENTIALS_VARIABLE, Gitea, GiteaError, credential, opened
+from tools.update.gitea import Gitea, GiteaError, opened
+from tools.update.gitea_access import CREDENTIALS_VARIABLE, credential
 from tools.update.publishing import PROPOSING, Base, Closed
 
 #: Josh's account on this computer's Gitea, his administrator (``forge/gitea/README.md``, "The

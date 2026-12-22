@@ -106,7 +106,9 @@ gate can do. Treat a green run as strong evidence, not proof.
 ## 4. Gate 2 -- the calendar sweep (weekly)
 
 `.github/workflows/calendar-sweep.yml` runs the whole suite as if today were each of five awkward
-positions, `fail-fast: false` so one red date does not hide the others:
+positions, `fail-fast: false` so one red date does not hide the others. Each date runs in six
+shards, as `ci.yml`'s test job does, since the whole suite in one session outgrows a CI machine of
+the Gitea on this project's computer (ruling#5708):
 
 | date | why |
 |---|---|

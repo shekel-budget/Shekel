@@ -13,21 +13,13 @@ last, and the count its timeline's header gives is the page's own
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
-from pathlib import Path
-from urllib.parse import urlsplit
 
 import requests
 
-#: How many seconds one request waits for Gitea to connect, and then for each part of an answer.
-TIMEOUT_SECONDS = 30
-#: How many entries a page is asked for, Gitea's own cap where it is left as it ships.
-PAGE = 50
+from tools.update.gitea_access import PAGE, TIMEOUT_SECONDS, Credential, located
+
 #: The status Gitea answers for what it does not hold.
 NOT_FOUND = 404
-#: The variable naming the folder systemd hands a unit its credentials in, and the file there.
-CREDENTIALS_VARIABLE = "CREDENTIALS_DIRECTORY"
-CREDENTIAL = "gitea"
 
 
 class GiteaError(RuntimeError):
@@ -105,33 +97,6 @@ class Gitea:
         return found
 
 
-@dataclass(frozen=True)
-class Credential:
-    """An account of Gitea's and its ``token``."""
-
-    account: str
-    token: str
-
-
-def credential(folder: str) -> Credential:
-    """The account and token ``folder``'s :data:`CREDENTIAL` holds, in the two lines git's
-    credential helpers answer with (``username=`` and ``password=``), as systemd hands it to a
-    unit.
-
-    Raises:
-        OSError: when it cannot be read.
-        ValueError: when it holds no ``username=`` or no ``password=`` line.
-    """
-    path = Path(folder) / CREDENTIAL
-    held = dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines()
-                if "=" in line)
-    if not (held.get("username") and held.get("password")):
-        raise ValueError(f"{path} holds no username= and password= lines")
-    return Credential(held["username"], held["password"])
-
-
 def opened(address: str, held: Credential) -> Gitea:
     """The API of the repository git fetches from ``address``, under ``held``'s token."""
-    parts = urlsplit(address)
-    return Gitea(f"{parts.scheme}://{parts.netloc}",
-                 parts.path.strip("/").removesuffix(".git"), held.token)
+    return Gitea(*located(address), held.token)

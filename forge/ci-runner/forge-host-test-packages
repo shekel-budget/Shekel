@@ -1,0 +1,15 @@
+# The Ubuntu packages forge/host's tests build and install Arch packages with, as homelab-apply
+# does on the host (forge/host/README.md, "The tests"; ruling#5747): one name a line, and a line
+# starting with # says why.  The root disk installs them all (Dockerfile, guest-root), and
+# ci.yml's tools job installs those its runner lacks.
+#
+# makepkg, and binutils' strip, which makepkg requires.
+makepkg
+binutils
+# pacman, pacman-conf and repo-add, the throwaway machine's, whose pacman runs under fakeroot.
+pacman-package-manager
+fakeroot
+# bsdtar, which writes a re-packed package's .MTREE.
+libarchive-tools
+# acl's setfacl, which grants the writes root-inputs-check must find.
+acl

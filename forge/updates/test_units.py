@@ -86,7 +86,7 @@ def test_the_alert_needs_nothing_a_run_makes() -> None:
     alert = unit(ALERT.replace("%n.service", ".service"))
     assert alert["Service"]["WorkingDirectory"] == ["/usr/local/lib/shekel-update"]
     assert alert["Service"]["ExecStart"] == [
-        "/usr/bin/python3", "-S", "-m", "tools.update.host_alert"]
+        "/usr/bin/python3", "-S", "-m", "tools.update.host_alert", "update"]
     assert not [word for section in alert.values() for words in section.values()
                 for word in words if "/var/lib/shekel-update" in word]
 

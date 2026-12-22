@@ -13,14 +13,16 @@ write a path; this check is that one rule, judged once, where the change lands, 
 reconciled after.
 
 **What is judged is the merge that lands.**  A merge-queue group runs on the merge commit
-its target becomes, and a pull request's run on GitHub's trial merge of it
-(``refs/pull/N/merge``): each a merge M whose first parent is the target's tip and whose
-second the pull request's head (measured 2026-10-23 on every queue run so far, each of
-one pull request; X-cx L8's ``m2_plan.md`` s.1).  So the change judged is ``M^1 -> M``
+its target becomes, and a pull request's run on the merge its job's checkout made
+(``.github/actions/checkout``, ruling#5131): each a merge M whose first parent is the
+target's tip, a pull request's as its event found it, and whose second the pull request's
+head (a queue run's measured 2026-10-23 on every one so far, each of one pull request; X-cx
+L8's ``m2_plan.md`` s.1).  So the change judged is ``M^1 -> M``
 (:func:`_git.changes`): what the pull request lands, never what its branch merged from the
 target.  Its number comes from the event, a queue group's from the group's branch
 ``gh-readonly-queue/<base>/pr-<N>-<sha>`` (:func:`named`); its base, head branch and head
-commit from GitHub (:func:`pull_from_environment`, with the job's own token).  A merge
+commit from the forge running the job, GitHub or Gitea, at the API address its runner names
+(:func:`pull_from_environment`, with the job's own token).  A merge
 whose second parent is not that head -- a group of several pull requests might build one
 (unmeasured) -- is not judged (exit 2), so the gate fails closed whatever GitHub builds.  A
 pull request into a branch other than ``dev`` or ``main`` lands nothing on either: what it
@@ -189,8 +191,8 @@ Dependabot run and a fork's pull request get no Actions secrets) asks nothing, s
 that needs the door refuses to judge, and one that needs none is judged without it.
 
 **What cannot be read refuses to judge** (exit 2): a command line naming no pull request;
-the pull request, when no token or repository is set, GitHub answers an error or cannot be
-reached, or its answer lacks a field; a merge that is not the pull request's; git; an
+the pull request, when no token, repository or API address is set, the forge answers an error
+or cannot be reached, or its answer lacks a field; a merge that is not the pull request's; git; an
 ignore file Docker refuses, where rule 9 reads it (:class:`_production.IgnoreFileError`); a marker
 or task's done file the change leaves that conflicts AFTER and not BEFORE (rule 8); when a
 card or task must be judged, a marker that conflicts AFTER; and the plan tracker's door, when
@@ -203,7 +205,7 @@ Usage, at the repository root::
 
     python -m tools.quill.landing <event> <merge-sha> <pull>
 
-``<event>`` is the workflow's event name, ``<merge-sha>`` the commit it checked out, and
+``<event>`` is the workflow's event name, ``<merge-sha>`` the commit the job checked out, and
 ``<pull>`` a pull request's number or a queue group's branch.  Exit status: 0 nothing
 refused; 1 refused, each reason printed; 2 nothing judged, saying why.
 """
@@ -233,6 +235,9 @@ from tools.quill._github import GitHub, GitHubError, reading
 PULL_TOKEN_VARIABLE = "GITHUB_TOKEN"
 #: The environment variable naming the repository the run is of (a runner default).
 REPOSITORY_VARIABLE = "GITHUB_REPOSITORY"
+#: The environment variable holding the address of the REST API of the forge running the job (a
+#: runner default, on GitHub and on Gitea), so nothing here tells one from the other.
+API_VARIABLE = "GITHUB_API_URL"
 #: The environment variables holding the three secrets the plan tracker's door is asked with,
 #: as its client reads them (:mod:`tools.ci.plan_door`, its landing route's, through
 #: Cloudflare): the job hands each to the check under its name.
@@ -303,12 +308,12 @@ _WALKED = (*_DIRECTORIES, _names.DOING)
 
 
 class CannotJudge(ValueError):
-    """What GitHub says of the pull request, or the merge it checked out, cannot be judged."""
+    """What the forge says of the pull request, or the merge checked out, cannot be judged."""
 
 
 @dataclass(frozen=True)
 class PullRequest:
-    """What GitHub says of the pull request a run judges: its ``number``; ``base``, the
+    """What the forge says of the pull request a run judges: its ``number``; ``base``, the
     branch it merges into; ``head``, its branch, None when that branch is not this
     repository's (a fork's, or one since deleted), so no claim; and ``head_sha``, the
     commit it merges."""
@@ -430,8 +435,9 @@ class _Facts:
 
 
 def pull_request(number: int, answer: object, repository: str) -> PullRequest:
-    """Pull request ``number`` as GitHub's REST answer ``answer`` describes it, its head
-    branch read as a claim only when it is a branch of ``repository``.
+    """Pull request ``number`` as the forge's REST answer ``answer`` describes it, in the one
+    shape GitHub and Gitea share, its head branch read as a claim only when it is a branch of
+    ``repository``.
 
     Raises:
         CannotJudge: when the answer lacks a field the rule reads, or holds one that is no
@@ -442,28 +448,31 @@ def pull_request(number: int, answer: object, repository: str) -> PullRequest:
         branch, sha, repo = head["ref"], head["sha"], head["repo"]
         owner = None if repo is None else repo["full_name"]
     except (KeyError, TypeError) as error:
-        raise CannotJudge(f"GitHub's answer for pull request #{number} lacks {error}") from error
+        raise CannotJudge(
+            f"the forge's answer for pull request #{number} lacks {error}") from error
     if not all(isinstance(value, str) for value in (base, branch, sha)) or not isinstance(
             owner, str | None):
-        raise CannotJudge(f"GitHub's answer for pull request #{number} holds a base, head or "
+        raise CannotJudge(f"the forge's answer for pull request #{number} holds a base, head or "
                           "head repository that is no text")
     return PullRequest(number, base, branch if owner == repository else None, sha)
 
 
 def pull_from_environment(number: int) -> PullRequest:
     """Pull request ``number`` of the repository :data:`REPOSITORY_VARIABLE` names, read
-    from GitHub with the token :data:`PULL_TOKEN_VARIABLE` holds (:func:`pull_request`).
+    from the API :data:`API_VARIABLE` names with the token :data:`PULL_TOKEN_VARIABLE` holds
+    (:func:`pull_request`).
 
     Raises:
-        NotSet: when either variable is unset or empty.
+        NotSet: when any of the three variables is unset or empty.
         CannotJudge: as :func:`pull_request` raises it.
-        _github.GitHubError: when GitHub answers the read with an error.
-        requests.RequestException: when GitHub cannot be reached.
+        _github.GitHubError: when the forge answers the read with an error.
+        requests.RequestException: when the forge cannot be reached.
     """
     token = variable(PULL_TOKEN_VARIABLE, "the pull request cannot be read")
     repository = variable(REPOSITORY_VARIABLE, "the pull request cannot be read")
+    api = variable(API_VARIABLE, "the pull request cannot be read")
     with reading(f"pull request #{number} of {repository}"):
-        answer = GitHub(token).rest("GET", f"/repos/{repository}/pulls/{number}")
+        answer = GitHub.at(api, token).rest("GET", f"/repos/{repository}/pulls/{number}")
     return pull_request(number, answer, repository)
 
 

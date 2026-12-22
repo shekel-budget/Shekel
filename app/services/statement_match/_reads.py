@@ -504,7 +504,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     def search_gap_for(self, line: BankLine) -> "str | None":
         """Return why this pass cannot say *line* has no counterpart, or ``None``.
 
-        The screen's spelling of :func:`~._verdict.search_gap`, which holds the
+        The screen's spelling of :func:`~._gaps.search_gap`, which holds the
         derivation and the whole argument for it.  It moved out of this class
         at plan step ``bank_import:X-gf-3a`` so the rule verdict could ask the
         same question of the same pass without importing this value -- and one
@@ -528,11 +528,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             One sentence naming the gap, or ``None`` when this pass searched
             exhaustively for a counterpart to *line* and found none.
         """
-        return search_gap(
-            line,
-            self.declined_lines,
-            self.bounds,
-        )
+        gap = search_gap(line, self.declined_lines, self.bounds)
+        return None if gap is None else gap.said
 
 
 def _held_rows(
@@ -612,6 +609,7 @@ def _held_rows(
             if row.records_money_moved or row.period.period_id in covered
         ),
         on_other_accounts=scope.other_accounts.rows,
+        account_name=scope.accounts.statement_name,
     )
 
 

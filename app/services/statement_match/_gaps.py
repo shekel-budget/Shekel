@@ -433,19 +433,50 @@ def bounded_lines(
     return BoundedLines(inside=inside, before_calendar=before, books=books)
 
 
+#: What to do about a line where what was not looked at is this account's.
+_MATCH_IT = "match it against rows you already hold"
+
+#: The same where it is on another account, whose rows no line here can be
+#: matched to.
+_LOOK_ELSEWHERE = (
+    "check that it is not already written down on another account"
+)
+
+
+@dataclass(frozen=True)
+class SearchGap:
+    """Why a pass cannot say a line has no counterpart, and what to do about it.
+
+    Two facts, because the second depends on the first (task#6030): a line can
+    be matched to a row on its own account and to none on another.
+
+    **The act names no place on a page and no direction.**  A service cannot
+    see where a control sits (ruling bank_import:R-HC), and the line may be a
+    refund (ruling bank_import:R-II).
+
+    Attributes:
+        said: One sentence naming what was not looked at, with no leading
+            capital where it opens on a word and no trailing stop.
+        do_first: What to do before recording the line, as a clause.
+    """
+
+    said: str
+    do_first: str
+
+
 def search_gap(
     line: BankLine,
     declined_lines: "dict[int, str]",
     bounds: ReviewBounds,
-) -> "str | None":
+) -> "SearchGap | None":
     """Return why this pass cannot say *line* has no counterpart, or ``None``.
 
     Plan step ``bank_import:X-ge``, developer ruling 2026-08-26, corrected at
     ``X-ge-1``, moved here from :class:`~._reads.ReviewSet` at ``X-gf-3a``.
     **It takes the pass's** :class:`ReviewBounds` **whole** since step#5197, so
     a bound added there reaches every caller of this at once.
-    :meth:`~._reads.ReviewSet.search_gap_for` is the screen's spelling of it
-    and delegates here.
+    :meth:`~._reads.ReviewSet.search_gap_for` is the screen's spelling of it,
+    for a reader of the sentence alone.
 
     **It READS what the search reports and derives nothing**, which is the
     whole of the correction ``X-ge-1`` made.  A first version enumerated the
@@ -514,32 +545,42 @@ def search_gap(
             counts of rows nothing could price.
 
     Returns:
-        One sentence naming the gap, for the receipt that has to say what it
+        The :class:`SearchGap`, for the receipt that has to say what it
         withheld and for the screen that has to say why a line is still there;
         ``None`` when this pass searched exhaustively for a counterpart to
         *line* and found none.
     """
     declined = declined_lines.get(line.line_id)
     if declined is not None:
-        return declined
+        return SearchGap(said=declined, do_first=_MATCH_IT)
     crowded = [
         day for day in bounds.crowded_days
         if abs((day - line.posted_on).days) <= DAY_WINDOW
     ]
     if crowded:
-        return (
-            f"{crowded[0]} held too many rows for the app to search them "
-            f"for a group that adds up to this line"
+        return SearchGap(
+            said=(
+                f"{crowded[0]} held too many rows for the app to search them "
+                f"for a group that adds up to this line"
+            ),
+            do_first=_MATCH_IT,
         )
     if bounds.unpriceable_count:
-        return (
-            f"{bounds.unpriceable_count} row(s) on this account could not be "
-            f"priced, so the app could not compare them against this line"
+        return SearchGap(
+            said=(
+                f"{bounds.unpriceable_count} row(s) on this account could not "
+                f"be priced, so the app could not compare them against this "
+                f"line"
+            ),
+            do_first=_MATCH_IT,
         )
     if bounds.unpriceable_elsewhere_count:
-        return (
-            f"{bounds.unpriceable_elsewhere_count} row(s) on your other "
-            f"accounts could not be priced, so the app could not compare them "
-            f"against this line"
+        return SearchGap(
+            said=(
+                f"{bounds.unpriceable_elsewhere_count} row(s) on your other "
+                f"accounts could not be priced, so the app could not compare "
+                f"them against this line"
+            ),
+            do_first=_LOOK_ELSEWHERE,
         )
     return None

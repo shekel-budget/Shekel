@@ -365,6 +365,19 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         return self.name
 
     @property
+    def label_and_figure(self) -> str:
+        """Return what a sentence a service writes calls this row, and its figure.
+
+        The figure carries no sign, because each such sentence says which way
+        the money goes, and a currency symbol, because no template filter
+        reaches it.
+
+        Returns:
+            For example ``Groceries: Food Lion ($50.00)``.
+        """
+        return f"{self.label} (${abs(self.cash_amount):,.2f})"
+
+    @property
     def transaction_id(self) -> "int | None":
         """Return the ``transactions`` row whose RECORD this candidate is.
 

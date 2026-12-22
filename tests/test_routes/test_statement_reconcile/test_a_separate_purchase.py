@@ -432,7 +432,14 @@ class TestARowOnAnotherAccountIsAskedAboutToo:
         card = _card(page, line.id)
 
         assert _box(card, line.id) == _token(logged)
-        assert "Groceries: Food Lion -$50.00" in card
+        assert (
+            "Your records already hold 1 row(s) totalling -$50.00 leaving that "
+            "you have matched to no bank line. Groceries: Food Lion ($50.00) is "
+            "on Checking. If this line is that money, do not add it too. Change "
+            "that row on the grid so it is on Everyday Card, and you can match "
+            "it here. If the row gives you no way to change its account, delete "
+            "it and record it once on Everyday Card."
+        ) in " ".join(card.split())
         assert "data-rec-one-click" not in card
 
         def recorded():
@@ -476,7 +483,7 @@ class TestARowOnAnotherAccountIsAskedAboutToo:
 
         assert after_picking("new").strip() == ""
         pane = after_picking(str(household.id))
-        assert "Household: Target -$50.00" in pane
+        assert "Household: Target ($50.00) is on Checking." in pane
         assert _box(pane, line.id) == _token(logged)
 
 

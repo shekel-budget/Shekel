@@ -117,7 +117,7 @@ from dataclasses import dataclass, replace
 
 from ._already_held import AlreadyHeld
 from ._creations import PurchaseCreation
-from ._gaps import search_gap
+from ._gaps import SearchGap, search_gap
 from ._leftovers import CreatableLine
 from ._offers import MatchProposal
 
@@ -132,57 +132,15 @@ _ALREADY_EXPLAINED = (
     "explains would stay unexplained"
 )
 
-#: What the SCREEN adds to a withholding it is showing a live control beside --
-#: the register-specific half, exactly as :func:`~._bars._refusal_for` adds
-#: *nothing was changed* to a sentence the screen ends differently.  They
-#: differ because the acts do: a line the pass never finished looking at is a
-#: reason to go and look, and one whose destination a proposal explains is a
-#: reason to accept that proposal first.
+#: What the SCREEN adds where a proposal explains the rule's destination: a
+#: reason to accept that proposal first.  Each withholding ends with the ACT that
+#: resolves it, and the other two are worded by the value that knows it: what the
+#: pass did not look at (:attr:`~._gaps.SearchGap.do_first`), and the rows the
+#: line could already be (:attr:`~._already_held.AlreadyHeld.check_first`).
 #:
-#: **Neither names a POSITION**, and the first one did until plan step
-#: ``bank_import:X-gf-3b`` (ruling **bank_import:R-HC**): it read *"Check the
-#: match form BELOW"*, which went false the moment that form moved to a surface
-#: of its own.  A service sentence naming where something sits on a page is
-#: coupled to a layout the service cannot see -- EIGHT owner-visible sentences
-#: carried that coupling and all eight broke in one step, THREE of them derived
-#: here or in :mod:`._bars`.  *A first version of this note said five and two*,
-#: which counts the literal string "the match form below" and not the coupling
-#: (adversarial design review 2026-08-28).  What the sentence
-#: states is the ACT; the row renders the link, which is the one fact a service
-#: may not build (:attr:`~._bars.BarredLine.answer_door` sets the precedent).
-#:
-#: **It said *as new spending* until plan step ``bank_import:X-gj-2b-3``**, and
-#: ruling **bank_import:R-II** is what made that false: a merchant credit a
-#: rule files as a NEGATIVE purchase reaches this pipeline
-#: (:func:`~._verdict.ruled`), and calling a refund *new spending* to the owner
-#: is the mis-describing sentence over a working control that ruling **R-GJ**
-#: measured `$7,412.94` going through.  The verb is direction-neutral now,
-#: because the ACT is: matching a line against rows already held is the same
-#: remedy whichever way its money went.
-_LOOK_FIRST = (
-    "Match it against rows you already hold before recording it."
-)
-#: What to do about a line whose period already holds money that arrived.
-#: Beside :data:`_LOOK_FIRST` and :data:`_ACCEPT_FIRST` because the three are
-#: one vocabulary: every withholding this pass reports ends with the ACT that
-#: resolves it.
-#:
-#: **It named a SURFACE until this step's own review, which is the coupling
-#: ruling bank_import:R-HC forbids** and which the note on :data:`_LOOK_FIRST`
-#: directly above records eight sentences breaking on.  It read *"Check it on
-#: the reconcile screen."* -- and :attr:`~._leftovers.CreatableLine.warning` is
-#: rendered ON the reconcile screen (:func:`~._cards.creatable_card`), so the
-#: owner was told to go where they already were.  It names the act now, and
-#: *those rows* rather than *rows you already hold* because the sentence it
-#: follows has just named them.
-#:
-#: **PUBLIC where its two siblings are private**, and the asymmetry is the
-#: point: this is the only one of the three whose withholding is reported by a
-#: SECOND door as well (:func:`~._filing._inflow_filings`, for the deposit the
-#: same guard withholds), and the receipt and the screen must give the owner
-#: the same act.  The other two are reached from this module alone.
-CHECK_FIRST = "Match it against those rows before recording it as something new."
-
+#: **None of the three names a POSITION on a page** (ruling bank_import:R-HC): a
+#: service cannot see the layout, and eight sentences that did all went false in
+#: one step when a form moved.
 _ACCEPT_FIRST = "Accept that match first, or file this line somewhere else."
 
 
@@ -213,10 +171,14 @@ class RuleVerdict:
             **A withheld verdict is not a refusal**: the create door is still
             open for this line and its select still renders, because ruling
             **R-GH** withholds only the act nobody watches.
+        said_once: What the receipt adds after every line it held back
+            (:attr:`~._already_held.AlreadyHeld.said_once`); empty where
+            :attr:`withheld` needs nothing more.
     """
 
     creation: PurchaseCreation
     withheld: "str | None" = None
+    said_once: "tuple[str, ...]" = ()
 
 
 def _proposed_destinations(
@@ -266,36 +228,19 @@ def _proposed_destinations(
     )
 
 
-def look_first(gap: str) -> str:
+def look_first(gap: SearchGap) -> str:
     """Return what the screen says about a line the pass did not finish.
 
-    **The no-rule twin of** :data:`_LOOK_FIRST`, and it lost the same
-    positional clause for the same reason (plan step ``bank_import:X-gf-3b``):
-    it read *"check the match form BELOW"*, which the hand-build form's move to
-    its own surface made false.
-
-    **It said *as new spending* until plan step ``bank_import:X-gj-2b-3``**,
-    for the reason :data:`_LOOK_FIRST` states: since ruling
-    **bank_import:R-II** a line this composes for may be a refund.
-
-    **PUBLIC since that step, and it is the SAME sentence** the retired
-    queue composed for a parked line and an inflow (its model went at plan step
-    ``bank_import:X-gi-3``; the CARD prints this now).  Its note there said in as many
-    words that an inflow's gap *carries the same framing verb an outflow's
-    does*, citing this module -- while spelling the sentence a second time,
-    which is how the two came to differ by the clause this step has just had to
-    delete from one of them.  One composer now, for all three mechanisms.
+    For a line no rule reaches; one a rule does reach is told the same act after
+    the rule's own opening (:func:`ruled`).
 
     Args:
-        gap: The pass's own sentence (:func:`~._gaps.search_gap`).
+        gap: What the pass did not look at (:func:`~._gaps.search_gap`).
 
     Returns:
-        The sentence, for a line no rule reaches.
+        The sentence.
     """
-    return (
-        f"Before recording this, match it against rows you "
-        f"already hold: {gap}."
-    )
+    return f"Before recording this, {gap.do_first}: {gap.said}."
 
 
 def ruled(
@@ -377,8 +322,13 @@ def ruled(
         # reads in: a line the pass never finished looking at has not been
         # shown to collide with anything, so naming the collision first would
         # report a conclusion this pass did not reach.
+        said_once = ()
         if gap is not None:
-            withheld, advice = gap, _LOOK_FIRST
+            withheld = gap.said
+            advice = (
+                f"{gap.do_first[0].upper()}{gap.do_first[1:]} before "
+                "recording it."
+            )
         elif creation.transaction_id in proposed:
             withheld, advice = _ALREADY_EXPLAINED, _ACCEPT_FIRST
         elif held is not None:
@@ -390,13 +340,16 @@ def ruled(
             # admits and never reports, so the gap cannot see it and the
             # proposed-destination test does not look for it.  The value says
             # which rows, and the person decides.
-            withheld, advice = held.why_it_could_double_count, CHECK_FIRST
+            withheld, advice = held.why_it_could_double_count, held.check_first
+            said_once = held.said_once
         else:
             withheld, advice = None, None
         lines.append(replace(
             item,
             already_held=held,
-            verdict=RuleVerdict(creation=creation, withheld=withheld),
+            verdict=RuleVerdict(
+                creation=creation, withheld=withheld, said_once=said_once,
+            ),
             warning=(
                 None if withheld is None
                 else (

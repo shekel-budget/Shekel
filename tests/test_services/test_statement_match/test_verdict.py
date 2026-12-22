@@ -148,6 +148,7 @@ def _held(total):
     )
     return AlreadyHeld(
         line=replace(_line(), amount=Decimal("20.00")),
+        account_name="Checking",
         home=EnvelopeHome(envelopes={9: "Groceries"}),
         named_for_merchant=(row,), inside_destination=(),
         suggested_elsewhere=(), on_other_accounts=(),
@@ -164,6 +165,7 @@ def _spending_held(*, named=(), inside=(), destination="Groceries"):
     """
     return AlreadyHeld(
         line=_line(),
+        account_name="Checking",
         home=EnvelopeHome(
             envelopes={} if destination is None else {9: destination},
         ),
@@ -459,7 +461,9 @@ def _review(creatable):
         # exercises no SKIP and no card-payment merchant, so empty is honest.
         answers=nothing_said(),
         proposals=(), unmatched=(),
-        held_rows=HeldRows(rows=(), on_other_accounts=()),
+        held_rows=HeldRows(
+            rows=(), on_other_accounts=(), account_name="Checking",
+        ),
         creatable=creatable, parked=(), add_shut=(),
         recordable_inflows=(),
         merchants=MerchantSection(merchants=(), templates=()),
@@ -592,7 +596,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
             "Your rules will not record this one by themselves:",
         )
         assert gap in item.warning
-        # **It names the ACT and not a position** -- ``_LOOK_FIRST`` read
+        # **It names the ACT and not a position** -- the sentence read
         # "Check the match form BELOW" until plan step ``bank_import:X-gf-3b``
         # moved that form to a surface of its own (ruling
         # **bank_import:R-HC**), at which point a sentence composed in the

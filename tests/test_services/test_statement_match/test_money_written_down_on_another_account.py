@@ -28,11 +28,7 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.services.statement_match import (
-    Consent,
     IncomeCreation,
-    PurchaseCreation,
-    ReviewedBatch,
-    apply_reviewed,
     as_reviewed,
     file_new_swipes,
     review_set,
@@ -48,7 +44,6 @@ from tests._cards import add_card, add_savings
 from tests._test_helpers import typed
 
 from ._builders import (
-    a_bank_line,
     a_later_period,
     a_purchase,
     a_rule,
@@ -60,15 +55,19 @@ from ._builders import (
     answered,
     as_shown,
 )
+from ._on_two_accounts import (
+    DAY,
+    MERCHANT,
+    a_line,
+    held_as,
+    into,
+    press,
+    refusal_of,
+)
 from .test_transfer._helpers import make, transfers_of
-
-MERCHANT = "Food Lion"
 
 #: What Capital One calls cash back, which its own source alone is read for.
 _CASH_BACK = "CREDIT-CASH BACK REWARD"
-
-#: The day of every line and row here that does not say otherwise.
-_DAY = date(2024, 1, 10)
 
 #: Each account a statement can be for, or a row be written down on.
 _ACCOUNTS = {
@@ -90,36 +89,11 @@ def _groceries(app, seed_user):  # pylint: disable=unused-argument
     return an_envelope(seed_user)
 
 
-def _a_line(seed_user, account, *, amount="-54.12", merchant=MERCHANT, **more):
-    """Stage one line of *account*'s statement, a $54.12 Food Lion charge by default."""
-    return a_bank_line(
-        seed_user, more.pop("statement", None) or an_import(seed_user, account),
-        amount=amount, merchant=merchant,
-        posted_on=more.pop("posted_on", _DAY),
-        description=f"POINT OF SALE ({merchant})", **more,
-    )
-
-
 def _capital_ones(seed_user, card):
     """Stage an import of *card*'s own file, whose cash back is known by its name."""
     return an_import(
         seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
     )
-
-
-def _held(seed_user, account, line):
-    """Return what the pass says the books may already hold *line* as, or ``None``.
-
-    Raises:
-        AssertionError: When neither ADD door would take the line, which a
-            line with a suggestion of its own looks like: ``None`` would then
-            say nothing about what is held.
-    """
-    review = review_set(a_scope(seed_user, account))
-    for item in (*review.creatable, *review.recordable_inflows):
-        if item.line.line_id == line.id:
-            return item.already_held
-    raise AssertionError(f"no ADD door takes line {line.id} in this pass")
 
 
 def _found(held):
@@ -128,25 +102,6 @@ def _found(held):
         (one.row.row_id, one.row.cash_amount, one.account_name)
         for one in held.on_other_accounts
     ]
-
-
-def _press(seed_user, account, *creations, incomes=()):
-    """Apply one pass over *account* exactly as submitted, answering for nothing."""
-    return apply_reviewed(
-        ReviewedBatch(
-            transfers=(), consent=Consent.TICKED, matches=(), skips=(),
-            creations=tuple(creations), incomes=tuple(incomes),
-        ),
-        a_scope(seed_user, account),
-    )
-
-
-def _into(envelope, line):
-    """Return the ADD filing *line* in *envelope*, nothing answered."""
-    return PurchaseCreation(
-        line_id=line.id, transaction_id=envelope.id,
-        reviewed_line=as_shown(line),
-    )
 
 
 def _spent_in(envelope):
@@ -159,13 +114,6 @@ def _spent_in(envelope):
             transaction_id=envelope.id,
         )
     )
-
-
-def _refusal(outcome):
-    """Return the one refusal of a pass that did nothing else."""
-    assert outcome.applied == (), outcome.applied
-    [refusal] = outcome.refused
-    return refusal.reason
 
 
 class TestOneShopOnTwoAccounts:
@@ -184,14 +132,14 @@ class TestOneShopOnTwoAccounts:
         other = _ACCOUNTS[written_on](seed_user)
         logged = a_purchase(
             seed_user, groceries, amount="50.00", description=MERCHANT,
-            purchased_on=_DAY, account=other,
+            purchased_on=DAY, account=other,
         )
-        line = _a_line(seed_user, own)
+        line = a_line(seed_user, own)
         db.session.commit()
         written = [(Decimal("50.00"), other.id)]
 
-        held = _held(seed_user, own, line)
-        reason = _refusal(_press(seed_user, own, _into(groceries, line)))
+        held = held_as(seed_user, own, line)
+        reason = refusal_of(press(seed_user, own, into(groceries, line)))
 
         assert _found(held) == [(logged.id, Decimal("-50.00"), other.name)]
         assert held.named_for_merchant == held.inside_destination == ()
@@ -199,8 +147,8 @@ class TestOneShopOnTwoAccounts:
         assert "your records already hold $50.00 leaving" in reason
         assert _spent_in(groceries) == written
 
-        separate = answered(a_scope(seed_user, own), _into(groceries, line))
-        assert _press(seed_user, own, *separate).recorded_count == 1
+        separate = answered(a_scope(seed_user, own), into(groceries, line))
+        assert press(seed_user, own, *separate).recorded_count == 1
         assert _spent_in(groceries) == [
             *written, (Decimal("54.12"), own.id),
         ]
@@ -222,15 +170,15 @@ class TestOneShopOnTwoAccounts:
         gas = an_envelope(seed_user, name="Gas")
         a_purchase(
             seed_user, groceries, amount="50.00", description=MERCHANT,
-            purchased_on=_DAY, account=other,
+            purchased_on=DAY, account=other,
         )
         a_rule(
             seed_user, MERCHANT, template_id=groceries.template_id, account=own,
         )
         a_rule(seed_user, "Shell", template_id=gas.template_id, account=own)
         statement = an_import(seed_user, own)
-        held_back = _a_line(seed_user, own, statement=statement)
-        _a_line(
+        held_back = a_line(seed_user, own, statement=statement)
+        a_line(
             seed_user, own, statement=statement, amount="-30.00",
             merchant="Shell",
         )
@@ -244,9 +192,9 @@ class TestOneShopOnTwoAccounts:
         [withheld] = filing.withheld
         assert withheld.line.line_id == held_back.id
         assert (
-            f"your records already hold $50.00 leaving that no bank line "
-            f"explains, on {other.name}, so recording it automatically could "
-            f"count the same money twice"
+            f"your records already hold $50.00 leaving that you have matched "
+            f"to no bank line, on {other.name}, so recording it automatically "
+            f"could count the same money twice"
         ) in withheld.reason
 
     def test_one_answer_covers_the_rows_on_BOTH_accounts(
@@ -255,16 +203,16 @@ class TestOneShopOnTwoAccounts:
         """$12.00 on the card and $50.00 on Checking: $62.00, and both are answered for."""
         here = a_purchase(
             seed_user, groceries, amount="12.00", description=MERCHANT,
-            purchased_on=_DAY, account=card,
+            purchased_on=DAY, account=card,
         )
         there = a_purchase(
             seed_user, groceries, amount="50.00", description=MERCHANT,
-            purchased_on=_DAY,
+            purchased_on=DAY,
         )
-        line = _a_line(seed_user, card)
+        line = a_line(seed_user, card)
         db.session.commit()
 
-        held = _held(seed_user, card, line)
+        held = held_as(seed_user, card, line)
 
         assert [row.row_id for row in held.rows] == [here.id, there.id]
         assert held.total == Decimal("-62.00")
@@ -283,21 +231,21 @@ class TestOneShopOnTwoAccounts:
         """Its figure, or only its words: the box was ticked about the old row."""
         logged = a_purchase(
             seed_user, groceries, amount="50.00", description=MERCHANT,
-            purchased_on=_DAY,
+            purchased_on=DAY,
         )
-        line = _a_line(seed_user, card)
+        line = a_line(seed_user, card)
         db.session.commit()
-        [sent] = answered(a_scope(seed_user, card), _into(groceries, line))
+        [sent] = answered(a_scope(seed_user, card), into(groceries, line))
         entry_service.update_entry(logged.id, seed_user["user"].id, **edit)
         db.session.commit()
         before = _spent_in(groceries)
 
-        reason = _refusal(_press(seed_user, card, sent))
+        reason = refusal_of(press(seed_user, card, sent))
 
         assert "your records now hold" in reason
         assert _spent_in(groceries) == before
         again = answered(a_scope(seed_user, card), sent)
-        assert _press(seed_user, card, *again).recorded_count == 1
+        assert press(seed_user, card, *again).recorded_count == 1
 
 
 class TestWhatCountsForACharge:
@@ -310,18 +258,18 @@ class TestWhatCountsForACharge:
         pets = an_envelope(seed_user, name="Pets")
         shop = a_purchase(
             seed_user, groceries, amount="150.00", description="weekly shop",
-            purchased_on=_DAY,
+            purchased_on=DAY,
         )
         a_purchase(
             seed_user, pets, amount="150.00", description="weekly shop",
-            purchased_on=_DAY,
+            purchased_on=DAY,
         )
         a_rule(
             seed_user, MERCHANT, template_id=groceries.template_id, account=card,
         )
-        line = _a_line(seed_user, card)
+        line = a_line(seed_user, card)
 
-        assert _found(_held(seed_user, card, line)) == [
+        assert _found(held_as(seed_user, card, line)) == [
             (shop.id, Decimal("-150.00"), seed_user["account"].name),
         ]
 
@@ -331,16 +279,16 @@ class TestWhatCountsForACharge:
         """No rule and no name: nothing is asked until Groceries is picked."""
         shop = a_purchase(
             seed_user, groceries, amount="150.00", description="weekly shop",
-            purchased_on=_DAY,
+            purchased_on=DAY,
         )
         pets = an_envelope(seed_user, name="Pets")
-        line = _a_line(seed_user, card)
+        line = a_line(seed_user, card)
 
         review = review_set(a_scope(seed_user, card))
 
-        assert _held(seed_user, card, line) is None
-        assert review.held_if_added(_into(pets, line)) is None
-        assert _found(review.held_if_added(_into(groceries, line))) == [
+        assert held_as(seed_user, card, line) is None
+        assert review.held_if_added(into(pets, line)) is None
+        assert _found(review.held_if_added(into(groceries, line))) == [
             (shop.id, Decimal("-150.00"), seed_user["account"].name),
         ]
 
@@ -355,18 +303,18 @@ class TestWhatCountsForACharge:
         if kind == "purchase":
             row = a_purchase(
                 seed_user, an_envelope(seed_user, name="Pets"), amount=written,
-                description="weekly shop", purchased_on=_DAY,
+                description="weekly shop", purchased_on=DAY,
             )
         elif kind == "paid bill":
             [row] = a_transaction(
                 seed_user, name="Club dues", amount=written,
-                status=StatusEnum.DONE, settled_on=_DAY,
+                status=StatusEnum.DONE, settled_on=DAY,
             ).covering_movements
         else:
             row = a_transaction(seed_user, name="Club dues", amount=written)
-        line = _a_line(seed_user, card)
+        line = a_line(seed_user, card)
 
-        assert _found(_held(seed_user, card, line)) == ([
+        assert _found(held_as(seed_user, card, line)) == ([
             (row.id, -Decimal(written), seed_user["account"].name),
         ] if asked else [])
 
@@ -375,9 +323,9 @@ class TestWhatCountsForACharge:
     ):
         """A $30.00 club bill planned on Checking, for the card's $54.12."""
         bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
-        line = _a_line(seed_user, card)
+        line = a_line(seed_user, card)
 
-        assert _found(_held(seed_user, card, line)) == [
+        assert _found(held_as(seed_user, card, line)) == [
             (bill.id, Decimal("-30.00"), seed_user["account"].name),
         ]
 
@@ -387,14 +335,14 @@ class TestWhatCountsForACharge:
         """$18.06 returned, logged on Checking; $20.00 back on the card: one refund."""
         refund = a_purchase(
             seed_user, groceries, amount="-18.06", description="returned",
-            purchased_on=_DAY,
+            purchased_on=DAY,
         )
         a_rule(
             seed_user, MERCHANT, template_id=groceries.template_id, account=card,
         )
-        line = _a_line(seed_user, card, amount="20.00")
+        line = a_line(seed_user, card, amount="20.00")
 
-        held = _held(seed_user, card, line)
+        held = held_as(seed_user, card, line)
 
         assert _found(held) == [
             (refund.id, Decimal("18.06"), seed_user["account"].name),
@@ -426,15 +374,15 @@ class TestWhatCountsForACharge:
                     "-54.12" if why_not == "it moves the other way" else "54.12"
                 ),
                 purchased_on=(
-                    _DAY + timedelta(days=DAY_WINDOW + 1)
-                    if why_not == "it is too far away" else _DAY
+                    DAY + timedelta(days=DAY_WINDOW + 1)
+                    if why_not == "it is too far away" else DAY
                 ),
             )
-        line = _a_line(seed_user, card)
+        line = a_line(seed_user, card)
 
         read = review_set(a_scope(seed_user, card)).held_rows.on_other_accounts
         assert MERCHANT in {one.row.name.split(": ")[-1] for one in read}
-        assert _held(seed_user, card, line) is None
+        assert held_as(seed_user, card, line) is None
 
 
 class TestWhatCountsForADeposit:
@@ -452,14 +400,14 @@ class TestWhatCountsForADeposit:
         other = _ACCOUNTS[written_on](seed_user)
         a_transaction(
             seed_user, name="Interest", amount="0.23", income=True,
-            status=StatusEnum.RECEIVED, settled_on=_DAY, account=other,
+            status=StatusEnum.RECEIVED, settled_on=DAY, account=other,
         )
-        line = _a_line(
+        line = a_line(
             seed_user, seed_user["account"], amount="15.00",
             merchant="Some Fund",
         )
 
-        held = _held(seed_user, seed_user["account"], line)
+        held = held_as(seed_user, seed_user["account"], line)
 
         if written_on == "checking":
             assert held.total == Decimal("0.23")
@@ -479,14 +427,14 @@ class TestWhatCountsForADeposit:
         savings = _ACCOUNTS["savings"](seed_user)
         [received] = a_transaction(
             seed_user, name=name, amount=amount, income=True,
-            status=StatusEnum.RECEIVED, settled_on=_DAY, account=savings,
+            status=StatusEnum.RECEIVED, settled_on=DAY, account=savings,
         ).covering_movements
-        line = _a_line(
+        line = a_line(
             seed_user, seed_user["account"], amount="15.00",
             merchant="Some Fund",
         )
 
-        assert _found(_held(seed_user, seed_user["account"], line)) == ([
+        assert _found(held_as(seed_user, seed_user["account"], line)) == ([
             (received.id, Decimal(amount), savings.name),
         ] if asked else [])
 
@@ -502,9 +450,9 @@ class TestWhatCountsForADeposit:
         a_transaction(
             seed_user, name="Salary", amount="2000.00", income=True,
             status=StatusEnum.RECEIVED if paid else StatusEnum.PROJECTED,
-            settled_on=_DAY if paid else None,
+            settled_on=DAY if paid else None,
         )
-        line = _a_line(
+        line = a_line(
             seed_user, card, amount="25.00", merchant=_CASH_BACK,
             statement=_capital_ones(seed_user, card),
         )
@@ -529,7 +477,7 @@ class TestWhatCountsForADeposit:
         savings = _ACCOUNTS["savings"](seed_user)
         a_transaction(
             seed_user, name="Acme refund", amount="300.00", income=True,
-            status=StatusEnum.RECEIVED, settled_on=_DAY, account=savings,
+            status=StatusEnum.RECEIVED, settled_on=DAY, account=savings,
         )
         for payer in ("Acme", "Beta"):
             a_rule(
@@ -537,11 +485,11 @@ class TestWhatCountsForADeposit:
                 income_category_id=seed_user["categories"]["Salary"].id,
             )
         statement = an_import(seed_user)
-        line = _a_line(
+        line = a_line(
             seed_user, seed_user["account"], statement=statement,
             amount="312.00", merchant="Acme",
         )
-        _a_line(
+        a_line(
             seed_user, seed_user["account"], statement=statement,
             amount="40.00", merchant="Beta",
         )
@@ -556,12 +504,12 @@ class TestWhatCountsForADeposit:
         assert f"on {savings.name}" in withheld.reason
 
         deposit = IncomeCreation(line_id=line.id, reviewed_line=as_shown(line))
-        reason = _refusal(
-            _press(seed_user, seed_user["account"], incomes=(deposit,)),
+        reason = refusal_of(
+            press(seed_user, seed_user["account"], incomes=(deposit,)),
         )
         assert "already hold $300.00 arriving" in reason
         separate = answered(a_scope(seed_user), deposit)
-        assert _press(
+        assert press(
             seed_user, seed_user["account"], incomes=separate,
         ).deposited_count == 1
 
@@ -576,9 +524,9 @@ class TestWhatCountsForATransfer:
         savings = _ACCOUNTS["savings"](seed_user)
         [paid] = a_transaction(
             seed_user, name="Capital One payment", amount="480.00",
-            status=StatusEnum.DONE, settled_on=_DAY, account=savings,
+            status=StatusEnum.DONE, settled_on=DAY, account=savings,
         ).covering_movements
-        line = _a_line(
+        line = a_line(
             seed_user, seed_user["account"], amount="-500.00",
             merchant="Capital One",
         )
@@ -606,9 +554,9 @@ class TestWhatCountsForATransfer:
         """$500.00 of rent from Rainy Day, the day $500.00 went to the card."""
         a_transaction(
             seed_user, name="Rent", amount="500.00", status=StatusEnum.DONE,
-            settled_on=_DAY, account=_ACCOUNTS["savings"](seed_user),
+            settled_on=DAY, account=_ACCOUNTS["savings"](seed_user),
         )
-        line = _a_line(
+        line = a_line(
             seed_user, seed_user["account"], amount="-500.00",
             merchant="Capital One",
         )
@@ -641,8 +589,8 @@ class TestARowElsewhereThatNothingCanPrice:
             income_category_id=seed_user["categories"]["Salary"].id,
         )
         statement = _capital_ones(seed_user, card)
-        charge = _a_line(seed_user, card, statement=statement)
-        _a_line(
+        charge = a_line(seed_user, card, statement=statement)
+        a_line(
             seed_user, card, statement=statement, amount="25.00",
             merchant=_CASH_BACK,
         )
@@ -665,6 +613,6 @@ class TestARowElsewhereThatNothingCanPrice:
             "1 of the rows on your other accounts could not be priced, so the "
             "app could not check whether a line here is one of them.",
         )
-        assert _press(
-            seed_user, card, _into(groceries, charge),
+        assert press(
+            seed_user, card, into(groceries, charge),
         ).recorded_count == 1

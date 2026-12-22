@@ -166,7 +166,9 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             # exercises no SKIP and no card-payment merchant, so empty is honest.
             answers=nothing_said(),
             proposals=(), unmatched=(),
-            held_rows=HeldRows(rows=(), on_other_accounts=()),
+            held_rows=HeldRows(
+                rows=(), on_other_accounts=(), account_name="Checking",
+            ),
             creatable=(), parked=(), add_shut=(),
             recordable_inflows=(),
             merchants=MerchantSection(merchants=(), templates=()),

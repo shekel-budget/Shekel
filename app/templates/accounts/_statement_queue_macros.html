@@ -19,11 +19,16 @@
 {# WHAT THE BOOKS ALREADY HOLD for one line, whichever way its money moves
    (AlreadyHeld, rulings 5150 and 5151).
 
-   THE VALUE SUPPLIES ITS OWN WORDS (`held.who_holds`, `held.which`) AND THIS
-   MACRO SUPPLIES THE NUMBERS.  A macro choosing the words with `{% if %}`
-   would be the template restating a partition the service already owns -- the
-   shape CreatableLine.warning's docstring refuses.  The service composes the
-   words; the money macro formats the figures; neither does the other's job.
+   THE VALUE SUPPLIES ITS OWN WORDS (`held.who_holds`, `held.which`,
+   `held.what_to_do`) AND THIS MACRO SUPPLIES THE NUMBERS AROUND THEM.  A macro
+   choosing the words with `{% if %}` would be the template restating a
+   partition the service already owns -- the shape CreatableLine.warning's
+   docstring refuses.
+
+   WHERE A ROW IS ON ANOTHER ACCOUNT THE LIST HERE IS EMPTY (`held.listed_rows`)
+   and `held.what_to_do` names the rows, account by account, each account's
+   followed by what to do about them (task#6030).  The refusals print the same
+   sentences, where no money macro reaches, so they carry their own figures.
 
    A ROW THE APP HAS SUGGESTED FOR ANOTHER LINE SAYS WHICH LINE, because
    matching it here ends that suggestion and the owner is the one who knows
@@ -40,11 +45,6 @@
    at plan step bank_import:X-gj-2b and these two had not, which is exactly the
    drift one composer prevents.
 
-   IT IS A TEMPLATE MACRO AND NOT A SERVICE STRING, and that is the same
-   distinction the value's own docstring draws: this NAMES ROWS and states
-   figures, and money is formatted by the `money` macro rather than by a
-   service.
-
    ONE LINE in the source on purpose, the rule the receipt's own sentences
    follow: Jinja keeps the newlines and indentation it is given, so a sentence
    wrapped here is a sentence no test can assert as a sentence.
@@ -53,7 +53,7 @@
    MATCH pane rather than being told to go looking (it said *on the workbench*
    until plan step bank_import:X-gi-2 deleted that page).  It is not a suggestion that this line
    IS them. #}
-{{ held.who_holds }} {{ held.rows | length }} row(s) totalling {{ money(held.total) }} {{ held.which }}{% for row in held.rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% set other = held.suggested_for(row) %}{% if other %} (suggested for {{ other.merchant_label }} {{ other.posted_on }}){% endif %}{% endfor %}. If this line is those, match it against them instead of recording it here.
+{{ held.who_holds }} {{ held.rows | length }} row(s) totalling {{ money(held.total) }} {{ held.which }}{% for row in held.listed_rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% set other = held.suggested_for(row) %}{% if other %} (suggested for {{ other.merchant_label }} {{ other.posted_on }}){% endif %}{% endfor %}. {{ held.what_to_do }}
 {%- endmacro %}
 
 {% macro held_alert(held) %}

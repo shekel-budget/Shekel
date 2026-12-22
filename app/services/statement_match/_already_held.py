@@ -77,13 +77,19 @@ from typing import TYPE_CHECKING, ClassVar
 from ._near import names_the_merchant
 from ._pairing import within_window
 from ._rules import is_inflow
+from ._sentence import listed
 from ._submission import as_reviewed
+from ._subjects import RowKind
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._offers import BankLine
     from ._other_accounts import RowOnAnotherAccount
     from ._submission import ReviewedRow
     from ._subjects import CandidateRow
+
+
+#: :attr:`EnvelopeHome.not_twice` for both homes ADD records a line in.
+_DO_NOT_ADD = "do not add it too"
 
 
 def _could_be(row: "CandidateRow", line: "BankLine") -> bool:
@@ -182,10 +188,13 @@ class HeldRows:
             (:attr:`~._other_accounts.RowsOnOtherAccounts.rows`).  **No
             default**: an empty one would say nothing is recorded elsewhere,
             which is the value that reads as safe.
+        account_name: What the owner calls the statement's own account, for
+            the sentences that tell a row on it from one on another.
     """
 
     rows: "tuple[HeldRow, ...]"
     on_other_accounts: "tuple[RowOnAnotherAccount, ...]"
+    account_name: str
 
     @property
     def unexplained(self) -> "tuple[CandidateRow, ...]":
@@ -281,6 +290,10 @@ class EnvelopeHome:
         ", named for this merchant or inside its envelope"
     )
 
+    #: What the owner must not do where the line is money they have already
+    #: written down on another account, after "If this line is that money".
+    not_twice: ClassVar[str] = _DO_NOT_ADD
+
     @property
     def where(self) -> str:
         """Return where a row this home holds was found, for a sentence.
@@ -341,6 +354,9 @@ class IncomeHome:
 
     #: See :attr:`EnvelopeHome.where`.
     where: ClassVar[str] = "dated near it"
+
+    #: See :attr:`EnvelopeHome.not_twice`.
+    not_twice: ClassVar[str] = _DO_NOT_ADD
 
     def holds(self, row: "CandidateRow", line: "BankLine") -> bool:
         """Return whether *row* could be this deposit already written down.
@@ -408,6 +424,9 @@ class TransferHome:
     other_account_id: int
     other_account_name: str
 
+    #: See :attr:`EnvelopeHome.not_twice`.
+    not_twice: ClassVar[str] = "do not make a transfer of it too"
+
     @property
     def glyph_where(self) -> str:
         """Return what the glyph's title adds about where the rows were found.
@@ -464,13 +483,49 @@ class TransferHome:
         return False
 
 
+def _place(row: "CandidateRow", account_name: str) -> str:
+    """Return where a row's money is, as the words that follow *is* or *are*.
+
+    **A reopened bill's kept payment is ON its account and not planned there.**
+    Such a payment is a row of its own only where it is on another account than
+    its bill's, so the bill is planned somewhere else, and the row's label says
+    where (:attr:`~._subjects.CandidateRow.label`).
+
+    Args:
+        row: The row.
+        account_name: What the owner calls the account its money is on.
+
+    Returns:
+        ``on Checking``, or ``planned on Checking`` for a bill, a deposit or a
+        transfer not paid yet.
+    """
+    planned = (
+        not row.records_money_moved and row.kind is not RowKind.SETTLEMENT
+    )
+    return f"planned on {account_name}" if planned else f"on {account_name}"
+
+
 @dataclass(frozen=True)
 class AlreadyHeld:
     """The rows that could be one bank line, and the words that say so.
 
+    **Every sentence about them is written here** (task#6030): the card's
+    alert and its warning mark, the note and the receipt of a rule that waits,
+    and the ADD and TRANSFER refusals.  What to do depends on where the rows
+    are, and one answer cannot serve both.  A row on the statement's own
+    account can be matched.  One on another account cannot be, as it stands:
+    the owner puts it on this account and matches it, or deletes it and records
+    the money once, or says the line is separate.  Each surface wrote its own
+    ending until then, and all of them said to match.
+
+    **Where every row is on the statement's own account the sentences are the
+    ones they were.**  Where any is not, the rows are named account by account,
+    each account's followed by what to do about them.
+
     Attributes:
         line: The bank line that might be recorded.
         home: Where recording it would put it.
+        account_name: What the owner calls the account the statement is for.
         named_for_merchant: The unexplained rows whose name holds the line's
             merchant (:func:`~._near.names_the_merchant`), at any figure.
         inside_destination: The unexplained rows :attr:`home` holds.  A row
@@ -486,6 +541,7 @@ class AlreadyHeld:
 
     line: "BankLine"
     home: "EnvelopeHome | IncomeHome | TransferHome"
+    account_name: str
     named_for_merchant: "tuple[CandidateRow, ...]"
     inside_destination: "tuple[CandidateRow, ...]"
     suggested_elsewhere: "tuple[HeldRow, ...]"
@@ -497,14 +553,13 @@ class AlreadyHeld:
     who_holds: ClassVar[str] = "Your records already hold"
 
     @property
-    def rows(self) -> "tuple[CandidateRow, ...]":
-        """Return every row found, once each.
+    def _on_this_account(self) -> "tuple[CandidateRow, ...]":
+        """Return the rows found on the statement's own account, once each.
 
         Returns:
             The rows named for the merchant, then the ones only the home
-            holds, then the ones suggested for another line, then the ones on
-            other accounts, each run in offer order.  The last run repeats
-            none of the others: a row's money is on one account.
+            holds, then the ones suggested for another line, each run in offer
+            order.
         """
         named = {(row.kind, row.row_id) for row in self.named_for_merchant}
         return (
@@ -514,6 +569,19 @@ class AlreadyHeld:
                 if (row.kind, row.row_id) not in named
             )
             + tuple(held.row for held in self.suggested_elsewhere)
+        )
+
+    @property
+    def rows(self) -> "tuple[CandidateRow, ...]":
+        """Return every row found, once each.
+
+        Returns:
+            The rows on the statement's own account, then the ones on other
+            accounts in offer order.  The last run repeats none of the others:
+            a row's money is on one account.
+        """
+        return (
+            self._on_this_account
             + tuple(one.row for one in self.on_other_accounts)
         )
 
@@ -531,11 +599,12 @@ class AlreadyHeld:
         """Return the clause saying nobody has answered for these rows.
 
         Returns:
-            That no bank line explains them, or, where the app has suggested
-            one for some other line, that the owner has matched them to none:
-            the first would contradict the suggestion the page is showing.
+            That no bank line explains them, or that the owner has matched
+            them to none, where the first is more than this pass knows: the app
+            has suggested one for some other line, and the page is showing
+            that; or one is on another account, whose lines were not read.
         """
-        if self.suggested_elsewhere:
+        if self.suggested_elsewhere or self.on_other_accounts:
             return "that you have matched to no bank line"
         return "that no bank line explains"
 
@@ -554,16 +623,40 @@ class AlreadyHeld:
         return f"{self._moving} {self._nothing_explains}"
 
     @property
+    def _placed_here(self) -> "list[tuple[CandidateRow, str]]":
+        """Return each row on the statement's own account with where it is."""
+        return [
+            (row, _place(row, self.account_name))
+            for row in self._on_this_account
+        ]
+
+    @property
+    def _placed_elsewhere(self) -> "list[tuple[CandidateRow, str]]":
+        """Return each row on another account with where it is."""
+        return [
+            (one.row, _place(one.row, one.account_name))
+            for one in self.on_other_accounts
+        ]
+
+    @property
     def glyph_title(self) -> str:
         """Return the warning glyph's title on the card's summary.
 
         Returns:
-            One sentence, naming no figure: the opened card has those.
+            One sentence, naming no figure: the opened card has those.  It says
+            how the rows were found, or, where any is on another account, which
+            accounts they are on: one there can be found by its amount alone.
         """
         what = "money arriving" if is_inflow(self.line.amount) else "spending"
+        where = self.home.glyph_where
+        if self.on_other_accounts:
+            places = dict.fromkeys(
+                place for _, place in self._placed_here + self._placed_elsewhere
+            )
+            where = f", {' or '.join(places)}"
         return (
             f"{self.who_holds} {what} near this line "
-            f"{self._nothing_explains}{self.home.glyph_where}."
+            f"{self._nothing_explains}{where}."
         )
 
     @property
@@ -587,14 +680,170 @@ class AlreadyHeld:
             found.append(self.home.where)
         if self.suggested_elsewhere:
             found.append(f"named for {merchant} but suggested for another line")
-        # Each account once, in the order its first row is listed.
+        # Each place once, in the order its first row is listed.
         found.extend(dict.fromkeys(
-            f"on {one.account_name}" for one in self.on_other_accounts
+            place for _, place in self._placed_elsewhere
         ))
         return (
             f"your records already hold ${abs(self.total):,.2f} "
             f"{self.which}, {' or '.join(found)}, so recording it "
             f"automatically could count the same money twice"
+        )
+
+    @property
+    def check_first(self) -> str:
+        """Return what follows :attr:`why_it_could_double_count` on a card.
+
+        **It names an ACT and no place on a page** (ruling bank_import:R-HC),
+        and no direction, because the line can be a refund.  It is brief where
+        a row is on another account: the same card's alert says what to do
+        (:attr:`what_to_do`), and a receipt says it once (:attr:`said_once`).
+
+        Returns:
+            One sentence.
+        """
+        act = "Check" if self.on_other_accounts else "Match it against"
+        return f"{act} those rows before recording it as something new."
+
+    @property
+    def listed_rows(self) -> "tuple[CandidateRow, ...]":
+        """Return the rows the card's alert lists after their total.
+
+        Returns:
+            Every row, or none where any is on another account:
+            :attr:`what_to_do` then names each beside the account it is on.
+        """
+        return () if self.on_other_accounts else self.rows
+
+    @property
+    def what_to_do(self) -> str:
+        """Return what the owner does about these rows, which ends the card's alert.
+
+        Returns:
+            One sentence where every row is on the statement's own account.
+            Otherwise the rows named account by account, this one's first, each
+            followed by what to do if the line is one of them.
+        """
+        if not self.on_other_accounts:
+            return (
+                "If this line is those, match it against them instead of "
+                "recording it here."
+            )
+        return "  ".join((
+            *self._if_it_is(
+                self._placed_here,
+                "match it to that row instead of recording it here",
+            ),
+            *self._if_it_is(self._placed_elsewhere, self.home.not_twice),
+            self._change_its_account,
+        ))
+
+    def _if_it_is(
+        self, placed: "list[tuple[CandidateRow, str]]", act: str,
+    ) -> "list[str]":
+        """Return the sentences naming some rows and what to do if the line is one.
+
+        Args:
+            placed: The rows, each with where it is.
+            act: What to do, as a clause.
+
+        Returns:
+            One sentence for each place, then the act; none for no rows.
+        """
+        if not placed:
+            return []
+        by_place: "dict[str, list[str]]" = {}
+        for row, place in placed:
+            by_place.setdefault(place, []).append(self._named(row))
+        it_is = "that money" if len(placed) == 1 else "one of those"
+        return [
+            *(
+                f"{listed(names)} {'is' if len(names) == 1 else 'are'} {place}."
+                for place, names in by_place.items()
+            ),
+            f"If this line is {it_is}, {act}.",
+        ]
+
+    def _named(self, row: "CandidateRow") -> str:
+        """Return what a sentence calls one row, and whose suggestion it is.
+
+        Args:
+            row: One of :attr:`rows`.
+
+        Returns:
+            Its name and figure, and the line the app has suggested it for
+            where there is one.
+        """
+        other = self.suggested_for(row)
+        if other is None:
+            return row.label_and_figure
+        return (
+            f"{row.label_and_figure} (suggested for {other.merchant_label} "
+            f"{other.posted_on})"
+        )
+
+    @property
+    def _change_its_account(self) -> str:
+        """Return how money on another account comes to be this line's.
+
+        **It names no control, and says what to do where there is none**
+        (step#5197's Decision): a recorded purchase has no way to change its
+        account, and a bill's "Paid from" lists no credit card but its own
+        (:func:`~app.services.movement_account.paid_from_accounts`).
+
+        Returns:
+            Two sentences.
+        """
+        here = self.account_name
+        return (
+            f"Change that row on the grid so it is on {here}, and you can "
+            f"match it here.  If the row gives you no way to change its "
+            f"account, delete it and record it once on {here}."
+        )
+
+    def what_to_do_when_refused(self, again: str) -> str:
+        """Return what ends a refusal to record the line.
+
+        Args:
+            again: The act to press again, as a clause (:class:`~._adding.Act`).
+
+        Returns:
+            What to do about the rows, and how to say it is none of them.
+        """
+        if not self.on_other_accounts:
+            return (
+                "Match it to the row it is, or say it is separate from all "
+                f"of them, then {again}."
+            )
+        return (
+            f"{self.what_to_do}  If this line is separate, say so, then "
+            f"{again}."
+        )
+
+    @property
+    def said_once(self) -> "tuple[str, ...]":
+        """Return what an import's receipt says once, after every line it held back.
+
+        The receipt is one paragraph, and a card's first file can hold back
+        many lines, so what to do about a row on another account is said after
+        them and not on each.  It therefore speaks of *a line* and names no
+        row.
+
+        Returns:
+            The advice, a string for each kind of row found, so a receipt over
+            several lines can say each one once; empty where every row is on
+            the statement's own account.
+        """
+        if not self.on_other_accounts:
+            return ()
+        matched = (
+            f"If a line is a row on {self.account_name}, match it to that row.",
+        )
+        return (
+            *(matched if self._on_this_account else ()),
+            f"If a line is money on another account, {self.home.not_twice}.  "
+            f"{self._change_its_account}  If a line is separate, say so when "
+            f"you add it.",
         )
 
     def is_answered_by(self, separate_from: "frozenset[ReviewedRow]") -> bool:
@@ -662,6 +911,7 @@ def already_held(
     return AlreadyHeld(
         line=line,
         home=home,
+        account_name=held.account_name,
         named_for_merchant=named,
         inside_destination=inside,
         suggested_elsewhere=suggested_elsewhere,

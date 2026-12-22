@@ -262,7 +262,10 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
             cash_amount=-_AMOUNT, settled_on=None, is_settled=False,
             states_own_figure=True, version_id=1, transfer_id=7,
         )
-        offered = Candidates(rows=[leg], unpriceable=(), held_elsewhere=())
+        offered = Candidates(
+            rows=[leg], unpriceable=(), held_elsewhere=(),
+            transfer_sides=(leg,),
+        )
 
         entry_seven = MatchedSubjects(
             lines=frozenset(), transactions=frozenset(),

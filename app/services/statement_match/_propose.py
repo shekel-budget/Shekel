@@ -80,6 +80,7 @@ Services-boundary discipline: plain data in, frozen dataclasses out.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -193,6 +194,85 @@ class ProposedMatches:
     proposals: "tuple[MatchProposal, ...]"
     crowded_days: "tuple[date, ...]"
     declined_lines: "dict[int, str]" = field(default_factory=dict)
+
+    def unnamed(
+        self, rows: "Iterable[CandidateRow]",
+    ) -> "list[CandidateRow]":
+        """Return the rows of *rows* no proposal here names, in their order.
+
+        A row a payment line is suggested is no other line's (task#5273), so
+        the rest of the page is proposed against what this leaves.
+        """
+        named = {
+            (row.kind, row.row_id)
+            for proposal in self.proposals for row in proposal.rows
+        }
+        return [row for row in rows if (row.kind, row.row_id) not in named]
+
+    def named_lines(self) -> "frozenset[int]":
+        """Return the id of every bank line a proposal here is for."""
+        return frozenset(
+            line.line_id
+            for proposal in self.proposals for line in proposal.lines
+        )
+
+    def joined(self, later: "ProposedMatches") -> "ProposedMatches":
+        """Return these proposals and *later*'s as one pass's, in its order.
+
+        task#5273: a payment line to another account the owner holds is
+        proposed first and against its transfer sides alone
+        (:func:`~._undisposed.inbox_partition`), and every other line after
+        it against what that left.  The page shows the two as one list, so
+        they are ordered by :func:`_review_order`, the key :func:`propose`
+        sorts by, and each pass's crowded days and declined lines are kept.
+
+        Args:
+            later: The pass over the lines and rows this one left.  Its lines
+                are none of these, so no line is declined by both.
+
+        Returns:
+            The joined :class:`ProposedMatches`.
+        """
+        return ProposedMatches(
+            proposals=tuple(sorted(
+                self.proposals + later.proposals, key=_review_order,
+            )),
+            crowded_days=tuple(sorted(
+                set(self.crowded_days) | set(later.crowded_days),
+            )),
+            declined_lines={**later.declined_lines, **self.declined_lines},
+        )
+
+
+def _review_order(proposal: MatchProposal) -> tuple:
+    """Return where *proposal* sorts on the page: the less it changes, the earlier.
+
+    **The key must survive a ``None`` gap**, which the three-valued
+    ``day_gap`` introduced and a first draft of this sort did not: mixing one
+    undated proposal with one dated one raised ``TypeError`` inside the page
+    render, so the whole feature 500'd on the developer's own data.  Dated
+    proposals order by how far the app is out; the undated ones -- which
+    SETTLE a row rather than re-date one -- follow, because confirming and
+    correcting are what a reviewer scans a statement for.
+
+    **A repricing proposal sorts after all of them**, which is the same
+    ascending-by-how-much-changes rule one term further out: it is the only
+    proposal on this card that moves an AMOUNT, and ruling **R-FZ(c)** gives
+    it its own sweep for exactly that reason.  Its own count is named at the
+    top of the card, so sorting it last hides nothing.
+
+    Args:
+        proposal: One proposal.
+
+    Returns:
+        Its sort key.
+    """
+    return (
+        proposal.reprices,
+        proposal.day_gap is None,
+        proposal.day_gap if proposal.day_gap is not None else 0,
+        proposal.posts_on,
+    )
 
 
 
@@ -782,29 +862,8 @@ def propose(
         residue_lines, residue_rows,
     ).items():
         declined.setdefault(line_id, sentence)
-    # **The key must survive a ``None`` gap**, which the three-valued
-    # ``day_gap`` introduced and a first draft of this sort did not: mixing one
-    # undated proposal with one dated one raised ``TypeError`` inside the page
-    # render, so the whole feature 500'd on the developer's own data.  Dated
-    # proposals order by how far the app is out; the undated ones -- which
-    # SETTLE a row rather than re-date one -- follow, because confirming and
-    # correcting are what a reviewer scans a statement for.
-    #
-    # **A repricing proposal sorts after all of them**, which is the same
-    # ascending-by-how-much-changes rule one term further out: it is the only
-    # proposal on this card that moves an AMOUNT, and ruling **R-FZ(c)** gives
-    # it its own sweep for exactly that reason.  Its own count is named at the
-    # top of the card, so sorting it last hides nothing.
     return ProposedMatches(
-        proposals=tuple(sorted(
-            exact + near,
-            key=lambda proposal: (
-                proposal.reprices,
-                proposal.day_gap is None,
-                proposal.day_gap if proposal.day_gap is not None else 0,
-                proposal.posts_on,
-            ),
-        )),
+        proposals=tuple(sorted(exact + near, key=_review_order)),
         crowded_days=tuple(crowded),
         declined_lines=declined,
     )

@@ -62,7 +62,7 @@ def offered_legs(
     """Return the still-planned legs on *account_id* a statement could settle, loaded to offer.
 
     The LEG arm's ONE loader, for the offer set
-    (``_candidates._leg_candidates``) and the re-price (:func:`repriced_leg`),
+    (``_transfer_sides._leg_candidates``) and the re-price (:func:`repriced_leg`),
     so the two cannot load differently: ``transfer_legs.offerable_transfer_legs``
     with what a candidate reads beside its price (the endpoints the label
     composes from and the status ride the transfer row itself,

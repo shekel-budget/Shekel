@@ -767,13 +767,13 @@ def is_a_holding_state(
     rules: "dict[int, StandingRule]",
     bars: CreationBars,
 ) -> bool:
-    """Return whether a line is WAITING ON THE APP rather than on the owner.
+    """Return whether the bank files a line as paying another account the owner holds.
 
     Ruling **bank_import:R-HQ**, plan step ``bank_import:X-gm``.  **The one
-    statement of which lines the Reconcile inbox does NOT hold**, and it is one
-    statement because two readers ask it: the membership walk
-    (:func:`~._undisposed.inbox_partition`), which is what the grid's badge
-    counts and what the proposer is given, and
+    statement of which lines the Reconcile inbox holds only when suggested
+    their transfer**, and it is one statement because two readers ask it: the
+    membership walk (:func:`~._undisposed.inbox_partition`), which is what the
+    grid's badge counts and what the proposer is given, and
     :func:`~._leftovers._creatable_lines`, which is what puts the line on the
     Transfers tab.  Those two used to answer it separately -- the badge not at
     all, and the pass through :attr:`BarredLine.also_pays_an_account` -- and
@@ -781,10 +781,14 @@ def is_a_holding_state(
     what that cost.
 
     **Money the SOURCE says moved between two accounts the owner holds is a
-    STATE, not a task.**  The verb it ends on is TRANSFER, which has no door in
-    this build (:data:`~._verbs.TRANSFER_WAITS`, finding **N-337**, owner
-    ``credit_card:CC3b``), so there is nothing the owner can do about it and
-    counting it as outstanding work asks a question they cannot answer.
+    transfer.**  Where the app holds the transfer it could be, the walk
+    suggests that transfer's side on this account and the line is work the
+    owner finishes with MATCH (task#5273, ruling#5257).  Where it holds none
+    the line is a STATE, not a task: it waits on the Transfers tab, where the
+    owner makes its transfer (step#5047), and counting it as outstanding work
+    would ask about money the app has nowhere to put until the other account
+    and its transfer exist.  *Until task#5273 every such line was a state,
+    while TRANSFER had no door.*
 
     **A payment to THIS account is not one** (task#5052): the
     transfer that made it has a side here to match, so the line is offered to
@@ -819,10 +823,10 @@ def is_a_holding_state(
 
     Args:
         amount: The line's own figure, on the bank's convention.  **The two
-            columns rather than a view model**, because the membership walk
-            reads ORM rows and building a :class:`~._offers.BankLine` for each
-            would need :func:`~._reads.as_bank_line`, whose module imports the
-            walk's.
+            columns rather than a view model**, so the membership walk asks it
+            of the ORM rows it loads (:class:`~._undisposed.HoldingTest`) and
+            the pass of its :class:`~._offers.BankLine` values, neither built
+            from the other for the asking.
         merchant_id: The line's merchant row, or ``None`` where the source
             names none -- which is never a holding state, through
             :meth:`CreationBars.pays_an_account`'s own totality rather than a

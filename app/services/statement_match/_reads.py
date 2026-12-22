@@ -33,17 +33,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import Decimal
 
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 
-from ._candidates import matched_subjects, unmatched_rows
+from ._candidates import matched_subjects, unclaimed, unmatched_rows
 from ._destinations import current_destinations
 from ._offers import (
     BankLine,
     CandidateRow,
     MatchProposal,
+    as_bank_line,
 )
 from ._already_held import (
     AlreadyHeld,
@@ -62,7 +62,7 @@ from ._propose import propose
 from ._rules import is_inflow
 from ._scope import ReviewScope
 from ._section import MerchantSection
-from ._undisposed import inbox_partition
+from ._undisposed import HoldingTest, inbox_partition
 from ._verdict import ruled
 
 
@@ -265,14 +265,14 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             :attr:`~._bars.BarredLine.also_pays_an_account` answers this for
             the two BARRED lists only, and a line a tier has proposed a match
             for never meets :meth:`~._bars.CreationBars.bar_for` at all.
-            **ONE of the two populations it was widened for is gone, and the
-            set stays because the OTHER one is untouched** (plan step
-            ``bank_import:X-gm``).  The argument for reaching past the barred
-            lists was that a line a tier PROPOSED a match for is in
-            :attr:`proposals` and in neither of them.  An OUTFLOW from such a
-            merchant can no longer be proposed --
-            :func:`~._undisposed.inbox_partition` takes the holding states off
-            the proposer (ruling **R-HQ**) -- but an INFLOW from one still can:
+            **Both populations it was widened for are live.**  The argument
+            for reaching past the barred lists was that a line a tier PROPOSED
+            a match for is in :attr:`proposals` and in neither of them.  An
+            OUTFLOW from such a merchant could not be proposed from plan step
+            ``bank_import:X-gm`` (ruling **R-HQ**) until task#5273, and since
+            then is proposed its transfer side
+            (:func:`~._undisposed.inbox_partition`, ruling#5257).  An INFLOW
+            from one always could:
             a deposit no container answer claims routes to INCOME
             (:func:`~._bars.line_pipeline`), so it is not a holding state, it
             is in the inbox, and it reaches this pass as a
@@ -602,40 +602,6 @@ def _could_have_been_shown(
     return window[0] <= covered[1] and window[1] >= covered[0]
 
 
-def as_bank_line(row: BankStatementLine) -> BankLine:
-    """Return *row* as the value the proposer and the screen share.
-
-    **PUBLIC since plan step ``bank_import:X-gj-4c-2``, and the promotion is
-    ``CLAUDE.md`` rule 14 rather than a widening for its own sake.**  A second
-    reader needs it -- :func:`~._skipping.skipped_acts`, which lists the
-    recorded skips the Skipped tab renders -- and every one of its eight fields
-    would otherwise be spelled a second time, including the ``Decimal(str(...))``
-    that keeps a float off a money value.  It stays HERE rather than moving
-    beside :class:`~._offers.BankLine`, which is the placement rule 14 asks for
-    first: :mod:`._offers` stands at 996 lines against pylint's 1,000-line
-    ceiling, so taking it would owe that module a split -- and ruling
-    **balance:R-IR** puts a split on the session that BREAKS the module, which
-    this one does not.  Recorded so the next reader knows the home is a
-    constraint rather than a judgment.
-
-    Args:
-        row: A recorded line.
-
-    Returns:
-        Its :class:`~._offers.BankLine`.
-    """
-    return BankLine(
-        line_id=row.id,
-        posted_on=row.posted_on,
-        amount=Decimal(str(row.amount)),
-        description=row.description,
-        transaction_on=row.transaction_on,
-        merchant_id=row.merchant_id,
-        merchant=row.merchant_name,
-        source_category=row.source_category,
-    )
-
-
 def _held_rows(
     offerable: "list[CandidateRow]",
     proposals: "tuple[MatchProposal, ...]",
@@ -847,31 +813,35 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     # answering from two instants could park a line under an answer this pass
     # had just replaced.
     answers = MerchantAnswers.build(scope.accounts)
-    # **ONE statement of what the inbox IS**, which the grid's badge counts and
-    # this pass is built from (:func:`~._undisposed.inbox_partition`).  It
-    # applies both day bounds and takes the holding states out, so the
-    # proposer below is given exactly the lines that are TASKS -- ruling
-    # **bank_import:R-HQ** made structural rather than restated per surface,
-    # since nothing should propose a match for a line nobody can act on.
-    lines = inbox_partition(
-        account_id, opens, scope.books_start, answers.view.rules, answers.bars,
-    )
-
     # **What is already CLAIMED is read HERE, not carried in the scope.**  The
     # doors re-read it per act, and this screen is rendered after them inside
     # the same request, so a reader taking it off the scope would list rows the
     # batch had just matched.
     matched = matched_subjects(account_id)
     candidates = scope.candidates
+    # **ONE statement of what the inbox IS**, which the grid's badge counts and
+    # this pass is built from (:func:`~._undisposed.inbox_partition`).  It
+    # applies both day bounds and proposes each holding state its transfer
+    # side, parking the ones with none, so the proposer below is given exactly
+    # the lines that are TASKS -- ruling **bank_import:R-HQ** made structural
+    # rather than restated per surface (task#5273 for the payment lines).
+    lines = inbox_partition(
+        account_id, opens, scope.books_start,
+        HoldingTest(rules=answers.view.rules, bars=answers.bars),
+        lambda: unclaimed(candidates.transfer_sides, matched),
+    )
     offerable = unmatched_rows(candidates, matched)
-    bank_lines = [as_bank_line(line) for line in lines.inbox]
-    proposed = propose(bank_lines, offerable)
+    bank_lines = [as_bank_line(line) for line in lines.asking]
+    proposed = lines.suggestions.joined(
+        propose(bank_lines, lines.suggestions.unnamed(offerable)),
+    )
     proposals = proposed.proposals
     # **The parked lines rejoin here and nowhere earlier.**  They are still
     # ``unmatched`` -- no proposal explains them, and the hand-built group
     # match ruling **R-GJ** leaves open is reached off this list, as is the
     # MATCH pane's own membership test (:meth:`ReviewSet.card_subject`) -- but
-    # they were never OFFERED to the proposer, which is the half that changed.
+    # they were offered only the transfer sides, which is the half that
+    # changed.
     # Sorted back into the pass's documented order rather than appended, so a
     # surface rendering this list still reads oldest first.
     unmatched = sorted(

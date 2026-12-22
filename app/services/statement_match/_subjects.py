@@ -770,8 +770,15 @@ class Candidates:
             A held row nothing could price is among :attr:`unpriceable`
             instead, and one worth ``0.00`` is in neither, as a ``0.00`` row
             is offered nowhere (:func:`~._valuation.held_elsewhere_of`).
+        transfer_sides: The transfer sides among :attr:`rows`, in the order a
+            payment line is offered them
+            (:attr:`~._transfer_sides.TransferSides.rows`, task#5273).  The
+            producer's own value rather than a filter over :attr:`rows`, so the
+            Reconcile page and the grid's badge, which reads the sides alone,
+            propose a payment line against one statement of them.
     """
 
     rows: "list[CandidateRow]"
     unpriceable: "tuple[tuple[RowKind, int], ...]"
     held_elsewhere: "tuple[HeldElsewhere, ...]"
+    transfer_sides: "tuple[CandidateRow, ...]"

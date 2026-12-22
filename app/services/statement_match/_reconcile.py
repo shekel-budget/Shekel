@@ -35,8 +35,9 @@ Explained            :func:`~._accepted_view.accepted_register`, acts a person
 Filed by rules       :func:`~._accepted_view.accepted_register` narrowed to
                      the acts a standing rule performed (**R-GT**)
 Transfers            the pass's ``parked`` lines, which a source files as
-                     paying an account the owner holds -- a HOLDING state
-                     (**R-HQ**), never inbox work
+                     paying an account the owner holds and the app suggests
+                     no transfer for -- a HOLDING state (**R-HQ**,
+                     ruling#5257), never inbox work
 Skipped              :func:`~._skipping.skipped_acts` over
                      ``budget.statement_line_skips`` -- the owner's own
                      decision that a line explains nothing (**R-JG**,

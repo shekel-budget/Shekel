@@ -39,6 +39,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._panel import AddAct
+from app.services.pay_calendar import calendar_for
 from app.services.statement_match._undisposed import awaiting_review_count
 from app.services.statement_match._verbs import (
     TRANSFER_WAITS,
@@ -344,15 +345,15 @@ class TestAPaymentIsItsTransfer:
         """
         line = _money_in(seed_user, card, _PAYMENT, "800.00")
         owner = seed_user["user"].id
-        opens = seed_user["bootstrap_period"].start_date
+        calendar = calendar_for(owner)
 
-        assert awaiting_review_count(owner, card.id, opens) == 1
+        assert awaiting_review_count(card.id, calendar) == 1
         assert _one_card(seed_user, card).panel.offer_for(Verb.SKIP).is_open
 
         skip_line(line.id, owner, card.id)
         db.session.commit()
 
-        assert awaiting_review_count(owner, card.id, opens) == 0
+        assert awaiting_review_count(card.id, calendar) == 0
 
     @pytest.mark.parametrize("name,is_payment", (
         ("CAPITAL ONE ONLINE PYMT", True),

@@ -31,9 +31,19 @@ SYSTEM daemon whenever ``DOCKER_HOST`` was unset).  The bench asks it first, bef
 prepared, and hands its answer to the image builder (:func:`image_tag`), so a refused daemon
 gets no image and the image is baked where the cluster runs.
 
-A DUMP FROM ANOTHER POSTGRESQL MAJOR IS REFUSED before it is restored.  Every custom-format
-archive records the server that made it (``Dumped from database version``), so production's
-major is read from the dump on every run, never by reaching into production.
+A DUMP OF ANOTHER MAJOR THAN THE CLUSTER'S IS RESTORED ONLY ACROSS THE MOVE THE STATES MAKE.
+Every custom-format archive records the server that made it (``Dumped from database
+version``), so production's major is read from the dump on every run, never by reaching into
+production.  The cluster runs the build pinned by the tree the bench runs in (the release's
+worktree, on ``dev``, which the cut is taken from), so the two majors differ only across a
+major move, and then the rehearsal restores what the release does: production's data, read
+by the newer server (19's ``pg_restore`` restored an 18 dump with every table identical,
+measured 2026-12-21).  So a dump older than the cluster is restored
+only when the states span the move, one state's revision pinning the dump's major and one the
+cluster's, each read from that revision's ``docker-compose.yml`` by the pin's one reader
+(``scripts/postgres_pin.py``, run as a subprocess).  Any other dump of another major is
+refused before it is restored, naming both: a newer one, one the states do not span (a cut
+behind a ``dev`` that has moved, rehearsed from the moved tree), and one of a third major.
 
 EACH SIDE RUNS UNDER A VENV OF ITS OWN PINS, never the developer's: what THAT side's ``uv.lock``
 pins for its runtime set and its ``rehearsal`` group (``time-machine``, which the side probe
@@ -88,6 +98,10 @@ from tools.ci import arcs, gitcmd
 
 _CLUSTER = arcs.REPO / "scripts" / "private_cluster.py"
 _IMAGE_BUILDER = arcs.REPO / "scripts" / "build_test_db_image.py"
+#: The postgres pin's one reader, run on a revision's compose file (the module says why).
+_PIN_READER = arcs.REPO / "scripts" / "postgres_pin.py"
+#: The compose file a revision pins its postgres build in, relative to its tree.
+_COMPOSE = "docker-compose.yml"
 #: The database the dump is restored into once; each state's is a TEMPLATE clone of it.
 PRISTINE = "rehearsal_pristine"
 #: A state's name becomes a database name and a directory name, so it is held to both.
@@ -369,17 +383,58 @@ def read_listing(listing: str) -> Listing:
         tzinfo=ZoneInfo(_LISTING_ZONE)))
 
 
-def refuse_another_major(dump: int, server_version_num: int) -> None:
-    """Refuse a dump whose PostgreSQL major is not the cluster's: its rows would be read by
-    another server than the one that wrote them.
+def pinned_majors(states: dict[str, str]) -> dict[str, int]:
+    """The PostgreSQL major each state's revision pins, by state: the revision's
+    ``docker-compose.yml``, read out of git, on the standard input of the pin's one reader
+    (:data:`_PIN_READER`), run by this interpreter.
 
     Raises:
-        BenchError: naming both majors.
+        BenchError: naming the first state whose revision holds no such file, or whose file
+            pins no one postgres build by digest whose tag names a major.
+    """
+    majors: dict[str, int] = {}
+    for name, revision in states.items():
+        try:
+            compose = gitcmd.git(arcs.REPO, "show", f"{revision}:{_COMPOSE}")
+        except gitcmd.GitError as exc:
+            raise BenchError(f"state {name}'s revision {revision!r} gives no {_COMPOSE}, so "
+                             f"the PostgreSQL major it pins is not known: {exc}") from exc
+        with tempfile.TemporaryFile() as text:
+            text.write(compose.encode("utf-8"))
+            text.seek(0)
+            read = run([sys.executable, str(_PIN_READER)], stdin=text)
+        if read.returncode:
+            raise BenchError(f"state {name}'s revision {revision!r}: {_PIN_READER.name} exited "
+                             f"{read.returncode}: {read.stderr.strip()}")
+        majors[name] = int(read.stdout)
+    return majors
+
+
+def refuse_another_major(dump: int, server_version_num: int,
+                         pinned: Callable[[], dict[str, int]]) -> None:
+    """Refuse a dump the cluster's server must not restore (the module says why).  A dump of
+    the cluster's own major passes, and so does one older than it when the states span the
+    move, one state pinning the dump's major and one the cluster's: ``pinned`` gives each
+    state's, and is called only then.
+
+    Raises:
+        BenchError: naming both majors, and each state's once they were read: for a dump
+            newer than the cluster, or older and not spanned by the states.
     """
     server = server_version_num // _VERSION_NUM_PER_MAJOR
-    if dump != server:
-        raise BenchError(f"the dump was made by PostgreSQL {dump} and the cluster runs "
-                         f"PostgreSQL {server}; the image must match production's major")
+    if dump == server:
+        return
+    both = f"the dump was made by PostgreSQL {dump} and the cluster runs PostgreSQL {server}"
+    if dump > server:
+        raise BenchError(f"{both}; a dump newer than the cluster is refused, since no release "
+                         "carries production's data to an older major")
+    majors = pinned()
+    if {dump, server} <= set(majors.values()):
+        return
+    pins = ", ".join(f"{name} {major}" for name, major in majors.items())
+    raise BenchError(f"{both}, and the states pin {pins}; a dump older than the cluster is "
+                     "restored only when one state pins its major and one the cluster's, so "
+                     "the states span the move")
 
 
 def side_pins(worktree: Path) -> str:
@@ -531,11 +586,14 @@ class Bench:
         return self._url(database)
 
     def _restore(self, container: str) -> None:
-        """Restore the dump into :data:`PRISTINE`, once its major is known to be the cluster's,
-        by the cluster's own ``pg_restore``, run in its ``container`` (:meth:`_on_the_dump`).
+        """Restore the dump into :data:`PRISTINE`, once its major is known to be one the
+        cluster restores (:func:`refuse_another_major`, each state's pin read only when the
+        two differ), by the cluster's own ``pg_restore``, run in its ``container``
+        (:meth:`_on_the_dump`).
 
         Raises:
-            BenchError: when the dump is another major's, or cannot be read or restored.
+            BenchError: when the dump's major is refused, or a state's pin cannot be read, or
+                the dump cannot be read or restored.
         """
         listed = self._on_the_dump(container, ["pg_restore", "--list"])
         if listed.returncode:
@@ -543,7 +601,8 @@ class Bench:
         self.listing = read_listing(listed.stdout)
         admin = self._url("postgres")
         with psycopg.connect(admin, autocommit=True) as connection:
-            refuse_another_major(self.listing.major, connection.info.server_version)
+            refuse_another_major(self.listing.major, connection.info.server_version,
+                                 lambda: pinned_majors(self.states))
             connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(PRISTINE)))
         began = time.monotonic()
         restored = self._on_the_dump(container, ["pg_restore", "--exit-on-error", "--no-owner",

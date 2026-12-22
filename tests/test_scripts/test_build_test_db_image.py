@@ -464,12 +464,16 @@ class TestStaleImagesArePrunedOnlyAfterABuild:
     def test_print_tag_imports_nothing_beyond_the_standard_library(self) -> None:
         """Every other worktree's prune runs THIS tree's ``--print-tag``.
 
-        So nothing outside the standard library, ``scripts`` and ``app``
-        included, may be able to stop it answering, which is why the prune
-        module is imported only after a build.  This runs the real script in
-        a fresh interpreter and requires every top-level module it newly
-        imports to be in ``sys.stdlib_module_names``; ``--print-tag`` reads
-        files and runs no command.
+        So nothing outside the standard library, ``app`` included, may be
+        able to stop it answering, which is why the prune module is imported
+        only after a build.  This runs the real script in a fresh interpreter
+        and requires every top-level module it newly imports to be in
+        ``sys.stdlib_module_names``; ``--print-tag`` reads files and runs no
+        command.  A ``scripts`` module it imports, the postgres pin's one
+        reader (``scripts/postgres_pin.py``), is let through by name
+        (ruling#5637): anything beyond the standard library such a module
+        reached would be imported too, and show here as its own top-level
+        name.
         """
         probe = (
             "import runpy, sys\n"
@@ -480,7 +484,7 @@ class TestStaleImagesArePrunedOnlyAfterABuild:
             "except SystemExit as done:\n"
             "    assert done.code == 0, done.code\n"
             "new = {name.split('.')[0] for name in sys.modules} - before\n"
-            "print(sorted(new - sys.stdlib_module_names))\n"
+            "print(sorted(new - sys.stdlib_module_names - {'scripts'}))\n"
         )
 
         result = subprocess.run(

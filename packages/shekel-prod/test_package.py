@@ -28,7 +28,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from build import FILE, FOLDER, LINK, Built, Entry, Sandbox, build
-from convention import select
+from convention import UNITS, select
 from fetch import Fetched, fetch
 from homelab_apply import SOURCES
 from sources import read_sources
@@ -44,6 +44,21 @@ NAME = HERE.name
 
 #: Production's stack, below the root folder (ruling#5292).
 STACK = "etc/shekel"
+
+#: The audit log's nightly cleanup, a service and the timer that starts it (ruling#5827).
+CLEANUP = "shekel-audit-cleanup"
+
+#: The sudo rule (ruling#5828), installed 0440 in a folder 0750, the modes Arch's sudo package
+#: gives the two: pacman -Qkk finds a package's folder of another mode altered (measured
+#: 2026-12-22), and the deploy refuses a package pacman finds altered.
+SUDO_RULE = f"etc/sudoers.d/{NAME}"
+SUDO_RULE_MODE = 0o440
+SUDO_FOLDER_MODE = 0o750
+
+#: What the rule lets its group run without a password: the normal command and homelab-apply's
+#: shekel-install.  The emergency command and the restore, links of other names to the same
+#: launcher (:data:`COMMANDS`), ask for the caller's password.
+SUDO_COMMANDS = {"/usr/local/bin/shekel-deploy", "/usr/bin/shekel-install"}
 
 #: Each file and link the package installs from the tree, by its path below the root folder, and
 #: its place in the tree.  valkey's folder is :data:`VALKEY`.
@@ -66,6 +81,8 @@ FROM_THE_TREE = {
     f"{STACK}/scripts/generate_pg_cert.sh": "scripts/generate_pg_cert.sh",
     f"usr/lib/sysusers.d/{NAME}.conf": f"packages/{NAME}/{NAME}.sysusers",
     f"usr/lib/tmpfiles.d/{NAME}.conf": f"packages/{NAME}/{NAME}.tmpfiles",
+    f"{UNITS}/{CLEANUP}.service": f"packages/{NAME}/{CLEANUP}.service",
+    f"{UNITS}/{CLEANUP}.timer": f"packages/{NAME}/{CLEANUP}.timer",
 }
 
 #: valkey's folder, which compose mounts whole, so the package installs every file it holds, at
@@ -79,6 +96,10 @@ COMMANDS = {
     "usr/local/bin/shekel-deploy-unchecked": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
     "usr/local/bin/shekel-restore": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
 }
+
+#: The units the package enables, each by its own link in a target's folder, as homelab-apply's
+#: convention says, by what the link points to.
+ENABLED = {f"{UNITS}/timers.target.wants/{CLEANUP}.timer": f"../{CLEANUP}.timer"}
 
 #: An entry as the test compares it: its kind, its mode in octal, and a file's sha256 or a link's
 #: target, so that a difference reads in a line rather than as a whole file's bytes.
@@ -187,16 +208,21 @@ def _built(request: pytest.FixtureRequest, released: Released,
 
 def test_it_installs_production_files_as_the_tree_holds_them(built: Built) -> None:
     """Each file is the tree's, with the mode git records for it, whatever umask the tree was
-    unpacked under; each link is the tree's or a command's; each folder above them is 0755; and
-    nothing else is installed."""
+    unpacked under, but the sudo rule, 0440; each link is the tree's, a command's or an enabled
+    unit's; each folder above them is 0755, but the sudo rule's, 0750; and nothing else is
+    installed."""
     sources = FROM_THE_TREE | {f"{STACK}/{name}": name for name in _listed()
                                if name.startswith(f"{VALKEY}/")}
     expected = {path: _as_held(ROOT / source) for path, source in sources.items()}
+    expected[SUDO_RULE] = _seen(Entry(FILE, SUDO_RULE_MODE,
+                                      (HERE / f"{NAME}.sudoers").read_bytes()))
     expected |= {path: _seen(Entry(LINK, 0o777, target.encode("utf-8")))
-                 for path, target in COMMANDS.items()}
+                 for path, target in COMMANDS.items() | ENABLED.items()}
     for path in list(expected):
         for folder in PurePosixPath(path).parents[:-1]:
             expected[folder.as_posix()] = _seen(Entry(FOLDER, 0o755, b""))
+    expected[PurePosixPath(SUDO_RULE).parent.as_posix()] = _seen(
+        Entry(FOLDER, SUDO_FOLDER_MODE, b""))
     assert {path: _seen(entry) for path, entry in built.entries.items()} == expected
 
 
@@ -222,3 +248,44 @@ def test_the_deploys_behaviour_tests_run_the_layout_it_installs(built: Built) ->
                for relative, target in TREE_LINKS.items()}
     installed = {path: _seen(entry) for path, entry in built.entries.items()}
     assert {path: installed.get(path) for path in tested} == tested
+
+
+def test_the_sudo_rule_parses_and_lets_its_group_run_the_deploy_and_the_installer_alone(
+        built: Built, tmp_path: Path) -> None:
+    """The rule as installed parses (a rule sudo cannot parse refuses every sudo on the host), is
+    for a group the package makes, and runs without a password only the normal command and
+    shekel-install: never the emergency command or the restore (ruling#5828)."""
+    rule = built.entries[SUDO_RULE].content
+    visudo = shutil.which("visudo")
+    assert visudo is not None, "visudo is not installed: the sudo rule cannot be checked"
+    copy = tmp_path / "rule"
+    copy.write_bytes(rule)
+    checked = subprocess.run([visudo, "-c", "-f", str(copy)],
+                             capture_output=True, text=True, check=False)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+
+    lines = [line for line in rule.decode("utf-8").splitlines()
+             if line.strip() and not line.startswith("#")]
+    assert len(lines) == 1, lines
+    matched = re.fullmatch(r"%(\S+) ALL=\(root\) NOPASSWD: (.*)", lines[0])
+    assert matched is not None, lines[0]
+    group, commands = matched.groups()
+    made = built.entries[f"usr/lib/sysusers.d/{NAME}.conf"].content.decode("utf-8")
+    assert f"g {group} -" in made.splitlines()
+    named = set(commands.split(", "))
+    assert named == SUDO_COMMANDS
+    # Of the launcher's three links, the package's, the rule names the normal command alone.
+    assert {f"/{path}" for path in COMMANDS} & named == {"/usr/local/bin/shekel-deploy"}
+
+
+def test_the_audit_cleanup_runs_from_the_stack_the_deploy_runs(built: Built) -> None:
+    """The cleanup's service runs compose in the stack's folder, the one the package installs the
+    stack in and the deploy runs compose in by default; its timer, which the package enables
+    itself, has no [Install] that ``systemctl enable`` could add a second link by (ruling#5827)."""
+    service = built.entries[f"{UNITS}/{CLEANUP}.service"].content.decode("utf-8")
+    script = (ROOT / "deploy" / "shekel-deploy.sh").read_text(encoding="utf-8")
+    deploys_in = re.findall(r'^SHEKEL_DIR="\$\{SHEKEL_DIR:-([^}]*)\}"$', script, re.MULTILINE)
+    assert re.findall(r"^WorkingDirectory=(.*)$", service, re.MULTILINE) == [f"/{STACK}"] \
+        == deploys_in
+    timer = built.entries[f"{UNITS}/{CLEANUP}.timer"].content.decode("utf-8")
+    assert "[Install]" not in [line.strip() for line in timer.splitlines()]

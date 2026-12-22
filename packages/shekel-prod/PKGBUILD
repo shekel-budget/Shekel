@@ -47,11 +47,29 @@
 #   /usr/local/bin/shekel-restore            the second name, the emergency
 #                                            command, or by the third, the
 #                                            restore
-#   /usr/lib/sysusers.d/shekel-prod.conf     the group shekel-dumps, and
+#   /usr/lib/sysusers.d/shekel-prod.conf     the groups shekel-dumps and
+#                                            shekel-deployers, and
 #   /usr/lib/tmpfiles.d/shekel-prod.conf     /var/lib/shekel and its dumps
 #                                            folder, which pacman's hooks make
 #                                            at the install (ruling#5487),
 #                                            from the two files beside this one
+#   /usr/lib/systemd/system/shekel-audit-cleanup.service
+#   /usr/lib/systemd/system/shekel-audit-cleanup.timer
+#                                            the audit log's nightly cleanup,
+#                                            from production's stack
+#                                            (ruling#5827), and
+#   /usr/lib/systemd/system/timers.target.wants/shekel-audit-cleanup.timer
+#                                            its timer, enabled by this
+#                                            package's own link, as
+#                                            homelab-apply's convention says
+#   /etc/sudoers.d/shekel-prod               the sudo rule for the group
+#                                            shekel-deployers (ruling#5828),
+#                                            0440 in a folder 0750, the modes
+#                                            Arch's sudo package gives them:
+#                                            pacman -Qkk finds a package's
+#                                            folder of another mode altered
+#                                            (measured 2026-12-22), and the
+#                                            deploy then refuses
 #
 # Made on the host and in no package: .env and secrets/ in /etc/shekel, and
 # postgres's certificate and key beside provision_roles.sh, which the
@@ -109,4 +127,14 @@ package() {
         "${pkgdir}/usr/lib/sysusers.d/${pkgname}.conf"
     install -m 0644 "${startdir}/${pkgname}.tmpfiles" \
         "${pkgdir}/usr/lib/tmpfiles.d/${pkgname}.conf"
+
+    local units="${pkgdir}/usr/lib/systemd/system"
+    install -d -m 0755 "${units}/timers.target.wants"
+    install -m 0644 -t "${units}" \
+        "${startdir}/shekel-audit-cleanup.service" \
+        "${startdir}/shekel-audit-cleanup.timer"
+    ln -s ../shekel-audit-cleanup.timer "${units}/timers.target.wants/shekel-audit-cleanup.timer"
+
+    install -d -m 0750 "${pkgdir}/etc/sudoers.d"
+    install -m 0440 "${startdir}/${pkgname}.sudoers" "${pkgdir}/etc/sudoers.d/${pkgname}"
 }

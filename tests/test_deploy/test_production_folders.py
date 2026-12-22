@@ -6,8 +6,7 @@ makes either folder: a dumps folder a run made would be readable by every accoun
 ruling#5487 lets one group alone read it.  Production's package makes both, by a tmpfiles.d entry,
 and the group, by a sysusers.d entry, each a file beside its PKGBUILD that pacman's hooks apply at
 the install.  The two homes of each path, the script's default and the package's entry, are held
-to each other here, since no gate builds the package yet and production meets a difference only at
-its first deploy.
+to each other here, since production meets a difference only at its first deploy.
 """
 from __future__ import annotations
 
@@ -54,5 +53,6 @@ def test_the_package_makes_each_folder_the_deploy_writes_into() -> None:
 
 
 def test_the_package_makes_the_dumps_group() -> None:
-    """The group the dumps folder names is one the package makes, a system group of its own."""
-    assert _entries("shekel-prod.sysusers") == [["g", DUMPS_GROUP, "-"]]
+    """The group the dumps folder names is one the package makes, a system group of its own.
+    The package makes the sudo rule's group too (ruling#5828), which its own test holds."""
+    assert ["g", DUMPS_GROUP, "-"] in _entries("shekel-prod.sysusers")

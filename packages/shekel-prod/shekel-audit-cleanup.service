@@ -1,0 +1,24 @@
+# packages/shekel-prod/shekel-audit-cleanup.service -- the audit log's
+# nightly retention cleanup, installed by production's package
+# (ruling#5827) as /usr/lib/systemd/system/shekel-audit-cleanup.service and
+# started by shekel-audit-cleanup.timer beside it.
+#
+# It runs scripts/audit_cleanup.py in a one-shot container of the migrate
+# service, from production's stack, /etc/shekel, so the image's entrypoint
+# loads the database owner's secret and builds the owner's DATABASE_URL
+# first.  `docker exec` into the running app does not work: an exec'd
+# process gets the container's stored environment, which holds the secrets'
+# placeholders, and the app holds no owner credential at all.
+# `--pull never` keeps the nightly job from reaching any registry: the
+# pinned image is on this host, since production runs it.
+[Unit]
+Description=Shekel audit-log retention cleanup
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/etc/shekel
+ExecStart=/usr/bin/docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py
+Nice=19
+IOSchedulingClass=idle

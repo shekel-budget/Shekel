@@ -1,0 +1,17 @@
+# packages/shekel-prod/shekel-audit-cleanup.timer -- starts
+# shekel-audit-cleanup.service each night, installed by production's package
+# (ruling#5827) as /usr/lib/systemd/system/shekel-audit-cleanup.timer.  The
+# package enables it with its own link in timers.target.wants/, so it has no
+# [Install] (homelab-apply's convention, forge/host/convention.py).
+#
+# 03:30 is after the homelab's nightly backups start (the database dumps and
+# the local backup at 02:00, the off-site backup at 02:45 and the docker
+# backup at 03:00, each with a random delay of minutes), so each row the
+# cleanup deletes is still in that night's dumps.
+[Unit]
+Description=Daily Shekel audit-log cleanup at 3:30 AM
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=300

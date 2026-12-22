@@ -1,10 +1,15 @@
-# packages/shekel-prod/shekel-prod.sysusers -- the group production's package
+# packages/shekel-prod/shekel-prod.sysusers -- the groups production's package
 # makes, installed as /usr/lib/sysusers.d/shekel-prod.conf, which pacman's
-# sysusers hook applies at each install (sysusers.d(5)).
+# sysusers hook applies at each install (sysusers.d(5)).  Josh's account joins
+# each at the cutover, by hand, since this package names no account of a
+# machine's.
 #
 # shekel-dumps may read production's dumps, /var/lib/shekel/dumps
 # (shekel-prod.tmpfiles), and no other account may (ruling#5487): a dump holds
-# the whole database, its login secrets included.  Josh's account joins it at
-# the cutover, by hand, since this package names no account of a machine's, and
-# leaves it once step#5227 serves sessions a copy without login secrets.
+# the whole database, its login secrets included.  Josh's account leaves it
+# once step#5227 serves sessions a copy without login secrets.
 g shekel-dumps -
+# shekel-deployers may run production's deploy and its installer as root
+# without a password (shekel-prod.sudoers, ruling#5828), until step#5229
+# deletes the rule.
+g shekel-deployers -

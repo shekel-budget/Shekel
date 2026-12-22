@@ -30,6 +30,16 @@ _MIGRATION = load_migration_module(
     "846687c4c05e_an_act_can_record_the_transfer_it_made.py",
 )
 
+#: The revision above it that builds on its column (task#5650): its CHECK
+#: names ``transfer_id``, so a rewind steps down through it first and replays
+#: it last, as Alembic would, and the round trip is taken at this revision.
+#: Developer confirmation 2026-12-21 (rule 5), asked whether to commit this
+#: setup change with every assertion unchanged: "Yes, setup only
+#: (Recommended)".
+_THE_NEXT = load_migration_module(
+    "b5e1d8c3a7f2_a_record_an_act_was_handed_says_so.py",
+)
+
 #: The two tables whose constraints the revision touches.
 _TABLES = ("statement_match_creations", "transfers")
 
@@ -200,6 +210,7 @@ class TestBothDirections:
         """A record of a ROW, which both shapes hold, survives both ways."""
         kept = _a_record(_an_act(seed_user), transaction_id=_a_row(seed_user).id)
         record = (kept.id, kept.transaction_id, kept.transaction_entry_id)
+        _run(_THE_NEXT.downgrade, db.session)
         after = (_constraints(), _indexes())
 
         _run(_MIGRATION.downgrade, db.session)
@@ -235,6 +246,7 @@ class TestBothDirections:
         _run(_MIGRATION.upgrade, db.session)
 
         assert (_constraints(), _indexes()) == after
+        _run(_THE_NEXT.upgrade, db.session)
         assert db.session.execute(text(
             "SELECT id, transaction_id, transaction_entry_id "
             "  FROM budget.statement_match_creations"

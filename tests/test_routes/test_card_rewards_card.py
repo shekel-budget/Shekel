@@ -22,6 +22,12 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.utils.dates import display_today
 from tests._test_helpers import add_entry, add_txn, create_account_of_type
+from tests.test_routes.test_a_card_says_what_counts_on_top import (
+    _editor,
+    _tick_all,
+)
+from tests.test_routes.test_card_terms import _whole_div
+from tests.test_routes.test_the_cards_own_page import _HX
 
 _ZERO = Decimal("0.00")
 
@@ -73,6 +79,13 @@ def _posted(seed_user, periods, card, amount, day):
 def _page(client, account):
     """The card page of *account*, entities decoded."""
     response = client.get(f"/accounts/{account.id}/card")
+    assert response.status_code == 200
+    return html.unescape(response.data.decode())
+
+
+def _figures(client, account):
+    """The figures' fragment for *account*, as the region's redraw asks for it."""
+    response = client.get(f"/accounts/{account.id}/card/cash-back", headers=_HX)
     assert response.status_code == 200
     return html.unescape(response.data.decode())
 
@@ -133,6 +146,89 @@ class TestTheCardDrawsTheSeamsFigures:
         assert "The card's terms set no automatic redemption" in drawn
         assert "is not stated, so this counts from $0.00." in drawn
         assert f'href="/accounts/{card.id}/edit#books-opening"' in drawn
+
+
+class TestTheFiguresAreRedrawn:
+    """The figures are their own region, redrawn on ``balanceChanged``; the forms are not in it."""
+
+    def test_a_purchase_ticked_posted_earns_in_the_redraw(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$15.00 before the tick, $18.00 after: the redraw says what the page then says.
+
+        $3.00 at opening and $800 posted 3 days ago: 3.00 + 12.00 = $15.00.  A
+        $200.00 purchase made yesterday, nobody has seen post, earns nothing
+        yet.  The owner states today's balance and ticks it: it posted by
+        today, and earns 200 x 1.5% = $3.00, so $18.00.
+        """
+        today = display_today()
+        card = _card(seed_user, threshold=None, opening="3.00")
+        _posted(seed_user, seed_periods_today, card, "800.00", today - timedelta(days=3))
+        add_entry(
+            db.session, seed_user,
+            add_txn(
+                db.session, seed_user, _period(seed_periods_today, today), "Shoes",
+                Decimal("200.00"), due_date=today, account=card,
+            ),
+            Decimal("200.00"), today - timedelta(days=1),
+        )
+        db.session.commit()
+        stated = auth_client.patch(
+            f"/accounts/{card.id}/true-up",
+            data=_editor(auth_client, card, today, "800.00"),
+        )
+        assert stated.status_code == 200
+        assert 'id="card-rewards-balance">$15.00</dd>' in _page(auth_client, card)
+        assert 'id="card-rewards-balance">$15.00</dd>' in _figures(auth_client, card)
+
+        ticked = _tick_all(auth_client, card)
+
+        assert ticked.status_code == 200
+        assert ticked.headers["HX-Trigger"] == "balanceChanged"
+        redrawn = _figures(auth_client, card)
+        assert 'id="card-rewards-balance">$18.00</dd>' in redrawn
+        region = _whole_div('<div id="card-rewards-region"', _page(auth_client, card))
+        assert " ".join(redrawn.split()) in " ".join(region.split())
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_region_holds_no_form(self, auth_client, seed_user):
+        """A redraw drops nothing typed: both forms are folded, outside what it swaps."""
+        card = _card(seed_user, threshold=None, opening="3.00")
+
+        page = _page(auth_client, card)
+
+        box = _whole_div('<div class="card" id="card-rewards">', page)
+        region = _whole_div('<div id="card-rewards-region"', page)
+        assert "<form" not in region and "<input" not in region
+        for form, panel in (
+            ("card-rewards-redeem", "card-rewards-redeem-panel"),
+            ("card-rewards-reading", "card-rewards-reading-panel"),
+        ):
+            folded = _whole_div(f'<div class="collapse" id="{panel}">', box)
+            assert f'id="{form}"' in folded, form
+            assert box.count(f'aria-expanded="false" aria-controls="{panel}"') == 1, panel
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_without_htmx_it_goes_to_the_page(self, auth_client, seed_user):
+        """A fragment asked for as a page sends the owner to the card's page."""
+        card = _card(seed_user, threshold=None, opening="3.00")
+
+        response = auth_client.get(f"/accounts/{card.id}/card/cash-back")
+
+        assert response.status_code == 302
+        assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_with_no_terms_is_404(self, auth_client, seed_user):
+        """It derives no cash back, so its page draws no region to redraw."""
+        card = create_account_of_type(seed_user, db.session, "Credit Card", "Visa")
+        db.session.commit()
+
+        response = auth_client.get(
+            f"/accounts/{card.id}/card/cash-back", headers=_HX,
+        )
+
+        assert response.status_code == 404
 
 
 class TestNoCardWithoutCashBack:

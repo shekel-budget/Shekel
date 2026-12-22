@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- Card route package: the card's cash back, redeemed and read.
+Shekel Budget App -- Card route package: the card's cash back, drawn, redeemed and read.
 
 Two doors, each a POST from the Cash back card on the card's own page
 (``accounts/_card_rewards.html``):
@@ -20,11 +20,18 @@ Two doors, each a POST from the Cash back card on the card's own page
 
 Redirect-style POST handlers, flashing and returning to the card's own page
 (:func:`~app.routes.card._helpers.back_to_card`), as the card's other doors
-do.  Gated by :func:`~app.routes.card._helpers.load_configured_card_or_404`:
-only a card with terms derives cash back, and only its page draws the forms.
+do.
+
+**And the fragment that redraws its figures** (:func:`cash_back`, task#6141),
+as the page's band and purchases have theirs: a purchase ticked posted on the
+page earns its cash back that day.
+
+Each is gated by :func:`~app.routes.card._helpers.load_configured_card_or_404`:
+only a card with terms derives cash back, and only its page draws the card.
 """
 
-from flask import Response, flash
+from flask import Response, flash, redirect, render_template, request, url_for
+from flask_login import current_user
 
 from app.exceptions import ValidationError
 from app.extensions import db
@@ -35,6 +42,7 @@ from app.routes.card._helpers import (
     load_configured_card_or_404,
     refused,
 )
+from app.routes.card._page import cash_back_context
 from app.schemas.validation import CashBackReadingSchema, CashBackRedemptionSchema
 from app.services import card_cash_back, card_cash_back_reading
 from app.services.balance_at import BalanceContext
@@ -44,6 +52,28 @@ from app.utils.money import money_text
 
 _redemption_schema = CashBackRedemptionSchema()
 _reading_schema = CashBackReadingSchema()
+
+
+@card_bp.route("/accounts/<int:account_id>/card/cash-back")
+@require_owner
+def cash_back(account_id):
+    """HTMX partial: redraw the Cash back card's figures on ``balanceChanged``.
+
+    What the card has earned, the next automatic redemption and the check
+    against the card company, from the builder the page uses
+    (:func:`~app.routes.card._page.cash_back_context`).  The card's two forms
+    are the page's, outside what this redraws, so none closes or loses what is
+    typed in it.  404 as the POST doors below; non-HTMX requests go to the page
+    itself, which is asked first, as the page's other fragments ask it.
+    """
+    if not request.headers.get("HX-Request"):
+        return redirect(url_for("card.dashboard", account_id=account_id))
+    account = load_configured_card_or_404(account_id)
+    return render_template(
+        "accounts/_card_rewards_figures.html",
+        account=account,
+        **cash_back_context(account, BalanceContext.build(current_user.id)),
+    )
 
 
 @card_bp.route(

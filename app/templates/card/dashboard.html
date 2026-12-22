@@ -6,9 +6,9 @@
 {# A credit card's own page (step#1035; rulings #5541, #5542, #5543, #5671
    and #5674): the short-statement warnings above everything, the band (what
    the card owes and the payment that pays it, the latest statement's chips,
-   the day path), then this cycle's purchases beside the Payment and Card
-   terms summaries and the Cash back card, and full width the anchored-cash cards a card shares with
-   checking: Outstanding purchases, Outstanding difference and Balance
+   the day path), then this cycle's purchases beside the Payment, Cash back
+   and Card terms summaries, and full width the anchored-cash cards a card
+   shares with checking: Outstanding purchases, Outstanding difference and Balance
    history.  Every region whose figures move with the card's balance is
    redrawn on balanceChanged, each from its own fragment, which the cash
    detail page's regions use too.
@@ -58,11 +58,13 @@
   {% include "card/_band.html" %}
 </div>
 
-{# ── This cycle's purchases beside the Payment and Card terms summaries
+{# ── This cycle's purchases beside the Payment, Cash back and Card terms summaries
    (ruling#5671's picked direction; ruling#5674), stacked on a phone.  The
-   purchases are their own region, redrawn on balanceChanged; the summaries do
-   not move with the balance, and the terms box holds the one partial swap (an
-   Edit's form), so the row itself is never swapped.
+   purchases are their own region, redrawn on balanceChanged, and so are the
+   Cash back card's figures, inside it (step#1038: a purchase ticked posted
+   earns that day); the Payment and Card terms summaries do not move with the
+   balance, and the terms box holds the one partial swap (an Edit's form), so
+   the row itself is never swapped.
 
    A dormant card has no cycle, so no purchases: its wide column holds the
    Card terms, whose form is open because saving it is the one thing to do,

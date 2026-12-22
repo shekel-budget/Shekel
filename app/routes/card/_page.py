@@ -3,9 +3,9 @@ Shekel Budget App -- Card route package: what the card's page shows of it.
 
 The context of the three cards a card's own page shows below its band
 (``card.dashboard``, step#1035; developer ruling **R-CC25** put them on the
-cash detail page until then): the Card terms card with the APR (plan steps
-credit_card:CC-2 and CC-3) and the Payment card (task#2679), each a summary
-whose button opens its form (ruling#5674), and the Cash back card (step#1038,
+cash detail page until then), each a summary whose button opens its form
+(ruling#5674): the Card terms card with the APR (plan steps credit_card:CC-2
+and CC-3), the Payment card (task#2679) and the Cash back card (step#1038,
 task#5576).  The page's route composes it (:func:`card_page_context`), and the
 partials render it: ``accounts/_card_terms.html``,
 ``accounts/_card_payment.html`` and ``accounts/_card_rewards.html``.
@@ -276,6 +276,32 @@ def _payment_on_page(account: Account) -> PaymentOnPage | None:
     )
 
 
+def cash_back_context(account: Account, ctx: BalanceContext) -> dict:
+    """The Cash back card's figures: what the card holds, and the check of it.
+
+    One builder for the page and for the fragment that redraws them
+    (``card.cash_back``), so a redraw cannot disagree with the page.  The cash
+    back is the seam's (:func:`~app.services.balance_at.card_rewards`), and the
+    check is the newest reading beside the walk's figure for its day
+    (:func:`~app.services.card_cash_back_reading.cash_back_check`, task#5578).
+
+    Args:
+        account: A card with terms.
+        ctx: The request's read pass.
+
+    Returns:
+        ``card_rewards`` (:class:`~app.services.balance_at.CardRewards`) and
+        ``card_cash_back_check``
+        (:class:`~app.services.card_cash_back_reading.CashBackCheck`, ``None``
+        before the card's first reading).
+    """
+    rewards = card_rewards(account, ctx)
+    return {
+        "card_rewards": rewards,
+        "card_cash_back_check": cash_back_check(account, rewards),
+    }
+
+
 def card_page_context(
     account: Account,
     ctx: BalanceContext,
@@ -292,12 +318,10 @@ def card_page_context(
     terms'.  It derives no cash back either, which the terms partial says, so
     the Cash back card is not drawn.  A configured card carries the terms and
     APR in force on the pass's own day (``ctx.as_of``), both dated series
-    newest first (step#2331, **ruling#2333**), its payment, its cash back
-    through the seam (:func:`~app.services.balance_at.card_rewards`), and its
-    newest reading of the cash back set beside the walk's figure for its day
-    (:func:`~app.services.card_cash_back_reading.cash_back_check`, task#5578).
-    The APR in effect is its row (:class:`~app.services.card_apr.CardApr`), so
-    the summary states the day it took effect beside the rate.
+    newest first (step#2331, **ruling#2333**), its payment, and its cash back
+    (:func:`cash_back_context`).  The APR in effect is its row
+    (:class:`~app.services.card_apr.CardApr`), so the summary states the day
+    it took effect beside the rate.
 
     A card with no terms is the opposite disposition to the interest-bearing
     account's params, and deliberately so (plan step credit_card:CC-2, design
@@ -315,33 +339,27 @@ def card_page_context(
 
     Returns:
         ``card_terms``, ``card_term_versions``, ``card_aprs``,
-        ``card_apr_today``, ``card_payment``, ``card_rewards`` (the seam's
-        :class:`~app.services.balance_at.CardRewards`, ``None`` for a dormant
-        card) and ``card_cash_back_check`` (the
-        :class:`~app.services.card_cash_back_reading.CashBackCheck`, ``None``
-        likewise and before the card's first reading), for a card with terms
-        ``card_redeem_today`` (the owner's today, for its Redeem form), and
+        ``card_apr_today`` and ``card_payment``;
         :func:`statements_due_context`'s two keys: no warning for a dormant
-        card, which has no statements.
+        card, which has no statements; and, for a card with terms,
+        :func:`cash_back_context`'s two and ``card_redeem_today`` (the owner's
+        today, for its Redeem form).
     """
     payment = _payment_on_page(account)
     if not versions:
         return {"card_terms": None, "card_term_versions": [],
                 "card_aprs": [], "card_apr_today": None,
-                "card_payment": payment, "card_rewards": None,
-                "card_cash_back_check": None,
+                "card_payment": payment,
                 "card_statements_due": [], "card_plan_from": None}
     aprs = card_apr.load_card_aprs(account.id)
-    rewards = card_rewards(account, ctx)
     return {
         "card_terms": terms_in_effect(versions, ctx.as_of),
         "card_term_versions": versions[::-1],
         "card_aprs": aprs,
         "card_apr_today": card_apr.apr_in_effect(aprs, ctx.as_of),
         "card_payment": payment,
-        "card_rewards": rewards,
-        "card_cash_back_check": cash_back_check(account, rewards),
         # The Redeem form's day: the clock its door refuses a later one on.
         "card_redeem_today": display_today(),
+        **cash_back_context(account, ctx),
         **statements_due_context(account, ctx),
     }

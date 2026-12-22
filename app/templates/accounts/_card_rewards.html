@@ -1,18 +1,17 @@
-{% from "_money_macros.html" import money %}
-{# The card's cash back (step#1038, task#5576; rulings 5566, 5567, 5569 and
-   5571): what it has earned and not yet redeemed on the page's day, and the
-   next redemption the card makes by itself.  Between the Payment and Card
-   terms cards on the card's own page (card/dashboard.html, step#1035), which
-   draws the column, so this box carries no width or margin of its own.
+{# The card's cash back (step#1038, task#5576): what it has earned and not yet
+   redeemed, the next redemption the card makes by itself and the check
+   against the card company, all drawn by accounts/_card_rewards_figures.html
+   in a region redrawn on balanceChanged.  Between the Payment and Card terms
+   cards on the card's own page (card/dashboard.html, step#1035), which draws
+   the column, so this box carries no width or margin of its own, and draws
+   it only for a card with terms: a dormant card derives no cash back, which
+   its terms card says.
 
-   Every figure is the seam's (app.services.balance_at.card_rewards): each
-   purchase earns its own rounded figure at its purchase day's rate, on the
-   day it posts; a redemption is an entry under the card's Cash back item; and the
-   automatic redemptions are worked out to the saved plan's end, never
-   stored.  A dormant card derives none, which its terms card says, so this
-   box is drawn only for a card with terms.
+   Its two forms are folded (a Bootstrap collapse, the house idiom), as the
+   Payment and Card terms forms are (ruling#5674), and sit outside that
+   region, so a redraw closes neither and drops nothing typed in one.
 
-   Below the figures, the Redeem form (task#5577, ruling#5568: "a Redeem
+   The Redeem button opens the Redeem form (task#5577, ruling#5568: "a Redeem
    button adds one by hand"): an amount and the day it was redeemed, the day
    starting at the owner's today and no later (a redemption is recorded once
    made, the clock and the bound of a purchase's own date), posted to
@@ -21,93 +20,67 @@
    browser never refills the amount (autocomplete="off"): a page reached by
    Back is drawn fresh, its figures moved by the redemption just recorded.
 
-   Between them, the check against the card company (task#5578, ruling#5570:
-   "a rewards balance read off the issuer's site is stored as a check beside
-   the walk's figure, never a reset"): the newest reading, the figure this
-   app works out for its day and their difference, with what can cause one,
-   and a form recording a reading, posted to card.record_cash_back_reading.
-   Every figure and comparison is the service's
-   (app.services.card_cash_back_reading.CashBackCheck); a reading moves none
-   of the figures above it.
+   "Record a reading" opens the reading's form (task#5578), posted to
+   card.record_cash_back_reading, which stores what the card company's site
+   showed on a day.
 
-   Context: account, card_rewards (app.services.balance_at.CardRewards),
-   card_cash_back_check (its CashBackCheck, or none before the first
-   reading), card_redeem_today (the owner's today, a date). #}
+   Context: accounts/_card_rewards_figures.html's, and card_redeem_today (the
+   owner's today, a date). #}
 <div class="card" id="card-rewards">
-  <div class="card-header">
-    <h6 class="mb-0"><i class="bi bi-piggy-bank"></i> Cash back</h6>
+  <div class="card-header d-flex justify-content-between align-items-center gap-2">
+    <h6 class="mb-0"><i class="bi bi-piggy-bank" aria-hidden="true"></i> Cash back</h6>
+    <button type="button" class="btn btn-sm btn-outline-secondary"
+            data-bs-toggle="collapse" data-bs-target="#card-rewards-redeem-panel"
+            aria-expanded="false" aria-controls="card-rewards-redeem-panel">
+      Redeem
+    </button>
   </div>
   <div class="card-body">
-    <dl class="row small mb-0">
-      <dt class="col-7 fw-normal text-muted">Earned, not yet redeemed</dt>
-      <dd class="col-5 text-end fw-semibold mb-2" id="card-rewards-balance">{{ money(card_rewards.balance) }}</dd>
-      <dt class="col-7 fw-normal text-muted">Next automatic redemption</dt>
-      <dd class="col-5 text-end mb-0" id="card-rewards-next">
-        {% set upcoming = card_rewards.next_automatic %}
-        {% if upcoming is not none %}
-        {{ money(upcoming.amount) }} on {{ upcoming.on.strftime('%b %-d, %Y') }}
-        {% elif card_rewards.threshold is none %}
-        None: you redeem by hand
-        {% else %}
-        None by {{ card_rewards.through.strftime('%b %-d, %Y') }}
-        {% endif %}
-      </dd>
-    </dl>
-    <p class="text-muted small mt-3 mb-0" id="card-rewards-how">
-      {% if card_rewards.threshold is not none %}
-      The card redeems {{ money(card_rewards.threshold) }} by itself the day after its cash back reaches it.
-      {% else %}
-      The card's terms set no automatic redemption, so its cash back waits until you redeem it.
-      {% endif %}
-    </p>
-    {% if card_rewards.opening is none %}
-    <p class="text-muted small mt-2 mb-0" id="card-rewards-opening">
-      The cash back this card held when its books opened on {{ card_rewards.opened_on.strftime('%b %-d, %Y') }}
-      is not stated, so this counts from {{ money(0) }}.
-      <a href="{{ url_for('accounts.edit_account', account_id=account.id) }}#books-opening">State it</a>.
-    </p>
-    {% endif %}
-    <section class="mt-3 pt-3 border-top" id="card-rewards-check" aria-labelledby="card-rewards-check-title">
-      <h6 class="fs-6 mb-2" id="card-rewards-check-title">Checked against the card company</h6>
-      {% set check = card_cash_back_check %}
-      {% if check is none %}
-      <p class="small text-muted mb-2" id="card-rewards-check-none">
-        Read the cash back on the card company's site and record it here. This card sets it beside
-        the figure this app works out for that day.
-      </p>
-      {% elif check.worked_out is none %}
-      <p class="small text-muted mb-2" id="card-rewards-check-before">
-        Your newest reading, {{ money(check.read) }} on {{ check.read_on.strftime('%b %-d, %Y') }}, is dated
-        before this card's books open on {{ check.opened_on.strftime('%b %-d, %Y') }}, so this app has no figure
-        to set beside it. Record one dated then or later.
-      </p>
-      {% else %}
-      <dl class="row small mb-2" id="card-rewards-check-figures">
-        <dt class="col-7 fw-normal text-muted">On the card company's site, {{ check.read_on.strftime('%b %-d, %Y') }}</dt>
-        <dd class="col-5 text-end mb-1" id="card-rewards-check-read">{{ money(check.read) }}</dd>
-        <dt class="col-7 fw-normal text-muted">This app, that day</dt>
-        <dd class="col-5 text-end mb-0" id="card-rewards-check-worked-out">{{ money(check.worked_out) }}</dd>
-      </dl>
-      {% if check.agrees %}
-      <p class="small text-muted mb-2" id="card-rewards-check-agrees">They agree.</p>
-      {% else %}
-      <div class="small mb-2" id="card-rewards-check-differs">
-        <p class="mb-1">
-          The card company shows {{ money(check.gap) }} {{ 'more' if check.site_shows_more else 'less' }}
-          than this app works out. This app's figure stays as it is; what can cause the difference:
+    <div class="collapse" id="card-rewards-redeem-panel">
+      <form method="POST" class="mb-3 pb-3 border-bottom" id="card-rewards-redeem"
+            action="{{ url_for('card.redeem_cash_back', account_id=account.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <fieldset>
+          <legend class="form-label fs-6 mb-2">Redeem by hand</legend>
+          <div class="row g-2">
+            <div class="col-6">
+              <label for="card-rewards-amount" class="form-label small mb-1">Amount</label>
+              <div class="input-group input-group-sm">
+                <span class="input-group-text">$</span>
+                <input type="number" class="form-control" id="card-rewards-amount" name="amount"
+                       step="0.01" min="0.01" autocomplete="off" required>
+              </div>
+            </div>
+            <div class="col-6">
+              <label for="card-rewards-redeems-on" class="form-label small mb-1">Redeemed on</label>
+              <input type="date" class="form-control form-control-sm" id="card-rewards-redeems-on"
+                     name="redeems_on" value="{{ card_redeem_today.isoformat() }}"
+                     max="{{ card_redeem_today.isoformat() }}" required>
+            </div>
+          </div>
+        </fieldset>
+        <p class="small text-muted mt-2 mb-2" id="card-rewards-redeem-help">
+          Redeemed some on the card company's site? Record it here, dated the day you redeemed it.
+          It lowers what the card owes from that day, and when you import the statement, its cash back line
+          is offered as its match.
         </p>
-        <ul class="text-muted mb-0 ps-3" id="card-rewards-check-remedies">
-          <li>A purchase or refund missing here, or recorded at another amount or day.</li>
-          <li>A redemption the card made that is not recorded here: import the statement that shows it, or record it under Redeem by hand.</li>
-          <li>The cash back the card held when its books opened is not stated, or is wrong:
-            <a href="{{ url_for('accounts.edit_account', account_id=account.id) }}#books-opening">restate it</a>.</li>
-          <li>A change of the card's cash back rate not entered under Card terms.</li>
-          <li>A mistyped reading: read the site again and record it below. The newest reading is the one shown.</li>
-        </ul>
-      </div>
-      {% endif %}
-      {% endif %}
-      <form method="POST" id="card-rewards-reading"
+        <button type="submit" class="btn btn-outline-primary btn-sm" aria-describedby="card-rewards-redeem-help">
+          <i class="bi bi-cash-coin" aria-hidden="true"></i> Redeem
+        </button>
+      </form>
+    </div>
+    <div id="card-rewards-region"
+         hx-get="{{ url_for('card.cash_back', account_id=account.id) }}"
+         hx-trigger="balanceChanged from:body"
+         hx-swap="innerHTML">
+      {% include "accounts/_card_rewards_figures.html" %}
+    </div>
+    <div class="small">
+      <a href="#card-rewards-reading-panel" data-bs-toggle="collapse" role="button"
+         aria-expanded="false" aria-controls="card-rewards-reading-panel">Record a reading</a>
+    </div>
+    <div class="collapse" id="card-rewards-reading-panel">
+      <form method="POST" class="mt-2" id="card-rewards-reading"
             action="{{ url_for('card.record_cash_back_reading', account_id=account.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <fieldset>
@@ -132,37 +105,6 @@
           <i class="bi bi-clipboard-check" aria-hidden="true"></i> Record reading
         </button>
       </form>
-    </section>
-    <form method="POST" class="mt-3 pt-3 border-top" id="card-rewards-redeem"
-          action="{{ url_for('card.redeem_cash_back', account_id=account.id) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <fieldset>
-        <legend class="form-label fs-6 mb-2">Redeem by hand</legend>
-        <div class="row g-2">
-          <div class="col-6">
-            <label for="card-rewards-amount" class="form-label small mb-1">Amount</label>
-            <div class="input-group input-group-sm">
-              <span class="input-group-text">$</span>
-              <input type="number" class="form-control" id="card-rewards-amount" name="amount"
-                     step="0.01" min="0.01" autocomplete="off" required>
-            </div>
-          </div>
-          <div class="col-6">
-            <label for="card-rewards-redeems-on" class="form-label small mb-1">Redeemed on</label>
-            <input type="date" class="form-control form-control-sm" id="card-rewards-redeems-on"
-                   name="redeems_on" value="{{ card_redeem_today.isoformat() }}"
-                   max="{{ card_redeem_today.isoformat() }}" required>
-          </div>
-        </div>
-      </fieldset>
-      <p class="small text-muted mt-2 mb-2" id="card-rewards-redeem-help">
-        Redeemed some on the card company's site? Record it here, dated the day you redeemed it.
-        It lowers what the card owes from that day, and when you import the statement, its cash back line
-        is offered as its match.
-      </p>
-      <button type="submit" class="btn btn-outline-primary btn-sm" aria-describedby="card-rewards-redeem-help">
-        <i class="bi bi-cash-coin" aria-hidden="true"></i> Redeem
-      </button>
-    </form>
+    </div>
   </div>
 </div>

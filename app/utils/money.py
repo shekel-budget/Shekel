@@ -86,7 +86,7 @@ MONTHS_PER_YEAR = Decimal("12")
 
 #: The largest magnitude any of this app's money columns can hold.  Every one
 #: of them is ``Numeric(12, 2)``, so ten integer digits and two decimal places,
-#: and a figure at or above this is UNSTORABLE rather than merely large.
+#: and a figure above this is UNSTORABLE rather than merely large.
 #:
 #: **Named because a DERIVED figure can exceed it where an entered one cannot.**
 #: A schema bound keeps a typed figure inside the domain (see

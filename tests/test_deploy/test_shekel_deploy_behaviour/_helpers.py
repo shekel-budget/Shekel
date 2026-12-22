@@ -46,6 +46,14 @@ _OLD = f"{_EARLIER_HOME}@{_OLD_DIGEST}"
 _NEW = f"{image_address()}@{_NEW_DIGEST}"
 
 
+#: The images the stack's compose files pin beside the app's, the database's and Valkey's, as
+#: ``docker compose config --images`` prints them.
+_STACK_IMAGES = (
+    "postgres:18-alpine@sha256:" + "d" * 64,
+    "valkey/valkey:9-alpine@sha256:" + "e" * 64,
+)
+
+
 def _image_id(reference: str) -> str:
     """Return the local image ID the stub reports for the image at *reference*.
 
@@ -320,6 +328,7 @@ class _Stack:
             repo_digests: str | None = None,
             served: list[str] | None = None,
             held: list[str] | None = None,
+            stalled: str = "",
             rollback: str | None = None,
             restore: str | None = None,
             recorded: list[str] | None = None,
@@ -403,8 +412,10 @@ class _Stack:
                 target's and its address's ``:latest``, and to none for a
                 *rollback*.
             held: The references the daemon holds; defaults to the stack's
-                pin, and the *rollback* target beside it.  No registry serves
-                the pin.
+                pin, the *rollback* target beside it, and :data:`_STACK_IMAGES`,
+                which the running stack started.  No registry serves the pin.
+            stalled: A reference whose registry accepts the pull and never
+                answers it.
             rollback: A full reference to return to, the target in place of
                 *target*: passed as ``--rollback`` (then ``--dry-run`` per
                 *dry_run*) when *args* is absent.
@@ -466,7 +477,7 @@ class _Stack:
         # Production holds, and its record names, the version it runs and any it returns to.
         in_place = [reference for reference in (pin, returning_to) if reference is not None]
         if held is None:
-            held = in_place
+            held = [*in_place, *_STACK_IMAGES]
         if recorded is None:
             recorded = in_place
         self.record_file.write_text(
@@ -498,6 +509,8 @@ class _Stack:
             "FAKE_REPO_DIGESTS_FILE": str(digests),
             "FAKE_HELD_FILE": str(holding),
             "FAKE_SERVED_FILE": str(serving),
+            "FAKE_STALLED_REF": stalled,
+            "FAKE_STACK_IMAGES": "".join(f"{image}\n" for image in _STACK_IMAGES),
             "FAKE_OLD_REF": "" if pin is None else pin,
             "FAKE_NEW_REF": target_reference,
             "FAKE_IMAGE_INSPECT_RC": image_inspect_rc,

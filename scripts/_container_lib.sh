@@ -57,8 +57,10 @@ dump_decodes() {
 # Any other status is docker's own (125 from the daemon, 126 or 127 for the
 # shell) and answers nothing, so a caller never reads it as either.
 #
-# Run with the image's entrypoint replaced, so nothing boots.
+# Run with the image's entrypoint replaced, so nothing boots.  An image the
+# machine does not hold is docker's own refusal, never a pull, which would wait
+# on a registry with no limit.
 image_holds_program() {
     local ref="$1" path="$2"
-    docker run --rm --entrypoint /bin/sh "${ref}" -c "test -x '${path}'"
+    docker run --rm --pull never --entrypoint /bin/sh "${ref}" -c "test -x '${path}'"
 }

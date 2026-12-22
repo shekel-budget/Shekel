@@ -49,7 +49,7 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
   refuses to start when a file it reads, or a folder above one, is one another account could write.
 - **`--rollback`** takes the full reference of a version in root's record of checked versions,
   `/var/lib/shekel/checked-versions`, that the machine's docker holds, and refuses any other before
-  anything is touched. It runs that copy: it pulls nothing and checks no signature again, as the
+  anything is touched. It runs that copy: it pulls no version and checks no signature again, as the
   automatic rollback (step 8) does, since the image's address may serve it no longer, and after a
   move its signature names the repository's earlier home, which step 2 refuses. Files of another
   commit are a warning (2.3). The rest is a deploy's: the pre-flight, the dump, the rewrite, the
@@ -80,24 +80,34 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
    `scripts/owner_entrypoint.sh`: an image built before card step#2166 holds none, so as a target it
    is refused up front, and where it is the previous image a failure is not rolled back by a re-pin
    (2.3). Nor is it where the previous version is not in the record. A version that is not, but that
-   the app runs healthy and whose signature passes step 2's check, is added here first. `--dry-run`
-   reports all of this without deploying, and is refused where a deploy would be.
+   the app runs healthy and whose signature passes step 2's check, is added here first. Once the
+   target has passed, it pulls the database's or Valkey's image where the compose files pin one the
+   machine does not hold. `--dry-run` does all of this without deploying, and is refused where a
+   deploy would be.
 5. **`pg_dump -Fc` of the whole database** into `/var/lib/shekel/dumps/`, root's and readable by the
    group `shekel-dumps` alone (ruling#5487), written to a `.part` file and renamed only after
    `pg_restore -f /dev/null` decodes every data block of it (a table-of-contents read passes a
    truncated archive). **No dump, no deploy** -- a dump failure aborts *before* the pin is touched.
-6. Rewrites `SHEKEL_IMAGE` in `/etc/shekel/.env` and runs `docker compose up -d app` there, which
-   pulls nothing it holds (`pull_policy: missing`, `deploy/README.md` "Image Digest Pinning").
-   Compose runs the one-shot migrate service first, from the same image, and starts the app only
-   once it exits 0. The deploy runs there: its step 3 runs the migrations, the reference seed and
-   the audit-trigger check in ONE transaction, committed together or not at all. A deploy that fails
-   fails the `up`, with the app's new container created and not started. Containers running another
-   image than the target are a failure too.
+6. Rewrites `SHEKEL_IMAGE` in `/etc/shekel/.env` and runs `docker compose up -d --pull never app`
+   there, which starts only images the machine holds, each fetched by now. Compose runs the one-shot
+   migrate service first, from the same image, and starts the app only once it exits 0. The deploy
+   runs there: its step 3 runs the migrations, the reference seed and the audit-trigger check in ONE
+   transaction, committed together or not at all. A deploy that fails fails the `up`, with the app's
+   new container created and not started. Containers running another image than the target are a
+   failure too.
 7. Polls the app container's healthcheck for up to 4 minutes, adds the version to root's record once
    it is healthy, and alerts by ntfy either way.
 8. **On failure**, stops the migrate container if it is still running the deploy, and the new app
    container, re-reads the stamp, and either re-pins the previous image, the copy the machine holds,
    or refuses (2.3).
+
+**A registry that stops answering** never holds a run for good, which would refuse every other
+deploy, restore and install (task#6095). Every image a run starts, it fetches before step 5, and
+each pull and each signature check is stopped after 10 minutes, saying
+`had not finished after 600s, so it was stopped`. A pull that is stopped ends the run with nothing
+changed: run it again once the registry answers. A check that is stopped is a check that failed. A
+rollback and a restore pull nothing while the machine holds the images the compose files in place
+name.
 
 **The emergency command** is `sudo shekel-deploy-unchecked`, which takes the deploy's own arguments
 and asks for a password. It is the same deploy, but it checks no signature and consults no record,
@@ -189,8 +199,8 @@ first run printed, with the dump it took: `journalctl -u shekel-deploy`.
 
 **A rollback by hand** is `sudo shekel-deploy --rollback <previous full reference>`: the reference
 whole, `<address>@sha256:<digest>`, as those refusals print it, or as the deploy printed its
-`current pin:`. It does what the automatic rollback does: it runs the copy on this machine, pulls
-nothing and checks no signature of it again, so it works where the image's address serves it no
+`current pin:`. It does what the automatic rollback does: it runs the copy on this machine, pulls no
+version and checks no signature of it again, so it works where the image's address serves it no
 longer, as the old address after a move. A reference root's record does not hold
 (`/var/lib/shekel/checked-versions`, one a line), or the daemon does not, is refused before anything
 is touched. It keeps the rest of a deploy: the pre-flight, which refuses up front if the previous
@@ -292,8 +302,9 @@ sudo shekel-restore <previous full reference> \
 
 It asks nothing before it starts, since the command typed is the answer. First it refuses, with
 nothing changed, a version root's record or the machine's docker does not hold, a dump outside
-`/var/lib/shekel/dumps` or one that does not decode end to end, and a version that cannot resolve
-the stamp the dump holds or cannot run under the compose files in place. Then, in this order:
+`/var/lib/shekel/dumps` or one that does not decode end to end, a version that cannot resolve the
+stamp the dump holds or cannot run under the compose files in place, and a database or Valkey image
+those files pin that the machine does not hold and cannot pull. Then, in this order:
 
 1. It stops the app, so nothing is written between the safety dump and the restore.
 2. It puts the pin back on the previous version, so the failed release never starts on the restored

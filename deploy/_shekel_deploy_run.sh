@@ -6,15 +6,83 @@
 # deploy/shekel-deploy.sh loads it from beside itself, as it loads
 # _shekel_deploy_lib.sh, and refuses to start without it.  `run_deploy` is the
 # run of the deploy, of the emergency command and of --rollback, in its order:
-# the target, the signature check, the installed files, the pre-flight, the
-# dump, the rewrite of the pin, the start, the health wait and the automatic
-# rollback of a failure.  Moved whole from the script so no file of the deploy
+# the target (`resolve_target`), the signature check, the installed files, the
+# pre-flight, the images its start needs, the dump, the rewrite of the pin, the
+# start, the health wait and the automatic rollback of a failure.  Moved whole from the script so no file of the deploy
 # passes the 1,000-line rule (ruling#3544).  The script's header says why the
 # run is as it is ("F-8, and what this script does about it", "The pin"), and
 # "the header" below is the script's.  It reads the settings, the arguments and
 # the pin from the script's globals, and calls the library's helpers and the
 # refusals, so it means nothing sourced anywhere else.
 # shellcheck shell=bash
+
+# shellcheck disable=SC2154 ## rollback, rollback_ref and explicit_digest
+# are the run's arguments, which deploy/shekel-deploy.sh parses before it
+# calls this.
+resolve_target() {
+    # Set new_ref, the target's full reference, or refuse with nothing
+    # changed.  A rollback's target is its argument, held here, and one the
+    # record holds; any other target's full reference is at IMAGE_REPO, the one
+    # place a reference is built from it, pulled from there.
+    local repo_digests listed
+    if $rollback; then
+        new_ref="$rollback_ref"
+        log "rollback target: $new_ref, the copy this machine holds"
+        # In the record, or refused here, before the daemon is asked anything.
+        # shellcheck disable=SC2310 ## a predicate whose one call it makes, grep,
+        # stops the run itself on an answer that is neither.
+        if ! may_return_to "$new_ref"; then
+            die "${new_ref} is not in the record of versions that passed the
+   signature check here and then ran healthy (${CHECKED_VERSIONS}), and
+   --rollback returns only to one of those (ruling#5291).  The emergency
+   command returns to it unchecked:
+     ${EMERGENCY_COMMAND} --rollback ${new_ref}"
+        fi
+        # Held, or refused here, in words that say why: nothing after this pulls
+        # it, so the pre-flight's `docker run` would be what refused it.
+        # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
+        # is the program's own: errexit being off inside it masks nothing.
+        if ! docker image inspect --format '{{.Id}}' "$new_ref" >/dev/null; then
+            die "this machine's docker holds no image ${new_ref}.  --rollback runs
+   the copy held here and pulls nothing: give the previous pin's full
+   reference, as a refusal printed it or a deploy printed its 'current pin:'."
+        fi
+    elif [ -n "$explicit_digest" ]; then
+        new_ref="${IMAGE_REPO}@${explicit_digest}"
+        log "explicit target: $new_ref"
+        pull_image "$new_ref"
+    else
+        log "pulling ${IMAGE_REPO}:${MOVING_TAG} ..."
+        pull_image "${IMAGE_REPO}:${MOVING_TAG}"
+        # Resolve the just-pulled tag to its index/manifest digest: the
+        # RepoDigests line listed for IMAGE_REPO.  Not the first line, since the
+        # image may also be held at another address, the old one among them after
+        # a move, and a reference at that address is not the target.  Captured,
+        # then matched in bash, with no pipe (plan step balance:X-dm).
+        # `| grep -oE ... | head -1` under pipefail could kill grep once head had
+        # its line, and set -e then ended the run with no message of its own -- as
+        # it did for a failed inspect, and for an answer holding no digest, whose
+        # refusal below never ran.
+        # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
+        # status is the program's own: errexit being off inside it masks nothing.
+        if ! repo_digests=$(docker image inspect "${IMAGE_REPO}:${MOVING_TAG}" \
+            --format '{{range .RepoDigests}}{{println .}}{{end}}'); then
+            die "docker image inspect ${IMAGE_REPO}:${MOVING_TAG} failed."
+        fi
+        new_ref=""
+        while IFS= read -r listed; do
+            if [[ "$listed" == "${IMAGE_REPO}@"* ]]; then
+                new_ref="$listed"
+                break
+            fi
+        done <<<"$repo_digests"
+        [ -n "$new_ref" ] \
+            || die "could not resolve digest for ${IMAGE_REPO}:${MOVING_TAG}."
+    fi
+    [[ "$new_ref" =~ $REFERENCE_SHAPE ]] \
+        || die "the target is not <address>@sha256:<64 hex digits>, its address in
+   lowercase (got '$new_ref')."
+}
 
 # shellcheck disable=SC2154 ## checked, dryrun, rollback, old_ref and old_short
 # are the run's, set by deploy/shekel-deploy.sh before it calls this.
@@ -125,6 +193,8 @@ run_deploy() {
     # that these questions refuse has already said what it found of the stamp and
     # the migrations.
     preflight_layout "$new_ref"
+    # The last of what a run fetches: from here it asks no registry.
+    hold_stack_images
     # Whether a re-pin of the previous image could bring anything up under the
     # compose files in place: asked here, before anything is written, so the
     # dry run reports it and a failure is never met by a doomed re-pin.

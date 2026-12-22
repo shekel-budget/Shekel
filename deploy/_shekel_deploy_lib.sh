@@ -114,13 +114,14 @@ signature_holds() {
     # reference names, a signature by COSIGN_IDENTITY, the image-build
     # workflow of REPOSITORY on main (deploy/shekel-deploy.sh's Settings
     # block); 1 when it does not, or cannot say.  Sets COSIGN_SAID to its
-    # stderr: its stdout, the verified payload, is dropped.  On a refusal it
-    # names the identity the signature does carry.  After a move the release's
-    # dry run is that identity's first read (ruling#4384 point 6), and a bare
-    # "FAILED" would leave the operator to run cosign again by hand.
+    # stderr, which says so when it was stopped for taking too long
+    # (`within_limit`): its stdout, the verified payload, is dropped.  On a
+    # refusal it names the identity the signature does carry.  After a move the
+    # release's dry run is that identity's first read (ruling#4384 point 6), and
+    # a bare "FAILED" would leave the operator to run cosign again by hand.
     log "cosign verify ${1},"
     log "  signed by ${COSIGN_IDENTITY} ..."
-    COSIGN_SAID=$("$COSIGN" verify \
+    COSIGN_SAID=$(within_limit "$COSIGN" verify \
         --certificate-identity "$COSIGN_IDENTITY" \
         --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
         "$1" 2>&1 >/dev/null) || return 1
@@ -278,80 +279,72 @@ admit_previous() {
     recorded "$old_ref"
 }
 
-# shellcheck disable=SC2154 ## rollback, rollback_ref and explicit_digest
-# are the run's arguments, which deploy/shekel-deploy.sh parses before it
-# calls this.
-resolve_target() {
-    # Set new_ref, the target's full reference, or refuse with nothing
-    # changed.  A rollback's target is its argument, held here, and one the
-    # record holds; any other target's full reference is at IMAGE_REPO, the one
-    # place a reference is built from it, pulled from there.
-    local repo_digests listed
-    if $rollback; then
-        new_ref="$rollback_ref"
-        log "rollback target: $new_ref, the copy this machine holds"
-        # In the record, or refused here, before the daemon is asked anything.
-        # shellcheck disable=SC2310 ## a predicate whose one call it makes, grep,
-        # stops the run itself on an answer that is neither.
-        if ! may_return_to "$new_ref"; then
-            die "${new_ref} is not in the record of versions that passed the
-   signature check here and then ran healthy (${CHECKED_VERSIONS}), and
-   --rollback returns only to one of those (ruling#5291).  The emergency
-   command returns to it unchecked:
-     ${EMERGENCY_COMMAND} --rollback ${new_ref}"
-        fi
-        # Held, or refused here: the pre-flight's `docker run` and compose would
-        # each try to pull an image the daemon does not hold.
-        # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
-        # is the program's own: errexit being off inside it masks nothing.
-        if ! docker image inspect --format '{{.Id}}' "$new_ref" >/dev/null; then
-            die "this machine's docker holds no image ${new_ref}.  --rollback runs
-   the copy held here and pulls nothing: give the previous pin's full
-   reference, as a refusal printed it or a deploy printed its 'current pin:'."
-        fi
-    elif [ -n "$explicit_digest" ]; then
-        new_ref="${IMAGE_REPO}@${explicit_digest}"
-        log "explicit target: $new_ref"
-        # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
-        # is the program's own: errexit being off inside it masks nothing.
-        if ! docker pull -q "$new_ref" >/dev/null; then
-            die "docker pull ${new_ref} failed."
-        fi
-    else
-        log "pulling ${IMAGE_REPO}:${MOVING_TAG} ..."
-        # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
-        # is the program's own: errexit being off inside it masks nothing.
-        if ! docker pull -q "${IMAGE_REPO}:${MOVING_TAG}" >/dev/null; then
-            die "docker pull ${IMAGE_REPO}:${MOVING_TAG} failed."
-        fi
-        # Resolve the just-pulled tag to its index/manifest digest: the
-        # RepoDigests line listed for IMAGE_REPO.  Not the first line, since the
-        # image may also be held at another address, the old one among them after
-        # a move, and a reference at that address is not the target.  Captured,
-        # then matched in bash, with no pipe (plan step balance:X-dm).
-        # `| grep -oE ... | head -1` under pipefail could kill grep once head had
-        # its line, and set -e then ended the run with no message of its own -- as
-        # it did for a failed inspect, and for an answer holding no digest, whose
-        # refusal below never ran.
-        # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
-        # status is the program's own: errexit being off inside it masks nothing.
-        if ! repo_digests=$(docker image inspect "${IMAGE_REPO}:${MOVING_TAG}" \
-            --format '{{range .RepoDigests}}{{println .}}{{end}}'); then
-            die "docker image inspect ${IMAGE_REPO}:${MOVING_TAG} failed."
-        fi
-        new_ref=""
-        while IFS= read -r listed; do
-            if [[ "$listed" == "${IMAGE_REPO}@"* ]]; then
-                new_ref="$listed"
-                break
-            fi
-        done <<<"$repo_digests"
-        [ -n "$new_ref" ] \
-            || die "could not resolve digest for ${IMAGE_REPO}:${MOVING_TAG}."
+within_limit() {
+    # within_limit <program> <argument>...: run a program that asks another
+    # machine, returning its status, and stop it once NETWORK_TIMEOUT_S have
+    # passed, saying so on stderr: a server that accepts and never answers
+    # would otherwise hold the run, and with it every other deploy, restore
+    # and install, for good.  The program by its path, since `timeout` cannot
+    # run a function.  Only ever before the pin is written, or a restore stops
+    # the app, so stopping it leaves production as it was.
+    local status=0
+    timeout --kill-after=10 "$NETWORK_TIMEOUT_S" "$@" || status=$?
+    case "$status" in
+        124 | 137)
+            printf '%s had not finished after %ss, so it was stopped: the server it\n   asked has stopped answering, or is too slow.\n' \
+                "${1##*/}" "$NETWORK_TIMEOUT_S" >&2
+            ;;
+        *) : ;;
+    esac
+    return "$status"
+}
+
+pull_image() {
+    # pull_image <reference>: pull the image, or refuse with nothing changed.
+    # The one place a run fetches an image: every other docker command that
+    # would fetch one it lacks is told `--pull never` (`compose_up`,
+    # `image_migration_revisions`, `image_holds_program`), so none can wait on
+    # a registry, least of all once the pin is written.
+    # shellcheck disable=SC2310 ## one program, whose status is the branch.
+    if ! within_limit "$DOCKER" pull -q "$1" >/dev/null; then
+        die "docker pull ${1} failed (above).  Nothing has been changed."
     fi
-    [[ "$new_ref" =~ $REFERENCE_SHAPE ]] \
-        || die "the target is not <address>@sha256:<64 hex digits>, its address in
-   lowercase (got '$new_ref')."
+}
+
+hold_image() {
+    # hold_image <reference>: return once this machine's docker holds the
+    # image, pulling it when it does not (`pull_image`).
+    # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
+    # is the program's own: errexit being off inside it masks nothing.
+    if ! docker image inspect --format '{{.Id}}' "$1" >/dev/null 2>&1; then
+        log "this machine's docker holds no image ${1}; pulling it ..."
+        pull_image "$1"
+    fi
+}
+
+# shellcheck disable=SC2154 ## old_ref is the run's, set by
+# deploy/shekel-deploy.sh before any run calls this.
+hold_stack_images() {
+    # Hold every image `compose_up`, or a restore's start, would start beside
+    # the version's own: the database's and Valkey's, which the compose files
+    # pin, so files just installed may name one this machine has never run.
+    # Asked before anything is written, or the app is stopped, since neither
+    # start may fetch one.  The pin's own is passed over: a deploy holds it
+    # already (`preflight_migrations`), and a restore is leaving it.
+    local listed image
+    local -a images
+    # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
+    # status is the program's own: errexit being off inside it masks nothing.
+    if ! listed=$(cd "$SHEKEL_DIR" && docker compose config --images "$COMPOSE_SERVICE"); then
+        die "docker compose could not list the images the compose files in
+   ${SHEKEL_DIR} start (its error is above).  Nothing has been changed."
+    fi
+    mapfile -t images <<<"$listed"
+    for image in "${images[@]}"; do
+        if [ "$image" != "$old_ref" ]; then
+            hold_image "$image"
+        fi
+    done
 }
 
 installed_files_differ() {
@@ -457,11 +450,12 @@ image_migration_revisions() {
     # otherwise indistinguishable from "this image has no migrations" and
     # would silently disable every check built on it.
     #
-    # Handed the pin's or the target's own reference.  docker runs the copy
-    # the daemon holds when it holds one, so the CURRENT image is listed from
-    # this machine even where its address serves it no longer, as after a move.
+    # Handed the pin's or the target's own reference, each held by now
+    # (`hold_image`).  docker runs the copy the daemon holds and pulls nothing,
+    # so the CURRENT image is listed from this machine even where its address
+    # serves it no longer, as after a move.
     local ref="$1"
-    docker run --rm --entrypoint /bin/sh "$ref" -c \
+    docker run --rm --pull never --entrypoint /bin/sh "$ref" -c \
         "ls -1 ${IMAGE_MIGRATIONS_DIR}/*.py | xargs -r -n1 basename | LC_ALL=C sort"
 }
 
@@ -570,6 +564,9 @@ preflight_migrations() {
     # nothing) as safe when it is precisely the image that cannot resolve
     # today's schema.  The question asked here is direction-free.
     local old="$1" new="$2"
+    # The target is held already.  The current image may not be, as on a
+    # machine whose pin has never run there.
+    hold_image "$old"
     log "pre-flight: reading ${IMAGE_MIGRATIONS_DIR} from both images ..."
     OLD_MIGRATIONS=$(image_listing_or_die "$old" "CURRENT")
     NEW_MIGRATIONS=$(image_listing_or_die "$new" "TARGET")
@@ -929,7 +926,10 @@ wait_healthy() {
 }
 
 compose_up() {
-    (cd "$SHEKEL_DIR" && docker compose up -d "$COMPOSE_SERVICE")
+    # Start what the pin names, fetching nothing: every image it starts is held
+    # before the pin is written (`hold_stack_images`), and an `up` that waited
+    # on a registry could be stopped at no safe point.
+    (cd "$SHEKEL_DIR" && docker compose up -d --pull never "$COMPOSE_SERVICE")
 }
 
 runs_release() {

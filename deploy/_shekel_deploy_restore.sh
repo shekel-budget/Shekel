@@ -195,6 +195,9 @@ run_restore() {
    that ran on it.  Nothing has been changed."
     fi
     preflight_layout "$version"
+    # Its start may fetch nothing (scripts/restore.sh), so an image it lacks is
+    # fetched or refused here, while the database is still as it was.
+    hold_stack_images
 
     # ── Stop, pin, restore ─────────────────────────────────────────────
     log "stopping ${CONTAINER_NAME}, so nothing is written between the restore's"

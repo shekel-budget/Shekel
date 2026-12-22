@@ -49,8 +49,10 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         . "${{BASH_SOURCE[0]%/*}}/{_FAKE_ANSWERS}"
         # `compose config` reads the compose files and starts nothing, so it is
         # logged apart: a line that begins `compose` can start a container.
-        # The deploy asks `compose config --services` in the stack's folder;
-        # restore.sh asks `compose --project-name ... config --quiet` of the
+        # The deploy asks `compose config --services` and `--images app` in the
+        # stack's folder, the second answered as compose does: the images of
+        # the app and of every service it waits on, the pin's once for the app
+        # and once for the migrate service.  restore.sh asks `compose --project-name ... config --quiet` of the
         # project the app's labels name.
         if [ "$1" = compose ] && [[ " $* " == *" config "* ]]; then
             printf 'files-read: %s\\n' "$*" >>"$FAKE_LOG"
@@ -62,9 +64,26 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             if [[ " $* " == *" --services "* ]]; then
                 printf '%s' "$FAKE_SERVICES"
             fi
+            if [[ " $* " == *" --images "* ]]; then
+                pinned=$(sed -n 's/^SHEKEL_IMAGE=//p' "$FAKE_ENV_FILE")
+                printf '%s%s\\n%s\\n' "$FAKE_STACK_IMAGES" "$pinned" "$pinned"
+            fi
             exit 0
         fi
         printf '%s\\n' "$*" >>"$FAKE_LOG"
+
+        # A `run` or an `up` of an image docker does not hold pulls it, waiting
+        # on the registry as long as that takes, unless it is told not to.  The
+        # deploy pulls in one place, under a limit (`pull_image`), so one that
+        # could pull here is refused.
+        case "$1 $*" in
+        "run "* | "compose "*" up "*)
+            if [[ " $* " != *" --pull never "* ]]; then
+                printf 'stub docker: this could wait on a registry: %s\\n' "$*" >&2
+                exit 125
+            fi
+            ;;
+        esac
 
         # An image is named by its full reference, and the daemon tells the
         # images it HOLDS (FAKE_HELD_FILE, one reference a line) from those a
@@ -130,7 +149,10 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             # pulls, and pulling it puts it among the images held.  A tag
             # pulled is held by each of its RepoDigests too, as docker then
             # finds the image by any of them.
+            # A registry that accepts the call and never answers
+            # (FAKE_STALLED_REF) is waited on, past any test's own limit.
             ref="${{!#}}"
+            [ "$ref" = "$FAKE_STALLED_REF" ] && exec sleep 300
             if ! served "$ref"; then
                 printf 'Error response from daemon: %s: denied\\n' "$ref" >&2
                 exit 1
@@ -195,16 +217,12 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             # reference names: whether it holds the migrate service's
             # entrypoint, and its migrations, one line per file, read from a
             # FILE, since the regression's listing is larger than one
-            # environment string may be (128 KiB, MAX_ARG_STRLEN).  docker
-            # runs the copy it holds, pulls one a registry serves, and finds
-            # nothing else.
+            # environment string may be (128 KiB, MAX_ARG_STRLEN).  Told
+            # `--pull never`, docker runs the copy it holds and nothing else.
             ref=$(named "$@") || exit 125
             if ! held "$ref"; then
-                if ! served "$ref"; then
-                    printf "Unable to find image '%s' locally: denied\\n" "$ref" >&2
-                    exit 125
-                fi
-                printf '%s\\n' "$ref" >>"$FAKE_HELD_FILE"
+                printf 'docker: Error response from daemon: No such image: %s\\n' "$ref" >&2
+                exit 125
             fi
             # Whether the image holds the migrate service's entrypoint
             # (FAKE_OLD_LAYOUT_RC, FAKE_NEW_LAYOUT_RC: 0 it does, 1 it does

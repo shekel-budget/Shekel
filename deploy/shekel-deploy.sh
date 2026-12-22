@@ -44,7 +44,7 @@
 # --rollback takes the full reference of an image this machine's docker holds,
 # the previous pin, as a refusal prints it whole or a deploy printed it as its
 # `current pin:`, and does by hand what the automatic rollback does: it runs
-# the copy held here, pulls nothing and checks no signature.  The image's
+# the copy held here, pulls no version and checks no signature.  The image's
 # address may serve it no longer, and after a move its signature names the
 # repository's earlier home, which the signature check refuses.  So it returns
 # only to a version in root's record of checked versions, one that passed the
@@ -189,6 +189,18 @@
 # from before that card have none, so no deploy would run and the target's web
 # server would refuse to start, and the run is refused up front
 # (`preflight_layout`).
+#
+# ── What it asks the network ───────────────────────────────────────
+# A run holds the lock every other deploy, restore and install takes, and only
+# root can stop it, so it never waits on another machine without a limit
+# (task#6095).  It fetches every image it will start before it writes anything:
+# the target, the current version's, and the database's and Valkey's, which the
+# compose files pin (`hold_stack_images`).  One pull is the only fetch
+# (`pull_image`), stopped after NETWORK_TIMEOUT_S, as the signature check is, and
+# a pull stopped ends the run with nothing changed.  Every other docker command
+# is told `--pull never`, `compose up` among them, so none waits on a registry
+# once the pin is written, where there is no safe point to stop it.  What is
+# left is the alert, which curl gives 10 seconds (`ntfy_notify`).
 #
 # ── The pin ────────────────────────────────────────────────────────
 # Shekel's prod image is pinned in /etc/shekel/.env by its full
@@ -548,6 +560,12 @@ NTFY_TOKEN_FILE="${SHEKEL_NTFY_TOKEN_FILE:-${SHEKEL_DIR}/secrets/ntfy_token}"
 HEALTH_TIMEOUT_S="${SHEKEL_HEALTH_TIMEOUT_S:-240}"
 HEALTH_INTERVAL_S="${SHEKEL_HEALTH_INTERVAL_S:-5}"
 
+# How long one image's pull, or one signature check, may take before it is
+# stopped and the run with it (`within_limit`; the header's "What it asks the
+# network").  Well over a slow one: the app's image is 110 MB to download, so
+# 600 s is 1.5 Mbit/s, and a check takes about 2 s (both measured 2026-12-22).
+NETWORK_TIMEOUT_S="${SHEKEL_NETWORK_TIMEOUT_S:-600}"
+
 # The four programs this script runs whose answers decide what a deploy does,
 # by full path (the header's "Where it runs").  Every other program it runs is
 # found on the PATH fixed above.
@@ -561,7 +579,7 @@ PACMAN="${SHEKEL_PACMAN:-/usr/bin/pacman}"
 # `docker` by name: a function is found before any program, so every call
 # reaches DOCKER.  A program that runs another by name finds it on PATH and
 # never this function, so `timeout` is handed DOCKER itself
-# (`append_container_log`).
+# (`within_limit`, `append_container_log`).
 docker() { "$DOCKER" "$@"; }
 
 # What the settings name on this machine, checked as the tree's files were

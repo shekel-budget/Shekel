@@ -439,6 +439,19 @@ class StatementMatchCreation(db.Model):
         created_version_id -- the subject's ``version_id`` as this act left it.
             NOT NULL: a row here IS a creation, so there is no "already
             existed" state left for a NULL to mean.
+        created_definition_version_id -- a made TRANSFER's definition's
+            ``version_id`` as this act left it (task#5699 under step#5047),
+            set exactly when the record names a transfer
+            (``ck_statement_match_creations_transfer_definition_version``):
+            the button makes a one-time definition with every transfer, and
+            the Transfers page edits the DEFINITION, an edit that reaches a
+            settled transfer not at all
+            (``routes/transfers/_instances.non_repeating_live_transfers``
+            takes Projected ones).  So the transfer's revision alone cannot
+            see a rename, a category or a price the owner gave it there, and
+            ruling#5423 counts each as making the transfer theirs.  NULL on a
+            record of a row or a purchase, which names no transfer
+            definition.
         inherited -- whether this act was HANDED the record rather than
             making its subject (task#5650 under step#5047).  Only a record of
             a TRANSFER can be, as
@@ -508,6 +521,16 @@ class StatementMatchCreation(db.Model):
         db.CheckConstraint(
             "created_version_id > 0",
             name="ck_statement_match_creations_version_positive",
+        ),
+        # A made transfer's definition's revision is kept with it and with
+        # nothing else, and is a revision (migration ``e11ecf940de6``).
+        db.CheckConstraint(
+            "(transfer_id IS NULL) = (created_definition_version_id IS NULL)",
+            name="ck_statement_match_creations_transfer_definition_version",
+        ),
+        db.CheckConstraint(
+            "created_definition_version_id > 0",
+            name="ck_statement_match_creations_definition_version_positive",
         ),
         # Only a record of a TRANSFER passes from one act to another
         # (ruling#5259), so only one can be inherited (migration
@@ -598,6 +621,10 @@ class StatementMatchCreation(db.Model):
     transaction_entry_id = db.Column(db.Integer)
     transfer_id = db.Column(db.Integer)
     created_version_id = db.Column(db.Integer, nullable=False)
+    # NULLABLE: set exactly when ``transfer_id`` is
+    # (``ck_statement_match_creations_transfer_definition_version``), since
+    # only a transfer the button made has a definition the record keeps.
+    created_definition_version_id = db.Column(db.Integer)
     # **A record is born its act's own**: the one writer
     # (``_accept.record_match``) records what that act made, so ``false`` is
     # the only value a new record can rightly hold, and the default states it

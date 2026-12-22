@@ -281,6 +281,27 @@ class TestTheMatchAndItsRecord:
         ) == (transfer.id, None, None)
         assert creation.created_version_id == transfer.version_id
 
+    def test_the_act_records_its_DEFINITIONS_revision_beside_the_transfers(
+        self, app, db, seed_user,
+    ):
+        """task#5699: the one-time definition's revision as the act left it, read back.
+
+        Read after the commit, as the transfer's is: the definition's
+        revision now is the one the record holds, so nothing the act wrote
+        after the read moved it.
+        """
+        savings = a_savings(seed_user)
+
+        made = make(seed_user, a_line(seed_user), savings)
+        db.session.commit()
+        db.session.expire_all()
+
+        (creation,) = db.session.query(StatementMatchCreation).filter_by(
+            match_id=made.match_id,
+        ).all()
+        (definition,) = definitions_of(seed_user)
+        assert creation.created_definition_version_id == definition.version_id
+
     def test_the_receipt_value_reads_what_was_written(self, app, db, seed_user):
         """The figure is Checking's movement, signed as its bank signs it: -500.00."""
         savings = a_savings(seed_user)

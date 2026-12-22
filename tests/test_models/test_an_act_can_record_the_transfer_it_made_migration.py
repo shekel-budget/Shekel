@@ -40,6 +40,16 @@ _THE_NEXT = load_migration_module(
     "b5e1d8c3a7f2_a_record_an_act_was_handed_says_so.py",
 )
 
+#: The revision above that one, which builds on the column too (task#5699):
+#: its two CHECKs name ``transfer_id``, and dropping the column would take
+#: them silently, so the rewind steps down through it before ``_THE_NEXT``
+#: and replays it after.  Developer confirmation 2026-12-22 (rule 5), asked
+#: whether to commit this setup change with every assertion unchanged: "Yes,
+#: setup only (Recommended)".
+_THE_LAST = load_migration_module(
+    "e11ecf940de6_a_record_of_a_made_transfer_keeps_its_definitions_revision.py",
+)
+
 #: The two tables whose constraints the revision touches.
 _TABLES = ("statement_match_creations", "transfers")
 
@@ -110,7 +120,16 @@ def _an_act(bundle):
 
 
 def _a_record(match, **subject):
-    """One record that *match* made *subject*, at revision 1."""
+    """One record that *match* made *subject*, at revision 1.
+
+    A transfer's carries its definition's revision too, 1 as well
+    (task#5699, ``ck_statement_match_creations_transfer_definition_version``).
+    Developer confirmation 2026-12-22 (rule 5), asked whether to commit this
+    setup change with every assertion unchanged: "Yes, setup only
+    (Recommended)".
+    """
+    if subject.get("transfer_id") is not None:
+        subject["created_definition_version_id"] = 1
     creation = StatementMatchCreation(
         match_id=match.id, account_id=match.account_id,
         user_id=match.user_id, created_version_id=1, **subject,
@@ -210,6 +229,7 @@ class TestBothDirections:
         """A record of a ROW, which both shapes hold, survives both ways."""
         kept = _a_record(_an_act(seed_user), transaction_id=_a_row(seed_user).id)
         record = (kept.id, kept.transaction_id, kept.transaction_entry_id)
+        _run(_THE_LAST.downgrade, db.session)
         _run(_THE_NEXT.downgrade, db.session)
         after = (_constraints(), _indexes())
 
@@ -247,6 +267,7 @@ class TestBothDirections:
 
         assert (_constraints(), _indexes()) == after
         _run(_THE_NEXT.upgrade, db.session)
+        _run(_THE_LAST.upgrade, db.session)
         assert db.session.execute(text(
             "SELECT id, transaction_id, transaction_entry_id "
             "  FROM budget.statement_match_creations"

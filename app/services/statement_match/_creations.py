@@ -459,11 +459,35 @@ class CreatedSubject:
             act found it**: a door that creates a row and then settles it has
             written twice, and recording the first revision would report its
             own second write as somebody else's edit.
+        definition_version_id: A made TRANSFER's definition's ``version_id``
+            as this act left it (task#5699), and ``None`` for every other
+            kind.  The button makes a one-time definition with every
+            transfer, and the owner edits that definition, not the settled
+            transfer, on the Transfers page, so the undo reads both
+            revisions (``_made_transfers._is_theirs``).
+
+    Raises:
+        ValueError: A LEG handed no definition revision, or another kind
+            handed one: the table holds the revision with a transfer and with
+            nothing else
+            (``ck_statement_match_creations_transfer_definition_version``),
+            so a door getting it wrong is refused here, before any write.
     """
 
     kind: "RowKind"
     row_id: int
     version_id: int
+    definition_version_id: int | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a definition revision on any kind but a transfer, and its absence there."""
+        if (self.kind is RowKind.LEG) != (self.definition_version_id is not None):
+            raise ValueError(
+                f"A created {self.kind.value} {self.row_id} was handed "
+                f"definition revision {self.definition_version_id!r}: a made "
+                "transfer carries its definition's revision, and nothing "
+                "else carries one."
+            )
 
     @classmethod
     def of(cls, row: "CandidateRow") -> "CreatedSubject":

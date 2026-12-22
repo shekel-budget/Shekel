@@ -94,8 +94,16 @@ def _an_act_that_made(seed_user, transfer):
                 submission, checking.id, matched, for_write=True,
             ),
             rows=resolve_rows(submission, scope, matched),
+            # A made transfer's definition's revision is handed too
+            # (task#5699).  This transfer is built ad hoc and has no
+            # definition, so 1 stands in: the writer records what it is
+            # handed, and the door hands the one-time definition's
+            # (``test_what_it_makes``).  Developer confirmation 2026-12-22
+            # (rule 5), asked whether to commit this setup change with every
+            # assertion unchanged: "Yes, setup only (Recommended)".
             created=(CreatedSubject(
                 kind=RowKind.LEG, row_id=transfer.id, version_id=handed,
+                definition_version_id=1,
             ),),
         ),
         applied_by_rule=False,

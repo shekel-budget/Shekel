@@ -73,7 +73,16 @@ def _an_act(bundle):
 
 
 def _a_record(match, **fields):
-    """One record that *match* made a subject, at revision 1."""
+    """One record that *match* made a subject, at revision 1.
+
+    A transfer's carries its definition's revision too, 1 as well
+    (task#5699, ``ck_statement_match_creations_transfer_definition_version``).
+    Developer confirmation 2026-12-22 (rule 5), asked whether to commit this
+    setup change with every assertion unchanged: "Yes, setup only
+    (Recommended)".
+    """
+    if fields.get("transfer_id") is not None:
+        fields["created_definition_version_id"] = 1
     creation = StatementMatchCreation(
         match_id=match.id, account_id=match.account_id,
         user_id=match.user_id, created_version_id=1, **fields,

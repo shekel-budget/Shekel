@@ -451,6 +451,9 @@ def _record(
                 subject.row_id if subject.kind is RowKind.LEG else None
             ),
             created_version_id=subject.version_id,
+            # Its definition's revision too, which only a transfer carries
+            # (task#5699, :class:`~._creations.CreatedSubject`).
+            created_definition_version_id=subject.definition_version_id,
         ))
     db.session.flush()
     return match

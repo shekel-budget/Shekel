@@ -506,9 +506,10 @@ def _made(
         transfer.id, scope.owner_id,
         side_days=(transfer_service.SideDay(scope.account_id, movement.day),),
     )
-    # **The settle's writes are FLUSHED before either read**: the revision a
-    # creation records is the one the act LEFT (``CreatedSubject``), and the
-    # payment the match names needs its id.
+    # **The settle's writes are FLUSHED before either read**: the revisions a
+    # creation records, the transfer's and its definition's, are the ones the
+    # act LEFT (``CreatedSubject``), and the payment the match names needs its
+    # id.
     db.session.flush()
     payment = recorded_leg_payment(
         transfer.id, scope.calendar, scope.account_id,
@@ -620,11 +621,14 @@ def make_transfer_from_line(
             lines=[movement.line], rows=[payment],
             # **Created, and recorded as the TRANSFER** (task#5267): what
             # an undo takes back is the transfer and its definition, never
-            # only this side's payment.
+            # only this side's payment.  So both revisions are recorded
+            # (task#5699): the owner edits the definition on the Transfers
+            # page, an edit the settled transfer never takes.
             created=(
                 CreatedSubject(
                     kind=RowKind.LEG, row_id=transfer.id,
                     version_id=transfer.version_id,
+                    definition_version_id=transfer.template.version_id,
                 ),
             ),
         ),

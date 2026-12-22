@@ -1,7 +1,7 @@
 """a card payment works out its amount
 
 Revision ID: d1f4a7c2b8e5
-Revises: e7b4a91d05c2
+Revises: d1d2e5807413
 Create Date: 2026-11-03
 
 Plan step **credit_card:CC-6**, its first task (task#2672), of
@@ -67,15 +67,16 @@ from app.card_payment_infrastructure import (
 
 # Revision identifiers, used by Alembic.
 revision = 'd1f4a7c2b8e5'
-# The head of ``dev`` when ``card/1033`` took it in, measured 2026-12-20 at
-# ``ad12c2b52`` (one head; ``d913d743c78c`` at the take-in of 2026-12-17 at
+# The head of ``dev`` when ``card/1033`` took it in, measured 2026-12-21 at
+# ``764a20552`` (one head; ``e7b4a91d05c2`` at the take-in of 2026-12-20 at
+# ``ad12c2b52``, ``d913d743c78c`` at the take-in of 2026-12-17 at
 # ``40aff224b``, ``dc6a49d5f720`` at the take-in of 2026-12-15 at
 # ``56bca5acd``, ``5f2c46a35a79`` at the take-in of 2026-11-10 at
 # ``fd3f17810``, and ``4d4eb9cd3850`` at authoring).  Another lane landing a
 # revision first makes two heads, which git merges cleanly and
 # ``flask db upgrade`` refuses: re-point this at the measured head as the last
 # edit before the pull request.
-down_revision = 'e7b4a91d05c2'
+down_revision = 'd1d2e5807413'
 branch_labels = None
 depends_on = None
 

@@ -8,18 +8,20 @@ from pathlib import Path
 import pytest
 
 from fetch import fetch
-from mirror import INSTALLED, Mirror
+from mirror import Mirror, installed
 from refusal import Refusal
-from sources import DESCENDS, REACHABLE, Source
+from sources import DESCENDS, REACHABLE, Branch, Source
 from throwaway import Repository
 
 HERE = Path(__file__).resolve().parent
 
 
 def _install(sources: list[Source], mirrors: Path, commit: str) -> None:
-    """Record ``commit`` as the one installed from the source that holds it, as an install does."""
+    """Record ``commit`` as the one installed from each branch that takes it, as an install
+    does."""
     fetched = fetch(sources, commit, mirrors)
-    fetched.mirror.output("update-ref", INSTALLED, commit)
+    for branch in fetched.taking:
+        fetched.mirror.output("update-ref", installed(branch.name), commit)
 
 
 def test_a_commit_its_branch_holds_is_found_in_a_reachable_source(
@@ -30,6 +32,7 @@ def test_a_commit_its_branch_holds_is_found_in_a_reachable_source(
     fetched = fetch(sources, landed, tmp_path / "mirrors")
     assert fetched.mirror == Mirror(sources[0], tmp_path / "mirrors" / "shekel.git")
     assert fetched.commit == landed
+    assert (fetched.taking, fetched.declining) == (sources[0].branches, {})
     assert fetched.mirror.output("cat-file", "-t", landed) == "commit\n"
 
 
@@ -38,8 +41,30 @@ def test_a_commit_off_its_branch_is_refused_in_a_reachable_source(
     """A commit pushed to a branch of Shekel's that has not landed in dev is refused."""
     shekel.switch("card/1", create=True)
     unlanded = shekel.commit("unlanded")
-    with pytest.raises(Refusal, match=f"{unlanded} is shekel's, but its branch dev does not"):
+    with pytest.raises(Refusal, match=f"^the commit {unlanded} is shekel's, but none of its "
+                                      f"branches takes it:\ndev does not hold it$"):
         fetch(sources, unlanded, tmp_path / "mirrors")
+
+
+def test_a_commit_only_dev_holds_is_taken_by_dev_alone(
+        released: list[Source], shekel: Repository, tmp_path: Path) -> None:
+    """Of one source's two branches, the one holding the commit takes it, and the other says
+    why it does not."""
+    unreleased = shekel.commit("unreleased")
+    fetched = fetch(released, unreleased, tmp_path / "mirrors")
+    assert fetched.taking == released[0].branches[:1]
+    assert fetched.declining == {"main": "main does not hold it"}
+
+
+def test_a_commit_both_branches_hold_is_taken_by_both(
+        released: list[Source], shekel: Repository, tmp_path: Path) -> None:
+    """A commit main holds, and dev after it, is taken by both, and each branch is fetched."""
+    on_main = shekel.git("rev-parse", "main").strip()
+    newer = shekel.commit("newer")
+    fetched = fetch(released, on_main, tmp_path / "mirrors")
+    assert (fetched.taking, fetched.declining) == (released[0].branches, {})
+    assert fetched.mirror.output("rev-parse", "refs/heads/dev", "refs/heads/main").split() == [
+        newer, on_main]
 
 
 def test_any_commit_is_found_in_a_descending_source_with_nothing_installed(
@@ -54,10 +79,10 @@ def test_any_commit_is_found_in_a_descending_source_with_nothing_installed(
 def test_a_commit_descending_from_the_installed_one_is_found(
         sources: list[Source], homelab: Repository, tmp_path: Path, ahead: int) -> None:
     """The installed commit itself, or one that descends from it on another branch, is found."""
-    installed = homelab.commit("installed")
-    _install(sources, tmp_path / "mirrors", installed)
+    last = homelab.commit("installed")
+    _install(sources, tmp_path / "mirrors", last)
     homelab.switch("change", create=True)
-    commit = installed
+    commit = last
     for number in range(ahead):
         commit = homelab.commit(f"change {number}")
     assert fetch(sources, commit, tmp_path / "mirrors").commit == commit
@@ -71,10 +96,13 @@ def test_a_commit_not_descending_from_the_installed_one_is_refused(
     homelab.switch("beside", create=True)
     beside = homelab.commit("beside")
     homelab.switch("main")
-    installed = homelab.commit("installed")
-    _install(sources, tmp_path / "mirrors", installed)
+    last = homelab.commit("installed")
+    _install(sources, tmp_path / "mirrors", last)
     commit = {"older": older, "beside": beside}[which]
-    with pytest.raises(Refusal, match=f"does not descend from {installed}, the one installed"):
+    with pytest.raises(Refusal, match=f"^the commit {commit} is homelab's, but none of its "
+                                      f"branches takes it:\nit does not descend from {last}, "
+                                      f"the one installed from main: installing it would undo "
+                                      f"what that one installed$"):
         fetch(sources, commit, tmp_path / "mirrors")
 
 
@@ -98,7 +126,7 @@ def test_a_commit_two_sources_hold_is_refused(
         sources: list[Source], shekel: Repository, tmp_path: Path) -> None:
     """A commit both sources hold is refused, since which rule it keeps would be a guess."""
     landed = shekel.commit("landed")
-    both = [*sources, Source("copy", str(shekel.path), "dev", REACHABLE)]
+    both = [*sources, Source("copy", str(shekel.path), (Branch("dev", REACHABLE, ()),))]
     with pytest.raises(Refusal, match=f"{landed} is held by more than one source: shekel, copy"):
         fetch(both, landed, tmp_path / "mirrors")
 
@@ -117,7 +145,7 @@ def test_a_source_that_cannot_be_fetched_is_refused(
         sources: list[Source], shekel: Repository, tmp_path: Path) -> None:
     """A source whose address answers nothing is refused, though another holds the commit."""
     landed = shekel.commit("landed")
-    gone = Source("gone", str(tmp_path / "nowhere"), "main", DESCENDS)
+    gone = Source("gone", str(tmp_path / "nowhere"), (Branch("main", DESCENDS, ()),))
     with pytest.raises(Refusal, match="gone's branch main cannot be fetched from"):
         fetch([*sources, gone], landed, tmp_path / "mirrors")
 

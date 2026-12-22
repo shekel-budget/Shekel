@@ -9,7 +9,8 @@ import pytest
 from build import Built, Sandbox, build
 from fetch import fetch
 from machine import Machine
-from sources import DESCENDS, REACHABLE, Source
+from packages import select
+from sources import DESCENDS, REACHABLE, Branch, Source
 from throwaway import Build, Repository, directly, new_machine
 
 
@@ -27,9 +28,19 @@ def _homelab(tmp_path: Path) -> Repository:
 
 @pytest.fixture(name="sources")
 def _sources(shekel: Repository, homelab: Repository) -> list[Source]:
-    """Both sources, as the sources file names them."""
-    return [Source("shekel", str(shekel.path), "dev", REACHABLE),
-            Source("homelab", str(homelab.path), "main", DESCENDS)]
+    """Both sources, as the sources file names them: Shekel's dev installs alpha and beta, and
+    the homelab's main nothing."""
+    return [Source("shekel", str(shekel.path), (Branch("dev", REACHABLE, ("alpha", "beta")),)),
+            Source("homelab", str(homelab.path), (Branch("main", DESCENDS, ()),))]
+
+
+@pytest.fixture(name="released")
+def _released(shekel: Repository) -> list[Source]:
+    """Shekel's dev and main as two branches of its one source, alone in a sources file: dev
+    installs alpha, main beta, and main is made at dev's first commit."""
+    shekel.git("branch", "main")
+    return [Source("shekel", str(shekel.path), (Branch("dev", REACHABLE, ("alpha",)),
+                                                Branch("main", REACHABLE, ("beta",))))]
 
 
 @pytest.fixture(name="write_sources")
@@ -47,11 +58,12 @@ def _write_sources(tmp_path: Path) -> Callable[[str], Path]:
 def _built(sources: list[Source], shekel: Repository, tmp_path: Path) -> Build:
     """Builds a commit of ``files`` on Shekel's dev, run by ``sandbox``; its packages."""
     def built(files: dict[str, str], sandbox: Sandbox = directly) -> list[Built]:
-        """Commit ``files``, fetch the commit and build it; its packages."""
+        """Commit ``files``, fetch the commit and build the packages an apply selects; them."""
         commit = shekel.commit("packages", files)
         folder = tmp_path / "built" / commit
         folder.mkdir(parents=True)
-        return build(fetch(sources, commit, tmp_path / "mirrors"), folder, sandbox)
+        fetched = fetch(sources, commit, tmp_path / "mirrors")
+        return build(fetched, select(fetched).chosen, folder, sandbox)
     return built
 
 

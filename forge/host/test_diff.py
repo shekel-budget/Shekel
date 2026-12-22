@@ -233,4 +233,5 @@ def test_a_dependency_no_repository_holds_is_refused(built: Build, machine: Mach
 
 def test_a_commit_with_no_packages_changes_nothing(machine: Machine) -> None:
     """Nothing to install, nothing pacman adds."""
-    assert diff([], machine).shown() == "the commit holds no package\npacman adds no other package"
+    assert diff([], machine).shown() == ("the apply installs no package\n"
+                                         "pacman adds no other package")

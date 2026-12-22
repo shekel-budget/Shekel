@@ -70,7 +70,7 @@ class Diff:
 
     def shown(self) -> str:
         """The diff as Josh is shown it, each character a terminal would act on escaped."""
-        lines = [] if self.changes else ["the commit holds no package"]
+        lines = [] if self.changes else ["the apply installs no package"]
         for change in self.changes:
             if not change.shown:
                 lines.append(f"{change.name}: unchanged")

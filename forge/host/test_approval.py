@@ -69,8 +69,8 @@ def test_a_wrong_prefix_installs_nothing(
         "packages/alpha/PKGBUILD": pkgbuild(
             "alpha", 'install -Dm644 "$startdir/alpha.conf" "$pkgdir/etc/alpha.conf"'),
         "packages/alpha/alpha.conf": "alpha = 1\n"})
-    sources = write_sources(f'[shekel]\nurl = "{shekel.path}"\nbranch = "dev"\n'
-                            f'rule = "reachable from branch"\n')
+    sources = write_sources(f'[shekel]\nurl = "{shekel.path}"\n[shekel.branches.dev]\n'
+                            f'rule = "reachable from branch"\npackages = ["alpha"]\n')
     with terminal(f"{'0' * 7}\n") as path:
         with pytest.raises(Refusal, match=f"^'0000000' is not the first 7 or more characters of "
                                           f"{commit}: nothing is installed$"):

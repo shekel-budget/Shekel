@@ -1,8 +1,9 @@
 """How homelab-apply builds the commit's packages: as a throwaway account, then re-packed by root.
 
-Every package the commit holds (``packages.py``) is built at every apply and installed, so each
-apply makes the machine match the commit.  What an apply changes is then what each package
-installs, against the machine, never a guess from which folders the commit changed.
+Every package the commit holds that a branch taking it names (``packages.select``) is built at
+every apply and installed, so each apply makes the machine match the commit.  What an apply
+changes is then what each package installs, against the machine, never a guess from which folders
+the commit changed.
 
 1. **The build.**  The commit's tree, exported from root's mirror, goes to the standard input of
    one ``systemd-run`` unit (``systemd_run``).  It runs as an account made for it alone
@@ -108,17 +109,18 @@ def systemd_run(command: list[str], environment: dict[str, str]) -> list[str]:
             *(f"--setenv={key}={value}" for key, value in environment.items()), *command]
 
 
-def build(fetched: Fetched, folder: Path, sandbox: Sandbox) -> list[Built]:
-    """Each package ``fetched``'s commit holds, built in ``sandbox`` and re-packed into ``folder``.
+def build(fetched: Fetched, names: list[str], folder: Path, sandbox: Sandbox) -> list[Built]:
+    """The packages ``names`` of ``fetched``'s commit, built in ``sandbox`` and re-packed into
+    ``folder``, in that order.
 
-    Raises Refusal when the build fails or a package breaks the convention.
+    An apply builds those ``packages.select`` chooses, and no other.  Raises Refusal when the
+    build fails or a package breaks the convention.
     """
-    mirror, commit = fetched.mirror, fetched.commit
-    held = packages.names(mirror, commit)
-    if not held:
+    if not names:
         return []
+    mirror, commit = fetched.mirror, fetched.commit
     pkgver = packages.version(mirror, commit)
-    command = ["/bin/sh", "-c", _SCRIPT, "homelab-apply-build", *held]
+    command = ["/bin/sh", "-c", _SCRIPT, "homelab-apply-build", *names]
     environment = {"PATH": "/usr/bin", "FOLDER": packages.FOLDER,
                    packages.VERSION_VARIABLE: pkgver}
     ran = subprocess.run(sandbox(command, environment), input=mirror.export(commit),
@@ -126,8 +128,8 @@ def build(fetched: Fetched, folder: Path, sandbox: Sandbox) -> list[Built]:
     if ran.returncode != 0:
         raise Refusal(f"the build of {commit}'s packages failed, exit {ran.returncode}:\n"
                       f"{ran.stderr.decode('utf-8', 'replace').rstrip()}")
-    archives = _packages(ran.stdout, held)
-    return [_repack(name, pkgver, archives[name], folder) for name in held]
+    archives = _packages(ran.stdout, names)
+    return [_repack(name, pkgver, archives[name], folder) for name in names]
 
 
 def _members(archive: bytes, what: str) -> Iterator[tuple[tarfile.TarInfo, bytes]]:
@@ -144,24 +146,24 @@ def _members(archive: bytes, what: str) -> Iterator[tuple[tarfile.TarInfo, bytes
         raise Refusal(f"{what} is not a tar archive: {error}") from error
 
 
-def _packages(archive: bytes, held: list[str]) -> dict[str, bytes]:
-    """The package the build made for each name in ``held``, from its output ``archive``.
+def _packages(archive: bytes, names: list[str]) -> dict[str, bytes]:
+    """The package the build made for each of ``names``, from its output ``archive``.
 
     Raises Refusal unless it holds one file, ``NAME/FILE``, for each name, and nothing else.
     """
     made: dict[str, bytes] = {}
     for member, content in _members(archive, "the build's output"):
         parts = Path(member.name).parts
-        if member.isdir() and len(parts) < 2 and (not parts or parts[0] in held):
+        if member.isdir() and len(parts) < 2 and (not parts or parts[0] in names):
             continue
-        if not member.isreg() or len(parts) != 2 or parts[0] not in held:
+        if not member.isreg() or len(parts) != 2 or parts[0] not in names:
             raise Refusal(f"the build's output holds {member.name!r}, which is not the package "
                           f"of a folder it built")
         if parts[0] in made:
             raise Refusal(f"the build of {packages.FOLDER}/{parts[0]} made more than one "
                           f"package")
         made[parts[0]] = content
-    if missing := [name for name in held if name not in made]:
+    if missing := [name for name in names if name not in made]:
         raise Refusal(f"the build made no package for {', '.join(missing)}")
     return made
 

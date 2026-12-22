@@ -3,10 +3,11 @@
 
 Josh runs it as root, with the full id of a commit a session pushed.  It fetches the commit into
 root's own mirror of the source holding it, refusing one that breaks the source's rule
-(``fetch.py``, ``sources.py``).  It builds every package the commit holds as a throwaway account,
-and re-packs each itself (``build.py``).  It shows him every change the install makes to the
-machine (``diff.py``), and goes on only when he types the commit's first characters back
-(``approval.py``).
+(``fetch.py``, ``sources.py``).  Of the packages the commit holds, it builds those a branch taking
+the commit names (``packages.py``), as a throwaway account, and re-packs each itself
+(``build.py``).  It shows him each package it leaves out and why, then every change the install
+makes to the machine (``diff.py``), and goes on only when he types the commit's first characters
+back (``approval.py``).
 
 Its sources are root's file ``/etc/homelab-apply/sources``, and its mirrors and builds are under
 ``/var/lib/homelab-apply``, a folder only root reads.
@@ -25,6 +26,7 @@ from diff import diff
 from fetch import fetch
 from machine import THIS, Machine
 from mirror import MIRRORS
+from packages import select
 from refusal import Refusal
 from sources import read_sources
 from terminal import visible_lines
@@ -79,10 +81,12 @@ def apply(commit: str, host: Host) -> None:
     with open_terminal(host.terminal) as terminal:
         fetched = fetch(read_sources(host.sources), commit, host.mirrors)
         print(f"{commit} is {fetched.mirror.source.name}'s, fetched into {fetched.mirror.path}")
+        # One selection, which the build and what Josh is shown both read.
+        selection = select(fetched)
         host.builds.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=host.builds) as folder:
-            built = build(fetched, Path(folder), host.sandbox)
-            print(diff(built, host.machine).shown(), flush=True)
+            built = build(fetched, selection.chosen, Path(folder), host.sandbox)
+            print("\n".join([*selection.shown(), diff(built, host.machine).shown()]), flush=True)
             confirm(commit, terminal)
 
 

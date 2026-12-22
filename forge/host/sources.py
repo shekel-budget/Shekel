@@ -1,28 +1,42 @@
 """The repositories homelab-apply installs from, as root's sources file names them.
 
-The file is ``/etc/homelab-apply/sources``, root's, in TOML.  Each table is one source:
+The file is ``/etc/homelab-apply/sources``, root's, in TOML.  Each table is one source, a
+repository, and each table under its ``branches`` one branch it installs from (ruling#5478):
 
     [shekel]
     url = "https://github.com/shekel-budget/Shekel.git"
-    branch = "dev"
+
+    [shekel.branches.dev]
     rule = "reachable from branch"
+    packages = ["homelab-apply"]
+
+    [shekel.branches.main]
+    rule = "reachable from branch"
+    packages = ["shekel-prod"]
 
     [homelab]
     url = "ssh://git@github.com/OWNER/homelab.git"
-    branch = "main"
+
+    [homelab.branches.main]
     rule = "descends from installed"
+    packages = ["backup"]
 
 - ``url`` is where root fetches the source from.
-- ``branch`` is fetched with every apply.  A fetch that would move it backwards, or onto another
+- Each branch is fetched with every apply.  A fetch that would move it backwards, or onto another
   line of history, is refused.
-- ``rule`` says which of the source's commits may be installed:
+- A branch's ``rule`` says which of the source's commits it takes:
   - ``reachable from branch``: a commit the branch holds, as fetched now.  Shekel's, so only what
     landed in ``dev``, past CI, is installed.
-  - ``descends from installed``: a commit whose history holds the one last installed from this
-    source, so an approved change is never undone silently (ruling#5335).  The homelab's.  Before
-    anything is installed from the source, any of its commits.
+  - ``descends from installed``: a commit whose history holds the one last installed from the
+    branch, so an approved change is never undone silently (ruling#5335).  The homelab's.  Before
+    anything is installed from the branch, any of the source's commits.
+- A branch's ``packages`` are the names of the packages it may install.  An apply installs, of
+  the packages the commit holds, those named by a branch that takes the commit, and leaves out the
+  rest (``packages.select``).  So root's file, never a commit, says what each branch installs: a
+  ``dev`` commit never installs what only ``main`` may.  Each package is named once in the file,
+  so no two branches install the same package.
 
-A source's name also names its mirror and its key (``fetch.py``), so it is a word of lower-case
+A source's name also names its mirror and its key (``mirror.py``), so it is a word of lower-case
 letters, digits and hyphens.
 """
 
@@ -40,24 +54,36 @@ _NAME = re.compile(r"[a-z][a-z0-9-]*")
 # A branch's name as a fetch's refspec takes it: no ``:``, ``+``, ``*`` or ``..`` to change what
 # the fetch means.
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
-_KEYS = frozenset({"url", "branch", "rule"})
+# A package's name as makepkg takes it.
+_PACKAGE = re.compile(r"[A-Za-z0-9@_+][A-Za-z0-9@._+-]*")
+_SOURCE_KEYS = frozenset({"url", "branches"})
+_BRANCH_KEYS = frozenset({"rule", "packages"})
+
+
+@dataclass(frozen=True)
+class Branch:
+    """A branch of a source that homelab-apply installs from: the ``rule`` a commit keeps for it
+    to take the commit, and the ``packages`` it may install."""
+
+    name: str
+    rule: str
+    packages: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class Source:
-    """One repository homelab-apply installs from."""
+    """One repository homelab-apply installs from, and the branches it installs from."""
 
     name: str
     url: str
-    branch: str
-    rule: str
+    branches: tuple[Branch, ...]
 
 
 def read_sources(path: Path) -> list[Source]:
     """The sources the file at ``path`` names, in the order it names them.
 
-    Raises Refusal when the file is missing, is not TOML, names no source, or holds a source
-    that is not exactly a url, a branch and a known rule.
+    Raises Refusal when the file is missing, is not TOML, names no source, holds a source or a
+    branch that is malformed, or names a package twice.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -69,7 +95,18 @@ def read_sources(path: Path) -> list[Source]:
         raise Refusal(f"the sources file {path} is not TOML: {error}") from error
     if not tables:
         raise Refusal(f"the sources file {path} names no source")
-    return [_source(path, name, table) for name, table in tables.items()]
+    sources = [_source(path, name, table) for name, table in tables.items()]
+    naming: dict[str, str] = {}
+    for source in sources:
+        for branch in source.branches:
+            for package in branch.packages:
+                here = f"{source.name}'s {branch.name}"
+                if package in naming:
+                    raise Refusal(f"the sources file {path} names the package {package} twice, "
+                                  f"under {naming[package]} and {here}: a package installs from "
+                                  f"one branch")
+                naming[package] = here
+    return sources
 
 
 def _source(path: Path, name: str, table: object) -> Source:
@@ -82,13 +119,33 @@ def _source(path: Path, name: str, table: object) -> Source:
         raise Refusal(f"{where}: a name is lower-case letters, digits and hyphens")
     if not isinstance(table, dict):
         raise Refusal(f"{where}: is not a table")
-    if set(table) != _KEYS:
-        raise Refusal(f"{where}: holds {sorted(table)}, not exactly {sorted(_KEYS)}")
-    if not all(isinstance(value, str) and value for value in table.values()):
-        raise Refusal(f"{where}: each of {sorted(_KEYS)} is a string that is not empty")
-    if not _BRANCH.fullmatch(table["branch"]) or ".." in table["branch"]:
-        raise Refusal(f"{where}: {table['branch']!r} is not a branch's name")
+    if set(table) != _SOURCE_KEYS:
+        raise Refusal(f"{where}: holds {sorted(table)}, not exactly {sorted(_SOURCE_KEYS)}")
+    if not isinstance(table["url"], str) or not table["url"]:
+        raise Refusal(f"{where}: its url is a string that is not empty")
+    if not isinstance(table["branches"], dict) or not table["branches"]:
+        raise Refusal(f"{where}: its branches are a table holding at least one branch")
+    return Source(name, table["url"], tuple(_branch(where, branch, branch_table)
+                                            for branch, branch_table in table["branches"].items()))
+
+
+def _branch(where: str, name: str, table: object) -> Branch:
+    """The branch ``name``, from its ``table`` in the source ``where`` says.
+
+    Raises Refusal when it is malformed.
+    """
+    where = f"{where}, branch {name!r}"
+    if not _BRANCH.fullmatch(name) or ".." in name:
+        raise Refusal(f"{where}: is not a branch's name")
+    if not isinstance(table, dict):
+        raise Refusal(f"{where}: is not a table")
+    if set(table) != _BRANCH_KEYS:
+        raise Refusal(f"{where}: holds {sorted(table)}, not exactly {sorted(_BRANCH_KEYS)}")
     if table["rule"] not in (REACHABLE, DESCENDS):
         raise Refusal(f"{where}: its rule is {REACHABLE!r} or {DESCENDS!r}, "
                       f"not {table['rule']!r}")
-    return Source(name, table["url"], table["branch"], table["rule"])
+    packages = table["packages"]
+    if not isinstance(packages, list) or not all(
+            isinstance(package, str) and _PACKAGE.fullmatch(package) for package in packages):
+        raise Refusal(f"{where}: its packages are a list of packages' names, not {packages!r}")
+    return Branch(name, table["rule"], tuple(packages))

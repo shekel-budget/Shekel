@@ -15,14 +15,18 @@ from app.services.auth_service import hash_password
 from app.services import account_service
 from tests._test_helpers import (
     cover_bare_settled_row,
+    create_savings_account,
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
+    generate_transfer_of,
     make_expense_template,
+    make_transfer_template,
     moved_by_the_owner,
     one_off_row_of,
     open_books_before_the_first_assertion,
     open_owner_calendar,
     populate_in_a_fresh_pass,
+    repriced_by_the_owner,
     settle_day_columns,
     start_test_pay_list,
 )
@@ -376,9 +380,10 @@ class TestDataConsistency:
             # a table carrying pending trigger events.  Making them immediate
             # runs the check now, inside this transaction.
             db.session.execute(db.text("SET CONSTRAINTS ALL IMMEDIATE"))
-            # The index as migration ``e7c3a1f9b482`` (plan step X-au-h)
-            # ships it: NO ``is_override`` term.  It was recreated here in its
-            # pre-X-au-h shape until 2026-09-11, a second spelling of the
+            # The index as migration ``6b51949c2c1b`` (step#5216) ships it:
+            # NO ``is_override`` term (plan step X-au-h) and only the rows
+            # with no place in a schedule's line.  It was recreated here in
+            # its pre-X-au-h shape until 2026-09-11, a second spelling of the
             # schema that no test could see because each case clones its own
             # database.
             db.session.execute(db.text("""
@@ -386,8 +391,119 @@ class TestDataConsistency:
                 ON budget.transactions (template_id, scenario_id, occurs_on)
                 WHERE template_id IS NOT NULL
                   AND occurs_on IS NOT NULL
+                  AND place_in_line IS NULL
                   AND is_deleted = FALSE
             """))
+
+    def test_dc06_detects_an_override_answering_another_rows_date(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """An override row on another live row's date is a duplicate too.
+
+        The date index has held overrides since migration ``e7c3a1f9b482``
+        (plan step X-au-h: a re-priced row keeps its guarantee), and DC-06's
+        date arm still exempted them until step#5216, a looser predicate
+        than the index it reports on.  The pair is the one the case above
+        builds, the second row re-priced by the owner, which raises
+        ``is_override``.
+        """
+        template, generated = self._template_with_generated_row(
+            seed_user, seed_periods,
+        )
+        duplicate = repriced_by_the_owner(
+            generate_row_of(template, seed_periods[1]), "12.00",
+        )
+        db.session.execute(db.text(
+            "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
+        ))
+        duplicate.occurs_on = generated.occurs_on
+        db.session.flush()
+
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert not dc06.passed
+        assert dc06.detail_count == 1
+        assert dc06.details[0]["key"] == "date"
+        assert dc06.details[0]["cnt"] == 2
+
+    def test_dc06_detects_two_live_rows_holding_one_place(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Two live rows answering one PLACE in the line: the duplicate since step#5216.
+
+        A row with a place is keyed by it (``idx_transactions_template_
+        scenario_place``), so the index is dropped to stage the pair, as the
+        cases above drop theirs.  The engine's two rows are given places by
+        hand, the generation pass writing none until step#5216's next task,
+        on different dates: the date arm cannot see them, so only the place
+        arm can report them.
+        """
+        template, generated = self._template_with_generated_row(
+            seed_user, seed_periods,
+        )
+        duplicate = generate_row_of(template, seed_periods[1])
+        db.session.execute(db.text(
+            "DROP INDEX budget.idx_transactions_template_scenario_place"
+        ))
+        generated.place_in_line = 1
+        duplicate.place_in_line = 1
+        db.session.flush()
+
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert not dc06.passed
+        assert dc06.detail_count == 1
+        assert dc06.details[0]["key"] == "place"
+        assert dc06.details[0]["place_in_line"] == 1
+        assert dc06.details[0]["cnt"] == 2
+
+    def test_dc06_allows_two_placed_rows_on_one_date(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """Two live rows on one date answering two places: CORRECT, not a duplicate.
+
+        The state the place key makes storable with every index standing:
+        the place index holds each row's own place and the date index holds
+        only rows with none.  A DC-06 still grouping every dated row by its
+        date would report it critical.
+        """
+        template, generated = self._template_with_generated_row(
+            seed_user, seed_periods,
+        )
+        other = generate_row_of(template, seed_periods[1])
+        generated.place_in_line = 1
+        other.place_in_line = 2
+        other.occurs_on = generated.occurs_on
+        db.session.flush()
+
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert dc06.passed, dc06.details
+
+    def test_dc06_detects_two_live_transfers_holding_one_place(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """The transfer table's place arm, on the twin of the transaction case above."""
+        savings = create_savings_account(
+            seed_user, db.session, "DC06 Savings", Decimal("0.00"),
+        )
+        template = make_transfer_template(db.session, seed_user, savings)
+        first = generate_transfer_of(template, seed_periods[0])
+        second = generate_transfer_of(template, seed_periods[1])
+        db.session.execute(db.text(
+            "DROP INDEX budget.idx_transfers_template_scenario_place"
+        ))
+        first.place_in_line = 1
+        second.place_in_line = 1
+        db.session.flush()
+
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert not dc06.passed
+        assert dc06.detail_count == 1
+        assert dc06.details[0]["source"] == "transfers"
+        assert dc06.details[0]["key"] == "place"
+        assert dc06.details[0]["cnt"] == 2
 
     def test_dc07_detects_user_without_settings(self, app, db):
         """DC-07 detects a user without a user_settings row."""

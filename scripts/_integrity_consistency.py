@@ -110,35 +110,58 @@ def check_data_consistency(session):
     # of 30 days or more) legitimately stores two rows there, which is exactly
     # what the re-key made possible.
     #
-    # FOUR arms: two contracts across two tables.  ``budget.transfers`` carries
-    # the identical pair of indexes and the identical duplicate-money failure,
+    # SIX arms: three contracts across two tables.  ``budget.transfers``
+    # carries the identical indexes and the identical duplicate-money failure,
     # and it went ungraded here until plan step R17 -- which is the step that
     # makes "two rows in one paycheck" a LEGAL state, so the check that says
     # which pairs are legal now has to exist on both tables.  The ``source``
-    # column names which one reported.
+    # column names which one reported, and ``key`` which contract.
     #
-    # Two contracts, because a row that answers an
-    # occurrence is unique on it, and a row that answers NONE
-    # (``occurs_on IS NULL`` -- a carry-forward roll-forward, a one-time
-    # transfer) still holds its paycheck alone.  Both stay unique only WHERE
-    # ``is_override = FALSE``: an override sibling legally coexists with the
-    # rule-generated row for its target period.
+    # Three contracts, one per unique index, each arm that index's predicate:
+    #
+    # * a row with a PLACE in its schedule's line holds that place alone
+    #   (``idx_<table>_template_scenario_place``, step#5216, ruling#5682): an
+    #   occurrence is known by its place, so two of its rows sharing a DATE
+    #   are no duplicate, each answering its own place;
+    # * a dated row with NO place (a one-off's, a row on a date its schedule
+    #   does not name) holds its date alone (``..._occurrence``, narrowed to
+    #   those rows at step#5216);
+    # * an undated row (a carry-forward roll-forward, a legacy row) holds its
+    #   paycheck alone (``..._undated``), and only WHERE ``is_override =
+    #   FALSE``: an override sibling legally coexists with the rule-generated
+    #   row for its target period.
+    #
+    # The first two arms carry no ``is_override`` term because their indexes
+    # carry none since migration ``e7c3a1f9b482`` (plan step X-au-h): a
+    # re-priced row keeps its guarantee.  Until step#5216 the dated arm here
+    # still exempted overrides, a looser predicate than the index it reports
+    # on.
     results.append(run_check(session, CheckSpec(
         "DC-06", "consistency", "critical",
         "Two generated rows answering one occurrence (or one paycheck, undated)",
         """
-        SELECT 'transactions' AS source, template_id, scenario_id, occurs_on,
+        SELECT 'transactions' AS source, 'place' AS key, template_id,
+               scenario_id, place_in_line, NULL::date AS occurs_on,
                NULL::integer AS pay_period_id, COUNT(*) AS cnt
         FROM budget.transactions
         WHERE template_id IS NOT NULL
-          AND occurs_on IS NOT NULL
+          AND place_in_line IS NOT NULL
           AND is_deleted = FALSE
-          AND is_override = FALSE
+        GROUP BY template_id, scenario_id, place_in_line
+        HAVING COUNT(*) > 1
+        UNION ALL
+        SELECT 'transactions', 'date', template_id, scenario_id,
+               NULL::integer, occurs_on, NULL::integer, COUNT(*)
+        FROM budget.transactions
+        WHERE template_id IS NOT NULL
+          AND occurs_on IS NOT NULL
+          AND place_in_line IS NULL
+          AND is_deleted = FALSE
         GROUP BY template_id, scenario_id, occurs_on
         HAVING COUNT(*) > 1
         UNION ALL
-        SELECT 'transactions', template_id, scenario_id, NULL::date,
-               pay_period_id, COUNT(*)
+        SELECT 'transactions', 'paycheck', template_id, scenario_id,
+               NULL::integer, NULL::date, pay_period_id, COUNT(*)
         FROM budget.transactions
         WHERE template_id IS NOT NULL
           AND occurs_on IS NULL
@@ -147,18 +170,27 @@ def check_data_consistency(session):
         GROUP BY template_id, scenario_id, pay_period_id
         HAVING COUNT(*) > 1
         UNION ALL
-        SELECT 'transfers', transfer_template_id, scenario_id, occurs_on,
-               NULL::integer, COUNT(*)
+        SELECT 'transfers', 'place', transfer_template_id, scenario_id,
+               place_in_line, NULL::date, NULL::integer, COUNT(*)
+        FROM budget.transfers
+        WHERE transfer_template_id IS NOT NULL
+          AND place_in_line IS NOT NULL
+          AND is_deleted = FALSE
+        GROUP BY transfer_template_id, scenario_id, place_in_line
+        HAVING COUNT(*) > 1
+        UNION ALL
+        SELECT 'transfers', 'date', transfer_template_id, scenario_id,
+               NULL::integer, occurs_on, NULL::integer, COUNT(*)
         FROM budget.transfers
         WHERE transfer_template_id IS NOT NULL
           AND occurs_on IS NOT NULL
+          AND place_in_line IS NULL
           AND is_deleted = FALSE
-          AND is_override = FALSE
         GROUP BY transfer_template_id, scenario_id, occurs_on
         HAVING COUNT(*) > 1
         UNION ALL
-        SELECT 'transfers', transfer_template_id, scenario_id, NULL::date,
-               pay_period_id, COUNT(*)
+        SELECT 'transfers', 'paycheck', transfer_template_id, scenario_id,
+               NULL::integer, NULL::date, pay_period_id, COUNT(*)
         FROM budget.transfers
         WHERE transfer_template_id IS NOT NULL
           AND occurs_on IS NULL

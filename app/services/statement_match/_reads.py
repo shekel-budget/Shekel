@@ -306,8 +306,9 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             value that reads as safe and would open a verb the door refuses.
         transfer_ends: Which of the owner's accounts a TRANSFER from this
             statement's lines may name, and where the verb is shut for money
-            leaving this account (:class:`~._transfer_ends.TransferEnds`):
-            read once for every card's pane.
+            leaving this account or for a line's own day
+            (:class:`~._transfer_ends.TransferEnds`): read once for every
+            card's pane.
         declined_lines: WHAT THIS PASS CONSIDERED and would not conclude
             about, by line id, in the words of the tier that declined
             (:attr:`~._propose.ProposedMatches.declined_lines`).  It carried
@@ -882,7 +883,14 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         ),
         merchants=parts.merchants,
         bounds=bounds,
-        transfer_ends=TransferEnds.of(scope.owner_id, account_id),
+        # **Every line the pass draws a card for**, the two lists
+        # :meth:`ReviewSet.card_subject` searches: the day refusals are keyed
+        # by line, and a suggested payment line is in no list but its
+        # proposal (``InboxPartition.asking`` leaves it out).
+        transfer_ends=TransferEnds.of(scope, (
+            *unmatched,
+            *(line for proposal in proposals for line in proposal.lines),
+        )),
         # **The near tier's own bound, published by the pass that applied it**,
         # for the reason the crowded days beside it are: a reader re-deriving
         # it would be scoring a different population.  It sits on the SET

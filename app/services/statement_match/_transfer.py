@@ -64,6 +64,13 @@ question because a payment the books already plan is asked about first.
 ``transfer_service`` asks most of the others again at the write, as the
 backstop.
 
+**The pane says each refusal an ordinary press can reach before the press**
+(task#5698), in the door's own words: one of the line's own day, which holds
+whatever account is picked, shuts the TRANSFER tab
+(:meth:`~._transfer_ends.TransferEnds.waits`); one of the account picked is
+drawn under the picker (:func:`transfer_question`).  A refusal only a stale
+page or a crafted body reaches is the door's alone.
+
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
 frozen dataclass out, no Flask import, no clock read.  It MUTATES and does
 NOT commit: the route owns the unit of work.
@@ -92,7 +99,7 @@ from app.services.one_time_transfer import (
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
-from app.services.status_seam import reject_future_settle_day
+from app.services.status_seam import day_is_in_the_future
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_TRANSFER_MADE,
@@ -109,9 +116,9 @@ from ._offers import BankLine
 from ._reads import ReviewSet
 from ._resolve import load_lines
 from ._rules import is_inflow
-from ._scope import ReviewScope
+from ._scope import ReviewScope, future_line_refusal
 from ._subjects import CandidateRow, RowKind
-from ._transfer_ends import CameBackTransfer
+from ._transfer_ends import TRANSFER_SUBJECT, CameBackTransfer
 from ._valuation import recorded_leg_payment
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -121,11 +128,6 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._submission import ReviewedRow
 
 _logger = logging.getLogger(__name__)
-
-#: What this act is called in the refusals the pass words for it
-#: (:meth:`~._scope.ReviewScope.reject_line_before_books_open`,
-#: :meth:`~._scope.ReviewScope.period_holding`).
-_SUBJECT = "this transfer"
 
 
 def _other_account(other_account_id: int, scope: ReviewScope) -> Account:
@@ -167,10 +169,10 @@ def _other_account(other_account_id: int, scope: ReviewScope) -> Account:
     return other
 
 
-def _reject_before_the_other_books(
-    other: Account, line: BankStatementLine, arriving: bool,
-) -> None:
-    """Refuse a day the OTHER account's books do not reach, naming that account.
+def _other_books_refusal(
+    other: Account, posted_on: date, arriving: bool,
+) -> "str | None":
+    """Return why the OTHER account's books cannot take the line's day, naming it, or ``None``.
 
     The other side borrows this line's day, so it records money moving on
     *other* that day, and no movement may fall on or before the day an
@@ -190,26 +192,33 @@ def _reject_before_the_other_books(
     date is what says which installment a payment pays
     (``loan_loaders.installment_for``).
 
+    **One sentence for the pane and the door** (task#5698): the pane draws
+    it once the account is picked (:func:`transfer_question`), before any
+    press, and the door raises it with *Nothing was changed.* appended
+    (:func:`_graded`), for the reason :func:`~._scope.no_period_refusal`
+    gives for carrying no such clause.
+
     Args:
         other: The account at the other end, already proved the owner's.
-        line: The bank line, whose posting day the other side borrows.
+        posted_on: The day the bank posted the line, which the other side
+            borrows.
         arriving: Whether the money ARRIVED in the line's account, so came
             from *other* rather than going to it.
 
-    Raises:
-        ValidationError: When the line posted on or before the day *other*'s
-            books start.
+    Returns:
+        The sentence where the line posted on or before the day *other*'s
+        books start, else ``None``.
     """
     start = required_books_start(other.id)
-    if books_hold(start.opened_on, line.posted_on):
-        return
+    if books_hold(start.opened_on, posted_on):
+        return None
     way = "from" if arriving else "to"
-    raise ValidationError(
-        f"Your bank posted this line on {line.posted_on.isoformat()}, and "
+    return (
+        f"Your bank posted this line on {posted_on.isoformat()}, and "
         f"{other.name}'s books open on {start.opened_on.isoformat()}, so money "
         f"moved {way} it by then is already inside what they open with.  If "
         f"this money really moved {way} {other.name}, its books have to start "
-        f"before {line.posted_on.isoformat()} first.  Nothing was changed."
+        f"before {posted_on.isoformat()} first."
     )
 
 
@@ -283,6 +292,12 @@ def transfer_question(
     Asked of the page's review, not under the door's lock: the door asks
     both again at the press (:func:`_graded`).
 
+    **The door's refusals of the account come first, in the door's order**:
+    the account itself, the source, then whether its books reach the line's
+    day (task#5698).  The pane offers an account whose books start after the
+    line, since nothing about the line says which account the owner meant,
+    so picking it is what says why it cannot be that one, before Apply.
+
     Args:
         scope: The pass.
         review: The pass's review.
@@ -298,12 +313,16 @@ def transfer_question(
     Raises:
         NotFoundError: The account is not the owner's.
         ValidationError: The door would refuse it: the line's own account,
-            an archived one, or a card or a loan the money would leave.
+            an archived one, a card or a loan the money would leave, or one
+            whose books start on or after the line's day.  The last carries
+            no *Nothing was changed.*: nothing was pressed.
     """
     other = _other_account(other_account_id, scope)
-    _, destination = _source_and_destination(
-        scope, other, is_inflow(line.amount),
-    )
+    arriving = is_inflow(line.amount)
+    _, destination = _source_and_destination(scope, other, arriving)
+    refusal = _other_books_refusal(other, line.posted_on, arriving)
+    if refusal is not None:
+        raise ValidationError(refusal)
     loan_month = loan_month_question(
         destination, line.posted_on,
         require_baseline_scenario(scope.owner_id).id,
@@ -359,18 +378,48 @@ def transfers_came_back(
             review, subject.line, subject.proposal,
         ) is not None:
             continue
-        chosen = review.transfer_ends.named(
-            subject.line, creation.other_account_id,
-        )
-        came_back[creation.line_id] = CameBackTransfer(
-            chosen=chosen,
-            # An account the pane no longer offers asks nothing: it was
-            # archived since, or the press named one it never offered.
-            question=None if chosen is None else transfer_question(
-                scope, review, subject.line, chosen.account_id, creation,
-            ),
+        came_back[creation.line_id] = _came_back(
+            scope, review, subject.line, creation,
         )
     return came_back
+
+
+def _came_back(
+    scope: ReviewScope, review: ReviewSet, line: BankLine,
+    creation: TransferCreation,
+) -> CameBackTransfer:
+    """Return one refused TRANSFER as its pane is drawn again.
+
+    **The door's refusal of the account is drawn where the question would
+    be** (task#5698): :func:`transfer_question` raises one for an account
+    whose books start after the line's day, which the pane offers, and the
+    route that draws the pane under the picker answers it as a refusal.  The
+    page drawn after a refused press draws the same, from the same producer.
+
+    Args:
+        scope: The pass the page is drawn from.
+        review: Its review.
+        line: The line, as the review holds it.
+        creation: The TRANSFER the last press submitted for it.
+
+    Returns:
+        The :class:`~._transfer_ends.CameBackTransfer`: no question where the
+        pane no longer offers the account named (it was archived since, or
+        the press named one it never offered), the refusal where the door
+        refuses that account, else the question answered as it was left.
+    """
+    chosen = review.transfer_ends.named(line, creation.other_account_id)
+    if chosen is None:
+        return CameBackTransfer(chosen=None, question=None, refusal=None)
+    try:
+        question = transfer_question(
+            scope, review, line, chosen.account_id, creation,
+        )
+    except ValidationError as refused:
+        return CameBackTransfer(
+            chosen=chosen, question=None, refusal=str(refused),
+        )
+    return CameBackTransfer(chosen=chosen, question=question, refusal=None)
 
 
 @dataclass(frozen=True)
@@ -503,14 +552,19 @@ def _graded(
     other = _other_account(creation.other_account_id, scope)
     arriving = is_inflow(line.amount)
     source, destination = _source_and_destination(scope, other, arriving)
-    # One construction for the refusal and the settle, so the day graded is
-    # the day written.
-    day = SettleDay(day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED)
-    reject_future_settle_day(day)
-    scope.reject_line_before_books_open(line.posted_on, _SUBJECT)
-    _reject_before_the_other_books(other, line, arriving)
+    # **A bank line's own sentence, not the status seam's** (task#5698):
+    # the shut TRANSFER tab says this one (``_transfer_ends._day_refusal``),
+    # and the settle below still asks the seam's own refusal as the backstop.
+    if day_is_in_the_future(line.posted_on):
+        raise ValidationError(
+            f"{future_line_refusal(line.posted_on)}  Nothing was changed."
+        )
+    scope.reject_line_before_books_open(line.posted_on, TRANSFER_SUBJECT)
+    refusal = _other_books_refusal(other, line.posted_on, arriving)
+    if refusal is not None:
+        raise ValidationError(f"{refusal}  Nothing was changed.")
     # A line past the last SAVED paycheck reaches a door, so this can refuse.
-    period = scope.period_holding(line.posted_on, _SUBJECT)
+    period = scope.period_holding(line.posted_on, TRANSFER_SUBJECT)
     reject_unanswered(review, creation, line, other)
     scenario_id = require_baseline_scenario(scope.owner_id).id
     due_on = loan_due_date(
@@ -518,7 +572,10 @@ def _graded(
         destination, line.posted_on, creation.loan_month,
     )
     return _Movement(
-        line=line, source=source, destination=destination, day=day,
+        line=line, source=source, destination=destination,
+        # The day every refusal above was asked of, OBSERVED: the bank
+        # showed it.
+        day=SettleDay(day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED),
         period=period, due_on=due_on, scenario_id=scenario_id,
     )
 

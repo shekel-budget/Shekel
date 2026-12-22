@@ -19,30 +19,94 @@ and the pane says so in the door's own sentence.  A payment to the card that
 went back out (:attr:`~._bars.CreationBar.PAYMENT_RETURNED`) is told the app
 cannot record it at all (:data:`~._verbs.TRANSFER_SHUT_PAYMENT_RETURNED`).
 
+**It is shut too where the door refuses the line's own DAY, whatever account
+is picked** (task#5698): a day the bank posts after today, and a day no saved
+paycheck holds.  Both are the door's refusals in its own words
+(:func:`_day_refusal`).  A refusal that turns on the account picked is not
+here: the pane asks it once one is picked
+(:func:`~._transfer.transfer_question`).
+
 Read once per pass (:attr:`~._reads.ReviewSet.transfer_ends`), as ids and
 names rather than the accounts, for :class:`~._accounts.PassAccounts`'
 reason: a pass outlives its own commits.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): one read, plain
-data out, no Flask import, no clock read.
+data out, no Flask import.  **One clock read per line**, the status seam's
+published predicate (:func:`~app.services.status_seam.day_is_in_the_future`),
+asked once when the pass is built, so the card builders that read this value
+read no clock.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING
 
 from app.extensions import db
 from app.models.account import Account
 from app.services.account_service import list_active_accounts
+from app.services.status_seam import day_is_in_the_future
 from app.services.transfer_service import unmodeled_source_refusal
 
 from ._rules import is_inflow
+from ._scope import future_line_refusal, no_period_refusal
 from ._verbs import TRANSFER_SHUT_NO_OTHER_END, TRANSFER_SHUT_PAYMENT_RETURNED
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Iterable, Mapping
+
+    from app.services.pay_calendar import PayCalendar
+
     from ._offers import BankLine
+    from ._scope import ReviewScope
     from ._transfer import TransferQuestion
+
+
+#: What a TRANSFER from a bank line is called in the refusals that name the
+#: act (:func:`~._scope.no_period_refusal`,
+#: :meth:`~._scope.ReviewScope.reject_line_before_books_open`).  One home for
+#: the shut tab and the door (:mod:`._transfer`), which raises with it.
+TRANSFER_SUBJECT = "this transfer"
+
+
+def _day_refusal(posted_on: date, calendar: "PayCalendar") -> "str | None":
+    """Return why the TRANSFER door refuses a line posted on *posted_on*, or ``None``.
+
+    task#5698 of step#5047.  **The screen's half of two refusals the door
+    raises, in the order the door raises them**, which is
+    :func:`~._leftovers._add_refusal`'s shape for ADD: the door asks the day
+    against today (:func:`~._transfer._graded`) before it asks which paycheck
+    holds it (:meth:`~._scope.ReviewScope.period_holding`), and a line posted
+    after today AND past the last saved paycheck is told the first.
+
+    **Neither sentence is composed here.**  Both are read from the module the
+    door raises them from, :mod:`._scope`; this function is the ORDER and
+    the predicates.  The paycheck is the one holding the POSTED day, which is
+    the day the door places the transfer by (ruling#5260: the press is on
+    this line, so this line's day is the only one there is).
+
+    **Nothing account-dependent is asked**, so nothing here can be wrong for
+    one account and right for another: whether the other account's books
+    reach the day is the pane's question (:func:`~._transfer
+    .transfer_question`).  The day against THIS account's books is not asked
+    either: the pass draws no card for a line its books already hold
+    (:func:`~._gaps._split_at_books_open`).
+
+    Args:
+        posted_on: The day the bank posts the line.
+        calendar: The pass's pay calendar, the one the door places by.
+
+    Returns:
+        :func:`~._scope.future_line_refusal` for a day after today, else
+        :func:`~._scope.no_period_refusal` for a day no saved paycheck holds,
+        else ``None``.
+    """
+    if day_is_in_the_future(posted_on):
+        return future_line_refusal(posted_on)
+    if calendar.period_containing(posted_on) is None:
+        return no_period_refusal(posted_on, TRANSFER_SUBJECT)
+    return None
 
 
 @dataclass(frozen=True)
@@ -71,12 +135,21 @@ class CameBackTransfer:
         chosen: The account the press named, or ``None`` where the pane
             offers it no longer: the picker then opens on none.
         question: What picking it asks now, answered as the press left it
-            (:class:`~._transfer.TransferQuestion`), or ``None`` exactly
-            where :attr:`chosen` is.
+            (:class:`~._transfer.TransferQuestion`), or ``None`` where
+            :attr:`chosen` is, or where :attr:`refusal` is set.
+        refusal: The door's refusal of :attr:`chosen`, drawn under the
+            picker where the question would be, or ``None``.  **Reachable by
+            an ordinary press** (task#5698): the pane offers an account whose
+            books start after the line's day, so that picking it says why
+            (:func:`~._transfer.transfer_question`), and a press made
+            before that answer came back is refused at Apply.  Without this
+            field the page drawn after that press would ask the refused
+            question again and raise.
     """
 
     chosen: "TransferEnd | None"
     question: "TransferQuestion | None"
+    refusal: "str | None"
 
 
 @dataclass(frozen=True)
@@ -132,6 +205,16 @@ class TransferTab:
         """
         return None if self.came_back is None else self.came_back.question
 
+    @property
+    def refusal(self) -> "str | None":
+        """Return the door's refusal drawn under the picker before anything is picked.
+
+        Returns:
+            The door's refusal of the account the refused press named
+            (:attr:`CameBackTransfer.refusal`); else ``None``.
+        """
+        return None if self.came_back is None else self.came_back.refusal
+
 
 @dataclass(frozen=True)
 class TransferEnds:
@@ -144,32 +227,44 @@ class TransferEnds:
             money ARRIVING here may have come from.
         destinations: The owner's other active accounts: where money LEAVING
             here may have gone.
+        day_refusals: The door's refusal of each pass line's own day, or
+            ``None`` where it takes the day (:func:`_day_refusal`), keyed by
+            the line's id.  **Every line the pass draws a card for is a key**,
+            a suggestion's line among them, so :meth:`waits` indexes it and a
+            line the pass never asked about raises rather than reading as
+            open.  **No default**, for :attr:`~._reads.ReviewSet.answers`'
+            reason: an empty map would read as *no day refused*, the value that
+            opens a verb the door refuses.
     """
 
     out_of_here: "str | None"
     sources: "tuple[TransferEnd, ...]"
     destinations: "tuple[TransferEnd, ...]"
+    day_refusals: "Mapping[int, str | None]"
 
     @classmethod
-    def of(cls, owner_id: int, account_id: int) -> "TransferEnds":
-        """Read which accounts a transfer from *account_id*'s lines may name.
+    def of(
+        cls, scope: "ReviewScope", lines: "Iterable[BankLine]",
+    ) -> "TransferEnds":
+        """Read which accounts the pass's transfers may name, and which days it refuses.
 
         Args:
-            owner_id: The user the caller proved owns the account.
-            account_id: The account the statement is for.
+            scope: The pass: its owner, the account the statement is for, and
+                the pay calendar the door places by.
+            lines: Every line the pass draws a card for.
 
         Returns:
             The :class:`TransferEnds`: one read of the owner's active
             accounts, each account's type loaded to ask whether a transfer
-            may leave it.
+            may leave it, and one answer per line about its day.
         """
         others = tuple(
-            account for account in list_active_accounts(owner_id)
-            if account.id != account_id
+            account for account in list_active_accounts(scope.owner_id)
+            if account.id != scope.account_id
         )
         return cls(
             out_of_here=unmodeled_source_refusal(
-                db.session.get(Account, account_id),
+                db.session.get(Account, scope.account_id),
             ),
             sources=tuple(
                 TransferEnd(account_id=account.id, name=account.name)
@@ -180,6 +275,10 @@ class TransferEnds:
                 TransferEnd(account_id=account.id, name=account.name)
                 for account in others
             ),
+            day_refusals={
+                line.line_id: _day_refusal(line.posted_on, scope.calendar)
+                for line in lines
+            },
         )
 
     def offered_for(self, line: "BankLine") -> "tuple[TransferEnd, ...]":
@@ -221,17 +320,27 @@ class TransferEnds:
             returned: Whether the line is a payment to this card that went
                 back out (:attr:`~._bars.CreationBar.PAYMENT_RETURNED`).
 
+        **In the door's order**: it asks the account first, so what is shut
+        for want of any account comes before what is shut for the line's day
+        (:attr:`day_refusals`).
+
         Returns:
             For money leaving an account no transfer may leave, the door's
             refusal, or for a returned payment the sentence saying the app
             cannot record it; where no account could be the other end, the
-            sentence saying so; else ``None``.
+            sentence saying so; where the door refuses the line's day, its
+            refusal; else ``None``.
+
+        Raises:
+            KeyError: For a line the pass drew no card for, which no caller
+                holds: each asks of a line :meth:`~._reads.ReviewSet
+                .card_subject` or a card builder was handed.
         """
         if not is_inflow(line.amount) and self.out_of_here is not None:
             return TRANSFER_SHUT_PAYMENT_RETURNED if returned else self.out_of_here
         if not self.offered_for(line):
             return TRANSFER_SHUT_NO_OTHER_END
-        return None
+        return self.day_refusals[line.line_id]
 
     def tab_for(
         self, line: "BankLine", waits: "str | None",

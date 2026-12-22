@@ -464,6 +464,7 @@ def _review(creatable):
         # no TRANSFER, so a pass with no other account is honest.
         transfer_ends=TransferEnds(
             out_of_here=None, sources=(), destinations=(),
+            day_refusals={},
         ),
     )
 

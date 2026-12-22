@@ -8,7 +8,8 @@ loan's month), and that the bytes the page and that fragment emit make the
 transfer the pane describes.
 """
 
-from datetime import date
+import html
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -16,12 +17,15 @@ import pytest
 from app.extensions import db
 from app.services.statement_match._verbs import (
     TRANSFER_SHUT_BY_A_PROPOSAL,
+    TRANSFER_SHUT_NO_OTHER_END,
     Verb,
 )
+from app.utils.dates import display_today
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     create_transfer,
+    last_covered_day,
     transfer_amount,
 )
 from tests.test_routes._statement_forms import reconcile_form_fields
@@ -31,7 +35,9 @@ from tests.test_services.test_statement_match.test_transfer._helpers import (
     a_day,
     a_line,
     a_savings,
+    a_savings_opening_after,
     matches_of,
+    other_books_refusal,
     transfers_of,
 )
 
@@ -189,6 +195,8 @@ class TestWhatPickingAnAccountAsks:
         self, app, auth_client, seed_user,
     ):
         """Crafted: the picker never offers the card for money arriving."""
+        # Savings opens the tab (task#5698: a shut line has no pane, 404).
+        a_savings(seed_user)
         card = a_card(seed_user)
         line = a_line(seed_user, amount=str(MOVED))
         db.session.commit()
@@ -355,6 +363,137 @@ class TestThePressFromThePagesOwnBytes:
         assert transfer_amount(paid) == Decimal("400.00")
         assert paid.due_date == due
 
+
+
+def _said(document):
+    """Return *document* as the owner reads it: unescaped, its whitespace one space."""
+    return " ".join(html.unescape(document).split())
+
+
+def _first_box_of(document, element_id):
+    """Return what *document* draws inside *element_id* up to its first closing div.
+
+    The question element holds either nothing, so its own ``</div>`` comes
+    first, or the refusal's alert, whose sentence closes the first ``div``
+    inside it: so a sentence found here is the one drawn under the picker,
+    never the receipt's copy above the cards.
+    """
+    start = document.index(f'id="{element_id}"')
+    return _said(document[start:].split("</div>", 1)[0])
+
+
+class TestALineTheDoorRefusesWhateverIsPickedHasNoPane:
+    """task#5698: shut in the door's own words, no picker, and no question to ask."""
+
+    def test_a_line_the_bank_posts_after_today(
+        self, app, auth_client, seed_user,
+    ):
+        """A pending item three days out: nothing has moved to record."""
+        savings = a_savings(seed_user)
+        day = display_today() + timedelta(days=3)
+        line = a_line(seed_user, posted_on=day)
+        db.session.commit()
+
+        page = _page(auth_client, seed_user)
+
+        assert _said(
+            f"Your bank posts this line on {day.isoformat()}, which has not "
+            "happened yet.  A row records the day its money moved, so there "
+            "is nothing to record until then."
+        ) in _said(page)
+        assert f'name="other_account-{line.id}"' not in page
+        assert _ask(auth_client, seed_user, line, savings.id).status_code == 404
+
+    def test_a_line_no_saved_paycheck_holds(self, app, auth_client, seed_user):
+        """400 days past the last saved paycheck, and before today."""
+        savings = a_savings(seed_user)
+        beyond = last_covered_day(seed_user["bootstrap_period"]) + timedelta(
+            days=400,
+        )
+        assert beyond < display_today()
+        line = a_line(seed_user, posted_on=beyond)
+        db.session.commit()
+
+        page = _page(auth_client, seed_user)
+
+        assert _said(
+            f"No pay period covers {beyond.isoformat()}, so there is no "
+            "budget for this transfer to belong to.  Extend your pay schedule "
+            "to cover that day first."
+        ) in _said(page)
+        assert f'name="other_account-{line.id}"' not in page
+        assert _ask(auth_client, seed_user, line, savings.id).status_code == 404
+
+    def test_a_line_no_account_of_the_owners_could_have_sent(
+        self, app, auth_client, seed_user,
+    ):
+        """$500.00 into Checking, and the only other account is a card.
+
+        No transfer may leave a card, so nothing can be picked; the card's
+        id, crafted, asks of a line with no pane.  Where Savings makes the
+        tab open, the same crafted id is the door's 400 in its own words
+        (``TestWhatPickingAnAccountAsks``).
+        """
+        card = a_card(seed_user)
+        line = a_line(seed_user, amount=str(MOVED))
+        db.session.commit()
+
+        page = _page(auth_client, seed_user)
+
+        assert _said(TRANSFER_SHUT_NO_OTHER_END) in _said(page)
+        assert f'name="other_account-{line.id}"' not in page
+        assert _ask(auth_client, seed_user, line, card.id).status_code == 404
+
+
+class TestAnAccountWhoseBooksStartAfterTheLine:
+    """task#5698: picking it says why it cannot be that one, before Apply."""
+
+    @staticmethod
+    def _rainy_day_opening_after(seed_user):
+        """Return Savings opening the day after the line, the line, and the sentence."""
+        day = a_day(seed_user)
+        line = a_line(seed_user, posted_on=day)
+        savings, opened = a_savings_opening_after(seed_user, day)
+        db.session.commit()
+        return savings, line, other_books_refusal(day, opened)
+
+    def test_picking_it_draws_the_doors_refusal(
+        self, app, auth_client, seed_user,
+    ):
+        """A 400 the pane swaps in, with no *Nothing was changed.*: nothing was pressed."""
+        savings, line, sentence = self._rainy_day_opening_after(seed_user)
+
+        response = _ask(auth_client, seed_user, line, savings.id)
+        drawn = _said(response.get_data(as_text=True))
+
+        assert response.status_code == 400
+        assert _said(sentence) in drawn
+        assert "Nothing was changed" not in drawn
+
+    def test_a_press_naming_it_comes_back_with_the_refusal_under_the_picker(
+        self, app, auth_client, seed_user,
+    ):
+        """The press is refused, and the card comes back on Rainy Day, refused.
+
+        The page drawn after the press asks the same question of the same
+        account (task#5524), so it draws the same refusal there, and the
+        page answers rather than failing.
+        """
+        savings, line, sentence = self._rainy_day_opening_after(seed_user)
+        page = _page(auth_client, seed_user)
+
+        response = _post(
+            auth_client, seed_user, _pressed(page, line, savings.id), page,
+        )
+        answer = response.get_data(as_text=True)
+
+        assert response.status_code == 200
+        assert "0 applied, 1 refused" in _said(answer)
+        assert f'<option value="{savings.id}" selected>' in answer
+        assert _said(sentence) in _first_box_of(
+            answer, f"transfer-question-{line.id}",
+        )
+        assert transfers_of(seed_user) == []
 
 def _separate_boxes(pane, line):
     """Return the ``(name, value)`` of *line*'s separate box in *pane*, ticked."""

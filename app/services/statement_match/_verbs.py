@@ -22,8 +22,10 @@ door, and each is shut for the lines its door refuses:
   are deleted with the wait.  It is shut where the app suggests a row for the
   line (:data:`TRANSFER_SHUT_BY_A_PROPOSAL`: MATCH is the answer, item 4 of
   the card), for money leaving an account no transfer may leave
-  (:meth:`~._transfer_ends.TransferEnds.waits`), and where no other account
-  could be the other end (:data:`TRANSFER_SHUT_NO_OTHER_END`).
+  (:meth:`~._transfer_ends.TransferEnds.waits`), where no other account
+  could be the other end (:data:`TRANSFER_SHUT_NO_OTHER_END`), and where the
+  door refuses the line's own day, posted after today or in no saved paycheck
+  (task#5698, in the door's own words).
 * SKIP is OPEN as of plan step ``bank_import:X-gj-4b``, which lit it.  *This
   module said the verb had no door and that a skipped line would come back on
   the next visit*, which was true of a build with no store: the store and its

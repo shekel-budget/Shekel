@@ -19,7 +19,7 @@ from app.services.statement_match import (
     review_set,
 )
 from app.utils.dates import display_today
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, restate_account_opening
 
 from .._builders import a_bank_line, a_scope, an_import
 
@@ -32,6 +32,39 @@ def a_savings(seed_user, name="Rainy Day"):
     return create_account_of_type(
         seed_user, db.session, "Savings", name,
         anchor_balance=Decimal("1000.00"),
+    )
+
+
+def a_savings_opening_after(seed_user, day):
+    """Return Rainy Day, its books restated to open the day after *day*, and that day.
+
+    The other account whose books do not reach a line posted on *day*
+    (task#5698): the door refuses it, and the pane says so once it is picked.
+
+    Returns:
+        ``(savings, opened)``.
+    """
+    savings = a_savings(seed_user)
+    opened = day + timedelta(days=1)
+    restate_account_opening(db.session, savings, opened)
+    return savings, opened
+
+
+def other_books_refusal(day, opened):
+    """Return what the pane says of Rainy Day for a line posted on *day*.
+
+    The door says the same with *Nothing was changed.* appended.
+
+    Args:
+        day: The line's posting day.
+        opened: The day Rainy Day's books open, after *day*.
+    """
+    return (
+        f"Your bank posted this line on {day.isoformat()}, and Rainy "
+        f"Day's books open on {opened.isoformat()}, so money moved to it "
+        "by then is already inside what they open with.  If this money "
+        "really moved to Rainy Day, its books have to start before "
+        f"{day.isoformat()} first."
     )
 
 

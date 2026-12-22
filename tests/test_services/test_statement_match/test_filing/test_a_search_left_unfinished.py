@@ -181,6 +181,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             # exercise no TRANSFER.
             transfer_ends=TransferEnds(
                 out_of_here=None, sources=(), destinations=(),
+                day_refusals={},
             ),
         )
 

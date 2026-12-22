@@ -329,7 +329,9 @@ under <strong>{{ add.income_category }}</strong>.
      A CARD WHOSE TRANSFER WAS JUST REFUSED opens on the account its owner
      picked, with what that asks already drawn below it, answered as they left
      it (task#5524, R-BI3): with scripting off the picker's request never runs,
-     so the question would otherwise never reach them. #}
+     so the question would otherwise never reach them.  Where the door refuses
+     that account (its books start after the line's day), the refusal is drawn
+     in the question's place, as the picker's request draws it (task#5698). #}
   {% set transfer = card.panel.transfer %}
   {% if transfer.leaving %}
   <p class="small mb-2">
@@ -366,8 +368,8 @@ under <strong>{{ add.income_category }}</strong>.
     {% endfor %}
   </select>
   <div class="rec-held mt-2" id="transfer-question-{{ card.line.line_id }}">
-    {% if transfer.question %}
-    {% with refusal=none, line=card.line, question=transfer.question %}{% include "accounts/_statement_reconcile_transfer.html" %}{% endwith %}
+    {% if transfer.question or transfer.refusal %}
+    {% with refusal=transfer.refusal, line=card.line, question=transfer.question %}{% include "accounts/_statement_reconcile_transfer.html" %}{% endwith %}
     {% endif %}
   </div>
 

@@ -28,6 +28,7 @@ from app.services.statement_match import (
     ReviewScope,
     review_set,
     transfer_question,
+    transfer_waits,
 )
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import parse_row_id
@@ -64,9 +65,15 @@ def statement_reconcile_transfer(account_id, line_id):
         The question, or nothing where no account is picked, at 200; or the
         door's own refusal of the account at 400, marked as a designed
         fragment so htmx swaps it.  A line this pass draws no Transfer pane
-        for, a line the app suggests a row for, or an account not the
-        owner's is a 404: the pass is one owner's one account, so someone
-        else's line or account gets the same answer as one since explained.
+        for, or an account not the owner's, is a 404: the pass is one
+        owner's one account, so someone else's line or account gets the
+        same answer as one since explained.  **Which lines have no pane is
+        the card's own answer** (:func:`~app.services.statement_match
+        .transfer_waits`, task#5698): a line with no card, one the app
+        suggests a row for, and one whose TRANSFER is shut for any other
+        reason: its day, or no account a transfer could name.  It asked only
+        the first two until then, so a line shut for its day drew a question
+        at 200 that its door would refuse at Apply.
     """
     account = load_cash_account_or_404(account_id)
     # Only a route builds a read pass, and the scope takes it (task#2859): its
@@ -74,7 +81,9 @@ def statement_reconcile_transfer(account_id, line_id):
     scope = ReviewScope.build(BalanceContext.build(current_user.id), account.id)
     review = review_set(scope)
     subject = review.card_subject(line_id)
-    if subject is None or subject.proposal is not None:
+    if subject is None or transfer_waits(
+        review, subject.line, subject.proposal,
+    ) is not None:
         abort(404)
     picked = parse_row_id(request.form.get(other_account_field(line_id), ""))
     if picked is None:

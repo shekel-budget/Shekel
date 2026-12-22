@@ -170,7 +170,9 @@ The public surface, and what each piece is for:
   :func:`loan_month_question`'s :class:`LoanMonthQuestion`, which month a
   payment into a loan pays, and :func:`transfer_question`'s
   :class:`TransferQuestion`, what the Transfer pane asks once an account is
-  picked, beside :class:`TransferEnds`, the accounts it may name (task#5274).
+  picked, beside :class:`TransferEnds`, the accounts it may name (task#5274),
+  and :func:`transfer_waits`, why a line has no Transfer pane, which the
+  route drawing the question asks first (task#5698).
 
 **Three rules this package is built on, each of them the developer's ruling of
 2026-08-17 rather than an implementation choice:**
@@ -238,6 +240,7 @@ from ._creations import (
 from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
 from ._loan_month import LoanMonthQuestion, loan_month_question
+from ._card_offers import transfer_waits
 from ._transfer import TransferQuestion, make_transfer_from_line, transfer_question
 from ._transfer_ends import TransferEnds
 from ._leftovers import CreatableLine, RecordableInflow
@@ -447,6 +450,7 @@ __all__ = [
     "record_income_from_line",
     "make_transfer_from_line",
     "transfer_question",
+    "transfer_waits",
     "loan_month_question",
     "current_destinations",
     "destinations_for",

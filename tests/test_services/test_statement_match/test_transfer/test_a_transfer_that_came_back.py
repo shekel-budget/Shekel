@@ -36,7 +36,15 @@ from tests._test_helpers import (
 )
 
 from .._builders import a_bank_line, a_scope, an_import
-from ._helpers import a_card, a_day, a_line, a_savings, transfers_of
+from ._helpers import (
+    a_card,
+    a_day,
+    a_line,
+    a_savings,
+    a_savings_opening_after,
+    other_books_refusal,
+    transfers_of,
+)
 
 #: What the owner planned for the movement the bank shows at $500.00.
 PLANNED = Decimal("450.00")
@@ -307,4 +315,34 @@ class TestWhatComesBackWithNothingPicked:
         assert not card.came_back
         assert card.panel.transfer is None
         assert not card.panel.offer_for(Verb.TRANSFER).is_open
+        assert transfers_of(seed_user) == []
+
+
+class TestTheDoorsRefusalOfTheAccountComesBack:
+    """An account the door refuses comes back refused, where its question would be."""
+
+    def test_an_account_whose_books_start_after_the_line_comes_back_refused(
+        self, app, db, seed_user,
+    ):
+        """Rainy Day's books open the day after the line, and the press named it.
+
+        task#5698: the pane offers Rainy Day, since nothing about the line
+        says which account the owner meant, and asks its books once it is
+        picked.  A press made before that answer came back is refused at
+        Apply, and the page drawn after it asks the same question of the
+        same account, so it draws the same refusal rather than raising.
+        """
+        day = a_day(seed_user)
+        line = a_line(seed_user, posted_on=day)
+        savings, opened = a_savings_opening_after(seed_user, day)
+        db.session.commit()
+
+        card = _card(seed_user, line, _press(seed_user, line, savings))
+
+        assert card.came_back
+        assert card.opens_on is Verb.TRANSFER
+        transfer = card.panel.transfer
+        assert transfer.chosen.account_id == savings.id
+        assert transfer.question is None
+        assert transfer.refusal == other_books_refusal(day, opened)
         assert transfers_of(seed_user) == []

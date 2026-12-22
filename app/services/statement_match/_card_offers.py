@@ -3,8 +3,9 @@
 task#5274 of step#5047.  Every card builder (:mod:`._cards`) asks this once
 per line: MATCH is open where the pass offers a row, ADD where the line's
 mechanism says, SKIP everywhere but a payment to an account the owner holds,
-and TRANSFER wherever an account of the owner's could be the money's other end
-and no row the app suggests already holds it.  *It was ``_cards._offers``*,
+and TRANSFER wherever an account of the owner's could be the money's other end,
+no row the app suggests already holds it, and the door takes the line's day.
+*It was ``_cards._offers``*,
 moved here when TRANSFER's tab took the builder past the 1,000-line ceiling:
 what a card OFFERS is one subject, and how each kind of card is DRAWN is
 another.
@@ -37,10 +38,23 @@ def transfer_waits(
 ) -> "str | None":
     """Return why TRANSFER may not be pressed for one line, or ``None``.
 
-    The one statement of it, for :func:`card_offers` and for the page asking
+    The one statement of it, for :func:`card_offers`, for the page asking
     which refused TRANSFERs come back (:func:`~._transfer
-    .transfers_came_back`, task#5524): a pane drawn again where the verb is
-    shut would ask the door's question of an account it refuses.
+    .transfers_came_back`, task#5524), and for the route that draws the
+    pane's question (``routes/accounts/statement_transfer.py``, task#5698):
+    a pane drawn where the verb is shut would ask the door's question of a
+    line it refuses.
+
+    **It is every refusal the door raises of a carded line whatever account
+    is picked** (task#5698): a suggested row, money leaving an account no
+    transfer may leave, no account to pick, and the line's own day, posted
+    after today or in no saved paycheck
+    (:meth:`~._transfer_ends.TransferEnds.waits`).  The door's other
+    refusals of the line, already matched or inside this account's books,
+    are of lines the pass draws no card for.  A
+    control whose submission can never succeed is the defect :mod:`._verbs`
+    names; a refusal that turns on the account picked is the pane's
+    question instead (:func:`~._transfer.transfer_question`).
 
     Args:
         review: The pass, for which accounts a transfer may name and what its

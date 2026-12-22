@@ -13,10 +13,13 @@ from pathlib import Path
 
 import pytest
 
+from build import build
 from diff import diff
-from machine import BUSCTL, FC_LIST, PACMAN, PACMAN_CONF, SYSTEMCTL, Commands, Machine
+from fetch import fetch
+from machine import Machine
 from refusal import Refusal
-from throwaway import BOTH, Build, install, pkgbuild
+from sources import Source
+from throwaway import BOTH, Build, Repository, directly, in_repository, install, pkgbuild
 
 def alpha(body: str, files: dict[str, str] | None = None) -> dict[str, str]:
     """A commit's files holding the package alpha, whose ``package()`` runs ``body``, and
@@ -190,38 +193,25 @@ def test_a_changed_packages_units_are_listed_with_their_state(
     assert changes[0].units == {"systemd-journald.service": "active"}
 
 
-def _pacman(*arguments: str) -> subprocess.CompletedProcess[str]:
-    """This host's pacman, asked ``arguments``, which only read."""
-    return subprocess.run([PACMAN, *arguments], check=False, capture_output=True, text=True,
-                          env={"PATH": "/usr/bin", "LC_ALL": "C"}, stdin=subprocess.DEVNULL)
-
-
 def test_a_dependency_pacman_adds_from_its_repositories_is_listed(
-        built: Build, tmp_path: Path) -> None:
-    """A dependency this host lacks is listed with each package pacman would add for it, as
-    pacman plans installing it alone from its repositories."""
-    planned = None
-    for line in _pacman("-Sl").stdout.splitlines():
-        fields = line.split(" ")
-        if len(fields) != 3:
-            continue
-        # The first package this host lacks whose own install pacman can plan, which no
-        # conflict with an installed package stops.
-        plan = _pacman("-S", "--print", "--print-format", "%n %v %r", "--noconfirm", "--",
-                       fields[1])
-        if plan.returncode == 0:
-            planned = fields[1], plan.stdout
-            break
-    assert planned, "every package in this host's repositories is installed, or conflicts"
-    dependency, plan_text = planned
-    host = Machine(tmp_path / "root", Commands((PACMAN,), (PACMAN_CONF,), (SYSTEMCTL,), (BUSCTL,),
-                                               (FC_LIST,)), (os.getuid(), os.getgid()), list)
-    host.root.mkdir()
+        built: Build, shekel: Repository, sources: list[Source], machine: Machine,
+        tmp_path: Path) -> None:
+    """A dependency the machine lacks is listed with each package pacman would add for it, as
+    pacman plans installing it alone from its repositories: gamma, which no branch installs, in
+    the throwaway machine's repository, as Arch's repositories hold a package on this host."""
+    commit = shekel.commit("gamma", {"packages/gamma/PKGBUILD": pkgbuild("gamma", "true")})
+    (tmp_path / "gamma").mkdir()
+    in_repository(machine, build(fetch(sources, commit, tmp_path / "mirrors"), ["gamma"],
+                                 tmp_path / "gamma", directly))
+    plan = subprocess.run([*machine.commands.pacman, "-S", "--print", "--print-format",
+                           "%n %v %r", "--noconfirm", "--", "gamma"], check=True,
+                          capture_output=True, text=True, env={"PATH": "/usr/bin", "LC_ALL": "C"},
+                          stdin=subprocess.DEVNULL).stdout
     shown = diff(built({"packages/alpha/PKGBUILD": pkgbuild(
-        "alpha", 'install -Dm644 /dev/null "$pkgdir/etc/alpha"', f"depends=({dependency})")}),
-        host)
-    assert set(shown.added) == {tuple(line.split(" ")) for line in plan_text.splitlines()}
-    assert "pacman adds, from its repositories:\n  " in shown.shown()
+        "alpha", 'install -Dm644 /dev/null "$pkgdir/etc/alpha"', "depends=(gamma)")}), machine)
+    assert [name for name, _, _ in shown.added] == ["gamma"]
+    assert set(shown.added) == {tuple(line.split(" ")) for line in plan.splitlines()}
+    assert "pacman adds, from its repositories:\n  gamma " in shown.shown()
 
 
 def test_a_dependency_no_repository_holds_is_refused(built: Build, machine: Machine) -> None:

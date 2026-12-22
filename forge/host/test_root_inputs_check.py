@@ -8,6 +8,7 @@ breaks one thing, and the check finds it, and only it.
 """
 
 import dataclasses
+import grp
 import os
 import pwd
 import subprocess
@@ -36,6 +37,9 @@ _ALPHA = {"packages/alpha/PKGBUILD": pkgbuild(
 
 # What the check says of a path its group and others can write.
 _OPEN = "has the mode 0666: its group and others can write it"
+
+# The group numbered 65534, nobody's on Arch and nogroup on Ubuntu, named as the machine names it.
+_GROUP = grp.getgrgid(65534).gr_name
 
 
 @pytest.fixture(name="packages")
@@ -192,7 +196,7 @@ def test_a_path_that_is_not_the_owners(alpha: Machine) -> None:
 
 @pytest.mark.parametrize(("entry", "on", "said"), [
     ("u:nobody:w", _NAMED, f"{_NAMED}: its ACL lets the account nobody (65534) write it"),
-    ("g:nobody:rw", _NAMED, f"{_NAMED}: its ACL lets the group nobody (65534) write it"),
+    ("g:65534:rw", _NAMED, f"{_NAMED}: its ACL lets the group {_GROUP} (65534) write it"),
     ("d:o::rw", "/srv", "/srv: its default ACL lets others write it")])
 def test_an_acl_that_grants_a_write(alpha: Machine, entry: str, on: str, said: str) -> None:
     """An ACL lets an account or a group write the file alpha's script names, or a folder's

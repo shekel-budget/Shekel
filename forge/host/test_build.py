@@ -16,15 +16,18 @@ import pytest
 from build import FILE, FOLDER, LINK, Entry
 from convention import VERSION_VARIABLE, version
 from fetch import fetch
+from machine import Machine
 from refusal import Refusal
 from sources import Source
 from throwaway import BOTH, Build, Repository, pkgbuild
 
 
-def _pacman(*arguments: str) -> str:
-    """What pacman prints for ``arguments``, which only read."""
-    return subprocess.run(["/usr/bin/pacman", *arguments], check=True, capture_output=True,
-                          text=True, env={"PATH": "/usr/bin", "LC_ALL": "C"}).stdout
+def _pacman(machine: Machine, *arguments: str) -> str:
+    """What the throwaway ``machine``'s pacman prints for ``arguments``, which only read: its
+    database is its own, where this host's may hold none (Ubuntu's pacman, in CI)."""
+    return subprocess.run([*machine.commands.pacman, *arguments], check=True,
+                          capture_output=True, text=True,
+                          env={"PATH": "/usr/bin", "LC_ALL": "C"}).stdout
 
 
 def _member(path: Path, name: str) -> bytes:
@@ -36,7 +39,8 @@ def _member(path: Path, name: str) -> bytes:
 
 
 def test_each_package_is_built_with_the_commits_version(
-        built: Build, shekel: Repository, sources: list[Source], tmp_path: Path) -> None:
+        built: Build, shekel: Repository, sources: list[Source], tmp_path: Path,
+        machine: Machine) -> None:
     """Each folder under packages is built, at the commit's version, with the files it installs."""
     alpha, beta = built(BOTH)
     commit = shekel.git("rev-parse", "HEAD").strip()
@@ -48,13 +52,16 @@ def test_each_package_is_built_with_the_commits_version(
         "usr/lib/systemd/system/alpha.service": Entry(FILE, 0o644, b"[Service]\n")}
     assert alpha.entries["usr/lib/alpha"] == Entry(FOLDER, 0o755, b"")
     assert beta.entries["etc/beta.conf"] == Entry(FILE, 0o644, b"beta = 1\n")
-    assert _pacman("-Qp", str(alpha.path)) == f"alpha {pkgver}-1\n"
+    assert _pacman(machine, "-Qp", str(alpha.path)) == f"alpha {pkgver}-1\n"
 
 
-def test_pacman_reads_the_repacked_package_as_root_read_it(built: Build) -> None:
+def test_pacman_reads_the_repacked_package_as_root_read_it(
+        built: Build, machine: Machine) -> None:
     """The archive pacman installs lists each entry root read, its .MTREE each file's sha256."""
     alpha = built(BOTH)[0]
-    assert set(_pacman("-Qlpq", str(alpha.path)).splitlines()) == {
+    # It lists each path under the machine's root folder.
+    assert {line.removeprefix(str(machine.root)) for line in _pacman(
+        machine, "-Qlpq", str(alpha.path)).splitlines()} == {
         f"/{path}/" if entry.kind == FOLDER else f"/{path}"
         for path, entry in alpha.entries.items()}
     mtree = gzip.decompress(_member(alpha.path, ".MTREE")).decode()
@@ -67,14 +74,16 @@ def test_pacman_reads_the_repacked_package_as_root_read_it(built: Build) -> None
                 for member in archive} == {(0, 0, "root", "root")}
 
 
-def test_every_package_is_built_though_only_one_changed(built: Build) -> None:
+def test_every_package_is_built_though_only_one_changed(
+        built: Build, machine: Machine) -> None:
     """A commit that changes beta alone builds alpha too, so its apply makes all match."""
     first = built(BOTH)
     second = built({"packages/beta/beta.conf": "beta = 2\n"})
     assert [package.name for package in second] == ["alpha", "beta"]
     assert second[0].entries == first[0].entries
     assert second[1].entries["etc/beta.conf"].content == b"beta = 2\n"
-    assert _pacman("-Qp", str(first[0].path)) != _pacman("-Qp", str(second[0].path))
+    assert _pacman(machine, "-Qp", str(first[0].path)) != _pacman(machine, "-Qp",
+                                                                 str(second[0].path))
 
 
 def test_a_commit_with_no_packages_builds_nothing(built: Build) -> None:

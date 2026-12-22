@@ -13,11 +13,16 @@ commit of their own, and only their import site changed: a module of this
 package reads them from here, and every other importer from
 :mod:`app.services.statement_import`.  The same plan step then changed
 :class:`StatementLineIdMoved`'s advice and added
-:class:`StatementLineIdsShareALine`, in its own later commit.
+:class:`StatementLineIdsShareALine`, in its own later commit.  step#1241
+gave the three refusals a recorded line stands behind a base of their own,
+:class:`StatementLineInTheWay`, whose day the import door leads to.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no ``flask``
 import; a route renders the message.
 """
+
+from datetime import date
+from decimal import Decimal
 
 from app.exceptions import ShekelError
 
@@ -168,6 +173,15 @@ class StatementAccountMismatch(StatementImportError):
     that check failing -- importing the card's export into Checking, or one
     person's export into another's account.
 
+    **It fires in two arms, and each names whose pairing is in the way**
+    (:func:`~._identity.verify_identity`): this account was paired with
+    another of the source's accounts (*recorded*), or another of the owner's
+    accounts is paired with the file's (*claimed_by*).  Exactly one is given.
+    *Until step#1241 the second arm passed a phrase where the first passes a
+    pairing, and the sentence read that this account "has been imported from
+    'another of your own accounts, which has already imported it' before",
+    which is false: in that arm this account has no pairing at all.*
+
     **The message names the repair, because the mapping itself can be the
     thing that is wrong** (plan step ``bank_import:X-f6a-4``, finding
     **N-302**).  It is learned from a FIRST import and was, until that step,
@@ -177,61 +191,142 @@ class StatementAccountMismatch(StatementImportError):
     and the next import learns it afresh.
 
     Attributes:
-        recorded: What the source called this account when the mapping was
-            first recorded.
         submitted: What the uploaded file calls its account.
+        recorded: What the source called THIS account when its pairing was
+            first recorded, or ``None`` in the other arm.
+        claimed_by: The name of the owner's OTHER account paired with
+            *submitted*, or ``None`` in the first arm.  The owner's own, so
+            naming it discloses nothing (both lookups are owner-scoped).
     """
 
-    def __init__(self, recorded, submitted, *, claimed_elsewhere=False):
-        self.recorded = recorded
+    def __init__(
+        self, submitted: str, *,
+        recorded: "str | None" = None, claimed_by: "str | None" = None,
+    ):
         self.submitted = submitted
-        self.claimed_elsewhere = claimed_elsewhere
+        self.recorded = recorded
+        self.claimed_by = claimed_by
         # **The repair is on whichever account HOLDS the pairing, and the two
         # arms hold it in different places** -- so the sentence naming it is
         # per arm rather than appended to both.  A first version appended one
         # sentence pointing at "this account's statements page", which is right
-        # for the arm below and WRONG for the one that fires when another of
+        # for the first arm and WRONG for the one that fires when another of
         # the owner's accounts claims the file: there this account has no
         # pairing at all, and deleting its imports clears nothing.  That is the
         # arm the repair door exists for -- import into the wrong account, then
         # try the right one -- so it was the arm the sentence had to serve.
         # Found by adversarial security review 2026-08-20.
-        repair = (
-            "The pairing is on that other account, so that is where to clear "
-            "it: delete its imports on its own statements page and the last "
-            "one takes the pairing with it."
-            if claimed_elsewhere else
-            "If the recorded pairing is itself wrong, delete this account's "
-            "imports on its statements page: the last one takes the pairing "
-            "with it."
-        )
+        if claimed_by is None:
+            cause = (
+                f"This file is for account '{submitted}', but this Shekel "
+                f"account has been imported from '{recorded}' before."
+            )
+            repair = (
+                "If the recorded pairing is itself wrong, delete this "
+                "account's imports on its statements page: the last one takes "
+                "the pairing with it."
+            )
+        else:
+            cause = (
+                f"This file is for account '{submitted}', which your Shekel "
+                f"account '{claimed_by}' has already been imported from."
+            )
+            repair = (
+                f"If that pairing is wrong, it is on '{claimed_by}', so that "
+                f"is where to clear it: delete its imports on its own "
+                f"statements page, and the last one takes the pairing with it."
+            )
         super().__init__(
-            f"This file is for account '{submitted}', but this Shekel account "
-            f"has been imported from '{recorded}' before.  Nothing was "
-            f"imported.  Choose the matching account, or check that you "
-            f"exported the right one.  {repair}"
+            f"{cause}  Nothing was imported.  Choose the matching account, or "
+            f"check that you exported the right one.  {repair}"
         )
 
 
-#: What frees a held line id, said once for both refusals that name one
-#: (:class:`StatementLineIdMoved`, :class:`StatementLineIdsShareALine`).
-#: **An id is held for as long as its LINE is recorded**
-#: (**ruling#2233**): ``budget.line_source_ids`` goes with its line and at no
-#: other time, and a line goes when the last import showing it is deleted.
-#: So deleting the import that first showed the id is not enough while
-#: another import -- another source's, or a later one of this source's --
-#: still shows the line.  *Until step#2232 the sentence said "delete
-#: the import that recorded it", which was true while an id was held only by
-#: its own source's sightings.*
-_HELD_ID_REMEDY = (
-    "The app keeps a line id for as long as its line is recorded, even after "
-    "the import that first showed it is deleted.  If the recorded line is the "
-    "wrong one, delete every import that shows it on the statements page, "
-    "then import this file again."
-)
+def _quoted(wordings: "tuple[str, ...]") -> str:
+    """Return *wordings* quoted and joined as a sentence lists them.
+
+    Args:
+        wordings: One wording or more, in the order to name them.
+
+    Returns:
+        ``'A'``, ``'A' and 'B'``, or ``'A', 'B' and 'C'``.
+    """
+    quoted = [f"'{wording}'" for wording in wordings]
+    if len(quoted) == 1:
+        return quoted[0]
+    return f"{', '.join(quoted[:-1])} and {quoted[-1]}"
 
 
-class StatementLineIdMoved(StatementImportError):
+class StatementLineInTheWay(StatementImportError):
+    """A refusal that a RECORDED line stands behind, repaired by removing it.
+
+    step#1241 (finding#1458, ruling#5281).  :class:`StatementLineConflict`,
+    :class:`StatementLineIdMoved` and :class:`StatementLineIdsShareALine`
+    each refuse a file because of what the app already holds in ONE
+    ``(day, amount)`` group, and each is repaired by removing the recorded
+    line, or lines, in the way and importing the file again.  The import
+    door sends the owner to the page of the lines posted on that day, each
+    with its own Remove (``accounts.statement_lines``), and the sentence
+    this class ends every one of them with says so.
+
+    **The sentence used to say to delete imports, and that repaired nothing
+    it named.**  From plan step ``bank_import:X-f6b-1`` until step#1241 a
+    line went only with the LAST import showing it, its ids with it
+    (**ruling#2233**), so deleting "the import that recorded it" left the
+    file refused while another import still showed the line, and deleting
+    every import that did took every line and accepted match those imports
+    alone held.
+
+    **Removing the lines named clears this refusal, and every one is
+    needed.**  Each refusal names every recorded line whose presence refuses
+    the file in its group: one line for the two id refusals (the line
+    holding the id), and for a restatement every line of this source the
+    file no longer states, since one left beside a line the file states that
+    the app does not hold refuses the file again.  A file can hold more than
+    one such group, and the door refuses on the first it meets, so importing
+    it again can name another.
+
+    Attributes:
+        recorded: ``(posted_on, amount)`` -- the group of the recorded line,
+            or lines, in the way.  The reconciliation's own group key
+            (:func:`app.services.statement_import.group_key`).
+    """
+
+    def __init__(
+        self, recorded: "tuple[date, Decimal]", cause: str,
+        in_the_way: int = 1,
+    ):
+        """Store the group and end *cause* with the repair.
+
+        Args:
+            recorded: The group of the recorded line(s) in the way.
+            cause: What the file states against them, ending "Nothing was
+                imported." and why the app will not record it.
+            in_the_way: How many recorded lines must go for the file to be
+                recorded; one for every refusal but a restatement.
+        """
+        self.recorded = recorded
+        day = recorded[0]
+        repair = (
+            f"If the recorded line is the wrong one, remove it on the page of "
+            f"bank lines posted on {day}, then import this file again."
+            if in_the_way == 1 else
+            f"If those {in_the_way} recorded lines are the wrong ones, remove "
+            f"all {in_the_way} on the page of bank lines posted on {day}, "
+            f"then import this file again."
+        )
+        super().__init__(f"{cause}  {repair}")
+
+    @property
+    def posted_on(self) -> date:
+        """Return the day the recorded line(s) in the way posted.
+
+        The day of the page the import door sends the owner to.
+        """
+        return self.recorded[0]
+
+
+class StatementLineIdMoved(StatementLineInTheWay):
     """A source's own id for a line now names a different day or amount.
 
     Plan step ``bank_import:X-f6b-1``, ruling **R-BI10**.  A source that
@@ -246,29 +341,35 @@ class StatementLineIdMoved(StatementImportError):
     (step#2232) refuses the same state to a writer outside the
     door and to two imports racing through it.
 
+    **The line in the way is the one holding the id**, on the day the
+    source first showed it (:class:`StatementLineInTheWay`): removing it
+    takes the id with it, and the file's line is then new.
+
     Attributes:
         external_id: The id the source reused.
         recorded: ``(posted_on, amount)`` -- the line this source holds the id
-            on.  The reconciliation's own group key
-            (:func:`app.services.statement_import.group_key`), because that
-            is exactly the pair the id failed to agree with.
+            on (:attr:`StatementLineInTheWay.recorded`), because that is
+            exactly the pair the id failed to agree with.
         stated: ``(posted_on, amount)`` this file states for it.
     """
 
-    def __init__(self, external_id, recorded, stated):
+    def __init__(
+        self, external_id: str, recorded: "tuple[date, Decimal]",
+        stated: "tuple[date, Decimal]",
+    ):
         self.external_id = external_id
-        self.recorded = recorded
         self.stated = stated
         super().__init__(
+            recorded,
             f"This file states line id '{external_id}' on {stated[0]} for "
             f"{stated[1]}, while this source has already shown that id on "
             f"{recorded[0]} for {recorded[1]}.  Nothing was imported.  A "
-            f"source names one line per id, so the app will not record a "
-            f"second under it.  {_HELD_ID_REMEDY}"
+            f"source names one line per id, so while that line is recorded "
+            f"the app will not record a second under it.",
         )
 
 
-class StatementLineIdsShareALine(StatementImportError):
+class StatementLineIdsShareALine(StatementLineInTheWay):
     """A file states two ids as two lines that this source holds on ONE line.
 
     step#2232.  A recorded line can hold two ids from one source:
@@ -291,26 +392,34 @@ class StatementLineIdsShareALine(StatementImportError):
     cannot tell which earlier pairing was the mistake, and an observation
     quietly rewritten is what ruling **R-FL** exists to prevent.
 
+    **The line in the way is the one holding both ids**
+    (:class:`StatementLineInTheWay`): removing it takes both, and the file's
+    two lines are then new.
+
     Attributes:
         external_ids: The two ids, in the order the file states them.
         recorded: ``(posted_on, amount)`` -- the one line this source holds
-            both on.
+            both on (:attr:`StatementLineInTheWay.recorded`).
     """
 
-    def __init__(self, external_ids, recorded):
+    def __init__(
+        self, external_ids: "tuple[str, str]",
+        recorded: "tuple[date, Decimal]",
+    ):
         self.external_ids = external_ids
-        self.recorded = recorded
         first, second = external_ids
         super().__init__(
+            recorded,
             f"This file states line ids '{first}' and '{second}' as two lines "
             f"on {recorded[0]} for {recorded[1]}, while this source has "
             f"already shown both ids on one recorded line.  Nothing was "
-            f"imported.  A source names one line per id, so the app will not "
-            f"record a second line under either.  {_HELD_ID_REMEDY}"
+            f"imported.  A source names one line per id, so while that line "
+            f"is recorded the app will not record a second line under "
+            f"either.",
         )
 
 
-class StatementLineConflict(StatementImportError):
+class StatementLineConflict(StatementLineInTheWay):
     """A line already recorded now states something DIFFERENT.
 
     The app holds a line the file no longer states, and the file states a line
@@ -337,29 +446,42 @@ class StatementLineConflict(StatementImportError):
     bank no longer states.  Refusing puts a human in front of the only case
     where those differ.
 
-    **The two wordings it carries are EXAMPLES rather than a pairing.**  The
-    reconciliation declined to pair them, so where several stand unaccounted
-    for on each side there is no correspondence to name, and a message
-    asserting one would be a true sentence about the wrong problem.
+    **It names EVERY recorded line in the way, and one of the file's.**
+    The reconciliation declined to pair the two sides, so there is no
+    correspondence to name, and a message asserting one would be a true
+    sentence about the wrong problem.  But the recorded side is the repair
+    (:class:`StatementLineInTheWay`): any one of them left beside a line the
+    file states and the app does not hold refuses the file again, so naming
+    one of several sent the owner back to a refusal.  *Until step#1241 it
+    named one example of each side.*  The file's side is one example, since
+    no repair is made to the file.
 
     Attributes:
-        posted_on: The day the conflicting lines posted.
-        amount: Their signed amount.
-        recorded: One wording the app holds that the file does not state.
-        submitted: One the file states that the app does not hold.
+        recorded: ``(posted_on, amount)`` -- the group both sides are in
+            (:attr:`StatementLineInTheWay.recorded`).
+        unstated: What THIS source last called each recorded line of the
+            group the file no longer states, in the order they were recorded:
+            the lines in the way.
+        submitted: One wording the file states that the app does not hold.
     """
 
-    def __init__(self, posted_on, amount, recorded, submitted):
-        self.posted_on = posted_on
-        self.amount = amount
-        self.recorded = recorded
+    def __init__(
+        self, recorded: "tuple[date, Decimal]", unstated: "tuple[str, ...]",
+        submitted: str,
+    ):
+        self.unstated = unstated
         self.submitted = submitted
+        posted_on, amount = recorded
+        held = (
+            _quoted(unstated) if len(unstated) == 1 else
+            f"{len(unstated)} lines, {_quoted(unstated)},"
+        )
         super().__init__(
+            recorded,
             f"On {posted_on} this file states '{submitted}' for {amount}, "
-            f"which this account does not hold -- while it holds '{recorded}' "
-            f"for that day and amount, which this file does not state.  "
-            f"Nothing was imported.  A statement line is a record of what your "
-            f"bank showed, so the app will not overwrite one.  If the recorded "
-            f"line is the wrong one, delete the import that recorded it on the "
-            f"statements page and import this file again."
+            f"which this account does not hold -- while it holds {held} for "
+            f"that day and amount, which this file does not state.  Nothing "
+            f"was imported.  A statement line is a record of what your bank "
+            f"showed, so the app will not overwrite one.",
+            in_the_way=len(unstated),
         )

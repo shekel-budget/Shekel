@@ -75,11 +75,13 @@ credentials-file: /root/.cloudflared/<TUNNEL_ID>.json
 # and connection state -- operational data that should not leak
 # laterally to any sibling container.
 #
-# Pinning to 127.0.0.1 keeps the endpoint reachable only from inside
-# the cloudflared container itself, where the operator's
-# ``docker exec cloudflared wget -qO- http://127.0.0.1:2000/metrics``
-# still works for ad-hoc inspection but no other container can
-# probe it.  Audit finding F-128, Commit C-37.
+# Pinning to 127.0.0.1 keeps the endpoint reachable only from
+# cloudflared's own network namespace, so no other container can
+# probe it.  On the host network (bundled mode) the host reads it at
+# http://127.0.0.1:2000/metrics; the cloudflared image has no shell
+# or download tool to read it from inside.  Shared mode serves it to
+# Alloy alone: docs/runbook/6_cloudflare.md 6.4b says how, and checks
+# it.  Audit finding F-128, Commit C-37.
 metrics: 127.0.0.1:2000
 
 # ── Ingress Rules ────────────────────────────────────────────────

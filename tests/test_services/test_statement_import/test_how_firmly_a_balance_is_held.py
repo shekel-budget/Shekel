@@ -74,7 +74,7 @@ def _held(seed_user):
         for record in import_history(
             seed_user["user"].id, seed_user["account"].id,
             bank_record(seed_user["account"].id),
-        )
+        ).records
     }
 
 

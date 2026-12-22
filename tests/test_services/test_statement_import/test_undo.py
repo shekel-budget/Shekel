@@ -152,7 +152,7 @@ class TestItRemovesWhatThatImportRecorded:
     def test_a_line_ANOTHER_import_also_sighted_stays(
         self, app, db, seed_user,
     ):
-        """A line lives while any sighting does (ruling **R-BI10**).
+        """An import's delete takes a line only with its last sighting (ruling **R-BI10**).
 
         MONEY-ADJACENT: re-importing an overlapping span records a SIGHTING
         of every line and no duplicate line.  Deleting the second must take

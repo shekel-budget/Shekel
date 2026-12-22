@@ -39,10 +39,11 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   `tests/test_deploy` tests** -- deselected, not skipped, so they leave NO line in the
   report and a green run says nothing about them; CI's shards pass `-m ""` to the wrapper
   and execute them all. Locally the opt-in is now just `PYTEST_MARKER_EXPR=docker ./scripts/test.sh
-  tests/test_deploy`, because the wrapper already exports an isolated `DOCKER_HOST` and the
-  conftest guard sees it. Measured 2026-09-05: 25 passed, 3 skipped on the rootless daemon
-  against 28 skipped on the system one; the 3 are a published-port collision in the nginx
-  fixtures, which SKIP rather than fail, so that defect thins a green suite silently.
+  tests/test_deploy`: their conftest asks the test cluster's own rule
+  (`scripts/private_cluster.py`'s `daemon`), which admits the rootless daemon the wrapper chose.
+  **That guard is the ONLY place a container test skips** (finding#4712): a test it admits, as it
+  admits every one on CI, FAILS when a container will not start, an image cannot be had or
+  `openssl` fails, never skips. The dated measurements are in `docs/testing-standards.md`.
 - Single file/test for fast feedback:
   `./scripts/test.sh tests/path/test_file.py::test_name -v`.
 - **Concurrent worktrees: nothing to take, and nothing to release.** `scripts/suite_slot.sh`

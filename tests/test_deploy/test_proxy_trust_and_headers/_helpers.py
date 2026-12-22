@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -177,22 +176,6 @@ def run_captured(argv: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _docker_available() -> bool:
-    """Mirror the helper from C-32's test_deploy_configs.py.
-
-    Returns True only when the ``docker`` CLI is installed and the
-    daemon answers ``docker info``.  Hosts without Docker (locked-down
-    CI sandboxes) skip subprocess-based tests rather than failing.
-    """
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = run_captured(["docker", "info"])
-    except (subprocess.TimeoutExpired, OSError):
-        return False
-    return result.returncode == 0
-
-
 def stage_synthetic_cert(cert_dir: Path) -> Path:
     """Write a self-signed key and certificate into ``cert_dir`` under the
     names the shared vhost reads from ``/etc/nginx/certs/`` (``key.pem``,
@@ -201,11 +184,11 @@ def stage_synthetic_cert(cert_dir: Path) -> Path:
     RSA-2048, valid one day, ``CN=shekel.test``: nginx loads the files and
     never checks the name.  Both are made world-readable, since nginx's
     workers run as the image's ``nginx`` user and the test container has no
-    ``DAC_OVERRIDE``.  Skips the test when the host has no ``openssl``, or
-    when it fails.
+    ``DAC_OVERRIDE``.  Fails the test when ``openssl`` fails, and errors it
+    (``FileNotFoundError``) when the host has none: only the ``docker``-marked
+    tests the conftest admits stage a cert, and a run that admits them must
+    run them (finding#1267).
     """
-    if shutil.which("openssl") is None:
-        pytest.skip("openssl not available; cannot stage TLS cert")
     key_path = cert_dir / "key.pem"
     cert_path = cert_dir / "fullchain.pem"
     result = run_captured(
@@ -219,7 +202,7 @@ def stage_synthetic_cert(cert_dir: Path) -> Path:
         ]
     )
     if result.returncode != 0:
-        pytest.skip(f"openssl failed to generate test cert: {result.stderr}")
+        pytest.fail(f"openssl failed to generate test cert: {result.stderr}")
     os.chmod(key_path, 0o644)
     os.chmod(cert_path, 0o644)
     return cert_dir

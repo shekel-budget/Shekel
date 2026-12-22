@@ -1,0 +1,96 @@
+# Shekel Budget App -- the commit a job judges, checked out
+#
+# The first step of every job of ci.yml, calendar-sweep.yml and tax-law.yml
+# (ruling#5131).  On a pull request that commit is the pull request MERGED
+# with its base, which the job makes itself, so its tests grade what would
+# land and not the branch alone, and the landing check
+# (tools/quill/landing.py) has the merge it judges.  On any other event it is
+# the commit the run is of (``github.sha``): the merge a queue group's target
+# becomes, or main's tip.
+#
+# WHY A JOB MAKES THE MERGE.  GitHub hands a pull request's jobs a merge it
+# made; Gitea, whose runner reads these same files on this project's own
+# computer, hands them the branch's head and makes no merge anywhere
+# (measured on 28.4.0, 2026-12-21).  One recipe serves both, and every job of
+# a run makes the SAME commit: its parents are the base and the head, in that
+# order, and its author, dates and message are fixed, so its sha depends on
+# the two parents alone.
+#
+# WHICH BASE.  The base branch's tip when the run's event fired, which no one
+# field holds on both (measured 2026-12-21, a pull request opened, its base
+# moved, pushed to, its base moved, and reopened):
+#   * GitHub's ``pull_request.base.sha`` stays the tip the pull request was
+#     OPENED on, through later pushes and a reopening.  The tip is the first
+#     parent of the merge GitHub made, the commit the run is of.
+#   * Gitea's is the tip at each event, and the commit the run is of is the
+#     head itself.
+# So the commit the run is of says which: a merge of the head names its first
+# parent, the head itself takes ``base.sha``, and any other fails the job.
+# The base branch as the job finds it would not do: it can move between two
+# jobs of one run, which would then judge two commits.
+#
+# THE WHOLE HISTORY, on every event: the merge needs the two sides' common
+# ancestor, and the landing check reads all of dev's and main's.
+#
+# WHAT THE MERGE DOES NOT REACH ON GITEA: the workflow file and the
+# repository's own actions (``$/``, this one among them), which it reads from
+# the branch's head.  A change of dev's to those is graded with the branch
+# only once the branch takes dev in.  GitHub reads them from its merge.
+
+name: Checkout
+description: The commit a job judges, a pull request's being its merge with its base.
+
+runs:
+  using: composite
+  steps:
+    # Nothing here pushes, so the job's token is not left in .git/config
+    # (zizmor's artipacked).
+    - name: The commit the run is of, with the whole history
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    # git merge-tree makes the merge's tree without touching the checkout.  It
+    # exits 1 on a conflict, printing the tree and each file, and also on a
+    # commit it does not hold, printing nothing (git 2.56.1).  commit-tree then
+    # writes the commit, always of two parents, where ``git merge`` could
+    # fast-forward and make none.
+    - name: A pull request's merge with its base
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        HEAD: ${{ github.event.pull_request.head.sha }}
+        EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        GIT_AUTHOR_NAME: Shekel CI
+        GIT_AUTHOR_EMAIL: ci@shekel.invalid
+        GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z"
+        GIT_COMMITTER_NAME: Shekel CI
+        GIT_COMMITTER_EMAIL: ci@shekel.invalid
+        GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z"
+      run: |
+        set -euo pipefail
+        given="$(git rev-parse HEAD)"
+        read -ra parents <<< "$(git show --no-patch --format=%P "${given}")"
+        if [[ "${given}" == "${HEAD}" ]]; then
+            base="${EVENT_BASE:?the event names no base}"
+        elif [[ ${#parents[@]} -eq 2 && "${parents[1]}" == "${HEAD}" ]]; then
+            base="${parents[0]}"
+        else
+            echo "This run is of ${given}, neither the pull request's head ${HEAD} nor a merge of it, so which base to merge it with is unknown." >&2
+            exit 1
+        fi
+        status=0
+        merged="$(git merge-tree --write-tree "${base}" "${HEAD}")" || status=$?
+        if [[ ${status} -eq 1 && -n "${merged}" ]]; then
+            echo "The pull request's head ${HEAD} conflicts with its base ${base}, so there is no merge to judge.  Merge the base branch into this one, settling these, and push:" >&2
+            echo "${merged}" >&2
+            exit 1
+        elif [[ ${status} -ne 0 ]]; then
+            echo "git could not merge the pull request's head ${HEAD} with its base ${base} (exit ${status})." >&2
+            exit 1
+        fi
+        commit="$(git commit-tree "${merged}" -p "${base}" -p "${HEAD}" \
+            -m "Merge ${HEAD} into ${base}, for CI to judge")"
+        git checkout --quiet --detach "${commit}"
+        echo "Judging ${commit}: ${HEAD} merged into ${base}."

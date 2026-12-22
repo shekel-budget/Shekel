@@ -47,14 +47,19 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   defaults to `-m "not docker"` so a routine local run never spawns containers on the host's
   production Docker daemon (which the homelab `wud`/`cadvisor`/`alloy` stack watches). CI's shards
   pass `-m ""` to the wrapper, so they still execute them. A `tests/test_deploy/conftest.py` guard
-  also skips them if a bare `pytest` reaches the system daemon outside CI. Since the wrapper selects
-  and exports an isolated `DOCKER_HOST` itself, the local opt-in is now just
-  `PYTEST_MARKER_EXPR=docker ./scripts/test.sh tests/test_deploy/...` --
+  asks the test cluster's own rule (`scripts/private_cluster.py`'s `daemon`, finding#4423) and skips
+  them all, with its refusal as the reason, when a bare `pytest` would put them on a daemon that is
+  not rootless outside CI and without `SHEKEL_ALLOW_HOST_DOCKER=1`. It is the only place they skip:
+  a test it admits fails when its container, image or `openssl` does (finding#4712, finding#1267).
+  Since the wrapper selects and exports an isolated `DOCKER_HOST` itself, the local opt-in is now
+  just `PYTEST_MARKER_EXPR=docker ./scripts/test.sh tests/test_deploy/...` --
   `SHEKEL_ALLOW_HOST_DOCKER=1` is no longer part of it and means "accept the churn on the production
   daemon". Measured 2026-09-05: 25 passed, 3 skipped on the rootless daemon against 28 skipped on
-  the system one; the 3 are a published-port collision in the nginx fixtures, and they SKIP rather
-  than fail, so that defect thins a green suite silently. Full rationale and the daemon-isolation
-  plan: `docs/test-harness-isolation.md`.
+  the system one; the 3 were a published-port collision in the nginx fixtures (finding#1268), which
+  skipped rather than failed. Measured 2026-12-21: 103 passed, 0 skipped on the rootless daemon, and
+  0 of 20 containers publishing `-p 0:443` there failed to start; an nginx image that cannot be had
+  skipped the runtime class's 11 tests on the old guard and errors all 11 on this one. Full
+  rationale and the daemon-isolation plan: `docs/test-harness-isolation.md`.
 
 - **Full suite:** ~13,000 tests, roughly 5-8 min at the default `-n 12` parallelism (set in
   `pytest.ini` `addopts`). Measured 2026-08-30: 11,788 passed in 278-296 s over four runs, ~18 s

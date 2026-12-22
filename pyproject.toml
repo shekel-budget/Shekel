@@ -25,7 +25,7 @@
 #
 # Install:  uv sync --locked              (the local venv: runtime + dev)
 # Image:    the Dockerfile installs ``--no-default-groups --group server``.
-# No new package without the developer's approval (CLAUDE.md, Architecture).
+# A new package follows Josh's policy (CLAUDE.md, Architecture).
 
 [project]
 name = "shekel"

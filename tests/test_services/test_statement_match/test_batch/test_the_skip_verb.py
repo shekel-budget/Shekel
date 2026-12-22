@@ -168,6 +168,7 @@ class TestARuleConsentedPassMayNotSkip:
         sentence: no wire value reaches the consent field."""
         with pytest.raises(ValueError) as caught:
             ReviewedBatch(
+                transfers=(),
                 consent=Consent.STANDING_RULE,
                 matches=(), creations=(), incomes=(),
                 skips=(SkipRequest(line_id=1),),
@@ -181,6 +182,7 @@ class TestARuleConsentedPassMayNotSkip:
         """FIRING CONTROL: the refusal is keyed on the CONSENT and not on the
         act class, so the identical batch under a tick constructs."""
         batch = ReviewedBatch(
+            transfers=(),
             consent=Consent.TICKED,
             matches=(), creations=(), incomes=(),
             skips=(SkipRequest(line_id=1),),

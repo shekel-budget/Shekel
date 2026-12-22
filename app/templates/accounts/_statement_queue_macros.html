@@ -69,13 +69,18 @@
 </div>
 {%- endmacro %}
 
-{% macro held_answer(line, add, held, separate_from) %}
+{% macro held_answer(line, words, held, separate_from, prefix="separate-") %}
 {# THE ROWS A LINE COULD ALREADY BE, AND THE ONE BOX THAT SAYS IT IS NONE OF
    THEM (ruling#5151).
 
    Every ADD pane draws it, and `accounts.statement_reconcile_held` draws it
    again when another envelope is picked.  `separate_from` is the rows the owner
    has already answered for: empty on a page they have not answered on.
+
+   THE TRANSFER PANE DRAWS IT TOO (ruling#5461, task#5274), under its own
+   `prefix`: one card renders both panes, and a browser submits every box in
+   the card, so the two answers are two names.  `words` opens the box's label,
+   the act's own (`AddTab.separate_words`, or "This is a separate transfer").
 
    THE BOX CARRIES THE ROWS THEMSELVES, each as this page shows it, so ticking
    it says something about these rows and nothing about one that arrives later.
@@ -84,11 +89,11 @@
 {{ held_alert(held) }}
 <div class="form-check mb-2">
   <input class="form-check-input" type="checkbox" autocomplete="off"
-         id="separate-{{ line.line_id }}" name="separate-{{ line.line_id }}"
+         id="{{ prefix }}{{ line.line_id }}" name="{{ prefix }}{{ line.line_id }}"
          value="{{ held.rows | reviewed_rows_token }}"
          {% if held.is_answered_by(separate_from) %}checked{% endif %}>
-  <label class="form-check-label small" for="separate-{{ line.line_id }}">
-    {{ add.separate_words }}, not any of those rows.
+  <label class="form-check-label small" for="{{ prefix }}{{ line.line_id }}">
+    {{ words }}, not any of those rows.
   </label>
 </div>
 {%- endmacro %}

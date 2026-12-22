@@ -273,10 +273,12 @@ def _is_a_near_miss(line: BankLine, row: CandidateRow) -> bool:
       could re-offer one would be a second answer to a question already
       answered;
     * a row whose figure is not correctable
-      (:attr:`~._subjects.CandidateRow.figure_is_correctable`) -- a transfer
-      shadow, an envelope worth its purchases, a payback worth the spend it
-      repays.  Measured live: 2 of the 4 uncorroborated near candidates on the
-      developer's own clone are CC paybacks, refused by the door by name;
+      (:attr:`~._subjects.CandidateRow.figure_is_correctable`) -- a payback
+      worth the spend it repays, or one side of a transfer another account's
+      statement has already shown (a side nobody's statement has shown is
+      offered since step#5047, the door writing the bank's figure to the
+      transfer).  Measured live: 2 of the 4 uncorroborated near candidates on
+      the developer's own clone are CC paybacks, refused by the door by name;
     * the bound, and the merchant (:func:`names_the_merchant`);
     * the day window (:func:`~._pairing.within_window`), which is the pair
       legality test the exact tier already uses -- INCLUDING the purchase

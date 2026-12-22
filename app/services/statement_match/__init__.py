@@ -165,7 +165,14 @@ The public surface, and what each piece is for:
   :class:`AcceptedMatch`, :class:`AcceptedGroup`, :class:`AcceptedRow`,
   :class:`ReviewedBatch`, :class:`BatchOutcome`, :class:`ReviewSet`, and
   ruling **bank_import:R-GW**'s :class:`IncomeCreation`, :class:`RecordedIncome` and
-  :class:`RecordableInflow`.
+  :class:`RecordableInflow`, and step#5047's :class:`TransferCreation`,
+  :class:`LoanMonthAnswer` and :class:`MadeTransfer`, with
+  :func:`loan_month_question`'s :class:`LoanMonthQuestion`, which month a
+  payment into a loan pays, and :func:`transfer_question`'s
+  :class:`TransferQuestion`, what the Transfer pane asks once an account is
+  picked, beside :class:`TransferEnds`, the accounts it may name (task#5274),
+  and :func:`transfer_waits`, why a line has no Transfer pane, which the
+  route drawing the question asks first (task#5698).
 
 **Three rules this package is built on, each of them the developer's ruling of
 2026-08-17 rather than an implementation choice:**
@@ -198,14 +205,16 @@ from ._bars import (
     MerchantAnswers,
 )
 from ._release import (
-    PlannedRemoval,
-    PlannedRemovals,
-    ReleasedMatch,
     release_match,
     removals_by_match,
 )
+from ._removals import (
+    PlannedRemoval,
+    PlannedRemovals,
+    ReleasedMatch,
+)
 from ._batch import Consent, ReviewedBatch, apply_reviewed
-from ._came_back import FormEcho, refused_adds
+from ._came_back import FormEcho, refused_adds, refused_transfers
 from ._container import MintedEnvelopes
 from ._candidates import (
     candidates_for,
@@ -217,16 +226,23 @@ from ._creations import (
     RECORD_AS_INCOME,
     CreatedPurchase,
     IncomeCreation,
+    LoanMonthAnswer,
     NewEnvelope,
     PlaceIn,
     PurchaseCreation,
     PurchaseDestination,
+    MadeTransfer,
     RecordedIncome,
+    TransferCreation,
     parse_place_token,
     place_token,
 )
 from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
+from ._loan_month import LoanMonthQuestion, loan_month_question
+from ._card_offers import transfer_waits
+from ._transfer import TransferQuestion, make_transfer_from_line, transfer_question
+from ._transfer_ends import TransferEnds
 from ._leftovers import CreatableLine, RecordableInflow
 from ._offers import (
     BankLine,
@@ -380,6 +396,12 @@ __all__ = [
     "ProposedMatches",
     "PurchaseCreation",
     "RecordedIncome",
+    "MadeTransfer",
+    "LoanMonthAnswer",
+    "LoanMonthQuestion",
+    "TransferCreation",
+    "TransferEnds",
+    "TransferQuestion",
     "PurchaseDestination",
     "ReleasedMatch",
     "BooksBound",
@@ -417,6 +439,7 @@ __all__ = [
     "apply_reviewed",
     "FormEcho",
     "refused_adds",
+    "refused_transfers",
     "as_reviewed",
     "as_reviewed_line",
     "awaiting_review_count",
@@ -425,6 +448,10 @@ __all__ = [
     "rules_worth_offering",
     "create_purchase_from_line",
     "record_income_from_line",
+    "make_transfer_from_line",
+    "transfer_question",
+    "transfer_waits",
+    "loan_month_question",
     "current_destinations",
     "destinations_for",
     "parse_place_token",

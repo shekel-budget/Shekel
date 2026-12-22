@@ -642,6 +642,10 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
             # MATCH tuple above stays empty because R-HT(b)'s group rule
             # modifies rows the owner made and so keeps its tick.
             incomes=tuple(incomes),
+            # **A rule makes no TRANSFER** (step#5047): no ``RuleAnswer``
+            # member says a line is money moved to another account, and
+            # ``__post_init__`` refuses a rule pass carrying one.
+            transfers=(),
             # **A rule may not SKIP, and the refusal is the STORE's rather
             # than R-GH's** (plan step ``bank_import:X-gj-4b``).  R-GH would
             # permit one on its own terms -- a skip creates a decision and

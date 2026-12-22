@@ -111,6 +111,10 @@ from app.services.transfer_service._update import (
     settle_transfer,
     update_transfer,
 )
+from app.services.transfer_service._validation import (
+    reject_unmodeled_source,
+    unmodeled_source_refusal,
+)
 
 __all__ = [
     "BalanceAnswer",
@@ -127,6 +131,8 @@ __all__ = [
     "record_balance_answer",
     "restore_transfer",
     "record_leg_clearing",
+    "reject_unmodeled_source",
     "settle_transfer",
+    "unmodeled_source_refusal",
     "update_transfer",
 ]

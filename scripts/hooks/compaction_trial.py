@@ -75,7 +75,9 @@ This session was just compacted. step#{card} is on the auto-compaction trial \
 stop. What came before is now a summary, so before building on it:
 1. The card and git say where the work stands: `quill show step#{card}` (the \
 spec, the tasks in order, the comments), then `git status`, `git diff` and \
-`git log origin/dev..HEAD`.
+`git log origin/dev..HEAD`. Code the card changes in the tracker's own \
+repository is not in this checkout: it is in the clone made for the card, on \
+its branch `card-{card}`, read there the same way against `origin/main`.
 2. Each item in the summary's "{unrecorded}" section that the card lacks goes \
 on the card now, with `quill comment step#{card} --body-file TEXT`, a decision \
 in a comment of its own headed "Decision". `quill note` is a stop's note, not \
@@ -95,16 +97,19 @@ STOP_RULE = """\
 The project's rule for this card (the Decision on step#5938, for the trial the \
 developer asked for in step#5927; `quill show` prints both): the session \
 carries step#{card} to its end, landed in dev, through every compaction, and a \
-filling context is not a stop. For this card alone that replaces /charter item \
-4's "stop at a piece's end", /handoff's "at every leaf boundary", and the memory \
-index's "CLEARED at leaf boundaries", "stop at a THIRD of context" and "stop at \
-the first leaf boundary". A piece's end is its commit with its task's file, a \
-push, and the start of the next task. /handoff is for a stop that is needed: a \
+filling context is not a stop. For this card alone that replaces CLAUDE.md's \
+"stop at a boundary with `/handoff`", /charter item 4's "stop at a piece's end", \
+/handoff's "at every leaf boundary", and the memory index's "CLEARED at leaf \
+boundaries", "stop at a THIRD of context" and "stop at the first leaf boundary". \
+A piece's end is its commit with its task's file, a push, and the start of the \
+next task. Before the card lands, /handoff is only for a stop that is needed: a \
 question of CLAUDE.md rule 8's four kinds left waiting, the developer's word, \
 one problem still failing after repeated fixes, or the card labelled \
-moves-money, which ends its trial. The session ends once the card has landed \
-and `python3 ~/projects/shekel-handoffs/session-length-trial/measure.py --card \
-{card}` has saved its figures."""
+moves-money, which ends its trial: its number then comes out of TRIAL_CARDS in \
+scripts/hooks/compaction_trial.py, on its own branch. Once the card has landed, \
+`python3 ~/projects/shekel-handoffs/session-length-trial/measure.py --card \
+{card}` saves its figures, then /handoff's steps 5 to 7 for a landed card (what \
+was left standing, the memory file, the alert) end the session."""
 
 
 def trial_card(cwd: object) -> int | None:

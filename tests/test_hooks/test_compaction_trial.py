@@ -18,17 +18,18 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 
 import pytest
 
+from scripts.hooks import compaction_trial
 from tests.test_hooks.conftest import git
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HOOK = ROOT / "scripts" / "hooks" / "compaction_trial.py"
 SETTINGS = ROOT / ".claude" / "settings.json"
 
-#: The trial's cards, spelled here by hand from step#5938's Decision (4), so a
-#: card added to or lost from the script's own list fails.
+#: The trial's cards, spelled here by hand from step#5938's Decision (4).
 TRIAL = (5780, 5781, 5782, 5783)
 #: This card, which is not on its own trial.
 OTHER = 5938
@@ -42,15 +43,16 @@ EVENTS = pytest.mark.parametrize("event", [
     pytest.param(BEFORE, id="PreCompact"), pytest.param(AFTER, id="SessionStart")])
 
 
-def _run(payload: dict | str) -> str:
+def _run(payload: dict | str, **variables: str) -> str:
     """Run the hook as the harness does and return its stdout.
 
     Asserts exit 0 and an empty stderr on EVERY run: exit 2 stops a
     compaction, and any other failure shows the session a hook error.
+    *variables* replace the environment's own.
     """
     stdin = payload if isinstance(payload, str) else json.dumps(payload)
     environment = {name: value for name, value in os.environ.items()
-                   if not name.startswith("GIT_")}
+                   if not name.startswith("GIT_")} | variables
     done = subprocess.run((str(HOOK),), input=stdin, capture_output=True,
                           text=True, check=False, env=environment)
     assert done.returncode == 0, done.stderr
@@ -78,6 +80,31 @@ class TestATrialCardIsCarriedThrough:
         assert "`git status`, `git diff`" in said
         assert f"`quill comment step#{card} --body-file TEXT`" in said
         assert "read again before it is edited" in said
+
+    def test_the_cards_are_the_decision_s(self):
+        """A card added to the script's list, or lost from it, fails here."""
+        assert compaction_trial.TRIAL_CARDS == frozenset(TRIAL)
+
+    @pytest.mark.parametrize("event, words", [
+        (BEFORE, "each decision made, and why"),
+        (BEFORE, "each trap met"),
+        (BEFORE, "what of the piece in progress is not built yet"),
+        (BEFORE, "each worktree, branch, database clone, background job and file"),
+        (BEFORE, "each claim not yet measured"),
+        (BEFORE, "anything Josh said that is not on the card, word for word"),
+        (BEFORE, 'Write "None" in it when there is nothing'),
+        (AFTER, "a compaction is not a stop"),
+        (AFTER, "`git log origin/dev..HEAD`"),
+        (AFTER, f"on its branch `card-{TRIAL[0]}`, read there the same way "
+                "against `origin/main`"),
+        (AFTER, 'a decision in a comment of its own headed "Decision"'),
+        (AFTER, "`quill note` is a stop's note, not this"),
+        (AFTER, "a figure in the summary is measured again"),
+        (AFTER, "/charter is invoked again when its text is not in the context"),
+    ])
+    def test_the_words_leave_nothing_out(self, checkout, event, words):
+        """What the summary must hold, and each act that resumes the card."""
+        assert words in _run({**event, "cwd": str(checkout(f"card/{TRIAL[0]}"))})
 
     def test_both_name_one_section(self, checkout):
         """What the summary is asked for is what the session is told to post."""
@@ -160,6 +187,28 @@ class TestItFailsSoft:
     def test_a_cwd_it_cannot_use(self, event, cwd):
         """A directory git cannot answer for is not on the trial."""
         assert _run({**event, "cwd": cwd}) == ""
+
+    @EVENTS
+    def test_no_git_on_the_path(self, tmp_path, checkout, event):
+        """A machine without git is answered as an unknown branch is."""
+        path = tmp_path / "bin"
+        path.mkdir()
+        (path / "python3").symlink_to(sys.executable)
+        cwd = str(checkout(f"card/{TRIAL[0]}"))
+        assert _run({**event, "cwd": cwd}, PATH=str(path)) == ""
+
+    def test_a_git_that_hangs(self, tmp_path, checkout, monkeypatch):
+        """A git that never answers is given up on, not waited for."""
+        path = tmp_path / "bin"
+        path.mkdir()
+        hung = path / "git"
+        hung.write_text("#!/bin/sh\nexec sleep 60\n")
+        hung.chmod(0o755)
+        cwd = str(checkout(f"card/{TRIAL[0]}"))
+        assert compaction_trial.trial_card(cwd) == TRIAL[0]
+        monkeypatch.setattr(compaction_trial, "_GIT_TIMEOUT", 0.2)
+        monkeypatch.setenv("PATH", str(path), prepend=":")
+        assert compaction_trial.trial_card(cwd) is None
 
     @EVENTS
     def test_outside_a_repository(self, tmp_path, event):

@@ -16,7 +16,8 @@ A session whose card is on the auto-compaction trial (``compaction_trial.py``,
 step#5938) hears a different table (:func:`notices`): the trial's stop rule at
 its first batch, before any figure is written, then the 65% line alone.  It
 reaches 65% only where no compaction ran, and then nothing else ends its
-context.
+context.  A context that has heard the trial's rule keeps it, so a checkout
+detached for a moment does not bring back the lines that rule replaced.
 
 **What it reads: the session's own transcript, and nothing else.**  The hook
 input names it (``transcript_path``); the newest file in the transcript's
@@ -111,9 +112,10 @@ class Notice(NamedTuple):
     """What a session is told, once, when its context reaches a figure.
 
     ``tokens`` is that figure, 0 for a notice due whatever the context holds,
-    which is said before one is known and quotes none.  ``tag`` is the fixed words an announcement
-    carries: an earlier one is recognised by them, so every announcement of a
-    notice holds them exactly.  ``rule`` is what the project asks from there.
+    which is said before a figure is known and quotes none.  ``tag`` is the
+    fixed words an announcement carries: an earlier one is recognised by them,
+    so every announcement of a notice holds them exactly.  ``rule`` is what the
+    project asks from there.
     """
 
     tokens: int
@@ -142,21 +144,32 @@ LINES = (
 )
 
 
-def notices(cwd: object) -> tuple[Notice, ...]:
+#: The tag of the auto-compaction trial's stop rule.
+_TRIAL_TAG = "card is on the auto-compaction trial"
+
+#: Every tag an announcement of this hook can carry.
+_TAGS = (_TRIAL_TAG, *(line.tag for line in LINES))
+
+
+def notices(cwd: object, heard: set[str]) -> tuple[Notice, ...]:
     """Return what the session working in *cwd* is told, lowest figure first.
 
     Args:
         cwd: The hook input's ``cwd``, whatever JSON value it holds.
+        heard: The tags already announced in this context (:func:`announced`).
 
     Returns:
         :data:`LINES`, or on a card of the auto-compaction trial that trial's
-        stop rule, due at any figure, and the last line.
+        stop rule, due at any figure, and the last line.  A context that has
+        heard the stop rule has only the last line left, whatever its checkout
+        is on by then.
     """
+    if _TRIAL_TAG in heard:
+        return (_LAST_LINE,)
     card = trial_card(cwd)
     if card is None:
         return LINES
-    trial = Notice(0, "card is on the auto-compaction trial", STOP_RULE.format(card=card))
-    return (trial, _LAST_LINE)
+    return (Notice(0, _TRIAL_TAG, STOP_RULE.format(card=card)), _LAST_LINE)
 
 
 def _parse(raw: bytes) -> dict[str, object] | None:
@@ -242,8 +255,8 @@ def newest_context(lines: list[bytes]) -> int | None:
     return None
 
 
-def announced(lines: list[bytes], table: tuple[Notice, ...]) -> set[str]:
-    """Return the tag of every notice in *table* this hook already announced.
+def announced(lines: list[bytes]) -> set[str]:
+    """Return the tag of every notice this hook already announced.
 
     Read from the main-thread ``hook_additional_context`` attachments the
     harness filed under :data:`HOOK_EVENT`, the only records it writes for a
@@ -252,10 +265,9 @@ def announced(lines: list[bytes], table: tuple[Notice, ...]) -> set[str]:
 
     Args:
         lines: The transcript's lines, oldest first.
-        table: The notices this session is told (:func:`notices`).
 
     Returns:
-        The tag of each of them that an earlier answer carried.
+        Each of :data:`_TAGS` that an earlier answer carried.
     """
     seen: set[str] = set()
     for record in _records(lines, b"hook_additional_context"):
@@ -273,7 +285,7 @@ def announced(lines: list[bytes], table: tuple[Notice, ...]) -> set[str]:
             continue
         for text in content:
             if isinstance(text, str):
-                seen.update(notice.tag for notice in table if notice.tag in text)
+                seen.update(tag for tag in _TAGS if tag in text)
     return seen
 
 
@@ -318,9 +330,9 @@ def main() -> int:
     except (OSError, ValueError):
         return 0
     tokens = newest_context(lines) or 0
-    table = notices(hook_input.get("cwd"))
-    done = announced(since_compaction(lines), table)
-    due = [notice for notice in table if tokens >= notice.tokens and notice.tag not in done]
+    heard = announced(since_compaction(lines))
+    due = [notice for notice in notices(hook_input.get("cwd"), heard)
+           if tokens >= notice.tokens and notice.tag not in heard]
     if due:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": HOOK_EVENT,

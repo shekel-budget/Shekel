@@ -242,12 +242,47 @@ class TestACardOnTheTrialIsCarriedThrough:
         assert TRIAL in said
         assert "The project's rule for this card (the Decision on step#5938" in said
         assert f"carries step#{self.CARD} to its end, landed in dev" in said
-        for departed in ("/charter item 4", "/handoff's", "memory index's"):
-            assert departed in said
-        assert f"measure.py --card {self.CARD}`" in said
         assert "{" not in said and "}" not in said
         assert len(said.splitlines()) == 1
         assert "tokens" not in said
+
+    @pytest.mark.parametrize("words", [
+        # Each text it departs from (step#5938's spec, item 4).
+        'CLAUDE.md\'s "stop at a boundary with `/handoff`"',
+        '/charter item 4\'s "stop at a piece\'s end"',
+        '/handoff\'s "at every leaf boundary"',
+        '"CLEARED at leaf boundaries"',
+        '"stop at a THIRD of context"',
+        '"stop at the first leaf boundary"',
+        # What a piece's end is.
+        "its commit with its task's file, a push, and the start of the next task",
+        # Each stop that is still needed (the spec's item 5).
+        "a question of CLAUDE.md rule 8's four kinds left waiting",
+        "the developer's word",
+        "one problem still failing after repeated fixes",
+        "labelled moves-money, which ends its trial",
+        "comes out of TRIAL_CARDS in scripts/hooks/compaction_trial.py",
+        # How a landed card's session ends.
+        f"measure.py --card {CARD}` saves its figures",
+        "/handoff's steps 5 to 7 for a landed card",
+    ])
+    def test_the_stop_rule_leaves_nothing_out(self, tmp_path, checkout, words):
+        """Each text it departs from, each stop it keeps, and the card's end."""
+        transcript = _write(tmp_path / "s.jsonl", _assistant(40_000))
+        assert words in _context(transcript, cwd=str(checkout(f"card/{self.CARD}")))
+
+    def test_a_context_that_heard_it_keeps_it(self, tmp_path, checkout):
+        """A checkout detached mid-card names no card, and the trial's session
+        is not told to stop at a third by the rule its own replaced."""
+        root = checkout(f"card/{self.CARD}")
+        transcript = _write(tmp_path / "s.jsonl", _assistant(40_000))
+        _append(transcript, _announcement_record(_context(transcript, cwd=str(root))),
+                _assistant(460_000))
+        git(root, "checkout", "-q", "--detach")
+        assert _context(transcript, cwd=str(root)) == ""
+        _append(transcript, _assistant(650_000))
+        said = _context(transcript, cwd=str(root))
+        assert STOP in said and THIRD not in said and MIDDLE not in said
 
     def test_it_quotes_no_figure_once_there_is_one(self, tmp_path, checkout):
         """Its rule turns on no figure, and one read just after a compaction

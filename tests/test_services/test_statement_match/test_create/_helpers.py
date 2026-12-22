@@ -4,14 +4,14 @@
 
 from app.extensions import db
 from app.services import pay_calendar, statement_match, transaction_service
-from app.services.statement_match import PurchaseCreation
+from app.services.statement_match import AddPass, PurchaseCreation
 from app.services.statement_match import _create
 
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_scope,
     a_transaction,
-    an_answers,
+    answered,
 )
 
 
@@ -84,8 +84,8 @@ def _record(seed_user, line, minted=None, applied_by_rule=False, **destination):
             otherwise.  A case about a SWEEP passes one registry to several
             calls, because that is what one press is.
         applied_by_rule: Which consent this act had (ruling **R-GT**).
-            **Defaulted here and NOT at the door**, which is the split the door
-            itself argues for: the production signature is keyword-only with no
+            **Defaulted here and NOT on the pass the door takes**
+            (:class:`~app.services.statement_match.AddPass`), which has no
             default, so no writer can claim consent by omission, and a HELPER
             that spelled it at 40 call sites would say nothing at any of them.
             Every case in this package is the review screen's own destination
@@ -95,17 +95,15 @@ def _record(seed_user, line, minted=None, applied_by_rule=False, **destination):
     Returns:
         The :class:`~app.services.statement_match.CreatedPurchase`.
     """
+    # DERIVED HERE, so every call sees the rows and the answers this test has
+    # staged: a helper handing the door an empty ``CreationBars`` would make
+    # every case in this package blind to ruling R-GJ's refusal.
+    scope = a_scope(seed_user)
+    (creation,) = answered(
+        scope, PurchaseCreation(line_id=line.id, **destination),
+    )
     return statement_match.create_purchase_from_line(
-        PurchaseCreation(
-            line_id=line.id,
-            **destination,
-        ),
-        # DERIVED HERE, so every call sees the rows this test has staged.
-        a_scope(seed_user),
+        creation,
+        AddPass.after_the_matches(scope, applied_by_rule=applied_by_rule),
         minted if minted is not None else _create.MintedEnvelopes.none_yet(),
-        # ...and the ANSWERS this test has staged, for the same reason: a
-        # helper handing the door an empty ``CreationBars`` would make every
-        # case in this package blind to ruling R-GJ's refusal.
-        an_answers(seed_user),
-        applied_by_rule=applied_by_rule,
     )

@@ -415,9 +415,10 @@ class TestEarningLines:
 
     Every figure here is derived by hand from the same rules the deduction
     cases above state ($60k over 26; 10% to $50k, 22% above, $15k standard
-    deduction; NC 4.5%; FICA 6.2% / 1.45%) and asserted as a constant, so the
+    deduction; NC 4.5%, withheld by NC-30's method to the dollar since
+    step#2682; FICA 6.2% / 1.45%) and asserted as a constant, so the
     engine is graded against arithmetic done outside it.  Base pay is
-    ``60000 / 26 = 2307.69``; the base case with no line nets ``1854.22``
+    ``60000 / 26 = 2307.69``; the base case with no line nets ``1854.07``
     (``test_basic_paycheck_no_deductions``).
     """
 
@@ -426,14 +427,14 @@ class TestEarningLines:
         return _period(start_date=period_date, period_id=1)
 
     def test_a_taxable_earning_joins_gross_fica_and_withholding(self, simple_tax_configs):
-        """+$100 taxable every paycheck: gross 2407.69, every tax line moves, net 1932.07.
+        """+$100 taxable every paycheck: gross 2407.69, every tax line moves, net 1932.42.
 
           gross    = 2307.69 + 100.00 = 2407.69     (base stays 2307.69)
           federal  : annual 62599.94 - 15000 = 47599.94; 10% -> 4759.99; /26 = 183.08
-          state    : 62599.94 * 0.045 = 2817.00; /26 = 108.35
+          state    : 62599.94 * 0.045 / 26 = 108.346 -> 108.00, to the dollar
           SS       : 2407.69 * 0.062 = 149.28
           Medicare : 2407.69 * 0.0145 = 34.91
-          net      = 2407.69 - 183.08 - 108.35 - 149.28 - 34.91 = 1932.07
+          net      = 2407.69 - 183.08 - 108.00 - 149.28 - 34.91 = 1932.42
         """
         line = FakeDeduction(name="Phone Allowance", amount="100", paycheck_line_kind="taxable_earning")
         profile = FakeProfile(
@@ -453,10 +454,10 @@ class TestEarningLines:
         assert result.earnings.after_tax == []
         assert result.earnings.taxable_income == Decimal("2407.69")
         assert result.taxes.federal == Decimal("183.08")
-        assert result.taxes.state == Decimal("108.35")
+        assert result.taxes.state == Decimal("108.00")
         assert result.taxes.social_security == Decimal("149.28")
         assert result.taxes.medicare == Decimal("34.91")
-        assert result.earnings.net_pay == Decimal("1932.07")
+        assert result.earnings.net_pay == Decimal("1932.42")
         # The pass shares the deduction lists' shape and leaves them empty.
         assert result.deductions.pre_tax == [] and result.deductions.post_tax == []
 
@@ -481,9 +482,9 @@ class TestEarningLines:
         assert result.earnings.total_after_tax == Decimal("100.00")
         assert (result.taxes.federal, result.taxes.state,
                 result.taxes.social_security, result.taxes.medicare) == (
-            Decimal("173.08"), Decimal("103.85"), Decimal("143.08"), Decimal("33.46"),
+            Decimal("173.08"), Decimal("104.00"), Decimal("143.08"), Decimal("33.46"),
         )
-        assert result.earnings.net_pay == Decimal("1954.22")
+        assert result.earnings.net_pay == Decimal("1954.07")
 
     def test_a_percentage_deduction_is_a_percentage_of_base_not_of_gross(self, simple_tax_configs):
         """6% pre-tax beside a $100 taxable earning: 6% x 2307.69 = 138.46, not 6% x 2407.69 = 144.46.
@@ -491,9 +492,9 @@ class TestEarningLines:
         Ruling R-SAL38 (3).  With the line taken from base:
           taxable income = 2407.69 - 138.46 = 2269.23
           federal : annual 62599.94 - 3599.96 (138.46 x 26) - 15000 = 43999.98; 10% -> 4400.00; /26 = 169.23
-          state   : 2269.23 x 26 = 58999.98 x 0.045 = 2655.00; /26 = 102.12
+          state   : 2269.23 x 26 = 58999.98 x 0.045 / 26 = 102.115 -> 102.00, to the dollar
           SS / Medicare on gross: 149.28 / 34.91
-          net     = 2407.69 - 138.46 - 169.23 - 102.12 - 149.28 - 34.91 = 1813.69
+          net     = 2407.69 - 138.46 - 169.23 - 102.00 - 149.28 - 34.91 = 1813.81
         """
         lines = [
             FakeDeduction(name="Phone Allowance", amount="100", paycheck_line_kind="taxable_earning"),
@@ -512,8 +513,8 @@ class TestEarningLines:
         assert result.earnings.gross_biweekly == Decimal("2407.69")
         assert result.earnings.taxable_income == Decimal("2269.23")
         assert result.taxes.federal == Decimal("169.23")
-        assert result.taxes.state == Decimal("102.12")
-        assert result.earnings.net_pay == Decimal("1813.69")
+        assert result.taxes.state == Decimal("102.00")
+        assert result.earnings.net_pay == Decimal("1813.81")
 
     def test_a_taxable_earnings_cadence_places_it_on_the_first_paycheck_of_the_month(
         self, simple_tax_configs,
@@ -650,6 +651,6 @@ class TestEarningLines:
             Decimal("100.00"), Decimal("50.00"), Decimal("0.00"),
         ]
         assert [r.earnings.net_pay for r in results] == [
-            Decimal("1954.22"), Decimal("1904.22"), Decimal("1854.22"),
+            Decimal("1954.07"), Decimal("1904.07"), Decimal("1854.07"),
         ]
         assert all(r.earnings.gross_biweekly == Decimal("2307.69") for r in results)

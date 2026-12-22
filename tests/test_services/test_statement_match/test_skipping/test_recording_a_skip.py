@@ -9,7 +9,6 @@ from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatch
 from app.services import statement_match
 from app.services.statement_match import (
-    MintedEnvelopes,
     PurchaseCreation,
     Tab,
     reconcile_page,
@@ -18,11 +17,11 @@ from app.services.statement_match import (
 )
 
 from tests.test_services.test_statement_match._builders import (
+    add_purchase,
     a_bank_line,
     a_scope,
     a_submission,
     a_transaction,
-    an_answers,
     an_envelope,
     an_import,
     an_unexplained_outflow,
@@ -363,14 +362,9 @@ class TestTheExclusivityRunsBOTHWays:
         _skip(seed_user, line)
 
         with pytest.raises(ValidationError) as caught:
-            statement_match.create_purchase_from_line(
-                PurchaseCreation(
-                    line_id=line.id, transaction_id=envelope.id,
-                ),
-                a_scope(seed_user),
-                MintedEnvelopes.none_yet(),
-                an_answers(seed_user),
-                applied_by_rule=False,
+            add_purchase(
+                seed_user,
+                PurchaseCreation(line_id=line.id, transaction_id=envelope.id),
             )
 
         assert "already skipped" in str(caught.value)

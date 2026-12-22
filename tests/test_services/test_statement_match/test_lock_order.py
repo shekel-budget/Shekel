@@ -75,6 +75,7 @@ from app.services.statement_match import _resolve  # pylint: disable=protected-a
 from tests._test_helpers import capture_sql_statements
 
 from ._builders import (
+    answered,
     a_bank_line,
     a_scope,
     a_submission,
@@ -178,11 +179,11 @@ def _four_arms(seed_user):
     batch = ReviewedBatch(
         consent=Consent.TICKED,
         matches=(a_submission(a_scope(seed_user), lines=matched, transactions=rows),),
-        creations=(PurchaseCreation(
+        creations=answered(a_scope(seed_user), PurchaseCreation(
             line_id=to_record.id, transaction_id=None,
             new_envelope=NewEnvelope(name="Home Improvement", category_id=category.id),
-        ),),
-        incomes=(IncomeCreation(line_id=deposit.id),),
+        )),
+        incomes=answered(a_scope(seed_user), IncomeCreation(line_id=deposit.id)),
         skips=(SkipRequest(line_id=to_skip.id),),
     )
     return batch, [to_skip, deposit, to_record, *matched]

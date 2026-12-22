@@ -10,18 +10,18 @@ from app.extensions import db as _db
 from app.services import balance_at, statement_match
 from app.services.ledger_lines import account_counter_key
 from app.services.statement_match import Consent, ReviewedBatch
-from app.services.statement_match import _create
 
 from tests._ledger_reads import linked_key_of, nets_by_key_and_day
 from tests._test_helpers import last_covered_day
 
 from tests.test_services.test_statement_match._builders import (
+    add_purchase,
     a_bank_line,
     a_purchase,
     a_scope,
     a_transaction,
-    an_answers,
     an_import,
+    answered,
 )
 
 from ._helpers import _match, _creation
@@ -174,14 +174,15 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             account = db.session.get(Account, seed_user["account"].id)
 
             batched = _db.session.begin_nested()
+            scope = a_scope(seed_user)
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
                     consent=Consent.TICKED,
                     incomes=(),
                     skips=(),
-                    matches=matches, creations=creations,
+                    matches=matches, creations=answered(scope, *creations),
                 ),
-                a_scope(seed_user),
+                scope,
             )
             _db.session.flush()
             as_a_batch = self._money(db, seed_user, account)
@@ -218,11 +219,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
                 # which needs its own fixture and its own comparison because
                 # the row-count comparison here is exactly what convergence is
                 # SUPPOSED to change.
-                singly_did.append(statement_match.create_purchase_from_line(
-                    creation, a_scope(seed_user),
-                    _create.MintedEnvelopes.none_yet(), an_answers(seed_user),
-                    applied_by_rule=False,
-                ))
+                singly_did.append(add_purchase(seed_user, creation))
                 _db.session.flush()
             singly = self._money(db, seed_user, account)
             one_at_a_time.rollback()

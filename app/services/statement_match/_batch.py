@@ -80,6 +80,12 @@ shared derivation safe rather than merely fast: the destination re-ask above
 reads the rows as the database holds them, and so does every act's read of
 what is already matched (:func:`~._candidates.matched_subjects`).
 
+**The matches run first for a second reason** (card step#4856): what an ADD is
+checked against is the review as the matches LEFT it
+(:meth:`~._adding.AddPass.after_the_matches`), read once for the pass.  A
+row this press matched to one line can no longer be another, and one whose
+match was refused still can.
+
 **Every LINE lock FIRST, in ONE order, before any arm runs** (plan step
 ``bank_import:X-gi-5``, finding **N-471**): four arms calling a door per item
 took a pass's line locks in SUBMISSION order, and two presses naming the same
@@ -122,7 +128,7 @@ from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 
 from ._accept import accept_match
-from ._bars import MerchantAnswers
+from ._adding import AddPass
 from ._create import MintedEnvelopes, create_purchase_from_line
 from ._creations import IncomeCreation, PurchaseCreation
 from ._income import record_income_from_line
@@ -133,6 +139,7 @@ from ._receipt_sentences import (
     match_summary,
     skip_summary,
 )
+from ._reads import ReviewSet
 from ._resolve import lock_lines
 from ._scope import ReviewScope
 from ._skipping import SkipRequest, skip_line
@@ -192,7 +199,8 @@ class ReviewedBatch:
         matches: The proposals ticked, plus the hand-built group where one was
             submitted -- they are the same act and reach the same door, so they
             are one list rather than two.
-        creations: The bank lines the owner named a destination for.
+        creations: The bank lines the owner named a destination for, each with
+            what its page showed for it.
         incomes: The bank lines of money COMING IN the owner ticked to record
             (ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``).  **Its own
             list beside *creations*, because they reach different doors and
@@ -207,7 +215,7 @@ class ReviewedBatch:
             that writes a different TABLE and no money**:
             ``budget.statement_line_skips`` holds no figure, so a skip records
             a decision rather than a movement.  Its submission is one id and
-            nothing else, as :class:`~._creations.IncomeCreation` is.
+            nothing else.
         consent: Who agreed to these acts (:class:`Consent`, ruling **R-GH**).
             **Required, with no default**, for the reason
             :func:`~._accept.record_match` gives its own keyword-only flag: the
@@ -241,18 +249,9 @@ class ReviewedBatch:
         A TICKED batch carrying no items at all is legal and ordinary -- it is
         what an untouched form posts -- so nothing here counts.
 
-        **A rule pass may not carry an INCOME either** (ruling **bank_import:R-GW**,
-        plan step ``bank_import:X-gf-1``), and that is a second sentence rather
-        than a widening of the first: a merchant rule says where that
-        merchant's SPENDING goes, so there is no answer it could hold that
-        means *record this deposit*.  The door itself already refuses -- it is
-        called with ``applied_by_rule=False`` as a literal -- and this is the
-        same fact at the tier where a caller could assemble the batch that
-        contradicts it, exactly as the match arm is.
-
         **A rule pass may not carry a SKIP either** (plan step
         ``bank_import:X-gj-4b``), and this arm is about the STORE rather than
-        about the act class -- which is why it is a third sentence and not a
+        about the act class -- which is why it is a second sentence and not a
         widening of the first.  Ruling **R-GH** would permit it on its own
         terms: a skip creates a decision and modifies no row the owner made by
         hand.  What refuses it is that ``budget.statement_line_skips`` carries
@@ -453,32 +452,63 @@ def _apply_matches(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
         ))
 
 
-def _apply_creations(tally, batch: ReviewedBatch, scope: ReviewScope, minted, answers) -> None:
+def _apply_adds(
+    tally, batch: ReviewedBatch, scope: ReviewScope,
+    review: ReviewSet | None,
+) -> None:
+    """Run both ADD arms against ONE reading of the books.
+
+    **After the matches and before the first ADD**, which is what makes the
+    reading the right one (:mod:`._adding`), and once for both arms: each row an
+    ADD writes is matched to its line as it is written, so it is no row the next
+    could be.  Which envelope a new one is, the one thing an ADD does settle for
+    the next, :class:`~._container.MintedEnvelopes` carries.
+
+    A pass with no ADD reads nothing: the review is a tenth of a second or more
+    and only these two arms ask it.
+
+    Args:
+        tally: The running receipt.
+        batch: What the owner ticked, or a standing rule filed.
+        scope: The pass's derived offer set.
+        review: See :func:`apply_reviewed`.
+    """
+    if not batch.creations and not batch.incomes:
+        return
+    adds = AddPass.after_the_matches(
+        scope,
+        # **The PASS's consent, not the item's** (ruling **R-GT**, plan step
+        # ``bank_import:X-ge``).  Which rule fired is derivable from the
+        # matched line; that a rule fired at all is not, and it is a fact about
+        # how this whole batch was assembled rather than about any one line.
+        applied_by_rule=batch.consent.applied_by_rule,
+        # A match this pass has just landed changed what the caller read.
+        review=None if batch.matches else review,
+    )
+    _apply_creations(tally, batch, adds)
+    _apply_incomes(tally, batch, adds)
+
+
+def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
     """File every ticked line as a purchase, in the order it was submitted.
 
     Args:
         tally: The running receipt.
         batch: What the owner ticked.
-        scope: The pass's derived offer set.
-        minted: The per-request registry, so a sweep mints one definition
-            per answer and places one row of it per pay period rather than
-            one per line (:class:`~._container.MintedEnvelopes`).
-        answers: What the owner has said about this account's merchants, read
-            ONCE for the whole door.
+        adds: What every ADD in this pass reads.
     """
+    # **One registry per REQUEST**, which is what makes a sweep mint one
+    # definition per answer, and place one row of it per pay period, rather
+    # than one per line (finding **N-327**).  Built here rather than inside the
+    # create door for the reason the scope is built by the route: a door that
+    # made its own would converge with nothing, one line at a time, which is
+    # the defect.
+    minted = MintedEnvelopes.none_yet()
     for creation in batch.creations:
         line_ids = (creation.line_id,)
         recorded = _run(
             tally, line_ids,
-            lambda c=creation: create_purchase_from_line(
-                c, scope, minted, answers,
-                # **The PASS's consent, not the item's** (ruling **R-GT**,
-                # plan step ``bank_import:X-ge``).  Which rule fired is
-                # derivable from the matched line; that a rule fired at all is
-                # not, and it is a fact about how this whole batch was
-                # assembled rather than about any one line in it.
-                applied_by_rule=batch.consent.applied_by_rule,
-            ),
+            lambda c=creation: create_purchase_from_line(c, adds, minted),
         )
         if recorded is None:
             continue
@@ -526,27 +556,19 @@ def _apply_creations(tally, batch: ReviewedBatch, scope: ReviewScope, minted, an
         ))
 
 
-def _apply_incomes(tally, batch: ReviewedBatch, scope: ReviewScope, answers) -> None:
+def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
     """Record every ticked deposit, in the order it was submitted.
 
     Args:
         tally: The running receipt.
         batch: What the owner ticked.
-        scope: The pass's derived offer set.
-        answers: What the creation arm was given, read once.
+        adds: What the creation arm was given.
     """
     for income in batch.incomes:
         line_ids = (income.line_id,)
         deposited = _run(
             tally, line_ids,
-            lambda i=income: record_income_from_line(
-                i, scope, answers,
-                # **The PASS's consent, not the item's** (ruling **R-GT**),
-                # which is the same threading the creation arm above does: the
-                # act records whether a RULE performed it, and only the batch
-                # knows that.
-                applied_by_rule=batch.consent.applied_by_rule,
-            ),
+            lambda i=income: record_income_from_line(i, adds),
         )
         if deposited is None:
             continue
@@ -603,7 +625,10 @@ def _apply_skips(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
         ))
 
 
-def apply_reviewed(batch: ReviewedBatch, scope: ReviewScope) -> BatchOutcome:
+def apply_reviewed(
+    batch: ReviewedBatch, scope: ReviewScope,
+    review: ReviewSet | None = None,
+) -> BatchOutcome:
     """Apply every act the owner ticked, and report each one.
 
     Does NOT commit -- the route owns the session boundary, so a request that
@@ -625,6 +650,11 @@ def apply_reviewed(batch: ReviewedBatch, scope: ReviewScope) -> BatchOutcome:
             the route needs that scope too -- to render the refusal a rolled-
             back pass leaves behind -- and a door that derives privately forces
             the caller to derive again.
+        review: The review *batch* was worked out from, where the caller read
+            it from *scope* in this same transaction and has written nothing
+            since: a standing rule's filing (:func:`~._filing.file_new_swipes`).
+            ``None`` for a page's press, whose review is the one an owner read
+            some time ago.
 
     Returns:
         The :class:`~._outcome.BatchOutcome`.
@@ -635,43 +665,8 @@ def apply_reviewed(batch: ReviewedBatch, scope: ReviewScope) -> BatchOutcome:
     # line in submission order, which is the cycle this removes.
     lock_lines(scope.account_id, batch.line_ids)
     tally = Tally(applied=[], refused=[])
-    # **One registry per REQUEST**, which is what makes a sweep mint one
-    # envelope per answer per pay period rather than one per line (finding
-    # **N-327**).  Built HERE rather than inside the create door for the reason
-    # the scope is built by the route: a door that made its own would be a door
-    # that converges with nothing, one line at a time, which is the defect.
-    minted = MintedEnvelopes.none_yet()
-    # **One derivation per DOOR, and that is the precise claim** -- an
-    # adversarial review 2026-08-24 measured a first version of this comment
-    # saying "per REQUEST", which is false: this route re-renders after the
-    # write, and ``_leftovers`` builds its own bars for the screen, so
-    # ``merchant_rules`` is read once here and once there.  That is the
-    # shape ``state_rules`` already argues for and ships -- a door reads for
-    # ITSELF across a write boundary, because sharing one read across it would
-    # rest on an enumeration of what cannot have changed.
-    #
-    # What this DOES remove is the per-ACT read: ruling **R-GJ** bars a
-    # merchant from becoming a purchase, nothing inside a batch can restate a
-    # rule, and a door that re-read the table per act would ask it 90 times
-    # for the developer's own statement.  Built HERE rather than on the
-    # :class:`~._scope.ReviewScope` because the rule-stating route derives
-    # its scope BEFORE its write, so a scope-carried answer would be the one
-    # that pass had just replaced.  It is built unconditionally, including for
-    # a pass carrying no creations at all: two indexed reads, measured at
-    # 0.14 ms over the developer's 378 lines, against a value whose only
-    # cheaper form would be one that means *nothing is barred*.
-    #
-    # **The RULE VIEW is read here too, and the two SHARE that read** (plan
-    # step ``bank_import:X-gj-2a``).  ``CreationBars.build`` already accepts
-    # the rules rather than re-reading them, which is how ``_leftovers``
-    # builds both from one read; doing the same here means this door still
-    # asks ``merchant_rules`` exactly ONCE, as the paragraph above claims,
-    # while the income arm below gains the answer it needs.
-    answers = MerchantAnswers.build(scope.accounts)
-
     _apply_matches(tally, batch, scope)
-    _apply_creations(tally, batch, scope, minted, answers)
-    _apply_incomes(tally, batch, scope, answers)
+    _apply_adds(tally, batch, scope, review)
     # **LAST, and the module header says why**: a line a match in this
     # same pass has just answered must lose the skip rather than the
     # match, which is the 2026-08-19 precedence ruling one verb over.

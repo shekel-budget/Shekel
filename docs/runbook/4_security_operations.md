@@ -332,6 +332,7 @@ docker compose \
 The override:
 
 - Mounts the cert/key read-only into `/etc/postgresql/certs/` inside the db container.
+
 - Adds this to the db service's `command` so the postgres process loads the cert at startup:
 
   ```text
@@ -342,6 +343,7 @@ The override:
   `?sslmode=require` on the URL it builds (`scripts/_entrypoint_lib.sh`): the web login's
   `DATABASE_URL_APP` and the owner's `DATABASE_URL`. Neither SQLAlchemy engine accepts a connection
   the server cannot upgrade to TLS.
+
 - Sets `PGSSLMODE=require` on both, the standard libpq variable, so every libpq connection that
   names no mode takes it: each entrypoint's wait for the database, and the deploy's `psql`
   (`scripts/deploy.sh`).

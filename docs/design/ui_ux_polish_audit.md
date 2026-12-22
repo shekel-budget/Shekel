@@ -318,7 +318,7 @@ Section 4.
   carries. (3) Horizon domain = last loan payoff + 1 year, rounded to year end (2049 on current
   data), adapting as loans change; loan-free users get a fixed 10-year fallback. (4) Milestone
   flags = each loan payoff, debt-free, and every `$500k` net-worth crossing inside the domain, flag
-  count capped for lane readability. **As-mocked C1 anatomy (the P2 visual reference; approved mock + <!-- MD013 kept: rumdl 0.2.58's own `fmt` reflows this list-item line TO 101 and its `check` then rejects it, so the two disagree and any hand wrap is reverted on the next format; left as the format's canonical output. --> <!-- rumdl-disable-line MD013 -->
+  count capped for lane readability. **As-mocked C1 anatomy (the P2 visual reference; approved mock + <!-- MD013 kept: rumdl's own `fmt` reflows this list-item line TO 101 and its `check` then rejects it, so the two disagree and any hand wrap is reverted on the next format; left as the format's canonical output. Measured on 0.2.58 and again on 0.4.3 (2026-12-21): a break after "mock" would open the next line with "+ ", a list marker, which `fmt` will not write. --> <!-- rumdl-disable-line MD013 -->
   generator + real-data series + engine probe preserved at `~/projects/shekel_theme/pac1_loop_a/`,
   keep until Loop B ships):** band fills at ~30% opacity (danger ~22%) so they stay quiet at panel
   scale, each band's top boundary stroked 1.75px in its own solid color, the internal asset-band
@@ -421,9 +421,11 @@ Section 4.
   invariant -- all four proven to FAIL against the old code. Verified on real data: ledger ==
   card == seam scalar == `2 years` band == Horizon, to the cent, on both real loans. NEXT =
   developer acceptance drive + the Loop-B dev->main prod ship.
+
 - **P-AC2 [consistency - FIXED 2026-07-10 (S13 Loop B)]** "Payoff Strategies" is
   `btn-outline-warning` - RC3. Fixed structurally: the D6-F rebuild replaced the button with an
   accent link in the Liabilities group-card footer.
+
 - **P-AC3 [polish - FIXED 2026-07-11 (S7, commit 04b98f62)]** Asset vs Retirement bar blues were
   adjacent same-hue mixes (`rgb(70,147,190)` vs `rgb(58,117,151)`) - same genus as P-RT2. Fixed per
   ruled D12's second arm (a 3:1 step is impossible four times in one hue): 2px surface gaps now
@@ -431,6 +433,7 @@ Section 4.
   100/76/56/42, light 100/80/64/49 accent mixes, theme-scoped custom properties) pass the dataviz
   ordinal ramp checks - monotone lightness, adjacent OKLCH dL >= 0.06, deepest step >= 2:1 on the
   surface. Legend labels + per-segment title tooltips remain the identity channel.
+
 - **P-AC4 [consistency - FIXED 2026-07-11 (S9)]** Liability red applied to chip, subtotal, and bar
   segment but not to the loan card balances themselves - one quantity, two treatments on one screen.
   Fixed: the id-based `is_liability_account` classifier now sets an `is_liability` flag on each
@@ -443,13 +446,16 @@ Section 4.
   (`compute_account_balance_cell` flags loan True / Checking False) + two route (the standalone cell
   renders the class for a loan, omits it for an asset). The "Liabilities" card banner and
   credit-card glyph carry the non-color signal.
+
 - **P-AC5 [consistency - FIXED 2026-07-10 (S13 Loop B)]** Savings Goals + Emergency Fund keep
   pre-cockpit anatomy (legacy progress-bar cards, accent-colored money, badge grammar) below the new
   cockpit cards. Fixed: both re-housed into the "Savings" group card per the D6-F ruling (goals as
   blocks in the card body, coverage as the card's footer line).
+
 - **P-AC6 [polish - FIXED 2026-07-10 (S13 Loop B)]** Property card dead space (no sparkline by
   design; row-stretch leaves an empty middle). Fixed structurally: the F-cell anatomy has no
   stretched middle; the Property cell carries the folded equity caption instead.
+
 - Busy-ness / weak section separation: D6.
 
 ### Salary

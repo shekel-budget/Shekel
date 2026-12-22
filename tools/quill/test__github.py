@@ -201,6 +201,23 @@ def test_rest_sends_the_token_and_api_version_and_decodes_the_body():
     assert kwargs["headers"]["X-GitHub-Api-Version"] == "2022-11-28"
 
 
+def test_a_client_at_another_address_sends_every_request_there(monkeypatch):
+    """finding#4985: a client of the forge running a job asks that forge's API and never
+    GitHub's, so the job's token goes nowhere else, a GraphQL request's included; and a client
+    made as every other is, after it, still asks GitHub."""
+    session = _Session(_Response(200, {"number": 7}), _Response(200, {"data": {"a": 1}}),
+                       _Response(200, {}))
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    forge = GitHub.at("http://forge.invalid:3000/api/v1", "job")
+    assert forge.rest("GET", "/repos/o/r/pulls/7") == {"number": 7}
+    forge.graphql("{ a }")
+    GitHub("t0k").rest("GET", "/repos/o/r")
+    assert [(url, kwargs["headers"]["Authorization"]) for _, url, kwargs in session.sent] == [
+        ("http://forge.invalid:3000/api/v1/repos/o/r/pulls/7", "Bearer job"),
+        ("http://forge.invalid:3000/api/v1/graphql", "Bearer job"),
+        (f"{API}/repos/o/r", "Bearer t0k")]
+
+
 def test_a_client_given_no_token_sends_no_credential():
     """A read of a public repository goes with no ``Authorization`` header at all, never a
     bearer of nothing, which GitHub would refuse as a bad credential."""

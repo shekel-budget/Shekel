@@ -20,7 +20,7 @@ from pathlib import Path
 
 from build import Built, Sandbox
 from homelab_apply import Host
-from machine import PACMAN, PACMAN_CONF, SYSTEMCTL, Commands, Machine
+from machine import PACMAN, PACMAN_CONF, Commands, Machine
 
 # Builds a commit of the files it is given (``conftest.py``'s ``built``); its packages.
 Build = Callable[..., list[Built]]
@@ -125,24 +125,42 @@ BOTH = _both("alpha", "beta")
 NAMED = _both("homelab-alpha", "homelab-beta")
 
 
-# The throwaway machine's systemctl: it notes each command it is told, a line each, and answers
-# ``is-active`` as this host's systemctl does, which only reads.  Any other command it does not
-# run, but exits as it is made to, saying so when it fails.
-_SYSTEMCTL = """#!/bin/sh
-printf '%s\\n' "$*" >> {told}
-if [ "$1" = is-active ]; then exec {systemctl} "$@"; fi
-[ {status} = 0 ] || echo "Job for $* failed." >&2
-exit {status}
+# How the throwaway machine's systemctl and busctl begin: with the units the test gives its
+# systemd (``units``), by their paths on systemd's bus, and none before it gives any.
+_GIVEN = """#!/usr/bin/python3 -I
+import json, os, sys
+units = json.load(open({units})) if os.path.exists({units}) else {{}}
 """
 
 
-# The throwaway machine's busctl: it answers systemd's ListUnits and GetAll from the file of units
-# the test writes (``units``), as this host's busctl prints them with ``--json=short``, and
-# nothing else.
-_BUSCTL = """#!/usr/bin/python3 -I
-import json, os, sys
+# The throwaway machine's systemctl: it notes each command it is told, a line each, and answers
+# ``is-active`` from the units the test gives it, as this host's systemctl answers (systemd 262,
+# measured 2026-12-22): a line for each unit in turn, ``active`` for a unit given, each running as
+# its busctl reports, and ``inactive`` for any other, then exit 0 when one is active, else 4.  At
+# a template's name it stops, as systemctl does, refusing it.  Any other command it does not run,
+# but exits as it is made to, saying so when it fails.
+_SYSTEMCTL = _GIVEN + """\
+command = sys.argv[1:]
+with open({told}, "a", encoding="utf-8") as told:
+    told.write(" ".join(command) + "\\n")
+if command[:2] == ["is-active", "--"]:
+    given = {{properties["Id"][1] for properties in units.values()}}
+    for unit in command[2:]:
+        if unit.rpartition(".")[0].endswith("@"):
+            sys.exit(f"Failed to retrieve unit state: Unit name {{unit}} is neither a valid "
+                     "invocation ID nor unit name.")
+        print("active" if unit in given else "inactive")
+    sys.exit(0 if given.intersection(command[2:]) else 4)
+if {status}:
+    print(f"Job for {{' '.join(command)}} failed.", file=sys.stderr)
+sys.exit({status})
+"""
+
+
+# The throwaway machine's busctl: it answers systemd's ListUnits and GetAll from the units the
+# test gives it, as this host's busctl prints them with ``--json=short``, and nothing else.
+_BUSCTL = _GIVEN + """\
 _, _, _, _, path, interface, method, *arguments = sys.argv
-units = json.load(open({units})) if os.path.exists({units}) else {{}}
 if method == "ListUnits":
     print(json.dumps({{"type": "a(ssssssouso)", "data": [[
         [properties["Id"][1], "", "loaded", "active", "running", "", path, 0, "", "/"]
@@ -158,9 +176,9 @@ else:
 
 def new_machine(folder: Path) -> Machine:
     """A throwaway machine in ``folder``: a root folder, and a pacman database, configuration,
-    repository, keyring, cache and hooks folder of its own, a systemctl that changes nothing, a
-    busctl and an fc-list that answer with the units and fonts ``units`` and ``fonts`` give them,
-    and no account but its owner.
+    repository, keyring, cache and hooks folder of its own, a systemctl that changes nothing and a
+    busctl, both answering with the units ``units`` gives them, an fc-list that lists the fonts
+    ``fonts`` gives it, and no account but its owner.
 
     pacman runs under fakeroot, as the test's account, which owns each file it installs.  It
     takes an unsigned package from a file and only a signed one from its repository, as this
@@ -323,8 +341,8 @@ def make_folder(machine: Machine, path: str) -> Path:
 
 
 def units(machine: Machine, given: dict[str, dict[str, tuple[str, object]]]) -> None:
-    """Give the throwaway ``machine``'s systemd the units ``given``: each by its name, to its
-    properties, each a D-Bus type and its value as busctl prints it."""
+    """Give the throwaway ``machine``'s systemd the units ``given``, each running: each by its
+    name, to its properties, each a D-Bus type and its value as busctl prints it."""
     (machine.root.parent / "units.json").write_text(json.dumps({
         f"/org/freedesktop/systemd1/unit/{index}": properties | {"Id": ("s", name)}
         for index, (name, properties) in enumerate(given.items())}), encoding="utf-8")
@@ -363,8 +381,9 @@ def _systemctl(folder: Path, name: str, status: int) -> tuple[str, ...]:
     """The command line of a throwaway machine's systemctl, written as ``name`` in its ``folder``,
     whose every command but ``is-active`` exits ``status``."""
     script = folder / name
-    script.write_text(_SYSTEMCTL.format(told=shlex.quote(str(folder / "told")),
-                                        systemctl=SYSTEMCTL, status=status), encoding="utf-8")
+    script.write_text(_SYSTEMCTL.format(told=repr(str(folder / "told")),
+                                        units=repr(str(folder / "units.json")), status=status),
+                      encoding="utf-8")
     script.chmod(0o755)
     return (str(script),)
 

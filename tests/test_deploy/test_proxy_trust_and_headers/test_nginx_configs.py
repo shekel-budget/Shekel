@@ -21,7 +21,6 @@ from ._helpers import (
     CLOUDFLARED_TUNNEL_ADDRESS,
     SECURITY_HEADERS,
     NginxBlock,
-    _docker_available,
     nginx_directive_args,
     nginx_directives_in,
     parse_nginx,
@@ -320,10 +319,6 @@ class TestSharedVhostNginxParse:
           /etc/nginx/conf.d/          <- deploy/nginx-shared/conf.d/
           /etc/nginx/certs/           <- synthetic_cert_dir
         """
-        if not _docker_available():
-            pytest.skip(
-                "docker not available; cannot run nginx -t in container"
-            )
         result = run_captured(
             [
                 "docker", "run", "--rm",

@@ -570,7 +570,7 @@ def test_a_push_and_a_pull_request_into_another_branch_judge_nothing(capsys, cod
 
 @pytest.mark.parametrize("fails", [
     GitHubError(404, "GET /repos/o/r/pulls/7 -> 404"), requests.ConnectionError("unreachable"),
-    CannotJudge("GitHub's answer for pull request #7 lacks 'base'")])
+    CannotJudge("the forge's answer for pull request #7 lacks 'base'")])
 def test_a_pull_request_that_cannot_be_read_refuses_to_judge(capsys, fails):
     """GitHub's error, no answer, or an answer lacking a field: exit 2, nothing judged."""
     def _fails(number):
@@ -591,18 +591,20 @@ def test_a_pull_request_read_cut_off_is_one_line(capsys):
         "https://api.github.com/repos/o/r/pulls/7 -> 504 after 3 re-sends: <html> </html>\n")
 
 
-@pytest.mark.parametrize("missing", ["GITHUB_TOKEN", "GITHUB_REPOSITORY"])
+@pytest.mark.parametrize("missing", ["GITHUB_TOKEN", "GITHUB_REPOSITORY", "GITHUB_API_URL"])
 def test_the_pull_request_is_read_with_the_jobs_token_from_its_repository(monkeypatch, missing):
-    """The job's own token reads the run's repository's pull request; either unset, nothing
-    is read."""
+    """The job's own token reads the run's repository's pull request, from the API the runner
+    names, whichever forge's it is (finding#4985); any of the three unset, nothing is read."""
     asked = []
 
     class _GitHub:
-        """GitHub answering one pull request's read."""
+        """A forge answering one pull request's read."""
 
-        def __init__(self, token):
-            """Keep the token."""
-            asked.append(token)
+        @classmethod
+        def at(cls, api, token):
+            """Keep the address and the token."""
+            asked.append((api, token))
+            return cls
 
         @staticmethod
         def rest(method, path):
@@ -614,8 +616,10 @@ def test_the_pull_request_is_read_with_the_jobs_token_from_its_repository(monkey
     monkeypatch.setattr(landing, "GitHub", _GitHub)
     monkeypatch.setenv("GITHUB_TOKEN", "the-jobs-token")
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setenv("GITHUB_API_URL", "http://forge.invalid:3000/api/v1")
     assert pull_from_environment(7) == PullRequest(7, "dev", "card/7", "a" * 40)
-    assert asked == ["the-jobs-token", ("GET", "/repos/o/r/pulls/7")]
+    assert asked == [("http://forge.invalid:3000/api/v1", "the-jobs-token"),
+                     ("GET", "/repos/o/r/pulls/7")]
     monkeypatch.delenv(missing)
     with pytest.raises(landing.NotSet, match=f"{missing} is not set"):
         pull_from_environment(7)

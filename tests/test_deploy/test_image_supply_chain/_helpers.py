@@ -5,8 +5,6 @@
 from __future__ import annotations
 
 import re
-import shutil
-import subprocess
 
 from tests._repo_root import REPO_ROOT
 from tests.test_deploy._compose import committed_services
@@ -53,29 +51,6 @@ UV_STAGE_PATTERN = re.compile(
 #: its own.  Required-form (``:?``) is what makes the missing-pin case a hard parse failure
 #: instead of a silent fallback to ``:latest``.
 REQUIRED_PIN_PATTERN = re.compile(r"\$\{SHEKEL_IMAGE:\?[^}]+\}")
-
-
-DOCKER_SUBPROCESS_TIMEOUT_S = 60
-
-
-def _docker_available() -> bool:
-    """Return True when the ``docker`` CLI is on PATH and the daemon
-    answers ``docker info``.  Mirrors the helper in tests/test_deploy's
-    test_deploy_configs.py / test_container_hardening.py modules.
-    """
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = subprocess.run(
-            ["docker", "info"],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        return False
-    return result.returncode == 0
 
 
 # ──────────────────────────────────────────────────────────────────

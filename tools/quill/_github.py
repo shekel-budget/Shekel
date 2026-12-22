@@ -10,6 +10,11 @@ tool write from the developer's own edit and never act on his.
 the release tool reads the update workflow's runs so (``tools/release/_updates.py``), as
 GitHub serves a public repository's Actions runs to anyone (measured 2026-10-31).
 
+**One read goes to whatever forge runs the job** (:meth:`GitHub.at`; finding#4985): CI's
+landing check reads the pull request it judges from the API address its runner names, GitHub's
+or that of the Gitea on this project's own computer, which answers it in GitHub's shape
+(measured on Gitea 28.4.0, 2026-12-21).  Every other request goes to GitHub.
+
 An App proves who it is with a JSON Web Token signed by its private key, and
 trades that token for an installation token, which quill narrows to the one
 repository it reads and writes (:func:`installation_token`).  The signing is
@@ -270,6 +275,7 @@ class GitHub:
                  clock: Callable[[], float] = time.time) -> None:
         """Send every request with ``token``, or with no credential when it is None (a read
         of a public repository), through ``session`` when one is given."""
+        self._api = API
         self._session = session or requests.Session()
         self._sleep = sleep
         self._clock = clock
@@ -279,6 +285,15 @@ class GitHub:
         }
         if token is not None:
             self._headers["Authorization"] = f"Bearer {token}"
+
+    @classmethod
+    def at(cls, api: str, token: str) -> GitHub:
+        """A client under ``token`` whose every request goes to the REST API at ``api``, no
+        trailing slash, in place of GitHub's, so the token is sent there alone.  It is for
+        :meth:`rest`: Gitea has no GraphQL."""
+        client = cls(token)
+        client._api = api
+        return client
 
     def _send(self, method: str, url: str, body: dict | None) -> requests.Response:
         """Send one request, following no redirect, waiting out a rate limit and re-sending
@@ -342,7 +357,7 @@ class GitHub:
             GitHubError: Beside :meth:`_send`'s, for a body that is not JSON, and an empty
                 body to any of those others (the module docstring).
         """
-        url = API + path
+        url = self._api + path
         response = self._send(method, url, body)
         if not response.content:
             if method != "DELETE" and url != _GRAPHQL:

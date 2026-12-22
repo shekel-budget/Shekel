@@ -101,6 +101,7 @@ from app.utils.log_events import (
 
 from ._accept import MatchContent, record_match
 from ._candidates import matched_subjects
+from ._card_offers import transfer_waits
 from ._creations import CreatedSubject, MadeTransfer, TransferCreation
 from ._held_transfers import held_for_transfer, reject_unanswered
 from ._loan_month import loan_due_date, loan_month_question
@@ -110,11 +111,14 @@ from ._resolve import load_lines
 from ._rules import is_inflow
 from ._scope import ReviewScope
 from ._subjects import CandidateRow, RowKind
+from ._transfer_ends import CameBackTransfer
 from ._valuation import recorded_leg_payment
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._already_held import AlreadyHeld
+    from ._creations import LoanMonthAnswer
     from ._loan_month import LoanMonthQuestion
+    from ._submission import ReviewedRow
 
 _logger = logging.getLogger(__name__)
 
@@ -245,19 +249,34 @@ class TransferQuestion:
     ask: the rows the line could already be (ruling#5258, ruling#5461) and,
     into a loan, which month it pays (ruling#5265).
 
+    **It carries what the owner answered too** (task#5524), so the pane is
+    drawn from one value whether it is drawn fresh, under a picker just
+    changed, or on a card the last press refused (ruling
+    **bank_import:R-BI3**).
+
     Attributes:
         held: The rows the line could already be, or ``None``.
         loan_month: The loan's question, or ``None`` where the money did not
             go into a loan.
+        separate_from: The rows the owner said the line is none of, as the
+            refused press submitted them; empty on a pane drawn fresh.  The
+            box is drawn ticked only where they still answer for every row
+            listed (:meth:`~._already_held.AlreadyHeld.is_answered_by`).
+        month_chosen: The answer to :attr:`loan_month` drawn chosen
+            (:meth:`~._loan_month.LoanMonthQuestion.chosen`), or ``None``:
+            the money did not go into a loan, or the month the owner named
+            is offered no longer.
     """
 
     held: "AlreadyHeld | None"
     loan_month: "LoanMonthQuestion | None"
+    separate_from: "frozenset[ReviewedRow]"
+    month_chosen: "LoanMonthAnswer | None"
 
 
 def transfer_question(
     scope: ReviewScope, review: ReviewSet, line: BankLine,
-    other_account_id: int,
+    other_account_id: int, answered: TransferCreation | None = None,
 ) -> TransferQuestion:
     """Return what TRANSFER asks of *line* made a transfer with *other_account_id*.
 
@@ -269,6 +288,9 @@ def transfer_question(
         review: The pass's review.
         line: The bank line whose pane asks, as the review holds it.
         other_account_id: The account the owner picked, as submitted.
+        answered: The press the door refused, whose answers the pane is
+            drawn with (:func:`transfers_came_back`), or ``None`` for a pane
+            drawn fresh.
 
     Returns:
         The :class:`TransferQuestion`.
@@ -282,13 +304,73 @@ def transfer_question(
     _, destination = _source_and_destination(
         scope, other, is_inflow(line.amount),
     )
+    loan_month = loan_month_question(
+        destination, line.posted_on,
+        require_baseline_scenario(scope.owner_id).id,
+    )
     return TransferQuestion(
         held=held_for_transfer(review, line, other),
-        loan_month=loan_month_question(
-            destination, line.posted_on,
-            require_baseline_scenario(scope.owner_id).id,
+        loan_month=loan_month,
+        separate_from=(
+            frozenset() if answered is None else answered.separate_from
+        ),
+        month_chosen=None if loan_month is None else loan_month.chosen(
+            None if answered is None else answered.loan_month,
         ),
     )
+
+
+def transfers_came_back(
+    scope: ReviewScope, review: ReviewSet,
+    refused: "tuple[TransferCreation, ...]",
+) -> "dict[int, CameBackTransfer]":
+    """Return each TRANSFER the last press refused as its pane is drawn again, by line.
+
+    task#5524 of step#5047, under ruling **bank_import:R-BI3**: the answer to
+    a press gives back what was submitted wherever it is still on offer.  The
+    pane draws its question only once an account is picked, through htmx, so
+    with scripting off a refused press came back with nothing picked and
+    nothing asked, and its owner could never answer.  The same held with
+    scripting on for a refusal the page could not foresee: a row written
+    since, a month paid since.
+
+    **Asked here, by the page, and not by the card builders**, which read no
+    database (:mod:`._cards`): a loan's month is read off its record.  The
+    question is :func:`transfer_question`'s, the one the picker's own route
+    draws.
+
+    Args:
+        scope: The pass the page is drawn from.
+        review: Its review.
+        refused: The TRANSFERs the last press submitted and the door refused
+            (:func:`~._came_back.refused_transfers`).
+
+    Returns:
+        A :class:`~._transfer_ends.CameBackTransfer` for each line whose card
+        still offers TRANSFER (:func:`~._card_offers.transfer_waits`), keyed
+        by the line's id.  A line matched since has no card, and one the app
+        suggests a row for since is MATCH's: it is drawn as a fresh page draws
+        it, and the receipt says why the press did nothing.
+    """
+    came_back = {}
+    for creation in refused:
+        subject = review.card_subject(creation.line_id)
+        if subject is None or transfer_waits(
+            review, subject.line, subject.proposal,
+        ) is not None:
+            continue
+        chosen = review.transfer_ends.named(
+            subject.line, creation.other_account_id,
+        )
+        came_back[creation.line_id] = CameBackTransfer(
+            chosen=chosen,
+            # An account the pane no longer offers asks nothing: it was
+            # archived since, or the press named one it never offered.
+            question=None if chosen is None else transfer_question(
+                scope, review, subject.line, chosen.account_id, creation,
+            ),
+        )
+    return came_back
 
 
 @dataclass(frozen=True)

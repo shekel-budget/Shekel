@@ -212,7 +212,7 @@ from ._removals import (
     ReleasedMatch,
 )
 from ._batch import Consent, ReviewedBatch, apply_reviewed
-from ._came_back import FormEcho, refused_adds
+from ._came_back import FormEcho, refused_adds, refused_transfers
 from ._container import MintedEnvelopes
 from ._candidates import (
     candidates_for,
@@ -436,6 +436,7 @@ __all__ = [
     "apply_reviewed",
     "FormEcho",
     "refused_adds",
+    "refused_transfers",
     "as_reviewed",
     "as_reviewed_line",
     "awaiting_review_count",

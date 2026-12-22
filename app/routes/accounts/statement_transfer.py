@@ -86,9 +86,5 @@ def statement_reconcile_transfer(account_id, line_id):
             400,
         )
     return render_template(
-        _QUESTION,
-        refusal=None,
-        line=subject.line,
-        question=question,
-        separate_from=frozenset(),
+        _QUESTION, refusal=None, line=subject.line, question=question,
     )

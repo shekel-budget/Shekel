@@ -42,6 +42,7 @@ from ._verbs import TRANSFER_SHUT_NO_OTHER_END, TRANSFER_SHUT_PAYMENT_RETURNED
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._offers import BankLine
+    from ._transfer import TransferQuestion
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,27 @@ class TransferEnd:
 
 
 @dataclass(frozen=True)
+class CameBackTransfer:
+    """A TRANSFER the last press refused, as its pane is drawn again.
+
+    task#5524 of step#5047, ruling **bank_import:R-BI3**: the card opens on
+    TRANSFER with the account its owner picked, and what picking it asks drawn
+    in the document, answered as they left it, because with scripting off the
+    picker's own request never runs (:func:`~._transfer.transfers_came_back`).
+
+    Attributes:
+        chosen: The account the press named, or ``None`` where the pane
+            offers it no longer: the picker then opens on none.
+        question: What picking it asks now, answered as the press left it
+            (:class:`~._transfer.TransferQuestion`), or ``None`` exactly
+            where :attr:`chosen` is.
+    """
+
+    chosen: "TransferEnd | None"
+    question: "TransferQuestion | None"
+
+
+@dataclass(frozen=True)
 class TransferTab:
     """What the panel's TRANSFER tab offers for one line.
 
@@ -69,10 +91,15 @@ class TransferTab:
         accounts: The accounts the owner may pick, in the order the accounts
             page sets.  Never empty: a line with none has its TRANSFER shut
             (:meth:`TransferEnds.waits`) and carries no tab.
+        came_back: The TRANSFER the last press refused for this line
+            (:class:`CameBackTransfer`), or ``None`` on a card nobody has
+            pressed, which opens on no account and asks nothing until one is
+            picked.
     """
 
     arriving: bool
     accounts: "tuple[TransferEnd, ...]"
+    came_back: "CameBackTransfer | None"
 
     @property
     def leaving(self) -> bool:
@@ -83,6 +110,27 @@ class TransferTab:
         partition).
         """
         return not self.arriving
+
+    @property
+    def chosen(self) -> "TransferEnd | None":
+        """Return the account the picker opens on.
+
+        Returns:
+            The account the refused press named, where it is still offered;
+            else ``None``, for none (ruling **R-HS**: nothing justifies one
+            the owner has not picked).
+        """
+        return None if self.came_back is None else self.came_back.chosen
+
+    @property
+    def question(self) -> "TransferQuestion | None":
+        """Return what the pane draws under the picker before anything is picked.
+
+        Returns:
+            What the account the refused press named asks, answered as it was
+            left; else ``None``, and the picker's own request draws it.
+        """
+        return None if self.came_back is None else self.came_back.question
 
 
 @dataclass(frozen=True)
@@ -185,12 +233,17 @@ class TransferEnds:
             return TRANSFER_SHUT_NO_OTHER_END
         return None
 
-    def tab_for(self, line: "BankLine", waits: "str | None") -> "TransferTab | None":
+    def tab_for(
+        self, line: "BankLine", waits: "str | None",
+        came_back: "CameBackTransfer | None",
+    ) -> "TransferTab | None":
         """Return what *line*'s TRANSFER tab offers, or ``None`` where it is shut.
 
         Args:
             line: The bank line.
             waits: Why TRANSFER is shut for it, as its card's offer carries.
+            came_back: The TRANSFER the last press refused for it, or
+                ``None``.
 
         Returns:
             The :class:`TransferTab`, or ``None`` where *waits* says the verb
@@ -200,4 +253,5 @@ class TransferEnds:
             return None
         return TransferTab(
             arriving=is_inflow(line.amount), accounts=self.offered_for(line),
+            came_back=came_back,
         )

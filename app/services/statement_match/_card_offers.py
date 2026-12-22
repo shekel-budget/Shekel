@@ -29,13 +29,18 @@ from ._verbs import (
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._offers import BankLine, MatchProposal
     from ._reads import ReviewSet
-    from ._transfer_ends import TransferTab
+    from ._transfer_ends import CameBackTransfer, TransferTab
 
 
-def _transfer_waits(
+def transfer_waits(
     review: "ReviewSet", line: "BankLine", proposal: "MatchProposal | None",
 ) -> "str | None":
     """Return why TRANSFER may not be pressed for one line, or ``None``.
+
+    The one statement of it, for :func:`card_offers` and for the page asking
+    which refused TRANSFERs come back (:func:`~._transfer
+    .transfers_came_back`, task#5524): a pane drawn again where the verb is
+    shut would ask the door's question of an account it refuses.
 
     Args:
         review: The pass, for which accounts a transfer may name and what its
@@ -62,7 +67,7 @@ class CardOffers:
     """One line's four verb offers, and what its TRANSFER tab offers.
 
     One value so the tab and the offer read ONE answer to why TRANSFER is
-    shut (:func:`_transfer_waits`): asked twice, a card could carry an open
+    shut (:func:`transfer_waits`): asked twice, a card could carry an open
     TRANSFER and no tab to press it from.
 
     Attributes:
@@ -78,6 +83,7 @@ class CardOffers:
 def card_offers(
     review: "ReviewSet", line: "BankLine", add_waits: "str | None",
     proposal: "MatchProposal | None",
+    came_back: "CameBackTransfer | None" = None,
 ) -> CardOffers:
     """Return all four verb offers for one line, and its TRANSFER tab.
 
@@ -104,23 +110,25 @@ def card_offers(
         line: The bank line this card is about, for its merchant.
         add_waits: Why ADD is shut for this line, or ``None``.
         proposal: The match a tier offers for this line, or ``None``.
+        came_back: The TRANSFER the last press refused for this line, as
+            its pane is drawn again (task#5524), or ``None``.
 
     Returns:
         The :class:`CardOffers`.
     """
-    transfer_waits = _transfer_waits(review, line, proposal)
+    waits = transfer_waits(review, line, proposal)
     return CardOffers(
         verbs=offers_for(
             add_waits=add_waits,
             has_rows_to_match=(
                 proposal is not None or review.held_rows.offers_any_to(line)
             ),
-            transfer_waits=transfer_waits,
+            transfer_waits=waits,
             skip_waits=(
                 SKIP_SHUT_PAYS_AN_ACCOUNT
                 if review.answers.bars.pays_an_account(line.merchant_id)
                 else None
             ),
         ),
-        transfer=review.transfer_ends.tab_for(line, transfer_waits),
+        transfer=review.transfer_ends.tab_for(line, waits, came_back),
     )

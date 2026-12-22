@@ -104,6 +104,7 @@ from ._opened import (
 from ._reads import review_set
 from ._skipping import skipped_acts, skipped_count
 from ._submission import as_reviewed_line
+from ._transfer import transfers_came_back
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from datetime import date
@@ -679,9 +680,10 @@ def reconcile_page(
             dropping it would put them out of reach rather than merely
             unlisted.
         echo: What the request's form holds for the cards this draws
-            (:class:`~._came_back.FormEcho`).  Its refused ADDs are drawn again
-            as they were left.  Its ``opened`` is the bank line whose MATCH
-            pane renders IN the document
+            (:class:`~._came_back.FormEcho`).  Its refused ADDs and TRANSFERs
+            are drawn again as they were left, a TRANSFER with what its account
+            asks, which this asks of the pass (task#5524).  Its ``opened`` is
+            the bank line whose MATCH pane renders IN the document
             rather than behind a fetch, with what the request's form holds
             for it (:class:`~._opened.OpenedAsk`), or ``None``.  Ruling
             **bank_import:R-KA**, plan step ``bank_import:X-gi-1``: the pane is
@@ -752,7 +754,11 @@ def reconcile_page(
     # the plan: the tab reads the store
     # (:func:`~._skipping.skipped_acts`), so whatever a door records, the tab
     # renders.  Named by adversarial design review 2026-09-03 and closed here.
-    transfers = tuple(parked_card(review, one) for one in review.parked)
+    came_back = transfers_came_back(scope, review, echo.refused_transfers)
+    transfers = tuple(
+        parked_card(review, one, came_back.get(one.line.line_id))
+        for one in review.parked
+    )
     counts = accepted_counts(scope.owner_id, scope.account_id)
     # **A COUNT and not a list**, on every render whichever tab is open, which
     # is the rule the two settled tabs' counts already keep: this page builds
@@ -800,7 +806,7 @@ def reconcile_page(
     # that was a REPORT rather than a caption over cards; it went with the
     # queue at ``bank_import:X-gi-3``, and the premise is recorded here
     # because THIS figure still turns on it.
-    inbox = to_explain_sections(review, echo)
+    inbox = to_explain_sections(review, echo, came_back)
     to_explain = sum(len(section.cards) for section in inbox)
 
     kind, sections = _tab_sections(scope, tab, transfers, inbox, limit)

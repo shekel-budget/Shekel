@@ -121,6 +121,7 @@ from app.services.statement_match import (
     reconcile_page,
     refused_adds,
     refused_match,
+    refused_transfers,
     review_set,
     rules_worth_offering,
     unskip_line,
@@ -235,11 +236,14 @@ class ReconcilePass:
         refused_adds: The ADDs it refused, as they were submitted
             (:func:`~app.services.statement_match.refused_adds`), whose cards
             the answer draws open again.
+        refused_transfers: The TRANSFERs it refused, likewise
+            (:func:`~app.services.statement_match.refused_transfers`).
     """
 
     batch: object
     offers: tuple
     refused_adds: tuple
+    refused_transfers: tuple
 
 
 @dataclass(frozen=True)
@@ -320,11 +324,16 @@ def _reconcile_context(account, scope, tab, answer: _Answer, opened) -> dict:
         # tabs" until that ruling.*
         None if show_all else REGISTER_LIMIT,
         # What this request's form holds for the cards: the open one, and every
-        # ADD the pass refused, which comes back as its owner left it.
+        # ADD and TRANSFER the pass refused, which comes back as its owner left
+        # it.
         echo=FormEcho(
             opened=opened,
             refused_adds=(
                 () if answer.outcome is None else answer.outcome.refused_adds
+            ),
+            refused_transfers=(
+                () if answer.outcome is None
+                else answer.outcome.refused_transfers
             ),
         ),
     )
@@ -544,6 +553,7 @@ def apply_statement_reconcile(account_id):
         return ReconcilePass(
             batch=outcome,
             refused_adds=refused_adds(batch, outcome),
+            refused_transfers=refused_transfers(batch, outcome),
             # **From what the door APPLIED, which is the whole of
             # ``bank_import:R-IB``.**  ``AppliedItem.line_ids`` is documented
             # as a correlation key for exactly this: saying WHICH submitted

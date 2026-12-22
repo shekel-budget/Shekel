@@ -62,6 +62,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._already_held import AlreadyHeld
     from ._reads import ReviewSet
     from ._skipping import SkippedAct
+    from ._transfer_ends import CameBackTransfer
 
 
 class Section(enum.Enum):
@@ -271,7 +272,8 @@ class LineCard:
         one click would add could be money counted twice, and the rows it could
         be are in the panel, beside the box that answers for them.  **Nor on a
         card that came back**: its sentence is the rule's suggestion and its
-        control holds what the owner picked, which can be somewhere else.
+        control holds what the owner picked, which can be somewhere else, or
+        another verb altogether (a refused TRANSFER, task#5524).
 
         **Nor where the verb suggested is TRANSFER** (task#5274): its act
         names the account at the other end, and nothing justifies one the
@@ -281,7 +283,7 @@ class LineCard:
         Returns:
             ``True`` exactly when a verb was justified, that verb has a door
             and takes nothing the owner has not been shown, no row the books
-            hold could be this line, and it is not a refused ADD drawn again.
+            hold could be this line, and it is not a refused press drawn again.
             Any other card is finished in its panel, so the two controls are
             exclusive and a template asks one question.
         """
@@ -293,16 +295,22 @@ class LineCard:
 
     @property
     def came_back(self) -> bool:
-        """Return whether this card is an ADD the last press refused.
+        """Return whether this card is an ADD or a TRANSFER the last press refused.
 
         It is drawn open, as its owner left it (:mod:`._came_back`).  Only a
-        line that can still be added comes back, and what such a line suggests,
-        if anything, is ADD, so :attr:`opens_on` needs no arm for it.
+        line that can still be added comes back on ADD, and what such a line
+        suggests, if anything, is ADD, so :attr:`opens_on` needs no arm for
+        it.  A TRANSFER comes back where its line still offers one
+        (task#5524), whatever the line suggests, so it has one.
 
         Returns:
-            Whether its ADD tab holds one.
+            Whether its ADD tab or its TRANSFER tab holds one.  One press
+            submits one verb a line, so never both.
         """
-        return self.panel.add is not None and self.panel.add.refused is not None
+        add, transfer = self.panel.add, self.panel.transfer
+        return (add is not None and add.refused is not None) or (
+            transfer is not None and transfer.came_back is not None
+        )
 
     @property
     def takes_ok(self) -> bool:
@@ -373,6 +381,10 @@ class LineCard:
           suggestion, and opening every one of them on MATCH would put the
           only act they have behind a tab.
 
+        A TRANSFER the last press refused opens on TRANSFER before either
+        (task#5524): the owner pressed it, and an ADD a rule suggests is not
+        what they left the card on.
+
         Returns:
             The :class:`~._verbs.Verb` whose tab opens.  A card with NO open
             verb -- a parked payment on an account with nothing left to pair
@@ -381,6 +393,9 @@ class LineCard:
             ruling **R-HQ** names, and it is a disclosure rather than a
             control (**R-HW**).
         """
+        transfer = self.panel.transfer
+        if transfer is not None and transfer.came_back is not None:
+            return Verb.TRANSFER
         if self.suggested is not None:
             return self.suggested
         open_verbs = self.panel.open_verbs
@@ -595,6 +610,7 @@ def proposal_card(
 def creatable_card(
     review: "ReviewSet", creatable: "CreatableLine",
     refused: "PurchaseCreation | None" = None,
+    came_back: "CameBackTransfer | None" = None,
 ) -> LineCard:
     """Return the card for an outflow the create door would accept.
 
@@ -609,6 +625,9 @@ def creatable_card(
         creatable: The :class:`~._leftovers.CreatableLine`.
         refused: The ADD the last press refused for this line, as it was
             submitted, or ``None``.
+        came_back: The TRANSFER it refused for this line, as its pane is
+            drawn again (:func:`~._transfer.transfers_came_back`), or
+            ``None``.
 
     Returns:
         The :class:`LineCard`.
@@ -617,7 +636,9 @@ def creatable_card(
         refused = aimed_again(refused, creatable)
     placement = creatable.placement
     names_a_home = placement is not None and placement.names_a_home
-    offers = card_offers(review, creatable.line, creatable.withheld, None)
+    offers = card_offers(
+        review, creatable.line, creatable.withheld, None, came_back,
+    )
     return LineCard(
         line=creatable.line,
         section=Section.BY_RULE if names_a_home else Section.NOTHING,
@@ -651,6 +672,7 @@ def creatable_card(
 def inflow_card(
     review: "ReviewSet", inflow: "RecordableInflow",
     refused: "IncomeCreation | None" = None,
+    came_back: "CameBackTransfer | None" = None,
 ) -> LineCard:
     """Return the card for money coming IN that no row explains.
 
@@ -686,6 +708,7 @@ def inflow_card(
             rule resolves against.
         inflow: The :class:`~._leftovers.RecordableInflow`.
         refused: The ADD the last press refused for this line, or ``None``.
+        came_back: See :func:`creatable_card`.
 
     Returns:
         The :class:`LineCard`.
@@ -696,7 +719,9 @@ def inflow_card(
     withheld_by_rule = (
         placement.unresolved_reason if placement is not None else None
     )
-    offers = card_offers(review, inflow.line, inflow.withheld, None)
+    offers = card_offers(
+        review, inflow.line, inflow.withheld, None, came_back,
+    )
     return LineCard(
         line=inflow.line,
         section=Section.BY_RULE if files_here else Section.NOTHING,
@@ -738,7 +763,10 @@ def inflow_card(
     )
 
 
-def _barred_panel(review: "ReviewSet", barred: "BarredLine") -> VerbPanel:
+def _barred_panel(
+    review: "ReviewSet", barred: "BarredLine",
+    came_back: "CameBackTransfer | None",
+) -> VerbPanel:
     """Return the opened panel a barred line's card carries, on either list.
 
     **ONE panel for both** (:func:`parked_card` and
@@ -752,6 +780,7 @@ def _barred_panel(review: "ReviewSet", barred: "BarredLine") -> VerbPanel:
     Args:
         review: The pass, which owns the search gap and the row pool.
         barred: The :class:`~._bars.BarredLine`.
+        came_back: See :func:`creatable_card`.
 
     Returns:
         The :class:`~._panel.VerbPanel`.
@@ -765,7 +794,7 @@ def _barred_panel(review: "ReviewSet", barred: "BarredLine") -> VerbPanel:
     that predicate.
     """
     gap = review.search_gap_for(barred.line)
-    offers = card_offers(review, barred.line, barred.reason, None)
+    offers = card_offers(review, barred.line, barred.reason, None, came_back)
     return VerbPanel(
         offers=offers.verbs,
         notes=tuple(
@@ -784,6 +813,7 @@ def _barred_panel(review: "ReviewSet", barred: "BarredLine") -> VerbPanel:
 
 def parked_card(
     review: "ReviewSet", parked: "BarredLine",
+    came_back: "CameBackTransfer | None" = None,
 ) -> LineCard:
     """Return the holding card for a line the bank files as an account payment.
 
@@ -808,6 +838,7 @@ def parked_card(
         review: The pass.
         parked: The :class:`~._bars.BarredLine`, which must be one a source
             files as paying an account the owner holds.
+        came_back: See :func:`creatable_card`.
 
     Returns:
         The :class:`LineCard`.  Its ADD is shut by the bar and its SKIP by
@@ -823,12 +854,13 @@ def parked_card(
         sentence=for_parked_transfer(parked),
         already_held=None,
         risk_class=None,
-        panel=_barred_panel(review, parked),
+        panel=_barred_panel(review, parked, came_back),
     )
 
 
 def add_shut_card(
     review: "ReviewSet", barred: "BarredLine",
+    came_back: "CameBackTransfer | None" = None,
 ) -> LineCard:
     """Return the INBOX card for a line no create door takes.
 
@@ -881,6 +913,7 @@ def add_shut_card(
         barred: The :class:`~._bars.BarredLine`, which must be one no
             holding state claims -- the membership rule of
             :attr:`~._reads.ReviewSet.add_shut`.
+        came_back: See :func:`creatable_card`.
 
     Returns:
         The :class:`LineCard`.  :attr:`LineCard.offers_ok` is False because
@@ -909,5 +942,5 @@ def add_shut_card(
         ),
         already_held=None,
         risk_class=None,
-        panel=_barred_panel(review, barred),
+        panel=_barred_panel(review, barred, came_back),
     )

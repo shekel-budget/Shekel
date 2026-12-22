@@ -94,6 +94,29 @@ class LoanMonthQuestion:
             return (month,)
         return (month, LoanMonthAnswer(installment=None))
 
+    def chosen(
+        self, answered: "LoanMonthAnswer | None",
+    ) -> "LoanMonthAnswer | None":
+        """Return the answer the Transfer pane draws chosen.
+
+        Args:
+            answered: What the owner answered, on a card the last press
+                refused (task#5524), or ``None`` where they answered nothing:
+                the pane is drawn fresh, or it was never drawn for them, since
+                with scripting off it arrives only on a card that came back.
+
+        Returns:
+            The unpaid month where nothing was answered, the suggestion
+            ruling#5265 makes; the owner's answer where it is still offered;
+            else ``None``, so nothing is chosen and they answer again
+            (ruling **bank_import:R-BI3**, as a refused ADD's destination does
+            when it is no longer offered): the month they named was paid
+            since, or extra toward principal is offered no longer.
+        """
+        if answered is None:
+            return self.answers[0]
+        return answered if answered in self.answers else None
+
 
 def loan_month_question(
     destination: "Account", bank_day: date, scenario_id: int,

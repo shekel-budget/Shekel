@@ -21,8 +21,9 @@ and with no controlling terminal, so neither git nor ``ssh`` can stop to ask one
 password.  Past the cap the group is sent ``SIGTERM`` first, on which a git removes the lock
 files it holds (a ref's ``.lock``, left behind, refuses every later update of that ref), and
 ``SIGKILL`` once the whole group has ended or :data:`_STOPPING` seconds more have passed,
-whichever is first (:func:`_stop`), so nothing of the group outlives the call.  The group is
-waited for, not git alone, since git does not wait for the gits it started, and they hold
+whichever is first (:func:`_stop`), so every process of the group has ended or been killed
+when the call returns (one killed may take some milliseconds more to be gone).  The group is
+waited for, not git alone, since a fetch does not wait for the gits it started, and they hold
 locks too.  A capped call so returns within its cap and about :data:`_STOPPING` more.  Git
 itself can still leave a lock: sent ``SIGTERM`` and nothing else, ``git pack-refs`` left one
 in 4 of 60 stops (measured 2026-12-22, git 2.56.1).
@@ -159,7 +160,8 @@ def _stop(process: subprocess.Popen[str]) -> None:
 def _running(group: int) -> bool:
     """Whether any process of the process group ``group`` is running: no only when two looks in
     a row find none.  A look lists the processes, then asks after each, so a process that
-    starts another and ends in between hides it from that look; the next one lists it."""
+    starts another and ends in between hides it from that look; the next one lists it.  A
+    chain of such starts can hide from both, and is then killed early, never missed."""
     return any(_runs_in(group, int(name)) for _look in range(2)
                for name in os.listdir("/proc") if name.isdecimal())
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -102,12 +103,13 @@ def test_a_bound_environment_reaches_no_repository_but_the_one_named(binding, tm
 #: How long, in seconds, a script these tests start runs if nothing stops it, and
 #: :data:`gitcmd._STOPPING` where it must not be what ends the call.
 _LONG = 60.0
-#: How long these tests give what should happen at once: far past what a loaded host takes, and
-#: far short of :data:`_LONG`; and how often they look.
+#: How long these tests wait for what should happen at once, and how often they look.
 _SOON = 30.0
 _LOOK_EVERY = 0.05
+#: How much longer than it should take a capped call may take: far past what a loaded host adds.
+_SPARE = 10.0
 #: What a script does on ``SIGTERM`` that takes a while, writing a file only once it is done: one
-#: killed as soon as git has ended never writes it.
+#: killed before that never writes it.
 _CLEANUP = 'sleep 0.3; echo > "{termed}"'
 
 
@@ -121,49 +123,80 @@ def _soon(holds: Callable[[], bool]) -> bool:
     return True
 
 
-def _script(tmp_path: Path, monkeypatch, on_sigterm: str) -> tuple[Path, Path]:
+class _Started:
+    """What a capped call starts, which writes its process id into the file ``pid`` once it is
+    set to answer ``SIGTERM``.  The call's clock starts only then, so one slow to start on a
+    loaded host is never stopped before it can answer; and :meth:`took` counts from then, so
+    its start is no part of how long the call took."""
+
+    def __init__(self, tmp_path: Path, monkeypatch) -> None:
+        """The capped calls of this test start one process, which writes ``tmp_path``'s ``pid``."""
+        self.pid = tmp_path / "pid"
+        self._clock = 0.0
+        communicate = subprocess.Popen.communicate
+
+        def once_set(process, *args, timeout=None):
+            """``Popen.communicate``, its ``timeout`` counted from when the process is set."""
+            if timeout is not None:
+                assert _soon(self._is_set), "control: what the call starts has started"
+                self._clock = time.monotonic()
+            return communicate(process, *args, timeout=timeout)
+
+        monkeypatch.setattr(subprocess.Popen, "communicate", once_set)
+
+    def _is_set(self) -> bool:
+        """Whether the process has written its id."""
+        return self.pid.exists() and bool(self.pid.read_text(encoding="utf-8").strip())
+
+    def took(self) -> float:
+        """How many seconds have passed since the capped call's clock started."""
+        return time.monotonic() - self._clock
+
+    def number(self) -> int:
+        """The process's id."""
+        return int(self.pid.read_text(encoding="utf-8"))
+
+    def gone(self) -> bool:
+        """Whether the process has ended, or does soon."""
+        return _soon(lambda: _ended(self.number()))
+
+
+def _script(tmp_path: Path, monkeypatch, on_sigterm: str) -> tuple[Path, _Started]:
     """A shell script that runs for :data:`_LONG` seconds and does ``on_sigterm`` on ``SIGTERM``
-    (nothing: it ignores the signal, as what it starts then does), and the file its process id
-    is written into once it is set to.  A capped call's clock starts only then, so a script
-    slow to start on a loaded host is never stopped before it can answer the signal."""
-    pid = tmp_path / "pid"
+    (nothing: it ignores the signal, as its ``sleep``, started after, then does).  One that
+    answers it starts its ``sleep`` first: a signal that reaches a shell's new child before it
+    has become ``sleep`` would else find the trap set, and be lost."""
+    started = _Started(tmp_path, monkeypatch)
+    trap, sleep = f"trap '{on_sigterm}' TERM", f"sleep {_LONG:g} &"
+    lines = [sleep, trap] if on_sigterm else [trap, sleep]
     path = tmp_path / "hang.sh"
-    path.write_text(f"trap '{on_sigterm}' TERM\necho $$ > \"{pid}\"\nsleep {_LONG:g} &\nwait\n",
+    path.write_text("\n".join([*lines, f'echo $$ > "{started.pid}"', "wait", ""]),
                     encoding="utf-8")
-    communicate = subprocess.Popen.communicate
-
-    def once_set(process, *args, timeout=None):
-        """``Popen.communicate``, its ``timeout`` counted from when the script is set."""
-        if timeout is not None:
-            assert _soon(lambda: pid.exists() and pid.read_text(encoding="utf-8").strip()), (
-                "control: the script started")
-        return communicate(process, *args, timeout=timeout)
-
-    monkeypatch.setattr(subprocess.Popen, "communicate", once_set)
-    return path, pid
+    return path, started
 
 
-def _hang(tmp_path: Path, monkeypatch, on_sigterm: str) -> tuple[str, Path]:
-    """The ``-c`` setting of a git alias ``hang`` that runs a script (:func:`_script`), and the
-    file its process id is written into.  Git runs an alias from ``!`` as a child it waits on
-    (``sh -c``), and passes a ``SIGTERM`` it is sent on to that child itself, so the alias
-    stands for a process git waits on; :func:`_fake_ssh` stands for one it does not."""
-    path, pid = _script(tmp_path, monkeypatch, on_sigterm)
-    return f"alias.hang=!sh {path}", pid
+def _hang(tmp_path: Path, monkeypatch, on_sigterm: str) -> tuple[str, _Started]:
+    """The ``-c`` setting of a git alias ``hang`` that runs a script (:func:`_script`).  Git runs
+    an alias from ``!`` as a child it waits on (``sh -c``), and passes a ``SIGTERM`` it is sent
+    on to that child itself, so the alias stands for a process git waits on; :func:`_fake_ssh`
+    stands for one it does not.  ``exec`` makes that child the script itself: without it dash,
+    unlike bash, keeps a shell of its own for git to wait on, which ends on the signal."""
+    path, started = _script(tmp_path, monkeypatch, on_sigterm)
+    return f"alias.hang=!exec sh {path}", started
 
 
-def _fake_ssh(repo: Path, tmp_path: Path, monkeypatch, on_sigterm: str) -> Path:
-    """``repo``'s ``origin`` at an ``ssh`` address whose ``ssh`` is a script (:func:`_script`),
-    and the file its process id is written into.  Git passes no ``SIGTERM`` it is sent on to a
-    fetch's ``ssh``, and does not wait for it.  Its variant is named, so git connects with it at
-    once rather than first asking it (``ssh -G``) which it is."""
+def _fake_ssh(repo: Path, tmp_path: Path, monkeypatch, on_sigterm: str) -> _Started:
+    """``repo``'s ``origin`` at an ``ssh`` address whose ``ssh`` is a script (:func:`_script`).
+    Git passes no ``SIGTERM`` it is sent on to a fetch's ``ssh``, and does not wait for it.  Its
+    variant is named, so git connects with it at once rather than first asking it (``ssh -G``)
+    which it is."""
     for variable in ("GIT_SSH_COMMAND", "GIT_SSH", "GIT_SSH_VARIANT"):
         monkeypatch.delenv(variable, raising=False)
-    path, pid = _script(tmp_path, monkeypatch, on_sigterm)
+    path, started = _script(tmp_path, monkeypatch, on_sigterm)
     _run(repo, "config", "core.sshCommand", f"sh {path}")
     _run(repo, "config", "ssh.variant", "ssh")
     _run(repo, "remote", "add", "origin", "ssh://example.invalid/code.git")
-    return pid
+    return started
 
 
 def _ended(pid: int) -> bool:
@@ -176,11 +209,6 @@ def _ended(pid: int) -> bool:
     except (FileNotFoundError, ProcessLookupError):
         return True
     return stat.rpartition(")")[2].split()[0] == "Z"
-
-
-def _gone(pid: Path) -> bool:
-    """Whether the process whose id the file ``pid`` holds has ended, or does soon."""
-    return _soon(lambda: _ended(int(pid.read_text(encoding="utf-8"))))
 
 
 def test_a_capped_call_that_finishes_in_time_is_any_call(repo):
@@ -202,14 +230,41 @@ def test_past_the_cap_its_group_is_sent_sigterm_and_the_call_raises(repo, tmp_pa
     by itself or :data:`gitcmd._STOPPING` has passed."""
     monkeypatch.setattr(gitcmd, "_STOPPING", _LONG)
     termed = tmp_path / "termed"
-    setting, pid = _hang(tmp_path, monkeypatch, f"{_CLEANUP.format(termed=termed)}; exit 0")
-    started = time.monotonic()
+    setting, child = _hang(tmp_path, monkeypatch, f"{_CLEANUP.format(termed=termed)}; exit 0")
     with pytest.raises(GitError, match=r"git -c alias\.hang=.* hang: no answer within 0\.5 s, "
                                        "so it was stopped"):
         run(repo, "-c", setting, "hang", timeout=0.5)
-    assert time.monotonic() - started < _SOON
+    assert child.took() < 0.5 + 0.3 + _SPARE
     assert termed.exists(), "the child finished what it does on SIGTERM"
-    assert _gone(pid)
+    assert child.gone()
+
+
+def test_git_alone_in_its_group_finishes_what_it_does_on_sigterm(repo, tmp_path, monkeypatch):
+    """Git that has started nothing is given the time to finish what it does on ``SIGTERM`` as
+    what it starts is.  A stand-in for git, first on ``PATH``, takes a while over it in its own
+    process, as git does removing its lock files, where a shell would start another."""
+    monkeypatch.setattr(gitcmd, "_STOPPING", _LONG)
+    termed = tmp_path / "termed"
+    alone = _Started(tmp_path, monkeypatch)
+    stand_in = tmp_path / "bin" / "git"
+    stand_in.parent.mkdir()
+    stand_in.write_text(f"""#!{sys.executable}
+import os, pathlib, signal, sys, time
+def finish(*_):
+    time.sleep(0.3)
+    pathlib.Path({str(termed)!r}).touch()
+    sys.exit()
+signal.signal(signal.SIGTERM, finish)
+pathlib.Path({str(alone.pid)!r}).write_text(str(os.getpid()))
+time.sleep({_LONG})
+""", encoding="utf-8")
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", str(stand_in.parent), prepend=os.pathsep)
+    with pytest.raises(GitError, match="no answer within 0.5 s"):
+        run(repo, "status", timeout=0.5)
+    assert alone.took() < 0.5 + 0.3 + _SPARE
+    assert termed.exists(), "git finished what it does on SIGTERM"
+    assert alone.gone()
 
 
 def test_what_a_fetch_starts_finishes_on_sigterm_though_git_ends_first(repo, tmp_path,
@@ -220,13 +275,12 @@ def test_what_a_fetch_starts_finishes_on_sigterm_though_git_ends_first(repo, tmp
     :data:`gitcmd._STOPPING` has passed: git, ended and not yet reaped, is not waited for."""
     monkeypatch.setattr(gitcmd, "_STOPPING", _LONG)
     termed = tmp_path / "termed"
-    pid = _fake_ssh(repo, tmp_path, monkeypatch, f"{_CLEANUP.format(termed=termed)}; exit 0")
-    started = time.monotonic()
+    ssh = _fake_ssh(repo, tmp_path, monkeypatch, f"{_CLEANUP.format(termed=termed)}; exit 0")
     with pytest.raises(GitError, match="no answer within 0.5 s"):
         run(repo, "fetch", "origin", timeout=0.5)
-    assert time.monotonic() - started < _SOON
+    assert ssh.took() < 0.5 + 0.3 + _SPARE
     assert termed.exists(), "the ssh finished what it does on SIGTERM"
-    assert _gone(pid)
+    assert ssh.gone()
 
 
 def test_a_process_that_hands_its_cleanup_to_another_does_not_hide_it(repo, tmp_path,
@@ -236,7 +290,7 @@ def test_a_process_that_hands_its_cleanup_to_another_does_not_hide_it(repo, tmp_
     sees the other, so it finishes too."""
     monkeypatch.setattr(gitcmd, "_STOPPING", _LONG)
     termed, listed = tmp_path / "termed", tmp_path / "listed"
-    pid = _fake_ssh(repo, tmp_path, monkeypatch,
+    ssh = _fake_ssh(repo, tmp_path, monkeypatch,
                     f'until [ -e "{listed}" ]; do sleep 0.02; done; '
                     f"({_CLEANUP.format(termed=termed)}) & exit 0")
     listdir = os.listdir
@@ -246,9 +300,9 @@ def test_a_process_that_hands_its_cleanup_to_another_does_not_hide_it(repo, tmp_
         answer."""
         names = listdir(path)
         if path == "/proc" and not listed.exists():
-            git_itself = os.getpgid(int(pid.read_text(encoding="utf-8")))
+            git_itself = os.getpgid(ssh.number())
             listed.touch()
-            assert _gone(pid) and _soon(lambda: _ended(git_itself))
+            assert ssh.gone() and _soon(lambda: _ended(git_itself))
         return names
 
     monkeypatch.setattr(os, "listdir", handed_over_after)
@@ -263,23 +317,21 @@ def test_what_outlives_git_ignoring_sigterm_is_killed_once_its_time_is_up(repo, 
     """A fetch's ``ssh`` that ignores ``SIGTERM``, which git ends on at once, is given
     :data:`gitcmd._STOPPING` seconds as anything git started is, and then killed, not left
     running once git has gone."""
-    monkeypatch.setattr(gitcmd, "_STOPPING", 0.3)
-    pid = _fake_ssh(repo, tmp_path, monkeypatch, "")
-    started = time.monotonic()
+    monkeypatch.setattr(gitcmd, "_STOPPING", 1.0)
+    ssh = _fake_ssh(repo, tmp_path, monkeypatch, "")
     with pytest.raises(GitError, match="no answer within 0.5 s"):
         run(repo, "fetch", "origin", timeout=0.5)
-    assert 0.5 + 0.3 <= time.monotonic() - started < _SOON
-    assert _gone(pid)
+    assert 0.5 + 1.0 <= ssh.took() < 0.5 + 1.0 + _SPARE
+    assert ssh.gone()
 
 
 def test_a_group_that_ignores_sigterm_is_killed(repo, tmp_path, monkeypatch):
     """A child git waits on that ignores ``SIGTERM`` (and so its ``sleep``, which inherits
     that), so that git outlives it too, is killed once :data:`gitcmd._STOPPING` seconds more
     have passed, and the call still raises."""
-    monkeypatch.setattr(gitcmd, "_STOPPING", 0.3)
-    setting, pid = _hang(tmp_path, monkeypatch, "")
-    started = time.monotonic()
+    monkeypatch.setattr(gitcmd, "_STOPPING", 1.0)
+    setting, child = _hang(tmp_path, monkeypatch, "")
     with pytest.raises(GitError, match="no answer within 0.5 s"):
         run(repo, "-c", setting, "hang", timeout=0.5)
-    assert 0.5 + 0.3 <= time.monotonic() - started < _SOON
-    assert _gone(pid)
+    assert 0.5 + 1.0 <= child.took() < 0.5 + 1.0 + _SPARE
+    assert child.gone()

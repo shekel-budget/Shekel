@@ -86,6 +86,7 @@ from app.models.statement_match import (
 )
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.line_source_id import LineSourceId
+from app.models.coverage_withdrawal import CoverageWithdrawal
 
 # Salary domain
 from app.models.salary_profile import SalaryProfile
@@ -174,6 +175,7 @@ __all__ = [
     "StatementMatchMember",
     "StatementLineSkip",
     "LineSourceId",
+    "CoverageWithdrawal",
     # Salary domain
     "SalaryProfile",
     "SalaryRaise",

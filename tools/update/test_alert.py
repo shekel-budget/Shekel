@@ -40,6 +40,8 @@ class _Door:
 @pytest.mark.parametrize(("teller", "place", "title"), [
     ("update", "the weekly update", "The weekly update failed"),
     ("image-build", "the weekly image build", "The weekly image build failed"),
+    ("calendar-sweep", "the calendar sweep", "The calendar sweep failed"),
+    ("tax-law", "the tax-law watch", "The tax-law watch failed"),
 ])
 def test_each_teller_tells_its_one_failure_at_its_own_place(teller, place, title):
     """A ``failed`` alert at the teller's place, each failure its one fixed mark
@@ -48,6 +50,13 @@ def test_each_teller_tells_its_one_failure_at_its_own_place(teller, place, title
         "kind": "failed", "place": place, "marks": ["failed"], "title": title,
         "body": f"A run of {place} failed: <{_RUN}>\n\nEach job's result:\n\n"
                 "- refresh: success\n- publish: failure"}
+
+
+def test_no_two_tellers_share_a_place():
+    """Two tellers naming one place would share its cards, so one's failure would file nothing
+    while the other's card is open (ruling#4319)."""
+    places = [place for place, _ in alert.FAILURES.values()]
+    assert len(set(places)) == len(places)
 
 
 def test_main_tells_the_plan_as_the_teller_it_names_and_prints_its_answer(capsys):

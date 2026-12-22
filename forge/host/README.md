@@ -229,7 +229,8 @@ pytest forge/host -c /dev/null -q
 
 They build, re-pack and install packages into throwaway machines, as the test's account, each with a
 pacman database and repository of its own: they need `makepkg` and `strip`, `pacman`, `repo-add`,
-`fakeroot`, `bsdtar`, `setfacl`, a temporary folder that takes ACLs, and systemd running, whose
-`systemctl is-active` they ask a unit's state. They read nothing of this host's pacman, so they run
-on any machine with those, whatever its umask. They took 72 seconds here on 2026-12-21. CI's `tools`
-job runs them, with pacman and makepkg from Ubuntu's archive.
+`fakeroot`, `bsdtar`, `setfacl`, `/usr/bin/python3`, and a temporary folder that takes ACLs. Each
+machine's `systemctl` and `busctl` answer from the units its test gives it, so they need no systemd
+running. They read nothing of this host's pacman or systemd, so they run on any machine with those,
+whatever its umask. They took 72 seconds here on 2026-12-21. CI's `tools` job runs them, with pacman
+and makepkg from Ubuntu's archive.

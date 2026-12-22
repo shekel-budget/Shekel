@@ -10,7 +10,9 @@ as data: none is checked out and none of its code runs.
 - ``.python-version`` and the Dockerfile's uv, which together say which Python a job installs;
 - the images the Dockerfile builds from, and the ones ``docker-compose.yml`` runs, which the tests
   run too: ``scripts/build_test_db_image.py`` bakes the tests' database into its postgres;
-- each action the workflows and this repository's own actions use;
+- each action the workflows and this repository's own actions use, and the tag of the release a
+  comment beside it names, by which the landing check judges an update of it
+  (``tools/quill/_versions.py``);
 - ``forge/ci-inputs/tools.txt``, the tools installed as downloaded binaries;
 - the Dockerfile's ``apt-get`` steps, whose packages no commit pins: Debian signs them, and
   ``debian.py`` works out which they are.
@@ -54,6 +56,8 @@ PYTHON_IMAGE = "https://registry-1.docker.io/v2/library/python/manifests/"
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 _IMAGE = re.compile(r"(?P<name>[a-z0-9._/-]+)(?::[\w.-]+)?@(?P<digest>sha256:[0-9a-f]{64})")
 _ACTION = re.compile(r"(?P<repository>[\w.-]+/[\w.-]+)(?:/[\w./-]+)?@(?P<commit>[0-9a-f]{40})")
+# The release a ``uses:`` line's comment names, as Dependabot and Renovate write it.
+_RELEASE = re.compile(r"v[0-9]+(?:\.[0-9]+)*")
 _SERVICE = re.compile(r"  (?P<name>[\w-]+):")
 _ANCHOR = re.compile(r"&(?P<name>[\w-]+) ")
 # The image that reads a Dockerfile in BuildKit's place, which its first lines may name.
@@ -89,6 +93,8 @@ class Pin:
       wheel's address, so the address here is the page's;
     - ``image``: an image's manifest at its registry, by its digest;
     - ``git``: a repository, by the commit wanted of it;
+    - ``tag``: a release's tag in a repository, by the commit it must name.  The address is the
+      repository's, a ``#`` and the tag;
     - ``python``: the Python a job's uv installs.  Only that uv knows its address and its sha256,
       so the address here is the version asked for, and the fingerprint is the digest of the image
       that uv comes from;
@@ -164,7 +170,7 @@ def _pin(where: str, kind: str, address: str, fingerprint: str) -> Pin:
     asked = urlsplit(address)
     if asked.scheme != "https" or asked.netloc not in TLS_PUBLISHERS:
         raise PinError(f"{where}: {address} is at no publisher of CI's inputs (publishers.py)")
-    if kind != "git" and _SHA256.fullmatch(fingerprint) is None:
+    if kind not in ("git", "tag") and _SHA256.fullmatch(fingerprint) is None:
         raise PinError(f"{where}: {address} has no sha256: {fingerprint!r}")
     return Pin(kind, address, fingerprint)
 
@@ -316,18 +322,23 @@ def _compose_images(text: str) -> Iterator[Pin]:
 
 
 def _actions(path: str, text: str) -> Iterator[Pin]:
-    """The actions the YAML file at ``path`` uses, this repository's own left out."""
+    """The actions the YAML file at ``path`` uses, this repository's own left out, and the tag of
+    each release named beside one.
+    """
     for line in text.splitlines():
         key, _, value = line.strip().removeprefix("- ").partition(":")
         if key != "uses":
             continue
-        used = value.partition(" #")[0].strip()
+        used, _, comment = (part.strip() for part in value.partition(" #"))
         if used.startswith(("$/", "./")):
             continue
         named = _ACTION.fullmatch(used)
         if named is None:
             raise PinError(f"{path}: the action {used} is not pinned by commit")
-        yield _pin(path, "git", f"https://github.com/{named['repository']}", named["commit"])
+        address = f"https://github.com/{named['repository']}"
+        yield _pin(path, "git", address, named["commit"])
+        if _RELEASE.fullmatch(comment):
+            yield _pin(path, "tag", f"{address}#{comment}", named["commit"])
 
 
 def _tools(text: str) -> Iterator[Pin]:

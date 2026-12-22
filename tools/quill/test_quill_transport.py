@@ -339,6 +339,7 @@ def test_the_landing_check_s_read_of_the_pull_request_names_itself(monkeypatch):
     """CI's landing check reads the pull request it judges first: unanswered, it says so."""
     monkeypatch.setenv(landing.PULL_TOKEN_VARIABLE, "t")
     monkeypatch.setenv(landing.REPOSITORY_VARIABLE, "o/r")
+    monkeypatch.setenv(landing.API_VARIABLE, "https://forge.invalid/api/v1")
     monkeypatch.setattr(requests, "Session", lambda: _Script(requests.ReadTimeout(_TIMEOUT)))
     with pytest.raises(requests.ReadTimeout) as failed:
         landing.pull_from_environment(7)

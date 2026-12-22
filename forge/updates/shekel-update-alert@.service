@@ -19,7 +19,7 @@ Group=josh
 WorkingDirectory=/usr/local/lib/shekel-update
 # The installed quill (~/.local/bin/quill), which the alert runs.
 Environment=PATH=/home/josh/.local/bin:/usr/local/bin:/usr/bin
-ExecStart=/usr/bin/python3 -S -m tools.update.host_alert
+ExecStart=/usr/bin/python3 -S -m tools.update.host_alert update
 # One `quill alert` takes at most 5 (tools/update/host_teller.py, ALERT_SECONDS).
 TimeoutStartSec=6min
 StandardOutput=journal

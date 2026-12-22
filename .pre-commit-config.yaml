@@ -317,7 +317,10 @@ repos:
       # scripts/test.sh builds it, or replaces an older lane's link, in any
       # tree holding uv.lock), so the path is the one home of each pin and the
       # host package is irrelevant. These mirror the ci.yml polyglot-lint job, which
-      # installs the same pins; CI remains the enforced gate.
+      # installs the same pins; CI remains the enforced gate. CI runs the
+      # shellcheck and shfmt hooks below themselves, so which files are shell
+      # (identify's tags: a name, or an executable's first line) and shfmt's
+      # flags are spelled here alone (finding#4469).
       - id: shellcheck
         name: shellcheck (shell; masked-errexit groups via .shellcheckrc)
         entry: shellcheck

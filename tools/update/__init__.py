@@ -20,4 +20,7 @@ Beside them, the daily scan of the image production is running and its judge (``
 ruling#3720, ruling#3825), with what it saw (``scan_seen``) and the readers each part shares
 (``_scan_data``), which the scan's command runs on this host and tells the plan tracker through
 the installed ``quill`` (``scan_alerts``, ruling#4317), and no job of the workflow runs:
-the scan's findings stay off GitHub (ruling#3785)."""
+the scan's findings stay off GitHub (ruling#3785).  So too the daily workflow audit, zizmor's
+online checks of the workflows (``workflow_audit``, ruling#5134), run on this host from a clone of
+its own (``forge/scheduled-checks/``), its failure told by the alert of a failed run there
+(``host_alert``)."""

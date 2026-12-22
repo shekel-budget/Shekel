@@ -10,7 +10,8 @@ machine trusts (``certificate.sh``).
 It never asks a publisher for anything: an address it holds no file for is refused and logged, so
 no request of a job's reaches the internet (ruling plan#4715).  A job can start before the filler
 has looked at its commit, so the refusal waits until the filler has finished a pass that began
-after the request; a file that comes in meanwhile is answered with.  The wait tells the filler
+after the request; a file that comes in meanwhile is answered with.  A list of a repository's refs
+waits as long, since the one stored may lack the tag it is asked for.  The wait tells the filler
 nothing: it passes over the branches every few seconds, asked or not.
 
 That no request leaves does not rest on this code.  Its unit (``shekel-ci-inputs.service``) gives
@@ -19,8 +20,9 @@ it no network, and it is handed the socket it listens on.
 Nothing here says a file is the right one: the job's client checks each against its own pin, the
 lock's sha256, an image's digest or an action's commit, or by Debian's signature (ruling
 plan#2471).  What has neither the filler made itself, out of what it had checked (``inputs.py``): a
-build tool's page and metadata, and the list of an image's signatures.  An action's archive is
-checked by no one, so none is stored and the runner fetches the action by git (plan#4710).
+build tool's page and metadata, the list of an image's signatures, and the tag of an action's
+release.  An action's archive is checked by no one, so none is stored and the runner fetches the
+action by git (plan#4710).
 
 Jobs share it, so what one connection can make it hold is limited, and a wait ends when its client
 hangs up: the network limits the connections a machine holds, and not those it has closed.
@@ -78,6 +80,10 @@ _GIT_REFS = "info/refs"
 _GIT_FETCH = "git-upload-pack"
 # A commit a fetch asks for, in either version of that protocol.
 _GIT_WANT = re.compile(rb"want ([0-9a-f]{40})")
+# What asks for a repository's refs, and what narrows them to some.  ``git ls-remote`` asks for
+# them all, whatever it was told to show (measured 2026-12-21, git 2.56.1).
+_GIT_LIST = b"command=ls-refs"
+_GIT_NARROWED = b"ref-prefix "
 # The image registries, whose clients are told a manifest's digest in a header.
 _REGISTRIES = ("https://registry-1.docker.io/", "https://ghcr.io/")
 
@@ -205,7 +211,8 @@ class InputsHandler(BaseHTTPRequestHandler):
     def _answer_git(self, address: str, half: str, asked: bytes) -> None:
         """Answer one half of a fetch from the stored repository the address names."""
         commits = [commit.decode() for commit in _GIT_WANT.findall(asked)]
-        repository = self._once_filled(address, lambda: self._repository(address, half, commits))
+        repository = self._once_filled(address, lambda: self._repository(address, half, commits),
+                                       whole=_GIT_LIST in asked and _GIT_NARROWED not in asked)
         if repository is None:
             self._refuse(HTTPStatus.NOT_FOUND, address, "no such repository or commit stored")
             return
@@ -229,9 +236,11 @@ class InputsHandler(BaseHTTPRequestHandler):
         self._say("served", address)
 
     def _once_filled[Found: (StoredFile, Path)](
-        self, address: str, look: Callable[[], Found | None],
+        self, address: str, look: Callable[[], Found | None], whole: bool = False,
     ) -> Found | None:
-        """What ``look`` finds stored for ``address``, waiting for the filler to have looked too.
+        """What ``look`` finds stored for ``address``, waiting for the filler to have looked too:
+        only for as long as it finds nothing, unless it is wanted ``whole``, with whatever the
+        filler has yet to add to it.
 
         None once the filler has finished a pass that began after this was asked, or after the
         longest wait; at once for an archive, of which none is ever stored.  Raises
@@ -244,7 +253,7 @@ class InputsHandler(BaseHTTPRequestHandler):
             over = (self.server.store.passed() > asked or time.monotonic() > latest
                     or address.startswith(f"https://{ARCHIVES}/"))
             found = look()
-            if found is not None or over:
+            if over or (found is not None and not whole):
                 return found
             if self._client_left():
                 raise ConnectionAbortedError(f"the client left while {address} was waited for")

@@ -194,9 +194,9 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
     3.8, plan step ``credit_card:CC-10``).  The card's whole model rests on
     money leaving it ONLY as a purchase -- a movement on the card (3.2) -- and
     a transfer touching it only as its PAYMENT, into it (3.5): the statement's
-    grace test is graded on the credits INTO the card
-    (:func:`app.services.card_statement.grace_kept`), and its finance charge
-    prices one APR per date (``budget.rate_history`` through
+    grace test is graded on the money INTO the card
+    (:attr:`app.services.balance_at.StatementToFallDue.grace_kept`), and its
+    finance charge prices one APR per date (``budget.rate_history`` through
     :func:`app.services.card_apr.apr_in_effect`) over the balance path (3.6).
     A cash advance carries its own APR, a fee and no grace, which one APR row
     per date and one grace rule cannot express, so admitting it would price

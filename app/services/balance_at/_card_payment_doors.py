@@ -8,6 +8,7 @@ Their own module for that one arrow.
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
 
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -17,7 +18,9 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.account_projection import is_revolving
 
+from ._card_credits import _Credit, _first_day_of, _payment_days
 from ._cash_fold import assembled_fold
+from ._statements_due import PaymentsThrough
 
 if TYPE_CHECKING:
     from ._context import BalanceContext
@@ -75,8 +78,12 @@ def next_card_payment(
     statement mode from each due date until the next close, which says nothing
     about what the payment costs.  The next is the first day one of its rows
     still planned is dated on or after the pass's day
-    (:meth:`~._card_payment.CardPayments.next_payment`), so an earlier row still
-    unmarked does not hold the figure.
+    (:meth:`~._card_payment.CardPayments.payment_rows`), so an earlier row still
+    unmarked does not hold the figure, and what its rows dated that day ask
+    together, each read as every reader reads it: a worked-out row at the
+    card's figure, a row typed over at its own.  Two rows on one day are one
+    payment that day (two scheduled payments moved into one paycheck are each
+    dated its first day, or today once it has started: ruling#4823).
 
     Args:
         template: The definition, carrying card-payment settings.
@@ -93,9 +100,61 @@ def next_card_payment(
         AmountUnresolvable: See
             :meth:`~._card_payment.CardPayments.price_of`.
     """
+    return _first_day_of(_rows_to_come(template, ctx))
+
+
+def card_payments_through(
+    template: TransferTemplate, ctx: "BalanceContext", through: date,
+) -> "PaymentsThrough":
+    """Return a card payment's payments from the pass's day, split at the end of *through*.
+
+    What a card's page states under what the card owes (ruling#5787 and
+    ruling#5817): each payment the card has taken in by the end of the day
+    that figure is as of, which the figure is already net of, and the first
+    it takes in after, which pays it.  Its rows are the Recurring page's
+    (:func:`next_card_payment`), each split by the fold's own day the card
+    takes it in, the day its running total steps by it
+    (:class:`~._statements_due.PaymentsThrough`), and only then read a day at
+    a time: two rows dated one day can part there, and each side states its
+    own.
+
+    Args:
+        template: The definition, carrying card-payment settings.
+        ctx: The read pass, whose day the first payment is dated on or after.
+        through: The day the figure is as of, on or after the pass's day.
+
+    Returns:
+        The :class:`~._statements_due.PaymentsThrough`.
+
+    Raises:
+        ForeignAccountError: The card belongs to another owner.
+        BaselineMissingError: This pass has no baseline scenario: a card's
+            balance is folded over one scenario's rows.
+        AmountUnresolvable: See
+            :meth:`~._card_payment.CardPayments.price_of`.
+    """
+    rows = _rows_to_come(template, ctx)
+    return PaymentsThrough(
+        held=tuple(_payment_days(row for row in rows if row.held_from <= through)),
+        after=_first_day_of(row for row in rows if row.held_from > through),
+    )
+
+
+def _rows_to_come(
+    template: TransferTemplate, ctx: "BalanceContext",
+) -> "list[_Credit]":
+    """Return the definition's rows dated from the pass's day on, as its card takes each in.
+
+    Args:
+        template: The definition, carrying card-payment settings.
+        ctx: The read pass.
+
+    Returns:
+        :meth:`~._card_payment.CardPayments.payment_rows` off the card's fold.
+    """
     return assembled_fold(
         template.to_account, ctx,
-    ).card_payments.next_payment(template.id, ctx.as_of)
+    ).card_payments.payment_rows(template.id, ctx.as_of)
 
 
 def statements_to_fall_due(
@@ -142,6 +201,47 @@ def statements_to_fall_due(
     fold = assembled_fold(card, ctx)
     return fold.card_payments.statements_to_fall_due(
         ctx.as_of, fold.card_estimate.payments_after,
+    )
+
+
+def statement_closed_on(
+    card: Account, ctx: "BalanceContext", closes: date,
+) -> "StatementToFallDue":
+    """Return the card's statement that closed on *closes*, asked of its own due date.
+
+    What the card's page states of its latest statement, closed on or before
+    the pass's day, until the next one closes (ruling#5543, step#1035):
+    :func:`statements_to_fall_due` lists a statement only until its due date,
+    and only under the due date a payment that day pays, so this prices the
+    one statement by its close, through the same body
+    (:meth:`~._card_payment.CardPayments.statement_closed_on`), whether its
+    due date has passed or not.
+
+    Args:
+        card: The card.
+        ctx: The read pass.
+        closes: One of the card's close dates.
+
+    Returns:
+        The :class:`~._statements_due.StatementToFallDue`.
+
+    Raises:
+        ValueError: *card* is not a revolving account: the terms rows outlive
+            a re-type (:func:`statements_to_fall_due` asks it first too).
+        ForeignAccountError: The card belongs to another owner.
+        BaselineMissingError: This pass has no baseline scenario: a card's
+            balance is folded over one scenario's rows.
+        AmountUnresolvable: The card has no terms, so no statement; or see
+            :func:`statements_to_fall_due`.
+    """
+    if not is_revolving(card):
+        raise ValueError(
+            f"Account {card.id} is not a credit card, so it has no statement "
+            f"closing on {closes}."
+        )
+    fold = assembled_fold(card, ctx)
+    return fold.card_payments.statement_closed_on(
+        closes, ctx.as_of, fold.card_estimate.payments_after,
     )
 
 

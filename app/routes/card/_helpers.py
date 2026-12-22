@@ -7,8 +7,10 @@ imports, so a door added later cannot be written without it -- the argument
 learned there when a fragment shipped without one.
 """
 
-from flask import abort
+from flask import Response, abort, flash
 
+from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.account import Account
 from app.models.card_payment_settings import CardPaymentSettings
 from app.routes._redirect_target import RedirectTarget
@@ -107,3 +109,24 @@ def back_to_card(account_id: int) -> RedirectTarget:
         The :class:`~app.routes._redirect_target.RedirectTarget`.
     """
     return RedirectTarget("accounts.cash_detail", {"account_id": account_id})
+
+
+def refused(back: RedirectTarget, exc: ValidationError) -> Response:
+    """Answer a card door's refused write: roll it back, say why, go back to the card.
+
+    One spelling for the doors that act through a service whose every refusal
+    is a sentence for the owner, raised before it writes: the payment toward a
+    statement (``card.plan_statement_payment``) and the Redeem door
+    (``card.redeem_cash_back``).  The rollback ends the request's
+    transaction, and with it the owner's write lock, before the redirect.
+
+    Args:
+        back: The card's page (:func:`back_to_card`).
+        exc: What the service raised.
+
+    Returns:
+        The redirect to *back*, the sentence flashed as a danger alert.
+    """
+    db.session.rollback()
+    flash(str(exc), "danger")
+    return back.to_response()

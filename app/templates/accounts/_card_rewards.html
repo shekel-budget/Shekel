@@ -13,6 +13,14 @@
    stored.  A dormant card derives none, which its terms card says, so this
    box is drawn only for a card with terms.
 
+   Below the figures, the Redeem form (task#5577, ruling#5568: "a Redeem
+   button adds one by hand"): an amount and the day the card credits it, the
+   day starting at the page's own, posted to card.redeem_cash_back, which
+   plans a row of the card's Cash back item on that day and says in a flash
+   what it did or why it would not.  The browser never refills the amount
+   (autocomplete="off"): a page reached by Back is drawn fresh, its figures
+   moved by the redemption just planned.
+
    Context: account, card_rewards (app.services.balance_at.CardRewards). #}
 <div class="card" id="card-rewards">
   <div class="card-header">
@@ -48,5 +56,35 @@
       <a href="{{ url_for('accounts.edit_account', account_id=account.id) }}#books-opening">State it</a>.
     </p>
     {% endif %}
+    <form method="POST" class="mt-3 pt-3 border-top" id="card-rewards-redeem"
+          action="{{ url_for('card.redeem_cash_back', account_id=account.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <fieldset>
+        <legend class="form-label fs-6 mb-2">Redeem by hand</legend>
+        <div class="row g-2">
+          <div class="col-6">
+            <label for="card-rewards-amount" class="form-label small mb-1">Amount</label>
+            <div class="input-group input-group-sm">
+              <span class="input-group-text">$</span>
+              <input type="number" class="form-control" id="card-rewards-amount" name="amount"
+                     step="0.01" min="0.01" autocomplete="off" required>
+            </div>
+          </div>
+          <div class="col-6">
+            <label for="card-rewards-redeems-on" class="form-label small mb-1">Credited on</label>
+            <input type="date" class="form-control form-control-sm" id="card-rewards-redeems-on"
+                   name="redeems_on" value="{{ card_rewards.as_of.isoformat() }}" required>
+          </div>
+        </div>
+      </fieldset>
+      <p class="small text-muted mt-2 mb-2" id="card-rewards-redeem-help">
+        Redeemed some on the card company's site? Record it here, dated the day the card credits it.
+        It lowers what the card owes from that day, and when you import the statement, its cash back line
+        is offered as its match.
+      </p>
+      <button type="submit" class="btn btn-outline-primary btn-sm" aria-describedby="card-rewards-redeem-help">
+        <i class="bi bi-cash-coin" aria-hidden="true"></i> Redeem
+      </button>
+    </form>
   </div>
 </div>

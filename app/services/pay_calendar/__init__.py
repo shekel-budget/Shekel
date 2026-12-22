@@ -79,6 +79,9 @@ part of it:
   whole calendar rather than a period tuple, which is what puts them after it:
   see :mod:`._walks` for the argument, and ledger row **P77** for the ceiling
   that keeps both of them out of the class itself.
+* :mod:`._refusal` -- the sentence a door says when no saved period covers
+  the day it places money by: pure, and below nothing, so a door in any
+  package can say it in one spelling.
 * :mod:`._loader` -- holds the session, and ONLY the session.  It reads an
   owner's paydays and cadence and hands them to the pure half; it computes
   nothing.  One module is the whole impure surface, which is what makes the
@@ -123,6 +126,7 @@ from ._loader import (
     schedule_for,
 )
 from ._paid_days import PaidDays, days_paid_for, previous_payday, scheduled_payday
+from ._refusal import no_period_refusal
 from ._rhythm import (
     cadence_on,
     first_paycheck_at,
@@ -168,6 +172,7 @@ __all__ = [
     "first_paycheck_at",
     "first_payday_of",
     "latest_started_period",
+    "no_period_refusal",
     "nominal_payday",
     "opening_payday",
     "opening_rephase",

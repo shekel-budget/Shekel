@@ -597,6 +597,17 @@ EVT_STATEMENT_INCOME_RECORDED = _register(
     "nothing -- so one event covering both would name neither.",
 )
 
+EVT_CASH_BACK_REDEEMED = _register(
+    "cash_back_redeemed", BUSINESS,
+    "A redemption of a card's cash back was planned by hand on the card's "
+    "page (step#1038, task#5577): a row of the card's Cash back item on the "
+    "day the card credits it, which MOVES MONEY in the plan: a credit on the "
+    "card lowers what it owes, so its payment from checking drops by it.  "
+    "Its own event beside ``statement_income_recorded``, which records the "
+    "statement's line of a redemption, because this one is the owner's word "
+    "and that one the bank's.",
+)
+
 EVT_STATEMENT_RESIDUAL_RECORDED = _register(
     "statement_residual_recorded", BUSINESS,
     "A matched GROUP's difference was recorded as an ordinary uncategorized "

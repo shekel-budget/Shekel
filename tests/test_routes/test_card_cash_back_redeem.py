@@ -1,0 +1,474 @@
+"""
+Shekel Budget App -- the card page's Redeem door (step#1038, task#5577)
+
+ruling#5568: "a Redeem button adds one by hand".  The Cash back card on a
+card's cash detail page posts an amount and the day the card credits it to
+``card.redeem_cash_back``, which plans a row of the card's Cash back item on
+that day (``card_cash_back.redeem_by_hand``): a credit on the card, PROJECTED
+until the owner marks it or the statement's cash-back line is matched to it.
+Every refusal is a sentence, flashed before anything is written.
+
+**The one card**: a Visa with terms from 60 days back at 1.50%, its books
+opened holding $3.00 of cash back, and $1,000 made and posted 3 days ago,
+which earns 15.00: $18.00 from then on.  **Today is the read pass's day**
+(:func:`_today`), the one the page draws and the door judges by, read off a
+pass rather than spelled again, so each case holds on any day and in any
+process timezone it runs (CI's Kiritimati is a day ahead of the display
+clock).  The figures are invented, none the owner's.  Each case posts the
+form as the page draws it.
+"""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from werkzeug.datastructures import MultiDict
+
+from app import ref_cache
+from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
+from app.extensions import db
+from app.models.transaction import Transaction
+from app.services import balance_at
+from app.services.balance_at import BalanceContext, card_rewards
+from app.services.card_cash_back import held_cash_back_item
+from app.services.cash_ledger import account_opening_fact
+from app.services.opening_service import BooksOpening, apply_opening_restatement
+from app.services.statement_match import file_new_swipes, review_set
+from tests._request_race import race_two_requests, signed_in_clients
+from tests._test_helpers import create_account_of_type
+from tests.test_routes._statement_forms import form_fields
+from tests.test_routes.test_card_payment_doors import _flashes
+from tests.test_routes.test_card_rewards_card import _card, _page, _posted
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_scope,
+    an_import,
+)
+
+#: How every refusal ends.
+_UNCHANGED = "  Nothing was changed."
+
+
+def _today(seed_user):
+    """The day a read pass built now holds: the page's day and the door's."""
+    return BalanceContext.build(seed_user["user"].id).as_of
+
+
+def _words(day):
+    """*day* as the door's sentences name it: ``Mar 20, 2026``."""
+    return day.strftime("%b %-d, %Y")
+
+
+def _door(card_id):
+    """The Redeem door's path for the card *card_id*."""
+    return f"/accounts/{card_id}/card/cash-back/redeem"
+
+
+def _visa(seed_user, periods, *, threshold=None, opening="3.00"):
+    """The module's card, committed: $18.00 of cash back from 3 days ago.
+
+    *threshold* is its automatic redemption (``None``: by hand), and *opening*
+    the cash back its books opened holding (``None``: not stated, so the walk
+    counts from $0.00 and $1,000 earns it $15.00).
+    """
+    card = _card(seed_user, threshold=threshold, opening=opening)
+    _posted(seed_user, periods, card, "1000.00", _today(seed_user) - timedelta(days=3))
+    return card
+
+
+def _redeem(client, card, amount, on=None):
+    """Press Redeem on *card*'s page: every control as drawn, *amount* typed, *on* if given.
+
+    Returns:
+        The response, its redirect not followed.
+    """
+    fields = MultiDict(form_fields(_page(client, card), _door(card.id)))
+    fields["amount"] = amount
+    if on is not None:
+        fields["redeems_on"] = on.isoformat()
+    return client.post(_door(card.id), data=fields)
+
+
+def _redemptions(card):
+    """The live rows of *card*'s Cash back item, oldest first; none before one is made."""
+    item = held_cash_back_item(card.id)
+    if item is None:
+        return []
+    return (
+        db.session.query(Transaction)
+        .filter(
+            Transaction.template_id == item.id,
+            Transaction.is_deleted.is_(False),
+        )
+        .order_by(Transaction.id)
+        .all()
+    )
+
+
+def _cash_back(card):
+    """The card's cash back today, on a fresh pass."""
+    return card_rewards(card, BalanceContext.build(card.user_id)).balance
+
+
+def _refused(client, card, response, sentence):
+    """Assert *response* refused in *sentence* alone and the card holds no redemption."""
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith(f"/accounts/{card.id}/details")
+    assert _flashes(client) == [sentence]
+    assert _redemptions(card) == []
+
+
+class TestARedemptionIsPlanned:
+    """A row of the card's Cash back item, planned on the day the card credits it."""
+
+    @pytest.mark.parametrize("threshold", [None, Decimal("25.00")])
+    def test_ten_of_its_eighteen_dollars_today(
+        self, auth_client, seed_user, seed_periods_today, threshold,
+    ):
+        """$10.00 today: one projected row owning $10.00, $8.00 left, the card owing $10.00 less.
+
+        18.00 - 10.00 = $8.00.  With $25.00 in force the card has not reached
+        it, so redeeming by hand reads the same with or without a threshold.
+        """
+        today = _today(seed_user)
+        card = _visa(seed_user, seed_periods_today, threshold=threshold)
+        later = today + timedelta(days=2)
+        ctx = BalanceContext.build(seed_user["user"].id)
+        owed_before = balance_at.balance_at(card, ctx, later)
+
+        resp = _redeem(auth_client, card, "10.00")
+
+        assert resp.status_code == 302
+        assert resp.headers["Location"].endswith(f"/accounts/{card.id}/details")
+        assert _flashes(auth_client) == [
+            f"Planned a $10.00 cash back redemption on Visa for {_words(today)}.  "
+            f"It lowers what the card owes from that day.  Mark it received "
+            f"once the card credits it, or import the statement that shows it.",
+        ]
+        (row,) = _redemptions(card)
+        assert row.account_id == card.id
+        assert row.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.INCOME)
+        assert row.due_date == today
+        assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+        assert row.estimated_amount == Decimal("10.00")
+        assert row.is_override is True
+        assert _cash_back(card) == Decimal("8.00")
+        owed_after = balance_at.balance_at(
+            card, BalanceContext.build(seed_user["user"].id), later,
+        )
+        # A card is held negative: what it owes rises by the credit, -X + 10.00.
+        assert owed_after - owed_before == Decimal("10.00")
+
+    def test_the_page_draws_the_form_and_then_the_new_figure(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """The form posts an amount and today's day; after $10.00 the card reads $8.00."""
+        card = _visa(seed_user, seed_periods_today)
+
+        drawn = form_fields(_page(auth_client, card), _door(card.id))
+        _redeem(auth_client, card, "10.00")
+
+        assert [name for name, _value in drawn] == [
+            "csrf_token", "amount", "redeems_on",
+        ]
+        assert dict(drawn)["redeems_on"] == _today(seed_user).isoformat()
+        assert dict(drawn)["amount"] == ""
+        assert 'id="card-rewards-balance">$8.00</dd>' in _page(auth_client, card)
+
+    def test_a_day_ahead_is_planned_on_it(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$18.00 credited 5 days on: the row is due then, and today still reads $18.00."""
+        card = _visa(seed_user, seed_periods_today)
+        ahead = _today(seed_user) + timedelta(days=5)
+
+        _redeem(auth_client, card, "18.00", ahead)
+
+        (row,) = _redemptions(card)
+        assert row.due_date == ahead
+        assert _cash_back(card) == Decimal("18.00")
+
+
+class TestTheDoorRefuses:
+    """Each refusal is a sentence, and nothing is written."""
+
+    def test_more_than_the_card_holds_that_day(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$18.01 today is one cent more than the $18.00 the card holds."""
+        card = _visa(seed_user, seed_periods_today)
+
+        resp = _redeem(auth_client, card, "18.01")
+
+        _refused(
+            auth_client, card, resp,
+            f"Redeeming $18.01 on {_words(_today(seed_user))} is $0.01 more cash "
+            f"back than Visa holds at the end of that day, as this app works it "
+            f"out from the card's purchases and redemptions.{_UNCHANGED}",
+        )
+
+    def test_more_than_it_holds_with_the_opening_unstated_says_so(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """No opening figure: $1,000 earns $15.00, so $15.01 is a cent short, and where to state it."""
+        card = _visa(seed_user, seed_periods_today, opening=None)
+        opened = _words(account_opening_fact(card.id).opened_on)
+
+        resp = _redeem(auth_client, card, "15.01")
+
+        _refused(
+            auth_client, card, resp,
+            f"Redeeming $15.01 on {_words(_today(seed_user))} is $0.01 more cash "
+            f"back than Visa holds at the end of that day, as this app works it "
+            f"out from the card's purchases and redemptions.  The cash back it "
+            f"held when its books opened on {opened} is not stated, so this "
+            f"counts from $0.00: state it on the account's edit page.{_UNCHANGED}",
+        )
+
+    @pytest.mark.parametrize("amount", ["0.00", "-5.00"])
+    def test_an_amount_not_above_zero(
+        self, auth_client, seed_user, seed_periods_today, amount,
+    ):
+        """$0.00 and below redeem nothing."""
+        card = _visa(seed_user, seed_periods_today)
+
+        resp = _redeem(auth_client, card, amount)
+
+        _refused(
+            auth_client, card, resp,
+            f"A redemption is cash back the card pays out, so its amount must be "
+            f"more than $0.00, and {amount} is not.{_UNCHANGED}",
+        )
+
+    @pytest.mark.parametrize("days_before", [0, 2])
+    def test_a_day_the_books_opening_already_holds(
+        self, auth_client, seed_user, seed_periods_today, days_before,
+    ):
+        """Books restated to open 10 days back holding $3.00: that day and before are refused.
+
+        The purchase 3 days ago is after it, so the card still holds $18.00
+        today: the refusal is the day's, not the figure's.
+        """
+        card = _visa(seed_user, seed_periods_today, opening=None)
+        opened_on = _today(seed_user) - timedelta(days=10)
+        apply_opening_restatement(account=card, opening=BooksOpening(
+            opened_on, account_opening_fact(card.id).opening_equity,
+            rewards=Decimal("3.00"),
+        ))
+        assert _cash_back(card) == Decimal("18.00")
+
+        resp = _redeem(
+            auth_client, card, "1.00", opened_on - timedelta(days=days_before),
+        )
+
+        _refused(
+            auth_client, card, resp,
+            f"Visa's books open on {_words(opened_on)}, and the cash back it held "
+            f"that day already counts every redemption made by then.  Date this "
+            f"redemption after {_words(opened_on)}.{_UNCHANGED}",
+        )
+
+    def test_a_day_no_pay_period_covers(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """400 days on is past the saved schedule's end: no budget holds it."""
+        card = _visa(seed_user, seed_periods_today)
+        far = _today(seed_user) + timedelta(days=400)
+
+        resp = _redeem(auth_client, card, "1.00", far)
+
+        _refused(
+            auth_client, card, resp,
+            f"No pay period covers {far.isoformat()}, so there is no budget for "
+            f"this redemption to belong to.  Extend your pay schedule to cover "
+            f"that day first.{_UNCHANGED}",
+        )
+
+    def test_one_dated_before_a_redemption_it_leaves_too_little_for(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$18.00 planned 2 days on; then $5.00 yesterday would leave it $5.00 short.
+
+        Yesterday holds $18.00, so $5.00 is covered that day, but 2 days on
+        then ends at 18.00 - 5.00 - 18.00 = -$5.00: the same money redeemed
+        twice, as when a redemption the statement brought in is recorded
+        again by hand, dated before it.
+        """
+        today = _today(seed_user)
+        card = _visa(seed_user, seed_periods_today)
+        _redeem(auth_client, card, "18.00", today + timedelta(days=2))
+        (planned,) = _redemptions(card)
+        _flashes(auth_client)
+
+        resp = _redeem(auth_client, card, "5.00", today - timedelta(days=1))
+
+        assert resp.status_code == 302
+        assert _flashes(auth_client)[-1] == (
+            f"Redeeming $5.00 on {_words(today - timedelta(days=1))} would leave "
+            f"Visa's cash back $5.00 short of the redemption already there on "
+            f"{_words(today + timedelta(days=2))}.  If that is this redemption, "
+            f"it is recorded already.{_UNCHANGED}"
+        )
+        assert _redemptions(card) == [planned]
+
+    def test_a_second_on_the_same_day(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$5.00 today, then $5.00 today again: covered ($8.00 left), but one a day."""
+        today = _today(seed_user)
+        card = _visa(seed_user, seed_periods_today)
+        _redeem(auth_client, card, "5.00")
+        (first,) = _redemptions(card)
+
+        resp = _redeem(auth_client, card, "5.00")
+
+        assert resp.status_code == 302
+        assert _flashes(auth_client)[-1] == (
+            f"Visa already holds a cash back redemption on {today.isoformat()} "
+            f"under its Cash back item, which holds one a day.  If this is that "
+            f"redemption, it is there already: match its statement line to that "
+            f"row.  If the card redeemed twice that day, change that row's "
+            f"amount to the two together.{_UNCHANGED}"
+        )
+        assert _redemptions(card) == [first]
+
+    def test_a_blank_amount_is_refused_by_the_form(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """The amount box left empty: the form's own refusal, and nothing written."""
+        card = _visa(seed_user, seed_periods_today)
+
+        resp = _redeem(auth_client, card, "")
+
+        _refused(
+            auth_client, card, resp,
+            "Please correct the highlighted errors and try again.",
+        )
+
+
+class TestTheGate:
+    """Not a card, not the owner's, or a card with no terms: 404, and nothing written."""
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_checking_is_404(self, auth_client, seed_user):
+        """The door at Checking's id."""
+        checking = seed_user["account"]
+
+        resp = auth_client.post(
+            _door(checking.id),
+            data={"amount": "1.00", "redeems_on": _today(seed_user).isoformat()},
+        )
+
+        assert resp.status_code == 404
+        assert held_cash_back_item(checking.id) is None
+
+    def test_another_owners_card_is_404(
+        self, auth_client, second_auth_client, seed_user, seed_periods_today,
+    ):
+        """The second owner posts to the first owner's card, as its page would."""
+        card = _visa(seed_user, seed_periods_today)
+        fields = form_fields(_page(auth_client, card), _door(card.id))
+
+        resp = second_auth_client.post(
+            _door(card.id), data={**dict(fields), "amount": "1.00"},
+        )
+
+        assert resp.status_code == 404
+        assert _redemptions(card) == []
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_with_no_terms_is_404(self, auth_client, seed_user):
+        """A dormant card earns no cash back, and its page draws no form."""
+        card = create_account_of_type(seed_user, db.session, "Credit Card", "Amex")
+        db.session.commit()
+
+        resp = auth_client.post(
+            _door(card.id),
+            data={"amount": "1.00", "redeems_on": _today(seed_user).isoformat()},
+        )
+
+        assert resp.status_code == 404
+        assert _door(card.id) not in _page(auth_client, card)
+        assert held_cash_back_item(card.id) is None
+
+
+class TestTwoPressesAtOnce:
+    """Two presses at once are one after the other on the owner's write lock."""
+
+    def test_the_second_waits_and_is_refused(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """Two clients press $10.00 today at once: one redemption, $8.00 left.
+
+        The second waits for the first's commit, then walks the cash back with
+        its row counted: 18.00 - 10.00 - 10.00 = -$2.00, refused.  The harness's
+        control is that the second is seen waiting on the owner's key.
+        """
+        with app.app_context():
+            card = _visa(seed_user, seed_periods_today)
+            card_id, owner_id = card.id, seed_user["user"].id
+            one, two = signed_in_clients(app)
+            forms = [
+                MultiDict(form_fields(_page(client, card), _door(card_id)))
+                for client in (one, two)
+            ]
+            for form in forms:
+                form["amount"] = "10.00"
+
+            first, second = race_two_requests(
+                app, owner_id,
+                lambda: one.post(_door(card_id), data=forms[0]),
+                lambda: two.post(_door(card_id), data=forms[1]),
+            )
+
+            assert second.waited
+            assert first.response.status_code == 302
+            assert second.response.status_code == 302
+            assert _flashes(two) == [
+                f"Redeeming $10.00 on {_words(_today(seed_user))} is $2.00 more "
+                f"cash back than Visa holds at the end of that day, as this app "
+                f"works it out from the card's purchases and redemptions."
+                f"{_UNCHANGED}",
+            ]
+            assert [row.estimated_amount for row in _redemptions(card)] == [
+                Decimal("10.00"),
+            ]
+
+
+class TestTheImportOffersItAsTheLinesMatch:
+    """The statement's cash-back line is offered the planned row, never recorded beside it."""
+
+    @pytest.mark.parametrize("posted_after", [0, 2])
+    def test_the_line_is_paired_with_the_planned_row(
+        self, auth_client, seed_user, seed_periods_today, posted_after,
+    ):
+        """$10.00 redeemed by hand 3 days ago; the statement shows it that day or 2 days after.
+
+        The import files nothing: it suggests the planned row as the line's
+        match, so the cash back still reads 18.00 - 10.00 = $8.00.
+        """
+        today = _today(seed_user)
+        card = _visa(seed_user, seed_periods_today)
+        credited = today - timedelta(days=3)
+        _redeem(auth_client, card, "10.00", credited)
+        (planned,) = _redemptions(card)
+        statement = an_import(
+            seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+            declared=(today - timedelta(days=30), today),
+        )
+        line = a_bank_line(
+            seed_user, statement, amount="10.00",
+            posted_on=credited + timedelta(days=posted_after),
+            description="CASH BACK", merchant="CASH BACK",
+        )
+        db.session.commit()
+
+        filing = file_new_swipes(a_scope(seed_user, card), statement.id)
+        db.session.commit()
+
+        assert filing.says_nothing is True
+        assert _redemptions(card) == [planned]
+        (proposal,) = review_set(a_scope(seed_user, card)).proposals
+        assert [one.line_id for one in proposal.lines] == [line.id]
+        assert [row.row_id for row in proposal.rows] == [planned.id]
+        assert _cash_back(card) == Decimal("8.00")

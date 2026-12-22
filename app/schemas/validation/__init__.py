@@ -98,6 +98,7 @@ from app.schemas.validation.auth import (
 )
 from app.schemas.validation.cards import (
     CardAprSchema,
+    CashBackRedemptionSchema,
     CardPaymentSchema,
     CreditCardTermsSchema,
     StatementPaymentSchema,
@@ -214,6 +215,7 @@ __all__ = [
     "AppreciationParamsUpdateSchema",
     "CardAprSchema",
     "CardPaymentSchema",
+    "CashBackRedemptionSchema",
     "StatementPaymentSchema",
     "CategoryCreateSchema",
     "CategoryEditSchema",

@@ -28,6 +28,9 @@ Module map:
   task#2679).
 * :mod:`app.routes.card.statement_payment` -- the payment toward a statement
   the card page's warning offers, and the warning's refresh (task#4119).
+* :mod:`app.routes.card.cash_back` -- the Redeem door: a redemption of the
+  card's cash back by hand, a row of its Cash back item (step#1038,
+  task#5577).
 * :mod:`app.routes.card._payments_follow` -- the unpaid payments follow a
   change of their dates, the terms doors' and the payment door's.
 * :mod:`app.routes.card._page` -- what the card's page shows of it.
@@ -42,7 +45,13 @@ from app.routes.card._page import card_page_context
 # against ``card_bp``.  The ``noqa`` markers suppress the unused-import /
 # out-of-order-import warnings that would otherwise fire on what is, by design,
 # a deferred-import side-effect registration.
-from app.routes.card import apr, payment, statement_payment, terms  # noqa: F401, E402
+from app.routes.card import (  # noqa: F401, E402
+    apr,
+    cash_back,
+    payment,
+    statement_payment,
+    terms,
+)
 
 
 __all__ = ["card_bp", "card_page_context"]

@@ -68,6 +68,9 @@ from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
 from app.services import pay_calendar
+# Re-exported: ``_leftovers`` reads it from here, beside the refusal that
+# raises it (:meth:`ReviewScope.period_holding`).
+from app.services.pay_calendar import no_period_refusal
 from app.services.cash_ledger import (
     AmountBasis,
     BooksStart,
@@ -90,7 +93,7 @@ def impossible_days_refusal(line: BankLine) -> str:
     """Return why nothing can record *line* as a purchase.
 
     Plan step ``bank_import:X-gm``, finding **N-325**.  **ONE spelling, for the
-    reason :func:`no_period_refusal` below is one**: this sentence is READ by
+    reason :func:`~app.services.pay_calendar.no_period_refusal` is one**: this sentence is READ by
     :func:`~._leftovers._one_creatable` to withhold the ADD control before the
     owner presses anything, and RAISED by
     :func:`~._create.create_purchase_from_line` when a stale page or a crafted
@@ -117,9 +120,9 @@ def impossible_days_refusal(line: BankLine) -> str:
     Returns:
         The sentence, naming both of the bank's own days and the act that is
         still open.  It carries no *nothing was changed* clause, for the reason
-        :func:`no_period_refusal` carries none: that is true of a refused WRITE
-        and false of a control withheld before one, and the door appends its
-        own.
+        :func:`~app.services.pay_calendar.no_period_refusal` carries none:
+        that is true of a refused WRITE and false of a control withheld before
+        one, and the door appends its own.
     """
     return (
         f"Your bank dates that line as made on "
@@ -160,43 +163,6 @@ def reject_impossible_days(line: BankLine) -> None:
         raise ValidationError(
             f"{impossible_days_refusal(line)}  Nothing was changed."
         )
-
-
-def no_period_refusal(day: "date", subject: str) -> str:
-    """Return why no budget can hold something placed on *day*.
-
-    **ONE spelling, because it is read in two places and raised in a third**
-    (plan step ``bank_import:X-gj-1a``).  :meth:`ReviewScope.period_holding`
-    raises it when a write is attempted; :func:`~._leftovers._one_inflow` and
-    :func:`~._leftovers._one_creatable` read it to withhold the control
-    BEFORE the owner presses anything, which is what keeps a chooser off a
-    line the door would refuse.  It was spelled twice before this step, once
-    here and once for inflows only, so the screen and the door said different
-    things about one rule -- and the OUTFLOW direction said nothing at all
-    and rendered a working-looking control (found by adversarial review
-    2026-08-29, reproduced on a swipe made the day before the calendar
-    opens).
-
-    Args:
-        day: The civil day the money is placed by.  **Which day differs by
-            subject** and the caller decides: a purchase is placed by the day
-            it was MADE, a residual and an income row by the day the money
-            POSTED.
-        subject: What is being placed, named as the owner would name it --
-            "this purchase", "the difference on this match".  A refusal has to
-            name the act.
-
-    Returns:
-        The sentence.  It carries no *nothing was changed* clause: that is
-        true of a refused WRITE and false of a control withheld before one,
-        and a reader that printed it beside an offer would be reporting a
-        press that never happened.
-    """
-    return (
-        f"No pay period covers {day.isoformat()}, so there is no budget for "
-        f"{subject} to belong to.  Extend your pay schedule to cover that "
-        f"day first."
-    )
 
 
 @dataclass(frozen=True)

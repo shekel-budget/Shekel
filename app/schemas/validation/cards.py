@@ -32,6 +32,9 @@ scheduled with the card company (plan step credit_card:CC-6, task#2679).
 **A payment toward a statement.**  :class:`StatementPaymentSchema` is the
 fourth, for the door that plans the one the card page's warning offers
 (task#4119).
+
+**A redemption by hand.**  :class:`CashBackRedemptionSchema` is the fifth, for
+the card page's Redeem door (step#1038, task#5577).
 """
 
 from decimal import Decimal
@@ -201,3 +204,27 @@ class StatementPaymentSchema(BaseSchema):
     shown_minimum = fields.Decimal(required=True, places=2, as_string=True)
     shown_statement = fields.Decimal(required=True, places=2, as_string=True)
     shown_everything = fields.Decimal(required=True, places=2, as_string=True)
+
+
+class CashBackRedemptionSchema(BaseSchema):
+    """Validates a redemption of a card's cash back by hand: how much, and on which day.
+
+    The Cash back card's Redeem form (step#1038, task#5577): the day the card
+    credits it and the amount, both required, the amount a figure of cents
+    under the stored ceiling.  **Its sign is the door's to refuse**, in its own
+    sentence (``card_cash_back.redeem_by_hand``), as
+    :class:`StatementPaymentSchema`'s is: a stock range message is not one
+    this form says out loud (``routes._form_errors``), and the service is the
+    one place every caller meets the refusal.
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **kwargs):
+        """Drop empty inputs, so a blank box is a missing one."""
+        return _normalize_empty_inputs(self, data)
+
+    redeems_on = fields.Date(required=True)
+    amount = fields.Decimal(
+        required=True, places=2, as_string=True,
+        validate=validate.Range(max=_NON_NEGATIVE_MONETARY.max),
+    )

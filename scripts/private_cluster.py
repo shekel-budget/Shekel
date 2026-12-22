@@ -228,48 +228,47 @@ _SOCKET_DIR_BYTES = _SUN_PATH_BYTES - len(f"/{_SOCKET_FILE}".encode())
 # what PostgreSQL writes and when it syncs, never where the pages land: that is the data
 # directory's, in memory (:data:`PGDATA`).
 #
-# THE LOCK TABLE IS SIZED FOR THE SUITE rather than left at PostgreSQL's default of 64
-# (finding BAL-570).  The table is shared by the whole cluster and a lock keeps its slot
-# until its transaction ends, so what has to fit is every worker's open transaction at the
-# same moment.  Two transactions in the suite lock the whole schema at once, and both grow
-# with every migration: ``_empty_the_database`` in
+# THE LOCK TABLE IS SIZED FOR THE SUITE rather than left at PostgreSQL's default (finding
+# BAL-570).  The table is shared by the whole cluster and a lock keeps its slot until its
+# transaction ends, so what has to fit is every worker's open transaction at the same
+# moment.  Two transactions in the suite lock the whole schema at once, and both grow with
+# every migration: ``_empty_the_database`` in
 # tests/test_scripts/test_init_database_one_transaction.py drops the five application
 # schemas, and the first boot it then runs (``init_fresh_database``) creates them again.
-# Five tests run that pair side by side in collection order, so ``-n 12`` can hand all
-# five to five workers at once.  Measured 2026-09-30 on dev at 337341152 (image
-# shekel-test-db:0aa2eb4287c5, PostgreSQL 18.6), from ``pg_locks`` inside each transaction
-# and from a sampler reading the whole cluster's ``pg_locks`` through a run (a sampled peak
-# is a floor, not the peak):
+# Five tests run that pair side by side in collection order, so ``-n 12`` can hand all five
+# to five workers at once.  Measured 2026-12-21 at task#5629 on PostgreSQL 19.0, from
+# ``pg_locks`` inside each transaction on the suite's image, and each ceiling by one
+# transaction on the pin's image taking advisory locks until it is refused:
 #
-#   the DROP's transaction              2,829 locks
-#   the first boot, at its commit       1,519 locks
-#   heaviest single backend, full run   2,827 (that DROP; none heavier seen)
-#   cluster peak, a run of that file   13,052 (four DROPs, one boot)
-#   cluster peak, full run             10,869 (three DROPs, one boot)
-#   one transaction can hold, at 64    14,912 before "out of shared memory"
-#   one transaction can hold, at 256   55,760
+#   the DROP's transaction, at its commit   2,628 locks
+#   the first boot, at its last step        1,417 locks
+#   one transaction can hold, at 64         8,704 before "out of shared memory"
+#   one transaction can hold, at 128       17,408 (19's default)
+#   one transaction can hold, at 256       34,816
+#   one transaction can hold, at 512       69,632
 #
-# Five of those DROPs in flight are 14,145 of the 14,912 before any other worker holds a
-# lock.  That is what the full run that surfaced BAL-570 hit: four of the five failed on
-# the DROP with "out of shared memory ... increase max_locks_per_transaction".  At 256, all
-# twelve of pytest.ini's workers inside a 2,829-lock transaction at the same moment would
-# hold 33,948, so the heaviest transaction can grow to ~4,600 locks (64% more) before even
-# that schedule overflows.  It costs 11 MB of shared memory (161 MB against 150).  On
-# PostgreSQL 18 the same setting also sizes each backend's fast-path slots (64 to 256),
-# which only moves weak locks off the shared table; the DROP's AccessExclusive locks never
-# take that path.
+# 19 holds exactly 136 locks per unit of the setting, where 18 held more: 14,912 at 64 and
+# 55,760 at 256 (18.6: measured 2026-09-30, and on this day by the same ceiling).  At
+# 18's 64 the full run that surfaced BAL-570 failed: four of five DROPs in flight met "out of
+# shared memory ... increase max_locks_per_transaction".  At 256 on 19, all twelve of
+# pytest.ini's workers inside the DROP at the same moment would hold 31,536 of 34,816, so the
+# DROP could grow 10% before that schedule overflows; at 512 it can grow to ~5,800 locks,
+# more than twice, which is more room than 18's 256 gave (410 would match 18's 55,760).  It
+# costs 19 MB of shared memory (172 MB against 153 at the default).  The setting also sizes
+# each backend's fast-path slots (512 at 512, measured), which only moves weak locks off the
+# shared table; the DROP's AccessExclusive locks never take that path.
 #
 # This sizes the suite's CONCURRENCY, not the application's need.  Neither production
-# compose file sets it, so as far as this repository says production runs 64, where one
-# transaction tops out near the 14,912 above (the first boot holds 1,519).  At 256 the
-# suite no longer fails when one transaction outgrows that ceiling, so it is no alarm for
-# one.
+# compose file sets it, so as far as this repository says production runs 19's default,
+# 128, where one transaction tops out at the 17,408 above (the first boot holds 1,417).  At
+# 512 the suite no longer fails when one transaction outgrows that ceiling, so it is no
+# alarm for one.
 NON_DURABLE = ("fsync=off", "synchronous_commit=off", "full_page_writes=off")  # the bake's too
 _SETTINGS = (
     "lock_timeout=10000",
     "statement_timeout=30000",
     *NON_DURABLE,
-    "max_locks_per_transaction=256",
+    "max_locks_per_transaction=512",
     # No TCP listener at all, even inside the container's own namespace.
     "listen_addresses=",
     f"unix_socket_directories={_SOCKETS}",

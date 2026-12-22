@@ -167,8 +167,9 @@ class Listing:
     THE INSTANT IS READ AS UTC.  A custom-format archive stores the dumper's local wall clock
     and no zone, and ``pg_restore`` prints it in its own local zone, so the printed time is
     the true instant only when both zones agree.  Production's dump runs in its database
-    container, which sets no ``TZ`` (``postgres:18-alpine``: UTC), and so does the cluster's
-    ``pg_restore``; a listing printed in another zone is refused (:func:`read_listing`).
+    container, which sets no ``TZ`` (the postgres alpine image, 18 and 19 alike: UTC,
+    measured 2026-12-21), and so does the cluster's ``pg_restore``; a listing printed in
+    another zone is refused (:func:`read_listing`).
     Measured 2026-10-20: the nightly dump named ``...-020720`` (02:07 New York) lists
     ``Archive created at 2026-10-20 06:07:21 UTC``, and production's database container's
     environment names no ``TZ``.  That the DUMPER runs in UTC is the one thing the archive

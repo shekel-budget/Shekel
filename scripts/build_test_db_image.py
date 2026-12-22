@@ -27,8 +27,8 @@ silently wrong image:
 
 1. THE SAVED CLUSTER MUST SIT OUTSIDE THE IMAGE'S DECLARED VOLUME, and outside
    the memory it was built in.  The upstream image declares ``VOLUME
-   /var/lib/postgresql`` and defaults ``PGDATA`` to
-   ``/var/lib/postgresql/18/docker``, inside it -- and ``docker commit`` does
+   /var/lib/postgresql`` and defaults ``PGDATA`` to its major's
+   ``/var/lib/postgresql/19/docker``, inside it -- and ``docker commit`` does
    not capture a mount's contents, a volume's or a tmpfs's.  Committing a
    container built the default way yields an image with an EMPTY cluster and no
    error anywhere.  Measured: a marker database created before the commit was

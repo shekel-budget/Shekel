@@ -651,7 +651,8 @@ class TestTheBakeRunsInMemory:
 
         name = "shekel-bake-deadbeef-12775"
         run = next(command for command in ran if command[1] == "run")
-        base = next(arg for arg in run if arg.startswith("postgres:18-alpine@sha256:"))
+        # The pin production runs, read by its one reader (ruling#5622).
+        base = _MODULE.base_image()
         assert run == [
             "docker", "run", "-d", "--name", name,
             "-e", "POSTGRES_USER=shekel_user", "-e", "POSTGRES_PASSWORD=shekel_pass",
@@ -751,7 +752,8 @@ class TestOnlyTheVerificationProvesACleanShutdown:
     def test_an_image_that_starts_in_crash_recovery_is_refused(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """PostgreSQL 18's own line for a cluster stopped uncleanly is a verdict."""
+        """PostgreSQL's own line for a cluster stopped uncleanly is a verdict (19.0 logs it
+        after an immediate stop, measured 2026-12-21)."""
         with pytest.raises(_MODULE.BuildError, match="boots into crash recovery") as caught:
             self._verify(monkeypatch, "LOG:  database system was not properly shut down; "
                          "automatic recovery in progress\n")

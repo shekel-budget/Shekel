@@ -42,7 +42,7 @@
 # OWNED for objects of the bootstrap superuser ("required by the database
 # system"), and the bootstrap superuser is the image's POSTGRES_USER,
 # shekel_user, which also cannot be made a non-superuser (both measured
-# 2026-11-10 on the postgres:18-alpine image the compose files pin).  ALTER
+# 2026-11-10 on postgres:18-alpine, and again 2026-12-21 on 19.0, the pin).  ALTER
 # TABLE ... OWNER carries a table's indexes, its column sequences and its row
 # type with it.  A relation or a type outside the system catalogs that the
 # owner does not own after that is refused by name, so a view, a free-standing

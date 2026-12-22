@@ -39,16 +39,16 @@
 
         {# A stub saved before its year-to-date column existed records none
            (step#2637).  Until it does, the year's count passes over it: from
-           the latest earlier stub of its year that records one, plus the
-           app's paychecks since, else from the year's first paycheck
-           (paycheck_calculator._stubs.YearToDate). #}
+           the latest earlier stub of its year used for pricing that records
+           one, plus the app's paychecks since, else from the year's first
+           paycheck (paycheck_calculator._stubs.YearToDate). #}
         {% if not report.year_to_date_entered %}
         <p class="mb-3"><i class="bi bi-info-circle"></i>
           This stub's year-to-date figures aren't entered yet.  Copy them from
           the stub's year-to-date column into the boxes below the next time you
           save it; until then the app counts your year from its own paychecks,
-          starting at the last earlier stub this year that has these figures,
-          or at the year's first paycheck.</p>
+          starting at the last earlier stub this year used for pricing that has
+          these figures, or at the year's first paycheck.</p>
         {% endif %}
 
         {% if report.app_base_pay is none %}

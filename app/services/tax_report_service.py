@@ -284,9 +284,12 @@ class W2Wages:
     -- its wages plus what its pay stub's Medicare difference stands for at
     the base rate -- so a stub printing a cent over the rule would add wages
     no W-2 reports.  The employer's box 5 is the gross less the
-    all-payroll-taxes lines, which is this rule on the measured gross (the
-    stub's printed year to date, the employer's own count) plus the modeled
-    remainder's; the TAX boxes 4 and 6 are the engine's charge.
+    all-payroll-taxes lines, so the rule is applied once, to the hybrid gross
+    (the latest stub's printed year-to-date gross plus the modeled
+    remainder's) less the whole year's modeled lines, since a stub records
+    no year to date for its lines.  The TAX boxes 4 and 6
+    (:class:`W2Withheld`) are the hybrid withholding: the stub's printed
+    year to date plus the engine's charge on the modeled remainder.
     """
 
     box1_wages: Decimal

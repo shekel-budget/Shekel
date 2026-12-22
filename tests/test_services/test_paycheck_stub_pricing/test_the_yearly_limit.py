@@ -175,6 +175,36 @@ class TestAStubTheLimitSetLendsNoDifference:
             Decimal("0.00"), Decimal("114.00"), Decimal("190.22"), Decimal("44.37"),
         )
 
+    def test_january_passes_over_every_stub_the_limit_set(self, owner, tax_law):
+        """Two December stubs at 0.00, both set by the limit: 2027-01-01 still takes the 0.50.
+
+        As the case above, with a 2026-12-04 stub at 0.00 as well.  Each
+        December stub's own paycheck has ``1,897.20`` withheld before it, so
+        the rule's 189.72 is more than the nothing left: the limit set both.
+        The picker names the 2026-12-18 stub, then without it the 2026-12-04
+        stub, then without both the 2026-01-02 stub, whose difference the
+        limit did not set::
+
+            SS        min(189.72 + 0.50, 1,897.20 - 0.00)           = 190.22
+
+        and federal, state and Medicare from the 2026-12-18 stub, as above.
+        Stopping at the second stub would lend its ``0.00 - 189.72``, and
+        charge ``max(0, 189.72 - 189.72) = 0.00``.
+        """
+        tax_law(_law_with_a_small_base())
+        _same_lines_stub(
+            owner, date(2026, 1, 2), "3000.00", _taxes("0.00", "143.00", "190.22", "44.37"),
+        )
+        for december in (date(2026, 12, 4), date(2026, 12, 18)):
+            _same_lines_stub(
+                owner, december, "3000.00", _taxes("0.00", "143.00", "0.00", "44.37"),
+            )
+        breakdown = _priced(owner, date(2027, 1, 1))
+        assert breakdown.taxes.stub_payday == date(2026, 12, 18)
+        assert _four(breakdown) == (
+            Decimal("0.00"), Decimal("114.00"), Decimal("190.22"), Decimal("44.37"),
+        )
+
 
 
 def _stub_without_medicare(owner, payday):

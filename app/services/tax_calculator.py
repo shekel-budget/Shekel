@@ -835,8 +835,8 @@ def capped_social_security(wages, withheld_before, steady_difference, fica_confi
     year's WAGES (``ss_rate x (ss_wage_base - cumulative_wages)``, rounded
     once), and a pay stub's difference was added after it uncapped, so a
     stub printing more than the rule carried that difference past the limit
-    (finding#2658) and the crossing paycheck rounded up to a year a cent
-    over (ruling#5255).
+    (finding#2658), and the crossing paycheck's rounding left a year a few
+    cents over the limit or under it (ruling#5255, ruling#5328).
 
     Args:
         wages: The Social Security wages for this pay period (NOT

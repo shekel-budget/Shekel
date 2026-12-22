@@ -2,9 +2,11 @@
 decides (step#2637; ruling#5247, finding#1595).
 
 The three defects reproduced at the card's root-cause check (comment 2268),
-each a regression case here, and the Medicare surtax threshold both ways
-round.  Each stub records its year to date, so the year's count starts from
-the employer's figures (``test_the_printed_year_to_date`` states the rule).
+each a regression case here, the Medicare surtax threshold both ways round,
+and the year's Medicare count adding the wages each paycheck's charge stands
+for (ruling#5485).  Each stub records its year to date, so the year's count
+starts from the employer's figures (``test_the_printed_year_to_date`` states
+the rule).
 
 **The made-up law** is the package's: federal ``$0.00``, 5% North Carolina in
 2026 and 4% in 2027, Social Security 6.2% on a ``$176,100.00`` base and
@@ -281,3 +283,42 @@ class TestTheMedicareThresholdBothWaysRound:
         _the_employers_160_000(nine_thousand)
         db.session.commit()
         assert _priced(nine_thousand, _JANUARY).taxes.medicare == Decimal("130.50")
+
+
+class TestTheMedicareCountAddsWhatEachChargeStandsFor:
+    """Each paycheck adds the wages its Medicare charge stands for, not its wages alone.
+
+    Ruling#5485: a paycheck's Medicare is its stub's printed figure plus the
+    rule's difference, so the count adds its wages plus its stub's Medicare
+    difference over 1.45%, as the employer's own year to date would.
+    """
+
+    def test_a_stub_fourteen_fifty_over_crosses_the_line_two_paychecks_sooner(
+        self, nine_thousand, db,
+    ):
+        """A 2026-01-02 stub printing Medicare 145.00 (rule 130.50): 2026-10-09 takes the surtax.
+
+        Its difference ``145.00 - 130.50 = 14.50`` stands for ``14.50 / 1.45%
+        = 1,000.00`` of wages, and its year to date is its own paycheck's
+        (145.00, wages 10,000.00).  So each paycheck adds 10,000.00 and the
+        k-th has ``10,000.00 x (k - 1)`` before it.  Hand calculation::
+
+            20th, 09-25   before 190,000.00 + 9,000.00 = 199,000.00: no surtax
+                          145.00 + 130.50 - 130.50                 = 145.00
+            21st, 10-09   before 200,000.00: all 9,000.00 over the line
+                          rule 130.50 + 9,000.00 x 0.9% (81.00)    = 211.50
+                          145.00 + 211.50 - 130.50                 = 226.00
+            22nd, 10-23   past the line, as the 21st               = 226.00
+
+        Counting the wages alone, ``9,000.00 x (k - 1)``, the 21st would have
+        180,000.00 before it and be charged 145.00; the line would first be
+        crossed on 2026-11-06, the 23rd.
+        """
+        _nine_thousand_stub(
+            nine_thousand, date(2026, 1, 2), _taxes("0.00", "450.00", "558.00", "145.00"),
+            ("9000.00", "0.00", "450.00", "558.00", "145.00"),
+        )
+        db.session.commit()
+        assert [taxes.medicare for taxes in _taxes_of(nine_thousand, (
+            date(2026, 9, 25), date(2026, 10, 9), date(2026, 10, 23),
+        ))] == [Decimal("145.00"), Decimal("226.00"), Decimal("226.00")]

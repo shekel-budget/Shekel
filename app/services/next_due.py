@@ -19,6 +19,9 @@ repeat, the one fewest months away, so a bill in the typed month always wins.
   its state, and the pass leaves an unpaid row where its place's new date has passed
   (**ruling#5204**, :meth:`~app.services._line_dates.LineDates.moves`).
 
+**The owner can pick another** for a date of today or later: any unpaid one the date does
+not put out of order (:func:`_could_take`).
+
 **Settled before anything else reads the submission**, by the one function both edit
 doors call: the day added rows come onto a card, the refusals and the rule written all
 read the answer, never the date as it was typed.
@@ -50,6 +53,7 @@ from app.services.recurrence import (
     EndBound,
     MonthReading,
     RecurrenceSubmission,
+    ResolvedRecurrence,
     has_day_of_month_coordinate,
     occurrences,
     stored_cadence,
@@ -68,6 +72,14 @@ _DUE_AFTER_THE_END = (
 _DUE_AFTER_THE_LAST = (
     "This repeats {count} times, and none are left to be due on {day}. "
     "Raise the number of times, or leave the date as it was."
+)
+_SKIPS_UNPLANNED_ONES = (
+    "{day} is too far ahead: {earlier} comes before it and isn't in your plan yet, so it "
+    "would be lost. Choose an earlier date."
+)
+_PICK_CANNOT_TAKE_IT = (
+    "The one you picked can't be the one due {day}: it has been paid or deleted since, or "
+    "an earlier one is due after that day. Check the dates and save again."
 )
 _NOTHING_LEFT_TO_MOVE = (
     "The next due date was not changed: {day} has already passed, and nothing is "
@@ -271,7 +283,7 @@ def _with_the_dates_kept(
         The submission with neither its start nor its reading stated, or with that last
         bill's.
     """
-    kept = replace(submission, starts_on=UNSET, reading=UNSET)
+    kept = replace(submission, starts_on=UNSET, reading=UNSET, taken_by=UNSET)
     end = submission.end_bound_over(line.authored).columns().end_date
     if end is None or end >= rule.starts_on:
         return kept
@@ -327,6 +339,19 @@ def _re_dated(
         )
     place = _place_taking(first, places, by_month=by_month, is_ahead=is_ahead)
     end = submission.end_bound_over(line.authored)
+    unplanned = _unplanned(line, places, new)
+    if is_ahead and submission.taken_by is not UNSET:
+        place = next(
+            (
+                one for one in _could_take(first, places, end, unplanned)
+                if one.number == submission.taken_by
+            ),
+            None,
+        )
+        if place is None:
+            return SettledNextDue(
+                submission, refusal=_PICK_CANNOT_TAKE_IT.format(day=_worded(first)),
+            )
 
     if not is_ahead and not _anything_is_due(
         days_from(first), place.number, end, line.today,
@@ -335,14 +360,69 @@ def _re_dated(
             _with_the_dates_kept(rule, submission, line),
             notice=_NOTHING_LEFT_TO_MOVE.format(day=_worded(submission.starts_on)),
         )
-    refusal = _refusal_of(first, place, places, end) if is_ahead else None
+    refusal = _refusal_of(first, place, places, end, unplanned) if is_ahead else None
     return SettledNextDue(
         replace(
             submission, starts_on=first, reading=reading_on(new, first),
             starts_at_place=place.number,
+            taken_by=place.number if is_ahead else UNSET,
         ),
         refusal=refusal,
     )
+
+
+def _unplanned(
+    line: DefinitionLine, places: tuple[LinePlace, ...], new: ResolvedRecurrence,
+) -> tuple[LinePlace, ...]:
+    """Return the unpaid places that only the stored dates hold, so new dates must keep them.
+
+    Args:
+        line: The definition's line.
+        places: Its places.
+        new: The repeat the save leaves.
+
+    Returns:
+        Those with no row, in order: one past the saved paychecks, which dates starting
+        after it would never plan.  An archived definition's have theirs, deleted until it
+        is brought back.  **None for a change of how often it repeats**, which ends the old
+        dates (**ruling#5684**).
+    """
+    stored = line.resolved
+    if (new.unit, new.interval_n) != (stored.unit, stored.interval_n):
+        return ()
+    return tuple(
+        place for place in places
+        if place.is_unpaid and place.number not in line.rows
+    )
+
+
+def _could_take(
+    day: date, places: tuple[LinePlace, ...], end: EndBound,
+    unplanned: tuple[LinePlace, ...],
+) -> tuple[LinePlace, ...]:
+    """Return the places that could be the one due *day*, today or later.
+
+    Args:
+        day: The settled date.
+        places: The line's places.
+        end: The end the save leaves.
+        unplanned: See :func:`_unplanned`.
+
+    Returns:
+        The unpaid ones in order, up to and including the first due on or after *day*: a
+        later one would be due before the one ahead of it.  **None past the first
+        *unplanned* one**, which dates starting after it would lose (:func:`_refusal_of`).
+    """
+    found: list[LinePlace] = []
+    for place in places:
+        if not place.is_unpaid or not (
+            place.is_held or end.admits(place_in_line=place.number, occurrence=place.day)
+        ):
+            continue
+        found.append(place)
+        if place.day >= day or place in unplanned:
+            break
+    return tuple(found)
 
 
 def _nearest_to_the_first_place(
@@ -395,6 +475,7 @@ def _anything_is_due(
 
 def _refusal_of(
     day: date, taking: LinePlace, places: tuple[LinePlace, ...], end: EndBound,
+    unplanned: tuple[LinePlace, ...],
 ) -> str | None:
     """Return why *day*, today or later, cannot be when *taking* is due, or ``None``.
 
@@ -403,11 +484,13 @@ def _refusal_of(
         taking: The place that takes it.
         places: The line's places.
         end: The end the save leaves.
+        unplanned: See :func:`_unplanned`.
 
     Returns:
         The sentence its owner reads.  Two live rows of one definition on one day would
-        count the money twice for what is likelier a slip than a second bill, and a date
-        past the end is one the schedule never reaches.
+        count the money twice for what is likelier a slip than a second bill, a date past
+        the end is one the schedule never reaches, and an *unplanned* bill ahead of
+        *taking* would be planned by nothing once the dates start at *taking*.
     """
     if any(
         place.is_held and place.number != taking.number and place.day == day
@@ -415,7 +498,12 @@ def _refusal_of(
     ):
         return _A_DATE_ALREADY_TAKEN.format(day=_worded(day))
     if end.admits(place_in_line=taking.number, occurrence=day):
-        return None
+        lost = next(
+            (place for place in unplanned if place.number < taking.number), None,
+        )
+        return None if lost is None else _SKIPS_UNPLANNED_ONES.format(
+            day=_worded(day), earlier=_worded(lost.day),
+        )
     columns = end.columns()
     if columns.end_date is not None:
         return _DUE_AFTER_THE_END.format(

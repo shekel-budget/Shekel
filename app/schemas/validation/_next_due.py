@@ -25,6 +25,13 @@ class NextDueFieldsMixin:
         validate=validate.Range(min=1, max=MAX_INTEGER_COLUMN),
     )
 
+    #: The place picked to take the date typed, from the ones the page offered.
+    #: Which places those are is the save's to say, so an unlisted one is refused
+    #: there (:func:`~app.services.next_due.settle_next_due`).
+    next_due_taken_by = fields.Integer(
+        validate=validate.Range(min=1, max=MAX_INTEGER_COLUMN),
+    )
+
     #: See :attr:`~app.schemas.validation._recurrence.RecurrenceFormFieldsMixin
     #: .date_box_is_next_due`.
     date_box_is_next_due: bool = True

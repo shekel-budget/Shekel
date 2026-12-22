@@ -222,10 +222,8 @@ def _keeps_its_place(
     if row.occurs_on is None:
         return True
     reading = read_definition(row.template, ctx)
-    if reading.resolved is not None and LineDates.of(
-        reading.resolved, ctx.calendar(), ctx.as_of,
-        placements=reading.placements, below_the_books=reading.below_the_books,
-    ).leaves_on_its_own_day(row):
+    dates = LineDates.of(reading, ctx.calendar(), ctx.as_of)
+    if dates is not None and dates.leaves_on_its_own_day(row):
         return True
     if any(
         answer_key(row) in occurrence_keys(placement)

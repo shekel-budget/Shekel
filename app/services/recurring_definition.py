@@ -500,6 +500,7 @@ def read_definition(
 
 def rows_an_edit_adds(
     template: RecurrenceOwner, ctx: BalanceContext, day: date,
+    typed_place: int | None = None,
 ) -> RowsComeOn:
     """Return what an edit of *template* will say of the rows it adds, asked BEFORE it.
 
@@ -524,6 +525,7 @@ def rows_an_edit_adds(
         ctx: The edit door's PRE-WRITE read pass.
         day: The day the rows come on
             (:meth:`~app.services.recurrence.RecurrenceSubmission.rows_come_on`).
+        typed_place: See :attr:`~app.services.recurrence.RowsComeOn.typed_place`.
 
     Returns:
         The :class:`~app.services.recurrence.RowsComeOn`.
@@ -538,11 +540,13 @@ def rows_an_edit_adds(
             type(template).__name__, template.id, exc_info=True,
         )
         walk = None
-    if walk is None:
-        return RowsComeOn(day)
-    return RowsComeOn(day, frozenset(
-        placement.occurrence for placement in (*walk.below_the_books, *walk.kept)
-    ))
+    return RowsComeOn(
+        day,
+        frozenset() if walk is None else frozenset(
+            placement.occurrence for placement in (*walk.below_the_books, *walk.kept)
+        ),
+        typed_place,
+    )
 
 
 __all__ = [

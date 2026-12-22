@@ -440,6 +440,7 @@ def update_template(template_id):
         comes_on=rows_an_edit_adds(
             template, pass_ctx,
             submission.rows_come_on(template.recurrence_rule, display_today()),
+            submission.typed_place,
         ),
     )
 

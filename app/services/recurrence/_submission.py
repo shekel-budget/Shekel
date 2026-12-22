@@ -150,6 +150,10 @@ class RecurrenceSubmission:
         opened_on: The place an edit form's "Next due" box opened on, or :data:`UNSET`.
             What tells a date left alone from one typed, read by that function and by
             nothing after it.
+        taken_by: The place the owner PICKED to take the date typed, from the ones the
+            edit page offered, or :data:`UNSET` to let the app choose.  Once settled it is
+            the place that takes the date, picked or chosen, and :data:`UNSET` where no
+            date of today or later was typed.
     """
 
     cadence: SubmittedCadence | None | Unset = UNSET
@@ -158,6 +162,12 @@ class RecurrenceSubmission:
     end_bound: EndBound | Unset = UNSET
     starts_at_place: int | Unset = UNSET
     opened_on: int | Unset = UNSET
+    taken_by: int | Unset = UNSET
+
+    @property
+    def typed_place(self) -> int | None:
+        """The place a settled submission's typed date goes to, or ``None`` for no such date."""
+        return None if self.taken_by is UNSET else self.taken_by
 
     @property
     def mentions_the_cadence(self) -> bool:

@@ -396,10 +396,11 @@ def resolve_generation_plan(
         placements=tuple(placements),
         out_of_reach=_named_out_of_reach(reading, schedule, effective_from),
         line=(*reading.placements, *reading.below_the_books),
-        dates=None if reading.resolved is None else LineDates.of(
-            reading.resolved, schedule.calendar, schedule.ctx.as_of,
-            placements=reading.placements,
-            below_the_books=reading.below_the_books,
+        dates=LineDates.of(
+            reading, schedule.calendar, schedule.ctx.as_of,
+            typed_place=(
+                None if schedule.comes_on is None else schedule.comes_on.typed_place
+            ),
         ),
         projected_id=ref_cache.status_id(StatusEnum.PROJECTED),
     )

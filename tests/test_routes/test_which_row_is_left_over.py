@@ -431,9 +431,9 @@ class TestACardMovesItsDateAndNotTheAnswer:
     ):
         """Feb 5's payment, moved to Feb 13's paycheck, is dated Feb 14 there and held.
 
-        Followed while the repeat goes to the 20th, it keeps its place at $115.00, the price
-        from today; followed again at $125.00 it still does.  It was deleted, and the card
-        read as unpaid.
+        Followed while the repeat goes to the 20th from March, it keeps its place at $115.00,
+        the price from today; followed again at $125.00 it still does.  It was deleted, and
+        the card read as unpaid.
         """
         card = _card(seed_user)
         paying = _standing(seed_user, card, _FEB_5, price="100.00")
@@ -442,7 +442,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
 
         _answered(
             auth_client, paying, _follow(row), amount="115.00",
-            **_on_the_20th(_ON_OR_AFTER),
+            **_on_the_20th(_ON_OR_AFTER, _MAR_20),
         )
         kept = _row_of(paying, _FEB_5)
         assert (kept.id, kept.due_date) == (row.id, _FEB_14)
@@ -452,6 +452,27 @@ class TestACardMovesItsDateAndNotTheAnswer:
         _answered(auth_client, paying, _follow(kept), amount="125.00")
         assert _row_of(paying, _FEB_5).id == row.id
         assert _checking(seed_user, _FEB_26) == Decimal("875.00")
+
+    def test_a_payment_into_a_card_typed_a_date_of_its_own(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The same payment, with Feb 20 typed for it: it is due that day (**ruling#5860**).
+
+        The first payday on or after Feb 20 is Feb 27, so its $115.00 leaves with that
+        paycheck, and checking still holds the $1,000.00 the day before.
+        """
+        paying = _standing(seed_user, _card(seed_user), _FEB_5, price="100.00")
+        row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
+
+        _answered(
+            auth_client, paying, _follow(row), amount="115.00",
+            **_on_the_20th(_ON_OR_AFTER),
+        )
+
+        typed = _row_of(paying, _FEB_20)
+        assert (typed.id, typed.pay_period_id) == (row.id, seed_periods[4].id)
+        assert _checking(seed_user, _FEB_26) == Decimal("1000.00")
+        assert _checking(seed_user, _FEB_27) == Decimal("885.00")
 
 
 class TestAOneTimeItemMadeToRepeat:

@@ -70,6 +70,10 @@ RECURRENCE_MAX_PER_MONTH_KEY: str = "max_per_month"
 #: (:class:`~app.schemas.validation._next_due.NextDueFieldsMixin`).
 RECURRENCE_NEXT_DUE_PLACE_KEY: str = "next_due_place"
 
+#: The place the owner picked to take the date typed in that box
+#: (:attr:`~app.services.recurrence.RecurrenceSubmission.taken_by`).
+RECURRENCE_NEXT_DUE_TAKEN_BY_KEY: str = "next_due_taken_by"
+
 #: The key a form posts its closing-bound SHAPE under, and the key the
 #: composed bound sits under until :func:`consume_recurrence_submission` takes
 #: it.
@@ -117,6 +121,8 @@ def consume_recurrence_submission(data: dict[str, Any]) -> "RecurrenceSubmission
       same day of the month", posts the empty string, which is dropped.
     * ``next_due_place`` -- the place an edit form's "Next due" box opened on, absent
       (UNSET) from every form that asks for a start and from a box that opened blank.
+    * ``next_due_taken_by`` -- the place picked to take the date typed there, absent (UNSET)
+      where the page offered none or the date was changed again since.
     * the closing bound -- an absent mode is UNSET; a present one is the
       :class:`~app.services.recurrence.EndBound`
       :func:`~app.schemas.validation._recurrence.compose_end_bound` composed.
@@ -165,6 +171,7 @@ def consume_recurrence_submission(data: dict[str, Any]) -> "RecurrenceSubmission
         reading=data.pop(RECURRENCE_REPEATS_ON_KEY, UNSET),
         end_bound=data.pop(RECURRENCE_END_BOUND_KEY, UNSET),
         opened_on=data.pop(RECURRENCE_NEXT_DUE_PLACE_KEY, UNSET),
+        taken_by=data.pop(RECURRENCE_NEXT_DUE_TAKEN_BY_KEY, UNSET),
     )
 
 
@@ -172,6 +179,7 @@ __all__ = [
     "RECURRENCE_END_BOUND_KEY",
     "RECURRENCE_MAX_PER_MONTH_KEY",
     "RECURRENCE_NEXT_DUE_PLACE_KEY",
+    "RECURRENCE_NEXT_DUE_TAKEN_BY_KEY",
     "RECURRENCE_REPEATS_ON_KEY",
     "RECURRENCE_STARTS_ON_KEY",
     "RECURRENCE_SUBMISSION_KEY",

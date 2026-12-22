@@ -28,7 +28,11 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_today import sits_off_its_rule_day
 from app.services.pay_calendar import PayCalendar
-from app.services.recurrence import OccurrencePlacement, ResolvedRecurrence
+from app.services.recurrence import (
+    OccurrencePlacement,
+    ResolvedRecurrence,
+    RuleReading,
+)
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,8 @@ class LineDates:
             pass deleted an unpaid bill with no word.
         calendar: The owner's pay calendar.
         today: The owner's day.
+        typed_place: The place this pass's save was given a date for
+            (:attr:`~app.services.recurrence.RowsComeOn.typed_place`), or ``None``.
     """
 
     resolved: ResolvedRecurrence
@@ -55,41 +61,44 @@ class LineDates:
     today: date
     dates: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
     open_to_rows: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
+    typed_place: int | None = None
 
     @classmethod
     def of(
-        cls, resolved: ResolvedRecurrence, calendar: PayCalendar, today: date, *,
-        placements: tuple[OccurrencePlacement, ...],
-        below_the_books: tuple[OccurrencePlacement, ...],
-    ) -> "LineDates":
-        """Return the line's dates from one walk of it.
+        cls, reading: RuleReading, calendar: PayCalendar, today: date, *,
+        typed_place: int | None = None,
+    ) -> "LineDates | None":
+        """Return the line's dates from one reading of its definition.
 
         Args:
-            resolved: See :attr:`resolved`.
+            reading: The definition's meaning and the walk of it, the occurrences its
+                books drop included.
             calendar: See :attr:`calendar`.
             today: See :attr:`today`.
-            placements: The walk's placements its books admit
-                (:attr:`~app.services.recurrence.RuleReading.placements`).
-            below_the_books: Those its books drop.
+            typed_place: See :attr:`typed_place`.
 
         Returns:
-            The :class:`LineDates`.
+            The :class:`LineDates`, or ``None`` for a definition with no dates: one that
+            does not repeat, or an owner with no pay periods.
         """
+        if reading.resolved is None:
+            return None
+        walked = {
+            placement.place_in_line: placement
+            for placement in (*reading.placements, *reading.below_the_books)
+        }
         return cls(
-            resolved=resolved,
+            resolved=reading.resolved,
             calendar=calendar,
             today=today,
-            dates={
-                placement.place_in_line: placement
-                for placement in (*placements, *below_the_books)
-            },
+            dates=walked,
             open_to_rows={
-                placement.place_in_line: placement
-                for placement in (*placements, *below_the_books)
+                place: placement for place, placement in walked.items()
                 if placement.occurrence >= today
                 and placement.period is not None
                 and placement.period.period_id is not None
             },
+            typed_place=typed_place,
         )
 
     def moves(self, row: Transaction | Transfer) -> OccurrencePlacement | None:
@@ -109,14 +118,20 @@ class LineDates:
             place, one already on its place's date, a settled or deleted one (a deleted
             one moves when it is restored), one whose new date is past or in no saved
             paycheck, and one whose owner put it on another date or in another paycheck
-            (:func:`~app.services.card_today.sits_off_its_rule_day`), which is theirs.
+            (:func:`~app.services.card_today.sits_off_its_rule_day`), which is theirs
+            until they type a date for it.  **That date is the later word**: a bill carried
+            into the next paycheck and then typed as due the 25th is due the 25th
+            (**ruling#5860**), where a later one also moved by hand stays.
         """
         placement = self.open_to_rows.get(row.place_in_line)
         if placement is None or placement.occurrence == row.occurs_on:
             return None
         if row.is_deleted or (row.status is not None and row.status.is_immutable):
             return None
-        if row.is_override and sits_off_its_rule_day(row, self.calendar):
+        if (
+            row.place_in_line != self.typed_place
+            and row.is_override and sits_off_its_rule_day(row, self.calendar)
+        ):
             return None
         return placement
 

@@ -54,17 +54,22 @@ def day_on_a_card(day: date, since: date | None) -> date:
 
 @dataclass(frozen=True)
 class RowsComeOn:
-    """What a SAVE of a definition says of the rows it adds: when they come onto a card.
+    """What a SAVE of a definition says of its rows: when those it adds come onto a card.
 
     Attributes:
         day: The day typed in the save's date box, or today where an edit typed none
             ahead (:meth:`~app.services.recurrence.RecurrenceSubmission.rows_come_on`).
         named_before: Every occurrence the definition named BEFORE the save, the ones
             its books dropped included.  Empty for a definition the save creates.
+        typed_place: The place in the definition's line the save's "Next due" date was
+            typed for (:attr:`~app.services.recurrence.RecurrenceSubmission.taken_by`), or
+            ``None`` where none was.  Not a row it adds but one it moves, and carried here
+            because this is the one value a save hands its refusal and its pass alike.
     """
 
     day: date
     named_before: frozenset[date] = frozenset()
+    typed_place: int | None = None
 
     def of(self, occurrence: date, period: DerivedPeriod) -> date | None:
         """Return the day a row this save adds for *occurrence* comes on, or ``None``.

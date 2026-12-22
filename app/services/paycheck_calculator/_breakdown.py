@@ -58,9 +58,9 @@ class PricedLine:
     ``paycheck_line_kind_id`` is the kind the line was priced AS, since plan
     step **salary:S11-c-2c**: the engine's stub picker keeps the taxed kinds'
     lines by it, on the paycheck's side and the stub's alike, so the set of
-    kinds a tax formula reads is written once (``_stubs.TAXED_KINDS``).
+    kinds a tax formula reads is written once (``_stub_figures.TAXED_KINDS``).
     **REQUIRED and keyword-only since plan step salary:S11-e** (ledger row
-    **SAL-597**): it defaulted to ``None``, and ``_stubs._taxed`` keeps a line
+    **SAL-597**): it defaulted to ``None``, and ``_stub_figures._taxed`` keeps a line
     only by its kind, so a constructor that forgot it had the line dropped
     from the taxed set with no error and the stub picker comparing the wrong
     lines.  Required, no constructor can forget it; keyword-only, none can
@@ -84,9 +84,9 @@ def waterfall_gross(base_pay: Decimal, taxable_earnings: Decimal) -> Decimal:
 
     The first step of the waterfall :func:`waterfall_net` finishes, written
     once for the same two readers: the engine's
-    :func:`~._lines.priced_gross` (and the year-to-date wage cumulative that
-    replays it) and a transcribed pay stub's totals (plan step
-    **salary:S11-b**).
+    :func:`~._lines.priced_gross` (and the year's payroll-tax count, which
+    prices each earlier payday with it) and a transcribed pay stub's totals
+    (plan step **salary:S11-b**).
 
     Args:
         base_pay: What the salary pays for the paycheck.
@@ -101,8 +101,8 @@ def waterfall_gross(base_pay: Decimal, taxable_earnings: Decimal) -> Decimal:
 def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
     """Return the SOCIAL SECURITY AND MEDICARE wages: the gross less the all-payroll-taxes lines.
 
-    The base the two payroll taxes are charged on and the year-to-date wage
-    total sums, since plan step **salary:S11-e** (**ruling#2639**;
+    The base the two payroll taxes are charged on and the year's Medicare
+    wages count, since plan step **salary:S11-e** (**ruling#2639**;
     ledger row **SAL-566**): a "Pre-tax, all payroll taxes" deduction (a
     Section 125 premium, a flexible spending account) leaves it, and a
     "Pre-tax, income tax only" one does not.  Until then the formulas
@@ -110,8 +110,8 @@ def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
     Written once for the four readers: the engine's paycheck
     (:func:`~._pricing.calculate_paycheck`), a pay stub's paycheck on the
     side of the difference the stub supplies (:mod:`._stubs`), each
-    earlier payday the year-to-date sums
-    (:func:`~._calendar_questions._get_cumulative_wages`), and the Taxes
+    earlier payday the year's payroll-tax count charges
+    (:class:`~._stubs.YearToDate`), and the Taxes
     tab's W-2 preview, whose Social Security and Medicare wage boxes are the
     year's figure (:mod:`app.services.tax_report_service`).
 
@@ -162,7 +162,7 @@ def waterfall_net(
     plan step **salary:S11-b**).  With :func:`waterfall_gross` it is the whole
     arithmetic the two share; which LINES feed each total is each caller's own
     grouping (the engine's pass per kind, a stub's sum per kind in
-    :func:`~._stubs.stub_totals`), so a new kind changes these signatures and
+    :func:`~._stub_figures.stub_totals`), so a new kind changes these signatures and
     both callers answer the change.
 
     Args:
@@ -203,7 +203,7 @@ def totals_by_kind(rows: Iterable) -> dict[PaycheckLineKindEnum, Decimal]:
     """Return what *rows* add up to, kind by kind: every kind keyed, ``ZERO`` where none.
 
     **The one summation of a kind's amounts** (plan step salary:S11-e), read
-    by a pay stub's totals (:func:`~._stubs.stub_totals`, where it lived until
+    by a pay stub's totals (:func:`~._stub_figures.stub_totals`, where it lived until
     then) and by :func:`pre_fica_total`, so the paycheck side and the stub
     side of a stub-priced paycheck total each kind by the same rule.  Each
     row counts under the kind it carries: the kind a priced line was priced
@@ -239,8 +239,8 @@ def pre_fica_total(lines: Iterable) -> Decimal:
     a priced line since plan step salary:S11-e, ledger row **SAL-597**).
     The two readers of a priced paycheck's all-payroll-taxes total call it: a
     paycheck's :attr:`DeductionBreakdown.total_pre_fica`, and each earlier
-    payday the year-to-date wage total sums
-    (:func:`~._calendar_questions._get_cumulative_wages`).  A pay stub's
+    payday the year's payroll-tax count charges
+    (:class:`~._stubs.YearToDate`).  A pay stub's
     totals read the same entry off their own :func:`totals_by_kind`.
 
     Args:
@@ -275,18 +275,20 @@ class TaxLines:
     (:func:`~app.services.tax_config_service.configs_by_year`).  On a
     paycheck it is the basis of the set the paycheck was priced on, on either
     path: a stub's taxes move by what the formulas price on that set.  That
-    is the paycheck's OWN tax year's because every production caller hands
-    the engine a by-year mapping (``income_service.ProfilePaychecks``); the
-    engine's one-set mode, which only unit tests use, would price and label
-    a paycheck on whatever single set it is handed, and step#3476 deletes
-    it so nothing but the caller's discipline holds this.  The stub's
+    is the paycheck's OWN tax year's because the engine asks the law for the
+    paycheck's own year (:class:`~._stubs.Payroll`, ruling#5356) and the one
+    production law, ``income_service.ProfilePaychecks.law``, resolves each
+    year as itself; a test's law (``tests/_tax_configs.payroll_on``) answers
+    whatever set the test hands for a year, so a set of another year's rules
+    still prices and labels a paycheck there, and step#3476 deletes that, so
+    nothing but the caller's discipline holds this.  The stub's
     side is priced on the stub's own year's law (ruling **R-SAL77**), whose
     basis no paycheck carries yet (step#3423).  **REQUIRED and
     keyword-only** (the :attr:`PricedLine.paycheck_line_kind_id` shape): a
     default would let a constructor forget it, and a paycheck priced on
     another year's rules would render as a plain figure again, the defect
     N-235 names.  So nothing builds figures priced on no law as this value:
-    a pay stub's printed taxes are read by kind (``_stubs._printed_taxes``).
+    a pay stub's printed taxes are read by kind (``_stub_figures._printed_taxes``).
     """
     federal: Decimal = ZERO
     state: Decimal = ZERO
@@ -327,8 +329,8 @@ class DeductionBreakdown:
     def total_pre_fica(self) -> Decimal:
         """Return the all-payroll-taxes lines' sum: what leaves Social Security and Medicare wages.
 
-        :func:`pre_fica_total` of ``pre_tax``, the rule the year-to-date
-        wage total reads for each earlier payday.
+        :func:`pre_fica_total` of ``pre_tax``, the rule the year's
+        payroll-tax count reads for each earlier payday.
         """
         return pre_fica_total(self.pre_tax)
 
@@ -367,7 +369,7 @@ class Earnings:
             and no existing line moves when an earning joins).
         gross_biweekly: ``base_biweekly`` plus the TAXABLE earning lines --
             the stub's gross, the FICA base, what withholding annualises and
-            what the year-to-date wage cumulative sums.
+            what the year's payroll-tax count prices each payday on.
         taxable_income: ``gross_biweekly`` less the pre-tax deductions,
             floored at zero; the income-tax base.
         net_pay: The deposit: gross less both deduction passes and the

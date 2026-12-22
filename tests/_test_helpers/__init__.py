@@ -262,5 +262,7 @@ from ._amount_bases_and_stubs import (
     make_flat_paycheck_line,
     build_pay_stub_world,
     add_test_pay_stub,
+    record_test_pay_stub_year_to_date,
+    empty_pay_stub_year_to_date,
     _stub_line_amount,
 )

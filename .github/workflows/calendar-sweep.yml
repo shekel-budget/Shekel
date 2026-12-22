@@ -33,6 +33,19 @@
 # job: on Gitea any job is handed every secret, the tracker's alerts' key with
 # them.  On Gitea a run cancelled, by hand or at a job's own time limit,
 # files no card (ruling#5417).
+#
+# THE TIME LIMITS (ruling#5417).  So every step carries a limit of its own,
+# whose cut fails the step, and the job's is all its steps' together, the
+# checkout's twice for the post step of the action it runs, plus 5 for setting
+# the job up (tools/ci/test_scheduled_checks.py).  Each step's is twice its
+# longest successful run on either host, rounded up to a whole five minutes
+# (ruling#2330).  The suite's: 39.2 min on GitHub (run 50971765108,
+# 2026-12-22, the four dates that passed); on the CI machines of the copy in
+# this project's Gitea it took 55.4-56.0 min, and no date passed there, each
+# running its machine out of memory (task#5147).  The others took at most
+# 11 s, 51 s and 4 s in ci.yml's test job on GitHub (2026-12-11 to 22) and
+# 10 s, 79 s and 1 s there on the copy.  Gitea and its runner end any job at
+# 3 hours, which the job's limit stays under.
 
 name: Calendar sweep
 
@@ -51,6 +64,7 @@ permissions:
 jobs:
   sweep:
     runs-on: ubuntu-26.04
+    timeout-minutes: 105
 
     strategy:
       # One red date must not cancel the others: the whole point is to
@@ -74,14 +88,17 @@ jobs:
 
     steps:
       - name: Checkout code
+        timeout-minutes: 5
         uses: $/.github/actions/checkout
 
       - name: Install the lock
+        timeout-minutes: 5
         uses: $/.github/actions/install-lock
         with:
           install: all
 
       - name: The suite's tools
+        timeout-minutes: 5
         uses: $/.github/actions/suite-tools
 
       # ``server_clock`` is deselected because those tests compare a
@@ -105,4 +122,5 @@ jobs:
       # runner, which is what sanctions the wrapper using the runner's own
       # throwaway daemon.
       - name: Run tests as if today were ${{ matrix.fake_today }}
+        timeout-minutes: 80
         run: ./scripts/test.sh -n logical --tb=short -q -m "not docker and not server_clock"

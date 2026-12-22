@@ -33,6 +33,17 @@
 #
 # It reads the REAL clock (scripts/check_tax_law.py docstring): it is not
 # part of the suite, so the calendar sweep's faked date cannot reach it.
+#
+# THE TIME LIMITS (ruling#5417).  On Gitea a run cancelled files no card, and
+# a job cut off by its own limit is cancelled, so every step carries a limit
+# of its own, whose cut fails the step, and the job's is all its steps'
+# together, the checkout's twice for the post step of the action it runs, plus
+# 5 for setting the job up (tools/ci/test_scheduled_checks.py).  Each step's
+# is twice its longest run on either host, rounded up to a whole five minutes
+# (ruling#2330): the same three steps in ci.yml's tax-law job took at most
+# 11 s, 51 s and 4 s on GitHub (247 runs, 2026-12-11 to 22), and 8 s, 46 s
+# and 5 s on the CI machines of the copy in this project's Gitea (2026-12-21
+# and 22, task#5147).
 
 name: Tax law watch
 
@@ -50,16 +61,20 @@ permissions:
 jobs:
   watch:
     runs-on: ubuntu-26.04
+    timeout-minutes: 25
     steps:
       - name: Checkout code
+        timeout-minutes: 5
         uses: $/.github/actions/checkout
 
       # The runtime set only: importing the law imports the ``app`` package,
       # and the check needs nothing the dev tools add.
       - name: Install the lock
+        timeout-minutes: 5
         uses: $/.github/actions/install-lock
         with:
           install: runtime
 
       - name: Is next year's tax law in? (fails from November 1)
+        timeout-minutes: 5
         run: python scripts/check_tax_law.py notice

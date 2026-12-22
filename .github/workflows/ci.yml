@@ -51,20 +51,25 @@
 # commit the run is of.
 #
 # THE TIME LIMITS (ruling#2328, ruling#2330).  Every job carries a
-# ``timeout-minutes`` of twice its longest successful run, rounded up to a
-# whole five minutes, so GitHub cancels a stalled job (the verdict reads a
-# cancelled grader as red, tools/ci/ci_verdict.py) rather than it holding a
-# pull request's check, which its enqueue waits on, for GitHub's default of
-# 360 minutes (run 38541852835, 2026-10-14: a shard still crawling when it was
-# cancelled by hand at 37.9 min).  The merge queue already drops a group
-# whose checks take 60 minutes (rulesets dev-queue and main-queue).  The
-# longest runs are every successful job of every run of this workflow created
-# 2026-10-01 to 2026-10-30, on ubuntu-24.04 (212 runs, every attempt, read
-# from GitHub's jobs API; a job GitHub lists again, unchanged, under a re-run
-# attempt counts once), each job's figure on its own limit's line.  Re-checked
-# on ubuntu-26.04 with every install uncached (run 41845380601, 2026-11-04):
-# each job took under half its limit.  The image job's limit is from its first
-# run that makes its deploys (step 8; run 49966392636, 2026-12-16).
+# ``timeout-minutes`` of twice its longest successful run on either host,
+# rounded up to a whole five minutes, so a stalled job is cancelled (the
+# verdict reads a cancelled grader as red, tools/ci/ci_verdict.py) rather
+# than holding a pull request's check, which its enqueue waits on, for
+# GitHub's default of 360 minutes (run 38541852835, 2026-10-14: a shard still
+# crawling when it was cancelled by hand at 37.9 min).  The merge queue
+# already drops a group whose checks take 60 minutes (rulesets dev-queue and
+# main-queue).  The longest runs, each job's on its own limit's line, are
+# every successful job of every run of this workflow GitHub holds, created
+# 2026-12-11 (the repository's move) to 2026-12-22 (246 runs, every attempt,
+# read from its jobs API; a job listed again, unchanged, under a re-run
+# attempt counts once), and every successful job of the copy in this
+# project's own Gitea, on its six CI machines, 2026-12-21 and 22 (task#5147).
+# There a job's first request for an input a push has just pinned waits for
+# the server of CI's inputs to fetch it, for at most 10 minutes, which no
+# limit allows for: the filler stored each new image in 4.7-6.4 s and
+# Debian's packages in 5.4-18.1 s (its journal, 2026-12-19 to 21), inside
+# every limit's margin, and an input it cannot fetch is refused at the 10
+# minutes, a red job either way.
 
 name: CI
 
@@ -136,7 +141,7 @@ env:
 jobs:
   landing:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 114 runs: 0.52 min
+    timeout-minutes: 5  # longest: 0.65 min (GitHub); none green on the copy yet
     # The job's own token reads the pull request it judges (its base, head
     # branch and head commit), so this job alone adds ``pull-requests: read``
     # to the workflow's least privilege.  A job's permissions replace the
@@ -217,7 +222,7 @@ jobs:
 
   tools:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10  # longest of 58 runs: 4.30 min
+    timeout-minutes: 20  # longest: 8.98 min (the copy), 8.70 (GitHub)
     steps:
       # ── 1. Check out the repository ──────────────────────────────
       - name: Checkout code
@@ -277,7 +282,7 @@ jobs:
 
   tax-law:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 212 runs: 1.12 min
+    timeout-minutes: 5  # longest: 1.12 min (GitHub), 1.02 (the copy)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -314,7 +319,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20  # longest of 203 runs: 8.47 min
+    timeout-minutes: 10  # longest: 4.82 min (the copy), 4.50 (GitHub)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -423,7 +428,7 @@ jobs:
 
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 40  # longest of 1,201 shard runs: 18.68 min (shard 3)
+    timeout-minutes: 50  # longest: 24.50 min (the copy, shard 3), 20.12 (GitHub)
     strategy:
       # One red shard must not cancel the others: a failing merge gate should
       # report every failure it has, not the first shard's.
@@ -435,7 +440,12 @@ jobs:
         # with no other edit.  (The ruling's number is also pinned by
         # tests/test_arch/test_the_shards_partition_the_suite.py and named in
         # the prose that cites R-BI39.)  The labels are the 0-based indexes,
-        # so a check named ``test (0)`` runs shard 0.
+        # so a check named ``test (0)`` runs shard 0.  On the six CI machines
+        # of this project's Gitea, which take a run's 13 jobs in turn, a whole
+        # run took 16.5 min, and 26.2 with three other worktrees' suites on
+        # the host, each within 3.1 min of its jobs' time over six machines
+        # (the copy's runs 19 and 26, 2026-12-21 and 22; task#5147): another
+        # count moves time between GitHub's run and setting jobs up.
         shard: [0, 1, 2, 3, 4, 5]
     steps:
       - name: Checkout code
@@ -571,10 +581,6 @@ jobs:
   # the two share and why, and which of its refusals is read rather than
   # measured.  This job runs on the release's runner label.
   #
-  # Its time limit is sized from one run (ruling#2328, ruling#2330), the
-  # first to make the deploys: 3.43 min, 2.08 of them the deploys' (run
-  # 49966392636, 2026-12-16).
-  #
   # In a CI machine of this computer's (2560 MiB, 2 vCPUs), main's release
   # built too, it took 157 s alone and 164 s beside a whole run's other
   # jobs.  The guest kept at least 1,651 MiB of its memory available, the
@@ -587,7 +593,7 @@ jobs:
   # and no psycopg-c are each refused.
   image:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10  # longest of 1 run: 3.43 min
+    timeout-minutes: 10  # longest: 3.72 min (GitHub), 3.15 (the copy)
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci
@@ -818,7 +824,7 @@ jobs:
     needs: [landing, tools, tax-law, lint, test, image]
     if: always()
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 197 runs: 0.55 min
+    timeout-minutes: 5  # longest: 1.32 min (GitHub); none green on the copy yet
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -850,7 +856,7 @@ jobs:
   # lint-and-test, so the floor blocks merges.
   polyglot-lint:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest of 208 runs: 1.65 min
+    timeout-minutes: 5  # longest: 1.70 min (GitHub), 0.85 (the copy)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout

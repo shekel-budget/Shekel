@@ -7,20 +7,18 @@ from decimal import Decimal
 
 from app.extensions import db as _db
 from app.models.transaction import Transaction
-from app.services import balance_at, statement_match, status_seam, transaction_service
+from app.services import balance_at, status_seam, transaction_service
 from app.services.statement_match import NewEnvelope
-from app.services.statement_match import _create
 
 from tests._ledger_reads import linked_key_of, nets_by_key_and_day
 from tests._test_helpers import an_entered_day
 
 from tests.test_services.test_statement_match._builders import (
+    add_purchase,
     a_bank_line,
     a_later_period,
     a_purchase,
-    a_scope,
     a_transaction,
-    an_answers,
     an_import,
 )
 
@@ -473,11 +471,7 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
 
         separate_run = _db.session.begin_nested()
         for creation in creations:
-            statement_match.create_purchase_from_line(
-                creation, a_scope(seed_user),
-                _create.MintedEnvelopes.none_yet(), an_answers(seed_user),
-                applied_by_rule=False,
-            )
+            add_purchase(seed_user, creation)
             _db.session.flush()
         assert _db.session.execute(_db.text(
             "SELECT count(*) FROM budget.transactions"

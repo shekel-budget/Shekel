@@ -391,6 +391,32 @@ class TestAPaidSideIsItsLegsRecord:
         ).bounds.unpriceable_count == 0
 
 
+class TestASideNamesTheTransfersCategory:
+    """Ruling#5150: a deposit's rule asks what an arriving row is filed under."""
+
+    def test_planned_or_paid_each_side_names_it(self, app, db, seed_user):
+        """The transfer's own category, off the leg and off its payment."""
+        savings = _savings(seed_user)
+        transfer = _a_transfer(seed_user, savings)
+        category = seed_user["categories"]["Rent"]
+        transfer.category_id = category.id
+        db.session.flush()
+
+        def named():
+            """Return the category each side's one candidate names."""
+            return [
+                row.category_id
+                for account in (seed_user["account"], savings)
+                for row in _of_transfer(
+                    _offered(seed_user, account.id).rows, transfer,
+                )
+            ]
+
+        assert named() == [category.id, category.id]
+        _settle(seed_user, transfer)
+        assert named() == [category.id, category.id]
+
+
 class TestAcceptingALeg:
     """The act settles the TRANSFER and records this side's covering movement."""
 

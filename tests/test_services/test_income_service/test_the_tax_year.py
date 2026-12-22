@@ -235,16 +235,18 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
 
             # $104,000 / 26 = $4,000.00 gross, no pre-tax deductions, so each
             # line is a flat rate on the full gross:
-            #   state    4000.00 * 0.0399 = 159.60
+            #   state    4000.00 * 0.0399 = 159.60 -> 160.00  (NC-30's method
+            #            on the made-up state's figures, to the dollar,
+            #            step#2682)
             #   SS       4000.00 * 0.0620 = 248.00  (under the $184,500 base)
             #   medicare 4000.00 * 0.0145 =  58.00
             #   federal                    =   0.00  (zero federal rules)
-            # net = 4000.00 - 159.60 - 248.00 - 58.00 = 3,534.40
+            # net = 4000.00 - 160.00 - 248.00 - 58.00 = 3,534.00
             assert resolved.earnings.gross_biweekly == Decimal("4000.00")
-            assert resolved.taxes.state == Decimal("159.60")
+            assert resolved.taxes.state == Decimal("160.00")
             assert resolved.taxes.social_security == Decimal("248.00")
             assert resolved.taxes.medicare == Decimal("58.00")
-            assert resolved.earnings.net_pay == Decimal("3534.40")
+            assert resolved.earnings.net_pay == Decimal("3534.00")
 
             assert unresolved.taxes.state == Decimal("0.00")
             assert unresolved.taxes.social_security == Decimal("0.00")
@@ -254,5 +256,5 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
             # The whole withholding, handed back to the projection as income.
             assert (
                 unresolved.earnings.net_pay - resolved.earnings.net_pay
-                == Decimal("465.60")
+                == Decimal("466.00")
             )

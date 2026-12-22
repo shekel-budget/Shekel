@@ -53,13 +53,15 @@ class TestTaxesTab:
     paydays in 2026, no pay stub, no deductions):
 
       per-period federal = round(19,934 / 26) = 766.69 -> x10 = 7,666.90
-      per-period NC      = round(4,678.28 / 26) = 179.93 -> x10 = 1,799.30
-      liability on hybrid gross 50,000:
+      per-period NC      = NC-30 2026 (step#2682), no NC-4 on file:
+                           (130,000 - 12,750) x 4.09% / 26
+                           = 4,795.525 / 26 = 184.44 -> 184.00 -> x10 = 1,840.00
+      liability on hybrid gross 50,000 (the return's figures):
         federal taxable 33,900 -> 1,240 + 21,500 x 0.12 = 3,820.00
         NC (50,000 - 12,750) x 0.0399 = 1,486.2750 -> 1,486.28
       federal refund 7,666.90 - 3,820.00 = 3,846.90
-      NC refund      1,799.30 - 1,486.28 =   313.02
-      total refund                       = 4,159.92
+      NC refund      1,840.00 - 1,486.28 =   353.72
+      total refund                       = 4,200.62
       effective (3,820 + 1,486.28) / 50,000 = 0.106126 -> 10.61%
       marginal: 33,900 sits in the 12,400-50,400 band -> 12.00%
     """
@@ -76,9 +78,9 @@ class TestTaxesTab:
             html = resp.data.decode()
 
             assert "Estimated refund" in html
-            assert "$4,159.92" in html   # hero + ledger total
+            assert "$4,200.62" in html   # hero + ledger total
             assert "$3,846.90" in html   # federal refund chip + ledger
-            assert "$313.02" in html     # NC refund chip + ledger
+            assert "$353.72" in html     # NC refund chip + ledger
             assert "10.61%" in html      # effective rate chip
             assert "12.00%" in html      # marginal rate chip
             assert "modeled estimate" in html
@@ -91,13 +93,13 @@ class TestTaxesTab:
             assert "$1,486.28" in html   # NC tax line
             assert "W-2 preview" in html
             assert "$50,000.00" in html  # Box 1 / Box 3 / Box 5 wages
-            assert "$1,799.30" in html   # Box 17 == NC withheld
+            assert "$1,840.00" in html   # Box 17 == NC withheld
 
             # Schedule A: no loans seeded -> itemized = state tax only,
-            # standard deduction 16,100 wins by 16,100 - 1,799.30 = 14,300.70.
+            # standard deduction 16,100 wins by 16,100 - 1,840.00 = 14,260.00.
             assert "Schedule A check" in html
             assert "standard deduction wins by" in html
-            assert "$14,300.70" in html
+            assert "$14,260.00" in html
 
             # The year-to-date card and assumptions card are present.  No
             # stub records its year to date, so the card offers to enter one
@@ -341,8 +343,9 @@ class TestTaxesTab:
           fed refund = 938.50 - 0 + 6,800.00 = 7,738.50
           NC: base 50,000 -> tier 40-60k -> 2,500 x 4 = 10,000 child ded;
             taxable 50,000 - 25,500 - 10,000 = 14,500 x 0.0399 = 578.55
-          NC withheld: (130,000 - 25,500) x 0.0399 = 4,169.55 -> 160.37 x 10
-            = 1,603.70 -> NC refund 1,603.70 - 578.55 = 1,025.15
+          NC withheld: NC-30 2026 (step#2682); no NC-4 on file, so single
+            with no allowances: (130,000 - 12,750) x 4.09% / 26 = 184.44
+            -> 184.00 x 10 = 1,840.00 -> NC refund 1,840.00 - 578.55 = 1,261.45
         """
         with app.app_context():
             from app.extensions import db as _db
@@ -377,7 +380,7 @@ class TestTaxesTab:
             assert "Plus refundable child tax credit" in html
             assert "$6,800.00" in html          # the ACTC (cap leg binds)
             assert "$7,738.50" in html          # federal refund
-            assert "$1,025.15" in html          # NC refund
+            assert "$1,261.45" in html          # NC refund
             assert "$10,000 child deduction" in html
             assert "ACTC refundable cap" in html
             assert "$1,700 / child" in html

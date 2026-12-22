@@ -175,11 +175,12 @@ class TestCalculatePaycheckPipeline:
           federal: annual 59999.94 - 15k std ded = 44999.94
             10% bracket: 44999.94*0.10 = 4499.994->4499.99
             per-period: 4499.99/26 = 173.08
-          state: 59999.94*0.045 = 2700.00, /26 = 103.85
+          state (NC-30's method on the fake's figures, step#2682):
+            59999.94*0.045/26 = 103.846 -> 104.00, to the dollar
           SS: 2307.69*0.062 = 143.08
           Medicare: 2307.69*0.0145 = 33.46
-          net: 2307.69 - 173.08 - 103.85 - 143.08 - 33.46
-             = 1854.22
+          net: 2307.69 - 173.08 - 104.00 - 143.08 - 33.46
+             = 1854.07
         """
         period = _period(
             start_date=date(2026, 1, 16), period_id=1
@@ -208,10 +209,9 @@ class TestCalculatePaycheckPipeline:
             f"federal_tax: expected 173.08, "
             f"got {result.taxes.federal}"
         )
-        # state: 59999.94*0.045=2699.9973->2700.00
-        # 2700.00/26=103.846...->103.85
-        assert result.taxes.state == Decimal("103.85"), (
-            f"state_tax: expected 103.85, "
+        # state: 59999.94*0.045/26=103.846...->104.00, to the dollar
+        assert result.taxes.state == Decimal("104.00"), (
+            f"state_tax: expected 104.00, "
             f"got {result.taxes.state}"
         )
         # SS: 2307.69*0.062=143.07678->143.08
@@ -224,9 +224,9 @@ class TestCalculatePaycheckPipeline:
             f"medicare: expected 33.46, "
             f"got {result.taxes.medicare}"
         )
-        # net = 2307.69 - 173.08 - 103.85 - 143.08 - 33.46
-        assert result.earnings.net_pay == Decimal("1854.22"), (
-            f"net_pay: expected 1854.22, "
+        # net = 2307.69 - 173.08 - 104.00 - 143.08 - 33.46
+        assert result.earnings.net_pay == Decimal("1854.07"), (
+            f"net_pay: expected 1854.07, "
             f"got {result.earnings.net_pay}"
         )
 
@@ -241,10 +241,10 @@ class TestCalculatePaycheckPipeline:
 
         # Hardcoded correctness anchor: base_profile=$60k salary,
         # same setup as test_basic_paycheck_no_deductions.
-        # gross=2307.69 - fed=173.08 - state=103.85
-        #   - SS=143.08 - med=33.46 = 1854.22
-        assert r.earnings.net_pay == Decimal("1854.22"), (
-            f"net_pay: expected 1854.22, got {r.earnings.net_pay}"
+        # gross=2307.69 - fed=173.08 - state=104.00
+        #   - SS=143.08 - med=33.46 = 1854.07
+        assert r.earnings.net_pay == Decimal("1854.07"), (
+            f"net_pay: expected 1854.07, got {r.earnings.net_pay}"
         )
 
         # Secondary: internal consistency check (formula holds).
@@ -739,7 +739,8 @@ class TestNegativeAndBoundaryPaths:
 
         Input: a $60,000 profile on the default 14-day cadence.
         Expected: the known $60k / 26 figures -- gross $2,307.69, net
-        $1,854.22 -- proving the DERIVED count reproduces exactly what the
+        $1,854.07 (its state line NC-30's whole $104.00 since step#2682) --
+        proving the DERIVED count reproduces exactly what the
         dropped column's 26 produced, which is the no-op claim plan step
         R-F16 makes for every owner whose two stored answers agreed.
         """
@@ -755,7 +756,7 @@ class TestNegativeAndBoundaryPaths:
         )
 
         assert result.earnings.gross_biweekly == Decimal("2307.69")
-        assert result.earnings.net_pay == Decimal("1854.22")
+        assert result.earnings.net_pay == Decimal("1854.07")
 
     def test_a_once_a_year_cadence_has_no_rounding_artifacts(
         self, simple_bracket_set, nc_state_config, standard_fica
@@ -827,11 +828,12 @@ class TestNegativeAndBoundaryPaths:
           gross = 30000/26 = 1153.85
           federal: annual=30000.10, taxable=15000.10
             15000.10*0.10 = 1500.01 / 26 = 57.69
-          state: 30000.10*0.045 = 1350.00 / 26 = 51.92
+          state: 30000.10*0.045/26 = 51.923 -> 52.00, to the dollar (NC-30's
+            method on the fake's figures, step#2682)
           SS: 1153.85*0.062 = 71.54
           Medicare: 1153.85*0.0145 = 16.73
           post_tax: 2000.00
-          net = 1153.85 - 57.69 - 51.92 - 71.54 - 16.73 - 2000.00 = -1044.03
+          net = 1153.85 - 57.69 - 52.00 - 71.54 - 16.73 - 2000.00 = -1044.11
         Why: A user misconfiguring deductions could get a negative net pay shown
         on the budget grid. The app must handle this deterministically, not crash.
         """
@@ -854,14 +856,14 @@ class TestNegativeAndBoundaryPaths:
 
         assert result.earnings.gross_biweekly == Decimal("1153.85")
         assert result.taxes.federal == Decimal("57.69")
-        assert result.taxes.state == Decimal("51.92")
+        assert result.taxes.state == Decimal("52.00")
         assert result.taxes.social_security == Decimal("71.54")
         assert result.taxes.medicare == Decimal("16.73")
 
         # The calculator returns negative net pay when post-tax deductions exceed
         # take-home. The route layer should warn the user.
-        assert result.earnings.net_pay == Decimal("-1044.03"), (
-            f"net_pay: expected -1044.03, got {result.earnings.net_pay}"
+        assert result.earnings.net_pay == Decimal("-1044.11"), (
+            f"net_pay: expected -1044.11, got {result.earnings.net_pay}"
         )
 
     def test_zero_annual_salary(self, simple_tax_configs):

@@ -120,7 +120,7 @@ class TestAStubTheLimitSetLendsNoDifference:
     """A stub whose Social Security is the rest of a limit is not the employer's rounding."""
 
     def test_january_after_a_december_stub_at_zero_is_charged_the_rule(self, owner, tax_law):
-        """2027-01-01, priced by a 2026-12-18 stub printing 0.00: 0.00 / 114.40 / 189.72 / 44.37.
+        """2027-01-01, priced by a 2026-12-18 stub printing 0.00: 0.00 / 114.00 / 189.72 / 44.37.
 
         The year to the stub: no other stub, so paychecks 1-10 are charged the
         rule, ``10 x 189.72 = 1,897.20``, the limit.  On the stub's own
@@ -129,8 +129,9 @@ class TestAStubTheLimitSetLendsNoDifference:
         0.00, and 2027 starts with nothing withheld::
 
             federal   0.00 (the stub's figure; the formulas withhold 0.00)
-            state     143.00 + 2,860.00 x 4% - 2,860.00 x 5%
-                      = 143.00 + 114.40 - 143.00                    = 114.40
+            state     143.00 + 2,860.00 x 4% - 2,860.00 x 5%, each side
+                      to the dollar by NC-30's method (step#2682)
+                      = 143.00 + 114.00 - 143.00                    = 114.00
             SS        min(189.72 + 0.00, 1,897.20 - 0.00)           = 189.72
             Medicare  44.37 + 44.37 - 44.37                         =  44.37
 
@@ -144,7 +145,7 @@ class TestAStubTheLimitSetLendsNoDifference:
         breakdown = _priced(owner, date(2027, 1, 1))
         assert breakdown.taxes.stub_payday == date(2026, 12, 18)
         assert _four(breakdown) == (
-            Decimal("0.00"), Decimal("114.40"), Decimal("189.72"), Decimal("44.37"),
+            Decimal("0.00"), Decimal("114.00"), Decimal("189.72"), Decimal("44.37"),
         )
 
     def test_january_takes_the_difference_of_the_stub_before_it(self, owner, tax_law):
@@ -171,7 +172,7 @@ class TestAStubTheLimitSetLendsNoDifference:
         breakdown = _priced(owner, date(2027, 1, 1))
         assert breakdown.taxes.stub_payday == date(2026, 12, 18)
         assert _four(breakdown) == (
-            Decimal("0.00"), Decimal("114.40"), Decimal("190.22"), Decimal("44.37"),
+            Decimal("0.00"), Decimal("114.00"), Decimal("190.22"), Decimal("44.37"),
         )
 
 

@@ -110,7 +110,9 @@ class TestTheThreeReproductions:
                        is 44.37
             01-01      SS        min(189.72 + 0.00, 10,918.20 - 0.00)  = 189.72
                        Medicare  44.37 + 44.37 - 44.37                 =  44.37
-                       state     143.00 + 2,860.00 x 4% - 143.00       = 114.40
+                       state     143.00 + 114.00 - 143.00              = 114.00
+                                 (2,860.00 x 4% = 114.40, to the dollar by
+                                 NC-30's method since step#2682)
 
         Until step#2637 the app's count (25 x 189.72 = 4,743.00 before 12-18)
         left the limit unset, the stub's difference 0.00 - 189.72 was
@@ -125,7 +127,7 @@ class TestTheThreeReproductions:
         db.session.commit()
         assert _taxes_of(owner, (date(2026, 12, 18),))[0].social_security == Decimal("0.00")
         assert _four(_priced(owner, _JANUARY)) == (
-            Decimal("0.00"), Decimal("114.40"), Decimal("189.72"), Decimal("44.37"),
+            Decimal("0.00"), Decimal("114.00"), Decimal("189.72"), Decimal("44.37"),
         )
 
     def test_an_employer_short_of_the_limit_charges_the_rest_of_its_year(
@@ -244,6 +246,7 @@ class TestTheMedicareThresholdBothWaysRound:
                        44.37 + 3,060.00 x 0.9% (27.54)              =  71.91
             01-01      Medicare  71.91 + 44.37 - 71.91             =  44.37
                        SS        the limit set the stub's 0.00      = 189.72
+                       state     as in the first case               = 114.00
 
         Measured at the app's count the stub's rule would be 44.37, and its
         27.54 of surtax would ride into every January paycheck: 71.91.
@@ -257,7 +260,7 @@ class TestTheMedicareThresholdBothWaysRound:
         db.session.commit()
         assert _taxes_of(owner, (date(2026, 12, 18),))[0].medicare == Decimal("71.91")
         assert _four(_priced(owner, _JANUARY)) == (
-            Decimal("0.00"), Decimal("114.40"), Decimal("189.72"), Decimal("44.37"),
+            Decimal("0.00"), Decimal("114.00"), Decimal("189.72"), Decimal("44.37"),
         )
 
     def test_the_app_past_the_line_and_the_employer_not(self, nine_thousand, db):

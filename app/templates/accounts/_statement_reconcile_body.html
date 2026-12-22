@@ -552,8 +552,9 @@
       {% if page.sweeps %}
       {# PER CLASS, never a "tick all" (R-FZ(c)): filing into a budget line
          still open is absorbed by what it reserved, raising what a CLOSED one
-         recorded changes a figure the owner had finished with, and minting an
-         envelope is the one act an undo cannot fully reverse.  The COUNT is
+         recorded changes a figure the owner had finished with, and an undo can
+         leave a minted envelope standing and never puts a purchase's own date
+         back (finding#4861).  The COUNT is
          the service's, over the cards actually rendered, so a caption cannot
          promise a number the click does not deliver.  JS-only, like every
          sweep in this package: with scripting off each card still has its own

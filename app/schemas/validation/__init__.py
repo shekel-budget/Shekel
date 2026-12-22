@@ -163,6 +163,7 @@ from app.schemas.validation.salary import (
     SalaryPayEntryRemoveSchema,
     SalaryProfileCreateSchema,
     SalaryProfileUpdateSchema,
+    state_certificate_refusal,
 )
 from app.schemas.validation.savings import (
     SavingsGoalCreateSchema,
@@ -280,6 +281,9 @@ __all__ = [
     "SAME_ACCOUNT_TRANSFER_MESSAGE",
     "TransferUpdateSchema",
     "UserSettingsSchema",
+    # The NC-4 pair's rule (task#5325), asked by the create schema and by the
+    # profile update route over the pair the save would leave.
+    "state_certificate_refusal",
     # The rhythm's wire, read from OUTSIDE the package (plan step
     # pay_calendar:C17-d-3): the two routes that render a Rhythm BACK into a
     # form take the schema's own inverse here, and ``jinja_globals`` takes

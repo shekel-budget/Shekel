@@ -7,7 +7,7 @@ from decimal import Decimal
 from app.services.tax_calculator import (
     FicaYearToDate,
     calculate_federal_withholding,
-    calculate_state_tax,
+    calculate_annual_state_liability,
     calculate_fica,
     capped_social_security,
     _apply_marginal_brackets,
@@ -89,7 +89,7 @@ class TestNegativeAndBoundaryPaths:
         assert fed_wh == Decimal("0.00")
 
         # State: zero annual income
-        state = calculate_state_tax(Decimal("0"), _FakeStateTaxRules())
+        state = calculate_annual_state_liability(Decimal("0"), _FakeStateTaxRules())
         assert state == Decimal("0.00")
 
         # FICA: zero wages

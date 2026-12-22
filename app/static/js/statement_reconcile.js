@@ -53,9 +53,9 @@
   //
   // PER CLASS and never one "tick all" (R-FZ(c)): filing into a budget line
   // still open is absorbed by what it reserved, raising what a CLOSED one
-  // recorded changes a figure the owner had finished with, and minting an
-  // envelope the account did not have is the one act an undo cannot fully
-  // reverse.
+  // recorded changes a figure the owner had finished with, and an undo can
+  // leave a minted envelope standing and never puts a purchase's own date
+  // back.
   //
   // **THE REACH IS THE SERVER'S PREDICATE, not a shape read off the markup**
   // (R-HD).  A card carries `data-sweep-class` only when
@@ -260,8 +260,15 @@
       all[at].open = !all[at].open;
       event.preventDefault();
     } else if (event.key === "Enter" && at >= 0) {
+      // Enter presses the OK this card is SHOWING: the summary's, or an open
+      // panel's own button.  A shut card with neither is opened instead,
+      // because what it still needs is in there -- and a tick the owner cannot
+      // see on it would be submitted.
       const ok = all[at].querySelector("[data-rec-ok]");
-      if (ok) {
+      if (!all[at].open && !all[at].querySelector("[data-rec-one-click]")) {
+        all[at].open = true;
+        event.preventDefault();
+      } else if (ok) {
         ok.checked = !ok.checked;
         const form = all[at].closest("[data-rec-form]");
         if (form) {

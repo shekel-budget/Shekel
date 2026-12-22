@@ -41,12 +41,15 @@ repository).  A stub of its own lines now prices it.
   latest stub of the year's printed year to date, plus the app's own count
   of each paycheck since at what it was charged.
 
-The W-4 entries, filing status and state are TODAY's on both sides (ruling
-**R-SAL101**): the app keeps no dated history of them yet, so a change made
-after the latest stub cancels out until a stub paid under it is entered
-(plan step ``S16`` dates them; finding **SAL-591**).  **The formulas charge
-Social Security and Medicare on the gross less the "Pre-tax, all payroll
-taxes" lines since plan step salary:S11-e** (**ruling#2639**; ledger
+The W-4 entries, the NC-4's (step#2682), filing status and state are TODAY's
+on both sides (ruling **R-SAL101**): the app keeps no dated history of them
+yet, so a change made after the latest stub cancels out until a stub paid
+under it is entered (plan step ``S16`` dates them; finding **SAL-591**).
+Inside one tax year the NC-4's allowances cancel too, but for each side's
+dollar rounding; across a change in the state's rate they do not, which is
+why the profile asks them.  **The formulas charge Social Security and
+Medicare on the gross less the "Pre-tax, all payroll taxes" lines since plan
+step salary:S11-e** (**ruling#2639**; ledger
 row **SAL-566**), on both sides: the paycheck's by the kind each LINE is
 priced as, the stub's by the kind the STUB records each figure under
 (R-SAL58), so a stub that records a line under the other pre-tax kind than
@@ -257,7 +260,7 @@ def _income_taxes_of(basis, pay: Pay, configs: dict) -> _IncomeTaxes:
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis`, read
-            for the W-4 inputs and the rhythm in force on the payday.
+            for the W-4 and NC-4 inputs and the rhythm in force on the payday.
         pay: The paycheck's :class:`~._stub_figures.Pay`, the app's own or a stub's.
         configs: The law of the paycheck's tax year.
 

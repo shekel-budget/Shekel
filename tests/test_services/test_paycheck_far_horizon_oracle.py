@@ -22,22 +22,21 @@ is the 2026 document's, checked against it on 2026-11-02:
 * The 2026 Form W-4, Step 3: ``$2,200`` for each qualifying child (Rev. Proc. 2025-32 sec. 4.05).
 * Social Security 6.2% (IRC 3101(a)) to the 2026 wage base, ``$184,500`` (SSA); Medicare 1.45%
   (IRC 3101(b)(1)) plus 0.9% withheld on wages past ``$200,000`` in the year (IRC 3102(f)).
-* North Carolina: 3.99% (N.C.G.S. 105-153.7(a)) of the annualised taxable pay less the single
-  filer's ``$12,750`` standard deduction (N.C.G.S. 105-153.5(a)(1)).
+* North Carolina: what its employers withhold, NCDOR's NC-30 (2026), Annualized Method: 4.09%
+  ("3.99% plus 0.1%") of the annualised taxable pay less ``$12,750`` and ``$2,500`` for each
+  NC-4 allowance, the final amount rounded to the whole dollar; an employee with no NC-4 on file
+  is withheld as single with no allowances (checked against the booklet on 2026-12-21).  Until
+  salary step#2682 the engine priced the RETURN's 3.99% on the return's deduction at the cent,
+  and this figure was ``$296.14``.
 
-**The state line is the app's model of the law, and NC-30 is not that model.**  What a North
-Carolina employer withholds is NCDOR's NC-30 (2026): 4.09% ("3.99% plus 0.1%"), ``$12,750``
-for a married filer too, ``$2,500`` for each NC-4 allowance, rounded to the whole dollar.  The
-app prices 3.99% on the return's deduction at the cent.  This test grades the formula the engine
-states; replacing it with NC-30's is the salary step#2682, which moves the figure below.
+A figure is rounded half up where its derivation shows an arrow, and nowhere else: the federal
+line once, at the end, at the cent; the state line once, at the end, to the whole dollar, as
+NC-30 rounds it; Medicare's two parts apart, at the cent, as the two taxes they are.  Pub 15-T
+allows rounding to the whole dollar, and the app does not take it.
 
-A figure is rounded half up at the cent where its derivation shows an arrow, and nowhere else:
-the federal line once, at the end; the state line's yearly tax and then its share; Medicare's two
-parts apart, as the two taxes they are.  Pub 15-T allows rounding to the whole dollar, and the
-app does not take it.
-
-**The owner** (every figure made up): single, North Carolina, one qualifying child, W-4 Step
-4(a) ``$1,200.00``, 4(b) ``$3,000.00`` and 4(c) ``$25.00``; an ``$8,763.47`` paycheck every 14
+**The owner** (every figure made up): single, North Carolina with no NC-4 on file, one
+qualifying child, W-4 Step 4(a) ``$1,200.00``, 4(b) ``$3,000.00`` and 4(c) ``$25.00``; an
+``$8,763.47`` paycheck every 14
 days from 2026-01-02, with no raise; a Section 125 Health premium of ``$251.13`` ("Pre-tax, all
 payroll taxes") and a ``$600.00`` 401(k) deferral ("Pre-tax, income tax only") on every paycheck.
 Every 2041 paycheck is the same::
@@ -58,8 +57,9 @@ Every 2041 paycheck is the same::
       3c  1,449.03852 - 2,200.00 / 26 (84.61538)           =   1,364.42314
       4b  1,364.42314 + 25.00 (4(c))                       =   1,389.42314  -> 1,389.42
 
-    state     (205,720.84 - 12,750.00) x 3.99% = 7,699.536516 -> 7,699.54
-              7,699.54 / 26 = 296.13615                                -> 296.14
+    state, NC-30 Annualized Method (no NC-4: single, no allowances)
+              (205,720.84 - 12,750.00) x 4.09% = 7,892.507356
+              7,892.507356 / 26 = 303.55797                            -> 304.00
 
 The 2041 calendar holds 26 paydays, 2041-01-11 to 2041-12-27, so the year's Social Security and
 Medicare wages before its k-th paycheck are ``(k - 1) x 8,512.34``; each case below works the
@@ -83,7 +83,7 @@ from tests._test_helpers import make_flat_paycheck_line, make_salary_profile
 _WORKED_ON = 2026
 
 _FEDERAL = Decimal("1389.42")
-_STATE = Decimal("296.14")
+_STATE = Decimal("304.00")
 
 
 @pytest.fixture(name="owner")
@@ -134,7 +134,7 @@ class TestA2041PaycheckIsPricedByThePublishedLaw:
     """Three 2041 paychecks: the year's first, and the two that cross its payroll-tax lines."""
 
     def test_the_years_first_paycheck_pays_both_payroll_taxes_in_full(self, owner):
-        """1,389.42 / 296.14 / 527.77 / 123.43: a new year's wages start again from zero.
+        """1,389.42 / 304.00 / 527.77 / 123.43: a new year's wages start again from zero.
 
         Hand calculation (wages before it ``0.00``; 2040's paychecks passed the wage base, so
         a figure carried over the year end would charge no Social Security here)::
@@ -147,7 +147,7 @@ class TestA2041PaycheckIsPricedByThePublishedLaw:
         )
 
     def test_the_paycheck_crossing_the_wage_base_pays_social_security_up_to_it(self, owner):
-        """1,389.42 / 296.14 / 355.83 / 123.43: the 22nd paycheck reaches ``$184,500``.
+        """1,389.42 / 304.00 / 355.83 / 123.43: the 22nd paycheck reaches ``$184,500``.
 
         Hand calculation (wages before it ``21 x 8,512.34 = 178,759.14``; the
         limit counted in tax withheld since plan step step#2637,
@@ -171,7 +171,7 @@ class TestA2041PaycheckIsPricedByThePublishedLaw:
     def test_the_paycheck_crossing_the_additional_medicare_line_pays_it_on_the_excess(
         self, owner,
     ):
-        """1,389.42 / 296.14 / 0.00 / 162.10: the 24th paycheck passes ``$200,000``.
+        """1,389.42 / 304.00 / 0.00 / 162.10: the 24th paycheck passes ``$200,000``.
 
         Hand calculation (wages before it ``23 x 8,512.34 = 195,783.82``)::
 

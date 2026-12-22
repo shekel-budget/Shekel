@@ -13,7 +13,8 @@ $15,000 standard deduction), ``nc_state_config`` (4.5% flat, no standard
 deduction) and ``FakeFicaRules`` (6.2% Social Security on a $168,600 base,
 1.45% Medicare).  The owner is paid ``$2,307.69`` a paycheck ($60,000 a year
 over 26); with no line the established baseline is federal 173.08, state
-103.85, Social Security 143.08, Medicare 33.46.
+104.00 (NC-30's method on the fake's figures, to the dollar, since
+step#2682), Social Security 143.08, Medicare 33.46.
 """
 
 from datetime import date
@@ -56,11 +57,11 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
             taxable                2,307.69 - 200.00 = 2,107.69
 
             federal  (59,999.94 - 5,200.00 - 15,000.00) x 10% = 3,979.99 / 26 = 153.08
-            state     2,107.69 x 26 x 4.5% = 2,466.00 / 26                    =  94.85
+            state     2,107.69 x 26 x 4.5% / 26 = 94.846 -> to the dollar  =  95.00
             SS        2,107.69 x 6.2%  = 130.67678 -> 130.68   (baseline 143.08)
             Medicare  2,107.69 x 1.45% =  30.56150 ->  30.56   (baseline  33.46)
 
-            net  2,307.69 - 200.00 - (153.08 + 94.85 + 130.68 + 30.56) = 1,698.52
+            net  2,307.69 - 200.00 - (153.08 + 95.00 + 130.68 + 30.56) = 1,698.37
 
         Social Security and Medicare drop ``12.40 + 2.90 = 15.30``, which is
         ``200.00 x 7.65%``: what the employer exempts and the formulas charged
@@ -75,10 +76,10 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         )
         assert breakdown.earnings.taxable_income == Decimal("2107.69")
         assert breakdown.taxes.federal == Decimal("153.08")
-        assert breakdown.taxes.state == Decimal("94.85")
+        assert breakdown.taxes.state == Decimal("95.00")
         assert breakdown.taxes.social_security == Decimal("130.68")
         assert breakdown.taxes.medicare == Decimal("30.56")
-        assert breakdown.earnings.net_pay == Decimal("1698.52")
+        assert breakdown.earnings.net_pay == Decimal("1698.37")
         assert breakdown.deductions.total_pre_fica == Decimal("200")
 
     def test_both_pre_tax_kinds_on_one_paycheck_leave_different_bases(
@@ -92,11 +93,11 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
             taxable     2,307.69 - 200.00 - 100.00 = 2,007.69
 
             federal  (59,999.94 - 7,800.00 - 15,000.00) x 10% = 3,719.99 / 26 = 143.08
-            state     2,007.69 x 26 x 4.5% = 2,349.00 / 26                    =  90.35
+            state     2,007.69 x 26 x 4.5% / 26 = 90.346 -> to the dollar  =  90.00
             SS        2,107.69 x 6.2%  -> 130.68
             Medicare  2,107.69 x 1.45% ->  30.56
 
-            net  2,307.69 - 300.00 - (143.08 + 90.35 + 130.68 + 30.56) = 1,613.02
+            net  2,307.69 - 300.00 - (143.08 + 90.00 + 130.68 + 30.56) = 1,613.37
 
         The 401(k) moves the income taxes and not Social Security or Medicare;
         the Health line moves all four.  Both sit in the breakdown's one
@@ -115,10 +116,10 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         )
         assert breakdown.earnings.taxable_income == Decimal("2007.69")
         assert breakdown.taxes.federal == Decimal("143.08")
-        assert breakdown.taxes.state == Decimal("90.35")
+        assert breakdown.taxes.state == Decimal("90.00")
         assert breakdown.taxes.social_security == Decimal("130.68")
         assert breakdown.taxes.medicare == Decimal("30.56")
-        assert breakdown.earnings.net_pay == Decimal("1613.02")
+        assert breakdown.earnings.net_pay == Decimal("1613.37")
         assert [line.name for line in breakdown.deductions.pre_tax] == ["Health", "401k"]
         assert [line.paycheck_line_kind_id for line in breakdown.deductions.pre_tax] == [
             _timing_id("pre_fica_deduction"), _timing_id("pre_tax_deduction"),

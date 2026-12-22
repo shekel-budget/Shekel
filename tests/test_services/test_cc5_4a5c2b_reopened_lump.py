@@ -27,7 +27,7 @@ from app.models.statement_match import StatementMatchMember
 from app.services import balance_at, entry_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import settled_cash_facts
-from app.services.statement_match import accept_match
+from app.services.statement_match import AddPass, accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
 from tests._test_helpers import generate_row_of, make_expense_template, typed
@@ -182,7 +182,10 @@ def test_a_bank_line_files_into_the_reopened_envelope(app, seed_user, tender):
         assert envelope.id in {
             destination.transaction_id for destination in scope.destinations
         }
-        filed_by(seed_user, walmart, envelope, by_rule=False, scope=scope)
+        filed_by(
+            seed_user, walmart, envelope, by_rule=False,
+            adds=AddPass.after_the_matches(scope, applied_by_rule=False),
+        )
         db.session.commit()
         db.session.expire(envelope)
         (purchase,) = envelope.purchases

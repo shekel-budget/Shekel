@@ -497,8 +497,9 @@ class TestAnnualProjection:
 
         Every period is identical at this salary, which is the contract ruling
         **balance:R-HW** states: gross = $60,000 / 26 = $2307.6923... ->
-        $2307.69, and net = 2307.69 - 173.08 - 103.85 - 143.08 - 33.46 =
-        $1854.22 on all 26.
+        $2307.69, and net = 2307.69 - 173.08 - 104.00 - 143.08 - 33.46 =
+        $1854.07 on all 26 (the state line NC-30's whole dollar since
+        step#2682: 59,999.94 x 4.5% / 26 = 103.846 -> 104.00).
 
         Federal/state/SS/medicare are byte-identical across the year because
         the gross is: one figure in, one figure out.  No cap moves a later
@@ -545,10 +546,10 @@ class TestAnnualProjection:
             f"total federal: expected 4500.08, got {total_federal}"
         )
 
-        # 103.85 * 26 = 2700.10
+        # 104.00 * 26 = 2704.00
         total_state = sum(r.taxes.state for r in results)
-        assert total_state == Decimal("103.85") * 26, (
-            f"total state: expected 2700.10, got {total_state}"
+        assert total_state == Decimal("104.00") * 26, (
+            f"total state: expected 2704.00, got {total_state}"
         )
 
         # 143.08 * 26 = 3720.08 (FICA per-period unchanged: both
@@ -564,10 +565,10 @@ class TestAnnualProjection:
             f"total medicare: expected 869.96, got {total_medicare}"
         )
 
-        # 26 * $1854.22 = $48,209.72, one net figure for the whole year.
+        # 26 * $1854.07 = $48,205.82, one net figure for the whole year.
         total_net = sum(r.earnings.net_pay for r in results)
-        assert total_net == Decimal("48209.72"), (
-            f"total net: expected 48209.72 (26 * 1854.22), got {total_net}"
+        assert total_net == Decimal("48205.82"), (
+            f"total net: expected 48205.82 (26 * 1854.07), got {total_net}"
         )
 
         # Cross-check: net = gross - fed - state - ss - med
@@ -606,9 +607,10 @@ class TestAnnualProjection:
         )
 
         # $60,000 / 26 = $2307.6923... -> $2307.69; net = $2307.69 - $173.08
-        # - $103.85 - $143.08 - $33.46 = $1854.22.
+        # - $104.00 - $143.08 - $33.46 = $1854.07 (the state line NC-30's
+        # whole dollar since step#2682).
         assert results[0].earnings.gross_biweekly == Decimal("2307.69")
-        assert results[0].earnings.net_pay == Decimal("1854.22")
+        assert results[0].earnings.net_pay == Decimal("1854.07")
 
         first = results[0]
         for i in range(1, 26):

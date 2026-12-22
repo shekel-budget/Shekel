@@ -3,6 +3,7 @@ would push to a source, packages to commit, a build run as the test's own accoun
 machine to install onto, and a terminal at which Josh types."""
 
 import dataclasses
+import json
 import os
 import select
 import shlex
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from build import Built, Sandbox
 from homelab_apply import Host
-from machine import PACMAN, SYSTEMCTL, Machine
+from machine import PACMAN, PACMAN_CONF, SYSTEMCTL, Machine
 
 # Builds a commit of the files it is given (``conftest.py``'s ``built``); its packages.
 Build = Callable[..., list[Built]]
@@ -109,9 +110,30 @@ exit {status}
 """
 
 
+# The throwaway machine's busctl: it answers systemd's ListUnits and GetAll from the file of units
+# the test writes (``units``), as this host's busctl prints them with ``--json=short``, and
+# nothing else.
+_BUSCTL = """#!/usr/bin/python3 -I
+import json, os, sys
+_, _, _, _, path, interface, method, *arguments = sys.argv
+units = json.load(open({units})) if os.path.exists({units}) else {{}}
+if method == "ListUnits":
+    print(json.dumps({{"type": "a(ssssssouso)", "data": [[
+        [properties["Id"][1], "", "loaded", "active", "running", "", path, 0, "", "/"]
+        for path, properties in units.items()]]}}))
+elif method == "GetAll" and arguments == ["s", ""]:
+    print(json.dumps({{"type": "a{{sv}}", "data": [{{
+        name: {{"type": kind, "data": value}}
+        for name, (kind, value) in units[path].items()}}]}}))
+else:
+    sys.exit(f"Call failed: {{method}} {{arguments}} is not a throwaway machine's")
+"""
+
+
 def new_machine(folder: Path) -> Machine:
     """A throwaway machine in ``folder``: a root folder, and a pacman database, configuration and
-    hooks folder of its own, and a systemctl that changes nothing.
+    hooks folder of its own, a systemctl that changes nothing, a busctl that answers with the
+    units ``units`` gives it, and no account but its owner.
 
     pacman runs under fakeroot, as the test's account, which owns each file it installs.  It
     takes an unsigned package as this host's configuration does, and runs no hook of this host's.
@@ -122,9 +144,22 @@ def new_machine(folder: Path) -> Machine:
     configuration = folder / "pacman.conf"
     configuration.write_text(f"[options]\nLocalFileSigLevel = Optional\nHookDir = {hooks}/\n",
                              encoding="utf-8")
+    busctl = folder / "busctl"
+    busctl.write_text(_BUSCTL.format(units=repr(str(folder / "units.json"))), encoding="utf-8")
+    busctl.chmod(0o755)
     return Machine(root, ("/usr/bin/fakeroot", PACMAN, "--config", str(configuration), "--root",
                           str(root), "--dbpath", str(database)),
-                   _systemctl(folder, "systemctl", 0), (os.getuid(), os.getgid()))
+                   (PACMAN_CONF, "--config", str(configuration)),
+                   _systemctl(folder, "systemctl", 0), (str(busctl),),
+                   (os.getuid(), os.getgid()), list)
+
+
+def units(machine: Machine, given: dict[str, dict[str, tuple[str, object]]]) -> None:
+    """Give the throwaway ``machine``'s systemd the units ``given``: each by its name, to its
+    properties, each a D-Bus type and its value as busctl prints it."""
+    (machine.root.parent / "units.json").write_text(json.dumps({
+        f"/org/freedesktop/systemd1/unit/{index}": properties | {"Id": ("s", name)}
+        for index, (name, properties) in enumerate(given.items())}), encoding="utf-8")
 
 
 def failing(machine: Machine) -> Machine:

@@ -20,16 +20,14 @@ file's text can hide or rewrite a line Josh approves.
 """
 
 import difflib
-import grp
 import hashlib
 import os
-import pwd
 import stat
 from dataclasses import dataclass
 from pathlib import Path
 
 from build import FILE, FOLDER, LINK, Built, Entry
-from machine import Machine
+from machine import Machine, named
 from packages import UNITS
 from refusal import Refusal
 from terminal import visible
@@ -180,20 +178,7 @@ def _owner(machine: Machine, found: os.stat_result) -> list[str]:
     """A line saying ``found`` becomes the owner pacman gives a file, when it has another."""
     if (found.st_uid, found.st_gid) == machine.owner:
         return []
-    return [f"owner {_named(found.st_uid, found.st_gid)} becomes {_named(*machine.owner)}"]
-
-
-def _named(uid: int, gid: int) -> str:
-    """An owner, by its names where the host has them and its numbers: ``root:root (0:0)``."""
-    try:
-        user = pwd.getpwuid(uid).pw_name
-    except KeyError:
-        user = str(uid)
-    try:
-        group = grp.getgrgid(gid).gr_name
-    except KeyError:
-        group = str(gid)
-    return f"{user}:{group} ({uid}:{gid})"
+    return [f"owner {named(found.st_uid, found.st_gid)} becomes {named(*machine.owner)}"]
 
 
 def _new_content(entry: Entry) -> list[str]:

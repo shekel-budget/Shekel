@@ -22,6 +22,9 @@ from throwaway import BOTH, Repository, failing, host, terminal, told
 # alpha's unit, which the throwaway machine's systemctl says is not running.
 _ALPHA_STATE = "is-active -- alpha.service"
 
+# What the end of an apply prints when root-inputs-check finds nothing.
+_CHECKED = "root-inputs-check finds no file root acts on that another account can write\n"
+
 
 def _sources(name: str, repository: Repository, rule: str, branches: dict[str, str]) -> str:
     """A sources file's text naming the one source ``name`` at ``repository``, each of whose
@@ -66,7 +69,7 @@ def test_an_approved_apply_installs_records_and_restarts(
     assert told(machine) == [_ALPHA_STATE, "daemon-reload", "try-restart -- alpha.service"]
     assert capsys.readouterr().out.endswith(
         f"{commit} is recorded as installed from dev\n"
-        f"systemd reloaded its units; restarted if running: alpha.service\n")
+        f"systemd reloaded its units; restarted if running: alpha.service\n{_CHECKED}")
 
 
 def test_the_transaction_fails_whole(
@@ -100,7 +103,7 @@ def test_once_installed_root_moves_the_branch_it_keeps(
     assert machine.installed() == {"alpha", "beta"}
     assert _recorded(tmp_path, "homelab", "main") == commit
     assert homelab.git("rev-parse", "main").strip() == commit
-    assert capsys.readouterr().out.endswith(f"homelab's main is moved to {commit}\n")
+    assert capsys.readouterr().out.endswith(f"homelab's main is moved to {commit}\n{_CHECKED}")
 
 
 @pytest.mark.parametrize("stopped", ["wrong characters", "a failed install"])

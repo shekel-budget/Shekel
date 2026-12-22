@@ -1,19 +1,31 @@
-"""The machine an apply installs onto: what homelab-apply reads of it (its files, the packages
-pacman holds and their files, what a transaction would add, and the state of its units), and what
-it does to it (the install, and the restart of its units).
+"""The machine an apply installs onto: what homelab-apply and root-inputs-check read of it (its
+files, the packages pacman holds, their files and whether one changed, what a transaction would
+add, pacman's hook folders, systemd's units and their state, and its accounts), and what
+homelab-apply does to it (the install, and the restart of its units).
 
 ``THIS`` is this host.  A test's machine is a throwaway folder with a pacman database of its own,
-whose files the test's account owns, and a systemctl that only notes what it is told.
+whose files the test's account owns, a systemctl that only notes what it is told, and a busctl
+that answers with the units the test gives it (``throwaway.py``).
 """
 
+import grp
+import json
+import pwd
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from refusal import Refusal
 
 PACMAN = "/usr/bin/pacman"
+PACMAN_CONF = "/usr/bin/pacman-conf"
 SYSTEMCTL = "/usr/bin/systemctl"
+BUSCTL = "/usr/bin/busctl"
+
+# pacman's own hook folder, which it reads before those its configuration names (pacman.conf(5)).
+SYSTEM_HOOKS = "/usr/share/libalpm/hooks"
 
 # pacman's and systemctl's environment: their messages in English, which the tests read.
 _ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C"}
@@ -23,14 +35,19 @@ _ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C"}
 class Machine:
     """The machine an apply installs onto.
 
-    ``root`` is the folder its files are under, ``pacman`` and ``systemctl`` the commands that run
-    pacman and systemctl on it, and ``owner`` the uid and gid of each file pacman installs on it.
+    ``root`` is the folder its files are under; ``pacman``, ``pacman_conf``, ``systemctl`` and
+    ``busctl`` the commands that run each on it; ``owner`` the uid and gid of each file pacman
+    installs on it, root's on this host; and ``others`` its accounts but the owner, as which
+    root-inputs-check tries a write.
     """
 
     root: Path
     pacman: tuple[str, ...]
+    pacman_conf: tuple[str, ...]
     systemctl: tuple[str, ...]
+    busctl: tuple[str, ...]
     owner: tuple[int, int]
+    others: Callable[[], list[pwd.struct_passwd]]
 
     def installed(self) -> set[str]:
         """The names of the packages pacman holds.
@@ -77,6 +94,82 @@ class Machine:
             if fields[0] not in ours:
                 added.append((fields[0], fields[1], fields[2]))
         return added
+
+    def holding(self, paths: list[str]) -> dict[str, str]:
+        """Each of ``paths``, below ``root``, that a package pacman holds has, to its name.
+
+        Each is given as pacman names it: absolute, its folders' links resolved.  Raises Refusal
+        when pacman cannot say.
+        """
+        if not paths:
+            return {}
+        ran = self._run("-Qo", "--", *paths)
+        held = {}
+        for line in ran.stdout.splitlines():
+            path, said, package = line.rpartition(" is owned by ")
+            if not said or path not in paths:
+                raise Refusal(f"pacman prints {line!r} for the packages holding files, not a "
+                              f"path asked of it and the package holding it")
+            held[path] = package.split(" ")[0]
+        # Measured on pacman 7.1: -Qo exits with the number of paths no package holds, each
+        # named on its standard error.
+        unheld = [line for line in ran.stderr.splitlines()
+                  if not line.startswith("error: No package owns ")]
+        if unheld or ran.returncode != len(paths) - len(held):
+            raise Refusal(f"pacman cannot say which packages hold files, exit {ran.returncode}: "
+                          f"{ran.stderr.strip()}")
+        return held
+
+    def altered(self, names: list[str]) -> dict[str, list[str]]:
+        """Each file, below ``root``, of the installed packages ``names`` that ``pacman -Qkk``
+        finds changed, to how: ``SHA256 checksum mismatch``.
+
+        Raises Refusal when pacman cannot check them.
+        """
+        if not names:
+            return {}
+        ran = self._run("-Qkk", "--", *names)
+        changed: dict[str, list[str]] = {}
+        refused = []
+        for line in ran.stderr.splitlines():
+            name, said, rest = line.removeprefix("warning: ").partition(": ")
+            path, opened, how = rest.rpartition(" (")
+            if not (line.startswith("warning: ") and said and opened and how.endswith(")")
+                    and name in names):
+                refused.append(line)
+                continue
+            changed.setdefault(path, []).append(how.removesuffix(")"))
+        if refused:
+            raise Refusal(f"pacman cannot check {', '.join(names)}, exit {ran.returncode}: "
+                          + "\n".join(refused))
+        return changed
+
+    def hook_folders(self) -> list[str]:
+        """The folders pacman reads its hooks from, as the machine names them.
+
+        Raises Refusal when pacman-conf cannot say.
+        """
+        ran = subprocess.run([*self.pacman_conf, "HookDir"], check=False, capture_output=True,
+                             text=True, encoding="utf-8", errors="surrogateescape",
+                             env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+        configured = self._output(ran, "say its hook folders").splitlines()
+        return [SYSTEM_HOOKS, *(folder.rstrip("/") for folder in configured)]
+
+    def call(self, path: str, interface: str, method: str, *arguments: str) -> Any:
+        """What systemd answers to ``method`` of ``interface``, on its object ``path``, called
+        with ``arguments``: its reply's values, as busctl reads them.
+
+        Raises Refusal, quoting busctl, when the call fails.
+        """
+        ran = subprocess.run([*self.busctl, "--json=short", "call", "org.freedesktop.systemd1",
+                              path, interface, method, *arguments], check=False,
+                             capture_output=True, text=True, encoding="utf-8",
+                             errors="surrogateescape", env=_ENVIRONMENT,
+                             stdin=subprocess.DEVNULL)
+        if ran.returncode != 0:
+            raise Refusal(f"busctl call {path} {interface} {method}, exit {ran.returncode}: "
+                          f"{ran.stderr.strip()}")
+        return json.loads(ran.stdout)["data"]
 
     def states(self, units: list[str]) -> dict[str, str]:
         """Each of ``units``'s state now, as ``systemctl is-active`` says it: ``active`` when it
@@ -150,4 +243,22 @@ class Machine:
         return ran.stdout
 
 
-THIS = Machine(Path("/"), (PACMAN,), (SYSTEMCTL,), (0, 0))
+def named(uid: int, gid: int) -> str:
+    """An owner, by its names where the host has them and its numbers: ``root:root (0:0)``."""
+    try:
+        user = pwd.getpwuid(uid).pw_name
+    except KeyError:
+        user = str(uid)
+    try:
+        group = grp.getgrgid(gid).gr_name
+    except KeyError:
+        group = str(gid)
+    return f"{user}:{group} ({uid}:{gid})"
+
+
+def _but_root() -> list[pwd.struct_passwd]:
+    """This host's accounts, but root."""
+    return [account for account in pwd.getpwall() if account.pw_uid != 0]
+
+
+THIS = Machine(Path("/"), (PACMAN,), (PACMAN_CONF,), (SYSTEMCTL,), (BUSCTL,), (0, 0), _but_root)

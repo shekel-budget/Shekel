@@ -16,6 +16,7 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     TransferCreation,
     make_transfer_from_line,
+    review_set,
 )
 from app.utils.dates import display_today
 from tests._test_helpers import create_account_of_type
@@ -47,7 +48,10 @@ def a_day(seed_user, offset=5):
     return seed_user["bootstrap_period"].start_date + timedelta(days=offset)
 
 
-def a_line(seed_user, *, account=None, amount=None, posted_on=None, ordinal=0):
+def a_line(
+    seed_user, *, account=None, amount=None, posted_on=None, ordinal=0,
+    merchant=None,
+):
     """Stage one bank line on *account*'s statement, $500.00 leaving it by default.
 
     Args:
@@ -58,6 +62,7 @@ def a_line(seed_user, *, account=None, amount=None, posted_on=None, ordinal=0):
             by default.
         ordinal: The line's ``sequence_in_group``, telling two equal lines
             on one day apart.
+        merchant: The merchant the bank names, or ``None`` for none.
 
     Returns:
         The staged line.
@@ -67,15 +72,20 @@ def a_line(seed_user, *, account=None, amount=None, posted_on=None, ordinal=0):
         amount=amount or str(-MOVED),
         posted_on=posted_on or a_day(seed_user),
         description="ONLINE TRANSFER", sequence_in_group=ordinal,
+        merchant=merchant,
     )
 
 
-def make(seed_user, line, other, *, account=None, made_on=None):
+def make(
+    seed_user, line, other, *, account=None, made_on=None,
+    separate_from=frozenset(),
+):
     """Press TRANSFER on *line*, naming *other*, through the door itself.
 
     **The door, not the batch**: no savepoint stands between a refusal and
     what it may have written, so a case asserting nothing was written grades
-    the door's own ordering.
+    the door's own ordering.  The door is handed the review read now, as the
+    batch reads it once its matches have landed.
 
     Args:
         seed_user: The seeded user bundle.
@@ -83,17 +93,22 @@ def make(seed_user, line, other, *, account=None, made_on=None):
         other: The account at the other end, or its id.
         account: Whose statement the line is on; Checking by default.
         made_on: The day of the press; the app's today by default.
+        separate_from: The transfers the owner said the line is not, each
+            as the page showed it (``as_reviewed``); none by default.
 
     Returns:
         The :class:`~app.services.statement_match.MadeTransfer`.
     """
     other_id = other if isinstance(other, int) else other.id
+    scope = a_scope(seed_user, account)
     return make_transfer_from_line(
         TransferCreation(
             line_id=line.id, other_account_id=other_id,
             made_on=made_on or display_today(),
+            separate_from=separate_from,
         ),
-        a_scope(seed_user, account),
+        scope,
+        review_set(scope),
     )
 
 

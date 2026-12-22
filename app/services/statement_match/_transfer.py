@@ -51,8 +51,12 @@ whole Apply.  So the door asks, in order: the line (this account's, not
 already answered); the other account (the owner's, live, not this one);
 the source (``transfer_service.reject_unmodeled_source``: never out of a
 card or a loan); the day (not in the future, inside both accounts' books);
-and the paycheck holding it.  ``transfer_service`` asks most of them again
-at the write, as the backstop.
+the paycheck holding it; and last, ADD's question: whether the app
+suggests a row for the line, or the books hold a row it could be that the
+owner has not answered for, a transfer with the other account among them
+(:func:`~._held_transfers.reject_unanswered`, ruling#5258, ruling#5461),
+asked of the review the pass read once its matches landed.  ``transfer_service`` asks
+most of the others again at the write, as the backstop.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
 frozen dataclass out, no Flask import, no clock read.  It MUTATES and does
@@ -91,6 +95,8 @@ from app.utils.log_events import (
 from ._accept import MatchContent, record_match
 from ._candidates import matched_subjects
 from ._creations import CreatedSubject, MadeTransfer, TransferCreation
+from ._held_transfers import reject_unanswered
+from ._reads import ReviewSet
 from ._resolve import load_lines
 from ._rules import is_inflow
 from ._scope import ReviewScope
@@ -282,16 +288,20 @@ def _made(
     return transfer, payment
 
 
-def _graded(creation: TransferCreation, scope: ReviewScope) -> _Movement:
+def _graded(
+    creation: TransferCreation, scope: ReviewScope, review: ReviewSet,
+) -> _Movement:
     """Ask every refusal this act owes, and return what to write.
 
     In the module docstring's order, and none after a write: the line under
     its lock, the other account, the source, the day against today and
-    against both accounts' books, then the paycheck.
+    against both accounts' books, the paycheck, then the rows the line could
+    already be.
 
     Args:
         creation: What the owner submitted.
         scope: The pass.
+        review: The review as it stands once the pass's matches have landed.
 
     Returns:
         What :func:`_made` writes.
@@ -319,6 +329,7 @@ def _graded(creation: TransferCreation, scope: ReviewScope) -> _Movement:
     _reject_before_the_other_books(other, line, arriving)
     # A line past the last SAVED paycheck reaches a door, so this can refuse.
     period = scope.period_holding(line.posted_on, _SUBJECT)
+    reject_unanswered(review, creation, line, other)
     return _Movement(
         line=line, source=source, destination=destination, day=day,
         period=period,
@@ -326,7 +337,7 @@ def _graded(creation: TransferCreation, scope: ReviewScope) -> _Movement:
 
 
 def make_transfer_from_line(
-    creation: TransferCreation, scope: ReviewScope,
+    creation: TransferCreation, scope: ReviewScope, review: ReviewSet,
 ) -> MadeTransfer:
     """Make one bank line the transfer the books lack, and match the line to it.
 
@@ -340,9 +351,13 @@ def make_transfer_from_line(
     Does NOT commit -- the caller owns the session boundary.
 
     Args:
-        creation: What the owner submitted: the line, the other account and
-            the day of the press (:class:`~._creations.TransferCreation`).
+        creation: What the owner submitted: the line, the other account, the
+            day of the press and the rows the owner said it is not
+            (:class:`~._creations.TransferCreation`).
         scope: The pass, the one statement of whose account the line is on.
+        review: The review as it stands once the pass's matches have landed
+            (:func:`~._batch.apply_reviewed` reads it once for the pass), so
+            a row a match in the same press claimed is not asked about.
 
     Returns:
         The :class:`~._creations.MadeTransfer`.
@@ -353,7 +368,7 @@ def make_transfer_from_line(
             anything is written: a 400, each reachable from a stale page or
             an ordinary choice.
     """
-    movement = _graded(creation, scope)
+    movement = _graded(creation, scope, review)
     transfer, payment = _made(movement, scope, creation.made_on)
     accepted = record_match(
         scope,

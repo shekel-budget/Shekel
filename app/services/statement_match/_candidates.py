@@ -117,7 +117,7 @@ from app.utils.balance_predicates import (
     is_projected_clause,
 )
 
-from ._leg_valuation import leg_candidate, offered_legs
+from ._leg_valuation import leg_candidate, matched_elsewhere, offered_legs
 from ._settle_price import settle_prices
 from ._subjects import CandidateRow, Candidates, HeldElsewhere, RowKind
 from ._valuation import (
@@ -698,12 +698,16 @@ def _leg_candidates(
     legs = offered_legs(account_id, calendar.user_id, period_ids)
     # The arm's legs priced as ONE set (ruling#4557).
     prices = settle_prices(legs, basis)
+    matched = matched_elsewhere(account_id, (leg.transfer.id for leg in legs))
     for leg in legs:
         amount = prices[leg.cell_key]
         if amount is None:
             unpriceable.append((RowKind.LEG, leg.transfer.id))
             continue
-        candidate = leg_candidate(leg, calendar, amount)
+        candidate = leg_candidate(
+            leg, calendar, amount,
+            other_side_matched=leg.transfer.id in matched,
+        )
         if candidate is not None:
             candidates.append(candidate)
     candidates.sort(key=lambda row: row.row_id)
@@ -748,15 +752,20 @@ def _leg_settlement_candidates(
         One :class:`~._subjects.CandidateRow` per offerable movement,
         UNORDERED (:func:`candidates_for` sorts it with the row payments).
     """
-    candidates = []
-    for leg in transfer_legs.recorded_transfer_legs(
+    legs = transfer_legs.recorded_transfer_legs(
         TransactionEntry.account_id == account_id,
         Transfer.user_id == calendar.user_id,
         balance_contributing_clause(Transfer),
         Transfer.pay_period_id.in_(period_ids),
         TransactionEntry.settled_on.isnot(None),
-    ):
-        candidate = leg_settlement_candidate(leg, calendar, account_id)
+    )
+    matched = matched_elsewhere(account_id, (leg.transfer.id for leg in legs))
+    candidates = []
+    for leg in legs:
+        candidate = leg_settlement_candidate(
+            leg, calendar, account_id,
+            other_side_matched=leg.transfer.id in matched,
+        )
         if candidate is not None:
             candidates.append(candidate)
     return candidates

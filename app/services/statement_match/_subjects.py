@@ -183,6 +183,19 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             re-derive that would be a second place for the partition to be
             stated.  For a LEG it is :attr:`row_id` again, the one value the
             leg's constructor reads both from.
+        other_account_id: The account at the transfer's OTHER end, for one
+            side of a transfer, else ``None``.  Carried so the TRANSFER door
+            can ask which of the transfers this account holds run between
+            the line's account and the one the owner named
+            (:class:`~._already_held.TransferHome`, ruling#5461), off the
+            row the offer set already priced.
+        other_side_matched: Whether a bank line on the OTHER account is
+            matched to the transfer's other side, for one side of a transfer;
+            ``False`` for every other row.  The transfer's one figure is then
+            a bank's already, so this side cannot take a different one
+            (:attr:`figure_is_correctable`): the two statements disagree, and
+            nothing here can say which is wrong.  Read in one statement per
+            offer set (:func:`~._leg_valuation.matched_elsewhere`).
         parent_id: The envelope a PURCHASE belongs to, or the row a
             SETTLEMENT is the payment of, else ``None`` -- a transaction IS a
             parent and names no other, and a leg's payment pays no row (its
@@ -290,6 +303,8 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     states_own_figure: bool
     version_id: int
     transfer_id: "int | None" = None
+    other_account_id: "int | None" = None
+    other_side_matched: bool = False
     parent_id: "int | None" = None
     envelope_definition_id: "int | None" = None
     category_id: "int | None" = None
@@ -563,21 +578,27 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         and it exists because two modules ask it** (plan step
         ``bank_import:X-f6d-1``).  Ruling **R-GD(a)** made the bank's figure
         the record, so a one-to-one match whose sides disagree is RECORDED
-        rather than refused -- but three row shapes are still refused, and a
+        rather than refused -- but two row shapes are still refused, and a
         proposer blind to them would offer a near miss whose Accept can never
         succeed.  That is the shape this package has now named five times.
 
         The two facts it reads are the row's own, and each is stated once:
 
-        * one side of a TRANSFER cannot be corrected alone -- a transfer is
-          one row, whose one figure both of its sides carry (the transfer
-          paragraph of ``CLAUDE.md``'s Architecture), so the correction is
-          to the TRANSFER.  :attr:`transfer_id` is that fact,
-          for a LEG and a leg's payment alike;
         * a row whose figure is not its own to state cannot be corrected at
           all, because the next sibling write reverts it (finding **N-252**).
           :attr:`states_own_figure` is that fact, and it is TWO published
-          predicates rather than one -- see that attribute.
+          predicates rather than one -- see that attribute;
+        * one side of a TRANSFER whose OTHER side a bank line on the other
+          account is matched to (:attr:`other_side_matched`).  A transfer is
+          one row, whose one figure both of its sides carry (the transfer
+          paragraph of ``CLAUDE.md``'s Architecture), so the bank's figure is
+          written to the TRANSFER, and both sides move with it.  That is
+          what a bank showing one side may do while nobody has read the
+          other's statement (ruling#5258: the line *is* that transfer, at the
+          bank's amount); once a statement has shown the other side, its
+          figure is a bank's too and this one disagrees with it.  Until
+          step#5047 every side of a transfer was refused here, and the owner
+          was sent to change the transfer and come back.
 
         **The refusals that are not here must not be**: a group's difference is
         the owner's to ACCEPT rather than any row's fault (nothing says WHICH
@@ -597,7 +618,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             Whether :func:`~._variance._reject_uncorrectable_row` would let a
             differing figure through for this row.
         """
-        return self.transfer_id is None and self.states_own_figure
+        return self.states_own_figure and not self.other_side_matched
 
     @property
     def not_shown_alone(self) -> "NotShownAlone | None":

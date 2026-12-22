@@ -694,11 +694,18 @@ class TransferCreation:
             ``today``).  **Read off the app's clock by the door that builds
             this** (``app.utils.dates.display_today``), never off the wire:
             the doors below it read no clock.
+        separate_from: The rows the owner was shown that the line could be,
+            and said it is none of (ruling#5258, ruling#5461,
+            :func:`~._held_transfers.reject_unanswered`): each as the page
+            showed it, its figure and its revision, so a row edited since is
+            asked about again.  See :attr:`PurchaseCreation.separate_from`.
+            Empty where they answered nothing.
     """
 
     line_id: int
     other_account_id: int
     made_on: date
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
 
 
 @dataclass(frozen=True)

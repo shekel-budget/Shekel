@@ -50,10 +50,11 @@ loops is a claim about the code below it, so it is re-counted off them rather
 than appended to.
 
 **The transfers run after both ADD arms** (step#5047): the ADDs are checked
-against one reading of the books taken after the matches
-(:meth:`~._adding.AddPass.after_the_matches`), and a transfer made before them
-would be a row that reading never saw.  A transfer reads no such reading, so
-nothing it needs moves under it.
+against one reading of the books taken after the matches, and a transfer made
+before them would be a row that reading never saw.  The transfers are checked
+against the same reading (ruling#5258, ruling#5461): a row an earlier ADD or
+TRANSFER of the press wrote is matched to its line as it is written, so it is
+no row the next line could be.
 
 **SKIP runs LAST, and that is the ruled precedence rather than an arbitrary
 tail.**  A line can carry at most one verb (ruling **bank_import:R-HP**), and
@@ -87,11 +88,11 @@ shared derivation safe rather than merely fast: the destination re-ask above
 reads the rows as the database holds them, and so does every act's read of
 what is already matched (:func:`~._candidates.matched_subjects`).
 
-**The matches run first for a second reason** (card step#4856): what an ADD is
-checked against is the review as the matches LEFT it
-(:meth:`~._adding.AddPass.after_the_matches`), read once for the pass.  A
-row this press matched to one line can no longer be another, and one whose
-match was refused still can.
+**The matches run first for a second reason** (card step#4856): what an ADD
+and a TRANSFER are checked against is the review as the matches LEFT it
+(:func:`_review_after_the_matches`), read once for the pass.  A row this
+press matched to one line can no longer be another, and one whose match was
+refused still can.
 
 **Every LINE lock FIRST, in ONE order, before any arm runs** (plan step
 ``bank_import:X-gi-5``, finding **N-471**): four arms calling a door per item
@@ -147,7 +148,7 @@ from ._receipt_sentences import (
     skip_summary,
     transfer_summary,
 )
-from ._reads import ReviewSet
+from ._reads import ReviewSet, review_set
 from ._resolve import lock_lines
 from ._scope import ReviewScope
 from ._skipping import SkipRequest, skip_line
@@ -482,26 +483,52 @@ def _apply_matches(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
         ))
 
 
+def _review_after_the_matches(
+    batch: ReviewedBatch, scope: ReviewScope, review: ReviewSet | None,
+) -> ReviewSet | None:
+    """Return the ONE reading of the books every ADD and TRANSFER is checked against.
+
+    **After the matches and before the first ADD**, which is what makes the
+    reading the right one (:mod:`._adding`, :mod:`._held_transfers`), and once
+    for the three arms: each row an ADD writes and each transfer a TRANSFER
+    makes is matched to its line as it is written, so it is no row the next
+    could be.
+
+    A pass with no ADD and no TRANSFER reads nothing: the review is a tenth of
+    a second or more and only those arms ask it.
+
+    Args:
+        batch: What the owner ticked, or a standing rule filed.
+        scope: The pass's derived offer set.
+        review: See :func:`apply_reviewed`.
+
+    Returns:
+        The review, or ``None`` where no arm asks it.
+    """
+    if not (batch.creations or batch.incomes or batch.transfers):
+        return None
+    # A match this pass has just landed changed what the caller read.
+    if review is None or batch.matches:
+        return review_set(scope)
+    return review
+
+
 def _apply_adds(
     tally, batch: ReviewedBatch, scope: ReviewScope,
     review: ReviewSet | None,
 ) -> None:
-    """Run both ADD arms against ONE reading of the books.
+    """Run both ADD arms against the pass's one reading of the books.
 
-    **After the matches and before the first ADD**, which is what makes the
-    reading the right one (:mod:`._adding`), and once for both arms: each row an
-    ADD writes is matched to its line as it is written, so it is no row the next
-    could be.  Which envelope a new one is, the one thing an ADD does settle for
-    the next, :class:`~._container.MintedEnvelopes` carries.
-
-    A pass with no ADD reads nothing: the review is a tenth of a second or more
-    and only these two arms ask it.
+    Which envelope a new one is, the one thing an ADD does settle for the
+    next, :class:`~._container.MintedEnvelopes` carries.
 
     Args:
         tally: The running receipt.
         batch: What the owner ticked, or a standing rule filed.
         scope: The pass's derived offer set.
-        review: See :func:`apply_reviewed`.
+        review: The review as the matches left it
+            (:func:`_review_after_the_matches`), ``None`` exactly where the
+            pass holds no ADD and no TRANSFER.
     """
     if not batch.creations and not batch.incomes:
         return
@@ -512,8 +539,7 @@ def _apply_adds(
         # matched line; that a rule fired at all is not, and it is a fact about
         # how this whole batch was assembled rather than about any one line.
         applied_by_rule=batch.consent.applied_by_rule,
-        # A match this pass has just landed changed what the caller read.
-        review=None if batch.matches else review,
+        review=review,
     )
     _apply_creations(tally, batch, adds)
     _apply_incomes(tally, batch, adds)
@@ -616,6 +642,7 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
 
 def _apply_transfers(
     tally, batch: ReviewedBatch, scope: ReviewScope,
+    review: ReviewSet | None,
 ) -> None:
     """Make every ticked line the transfer it is, in the order it was submitted.
 
@@ -623,12 +650,15 @@ def _apply_transfers(
         tally: The running receipt.
         batch: What the owner ticked.
         scope: The pass's derived offer set.
+        review: The review as the matches left it
+            (:func:`_review_after_the_matches`), never ``None`` where the
+            pass holds a TRANSFER.
     """
     for creation in batch.transfers:
         line_ids = (creation.line_id,)
         made = _run(
             tally, line_ids,
-            lambda c=creation: make_transfer_from_line(c, scope),
+            lambda c=creation: make_transfer_from_line(c, scope, review),
         )
         if made is None:
             continue
@@ -724,8 +754,9 @@ def apply_reviewed(
     lock_lines(scope.account_id, batch.line_ids)
     tally = Tally(applied=[], refused=[])
     _apply_matches(tally, batch, scope)
-    _apply_adds(tally, batch, scope, review)
-    _apply_transfers(tally, batch, scope)
+    after = _review_after_the_matches(batch, scope, review)
+    _apply_adds(tally, batch, scope, after)
+    _apply_transfers(tally, batch, scope, after)
     # **LAST, and the module header says why**: a line a match in this
     # same pass has just answered must lose the skip rather than the
     # match, which is the 2026-08-19 precedence ruling one verb over.

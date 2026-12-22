@@ -111,18 +111,17 @@ from app.utils.balance_predicates import (
 
 
 def purchases_total(entries) -> Decimal:
-    """Return the sum of a row's purchases -- ALL of them, debit and credit.
+    """Return the sum of a row's purchases -- ALL of them, wherever their money moved.
 
     The figure an envelope's close BOOKS (``transaction_service.
     settle_from_entries``), and the one statement of it; since plan step
     ``balance:X-bi-4b-1`` :func:`settled_figure` below is the same reduction
     over the row's whole family, so the two cannot part on a row that holds
-    purchases alone.  Both kinds of entry count: the credit portion leaves
-    the account through its CC Payback sibling rather than through this row:
-    the fold and the ledger read it as a movement that moves nothing
-    (:func:`~app.services.cash_ledger.movement_cash_leg`) and the reconcile
-    panel subtracts it (:func:`~app.services.cash_ledger.off_statement_sum`),
-    so removing it here would take it out twice.
+    purchases alone.  A purchase on another account than the row's (a card
+    swipe in a checking envelope) counts too: the fold and the ledger read it
+    on its own account, never the row's, and the reconcile panel subtracts it
+    (:func:`~app.services.cash_ledger.off_statement_sum`), so removing it
+    here would take it out twice.
 
     **It lives HERE rather than in ``entry_service``, where it was
     ``compute_actual_from_entries``** (plan step X-au-c3).  Two reasons, and the
@@ -303,7 +302,7 @@ def fixed_contribution(parent: PlanParent) -> "Decimal | None":
     consulted at all, so every valuation built on it -- the batch, the one-row
     form, and the cheap accessor -- cannot come to disagree about them:
 
-      * a row that does not contribute -- soft-deleted, Credit or Cancelled --
+      * a row that does not contribute -- soft-deleted or Cancelled --
         is worth ``0``, whatever prices it; and
       * a row whose money has MOVED is worth what it recorded
         (:func:`settled_figure`), because a record of what left the account is a
@@ -472,7 +471,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
             ``lazy="joined"``), then the settlement record.
 
     Returns:
-        ``0`` for a parent that contributes nothing -- soft-deleted, Credit or
+        ``0`` for a parent that contributes nothing -- soft-deleted or
         Cancelled -- else the figure it RECORDED as having moved (a
         transfer's ``0.00`` for a close of nothing, ruling **R-BAL365**).
 

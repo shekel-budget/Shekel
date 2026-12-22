@@ -42,8 +42,9 @@ load-bearing:
 * the SEARCH is over every unexplained row on the account, because a bound
   that cannot be widened is the cap finding **N-374** refused -- *the row that
   explains a line may be number 51*.  Measured on the same data: all 9 of the
-  9 card payments have payback rows their own period does NOT hold, the worst
-  ``2026-04-10``'s `-$627.39` whose period holds no payback row at all.
+  9 card payments had rows to match that their own period did NOT hold (CC
+  Payback rows, until step#1034), the worst
+  ``2026-04-10``'s `-$627.39` whose period held none at all.
   Rendering every row in every card is what the widening replaces, and that
   was measured out: 67 rows in 18 cards at the workbench's own 991 bytes a
   row is ~1.2 MB.

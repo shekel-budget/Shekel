@@ -56,7 +56,6 @@ class TestASettleWritesTheMovementItRecords:
             assert movement.reconciled_by_id is None
             assert movement.account_id == txn.account_id
             assert movement.user_id == txn.user_id
-            assert movement.is_credit is False
             # The movement IS the row's record (plan step X-bi-4b-2).
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
                 Decimal("148.32"), MovementFigureSourceEnum.RESOLVED,

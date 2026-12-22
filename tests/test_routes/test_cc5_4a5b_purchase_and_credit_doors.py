@@ -11,8 +11,9 @@ shown first"): *"On the companion page a matched purchase has no X; in its
 place: 'Matched to the bank statement: only the account owner can delete
 it.' A page drawn before the match still shows the X; pressing it is
 refused: 'Kroger is matched to a line on the bank statement, so only the
-account owner can delete it.' ... The last-card-purchase case is refused on
-press the same way."*
+account owner can delete it.'"*  Its last-card-purchase case went with the
+CC payback at step#1034, and so did its two Credit doors' cases (Undo CC and
+Status leaving Credit naming an old Credit row's CC Payback line, ruling#5552).
 
 What is graded is what each control POSTS -- read off the rendered page (the
 X's ``hx-confirm`` and ``hx-vals``, the edit form's controls, the popover's
@@ -25,66 +26,40 @@ from __future__ import annotations
 import html as html_lib
 import json
 import re
-from datetime import timedelta
 from decimal import Decimal
 from urllib.parse import parse_qsl
 
-from werkzeug.datastructures import MultiDict
-
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db
 from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import (
-    credit_workflow,
     entry_service,
     match_withdrawal,
-    transaction_service,
 )
 from tests._test_helpers import generate_row_of, make_expense_template, typed
 from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
     _day,
-    _form_fields,
-    _popover,
 )
-from tests.test_routes.test_cc5_4a5_popover_presses import _vals
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
 # the one way a test stages a bank line, a scope and an accepted act as the
 # app does; the convention ``test_statement_reconcile`` keeps.
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_later_period,
     a_purchase_in_a_minted_envelope,
     a_scope,
     a_submission,
-    a_transaction,
     an_import,
 )
 from app.services.statement_match import accept_match, release_match
 from tests._cards import add_card
-from tests._legacy_credit import (
-    flag_old_purchase,
-    plant_old_credit,
-    plant_old_flagged_purchase,
-)
 
 #: The bank's own words for the Kroger line -- distinct from the purchase's
 #: description, so a page that leaked the line would be caught naming it.
 _KROGER_LINE = "KROGER #4471 ATLANTA GA"
-
-#: The sentence a companion's press is refused with over Groceries' PAYBACK's
-#: line (ruling R-CC132's "refused on press the same way";
-#: ``entry_credit_workflow.payback_refusal``).
-_PAYBACK_REFUSAL = (
-    "Groceries's card payback is matched to a line on the bank statement, so "
-    "only the account owner can make this change."
-)
-
 
 def _committed():
     """End the request's work and read everything afresh, as a new page would."""
@@ -117,14 +92,9 @@ def _groceries(seed_user, *, companion_visible=False):
     return txn
 
 
-def _purchase(seed_user, txn, amount, description, *, is_credit=False):
-    """Record a purchase on *txn*; *is_credit* plants an old flagged line.
-
-    As the add door wrote one until task#2930, which files a ticked
-    purchase on the card instead (``tests._legacy_credit``).
-    """
-    record = plant_old_flagged_purchase if is_credit else entry_service.create_entry
-    entry = record(
+def _purchase(seed_user, txn, amount, description):
+    """Record a purchase on *txn* through the add door."""
+    entry = entry_service.create_entry(
         txn.id, seed_user["user"].id, entry_service.EntryDetails(
             figure=typed(Decimal(amount)), description=description,
             purchased_on=_day(seed_user),
@@ -145,53 +115,6 @@ def _matched_kroger(seed_user, *, companion_visible=False):
     db.session.commit()
     _accept(seed_user, line, entries=[kroger])
     return txn, kroger, line
-
-
-def _card_payback_matched(seed_user, *, companion_visible=False):
-    """Groceries' one $60.00 card purchase, its payback's payment matched, the payback reverted.
-
-    The payback is settled by the match (its payment the member), then set
-    back to Projected, which keeps the payment un-dated and the act on it
-    (ruling R-BAL61) -- the one shape in which removing the last card
-    purchase deletes a payback a match still names.
-    """
-    txn = _groceries(seed_user, companion_visible=companion_visible)
-    a_later_period(seed_user)
-    db.session.commit()
-    card = _purchase(seed_user, txn, "60.00", "Kroger", is_credit=True)
-    payback = credit_workflow.get_active_payback(txn.id)
-    assert payback is not None
-    line = a_bank_line(
-        seed_user, an_import(seed_user), amount="-60.00",
-        posted_on=_day(seed_user), description="CARD PAYMENT",
-    )
-    db.session.commit()
-    _accept(seed_user, line, transactions=[payback])
-    transaction_service.apply_requested_status(
-        payback, ref_cache.status_id(StatusEnum.PROJECTED),
-    )
-    db.session.commit()
-    assert _claimed(seed_user, line)
-    return txn, card, payback, line
-
-
-def _credit_row_matched(seed_user):
-    """A $200.00 bill marked Credit, its payback's payment matched to the card payment line."""
-    source = a_transaction(
-        seed_user, name="Rogue Equipment", amount="200.00", template=False,
-    )
-    db.session.flush()
-    a_later_period(seed_user)
-    plant_old_credit(source)
-    db.session.commit()
-    payback = credit_workflow.get_active_payback(source.id)
-    line = a_bank_line(
-        seed_user, an_import(seed_user), amount="-200.00",
-        posted_on=_day(seed_user), description="CARD PAYMENT",
-    )
-    db.session.commit()
-    _accept(seed_user, line, transactions=[payback])
-    return source, payback, line
 
 
 def _list(client, txn_id, *, editing=None):
@@ -253,47 +176,6 @@ def _add_form(page, txn_id):
     reader.feed(page[start:page.index("</form>", start)])
     url = html_lib.unescape(re.search(r'hx-post="([^"]*)"', page[start:]).group(1))
     return list(reader.fields), reader.offerable, url
-
-
-def _cc380(seed_user, *, companion_visible=False, payback_line=False):
-    """Kroger, matched to its checking line, then flagged CC (finding CC-380's state).
-
-    Ticking CC on a matched purchase was admitted with the match standing
-    (CC-380): Kroger was then the envelope's last card purchase AND matched
-    itself.  Since task#3142 the tick moves it onto the card and
-    frees its line, so the state is planted as the old tick wrote it
-    (``tests._legacy_credit.flag_old_purchase``) for the payback arms it
-    still has.  With *payback_line* its payback's payment is matched
-    to a CARD PAYMENT line too and the payback reverted, so the X frees both
-    lines and the un-tick frees the payback's alone.
-
-    Returns:
-        ``(txn, kroger, kroger_line, payback, payback_line_or_None)``.
-    """
-    txn, kroger, kroger_line = _matched_kroger(
-        seed_user, companion_visible=companion_visible,
-    )
-    a_later_period(seed_user)
-    db.session.commit()
-    flag_old_purchase(kroger)
-    db.session.commit()
-    payback = credit_workflow.get_active_payback(txn.id)
-    assert payback is not None
-    second = None
-    if payback_line:
-        # The next day: one account's line is keyed by its day and figure.
-        second = a_bank_line(
-            seed_user, an_import(seed_user), amount="-12.34",
-            posted_on=_day(seed_user) + timedelta(days=1),
-            description="CARD PAYMENT",
-        )
-        db.session.commit()
-        _accept(seed_user, second, transactions=[payback])
-        transaction_service.apply_requested_status(
-            payback, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.commit()
-    return txn, kroger, kroger_line, payback, second
 
 
 def _line_day(seed_user):
@@ -401,123 +283,6 @@ class TestTheOwnersXNamesWhatItFrees:
             assert _claimed(seed_user, line)
 
 
-class TestTheLastCardPurchaseNamesItsPaybacksLine:
-    """The X and the CC un-tick on an envelope's last card purchase (R-CC80)."""
-
-    def test_the_x_names_the_paybacks_line_and_one_press_takes_both(
-        self, app, auth_client, seed_user,
-    ):
-        """The X deletes Kroger AND its payback; its sentence names the payback's line.
-
-        The case two removal acts refused at every try (the payback is on the
-        envelope's account, so the purchase's act met the payback's named
-        line): one act takes both.
-        """
-        with app.app_context():
-            txn, card, payback, line = _card_payback_matched(seed_user)
-
-            page = _list(auth_client, txn.id)
-            assert _confirm(_x(page, txn.id, card.id)) == (
-                f"Delete Kroger $60.00? The bank's {_line_day(seed_user)} "
-                "-$60.00 line will be unexplained again on your statement "
-                "screen."
-            )
-            path, query, vals = _x_press(page, txn.id, card.id)
-            assert vals == {"shown_lines": str(line.id)}
-
-            response = auth_client.delete(path, query_string=query)
-
-            assert response.status_code == 200, response.get_data(as_text=True)
-            _committed()
-            assert db.session.get(TransactionEntry, card.id) is None
-            assert db.session.get(Transaction, payback.id) is None
-            assert credit_workflow.get_active_payback(txn.id) is None
-            assert not _claimed(seed_user, line)
-
-    def test_the_un_tick_names_the_paybacks_line_and_goes_ahead(
-        self, app, auth_client, seed_user,
-    ):
-        """The edit form names the line under CC and posts it; un-ticking frees it."""
-        with app.app_context():
-            txn, card, payback, line = _card_payback_matched(seed_user)
-
-            page = _list(auth_client, txn.id, editing=card.id)
-            assert (
-                "Un-ticking CC deletes this envelope's CC payback and withdraws "
-                "1 accepted match, so 1 bank line is unexplained again on your "
-                f"statement screen: {_line_day(seed_user)} CARD PAYMENT -$60.00."
-                in " ".join(page.split())
-            )
-            fields, url = _edit_form(page)
-            assert ("shown_lines", str(line.id)) in fields
-            unticked = [pair for pair in fields if pair != ("is_credit", "true")]
-            assert ("is_credit", "false") in unticked
-
-            response = auth_client.patch(url, data=MultiDict(unticked))
-
-            assert response.status_code == 200, response.get_data(as_text=True)
-            _committed()
-            assert db.session.get(TransactionEntry, card.id).is_credit is False
-            assert db.session.get(Transaction, payback.id) is None
-            assert not _claimed(seed_user, line)
-
-    def test_an_un_tick_from_a_form_that_named_nothing_is_refused(
-        self, app, auth_client, seed_user,
-    ):
-        """The form read before the payback was matched: refused, nothing changes."""
-        with app.app_context():
-            txn, card, payback, line = _card_payback_matched(seed_user)
-            fields, url = _edit_form(_list(auth_client, txn.id, editing=card.id))
-            stale = [
-                ("shown_lines", "") if name == "shown_lines" else (name, value)
-                for name, value in fields if (name, value) != ("is_credit", "true")
-            ]
-
-            refused = auth_client.patch(url, data=MultiDict(stale))
-
-            assert refused.status_code == 400
-            assert "Nothing was saved: this page was out of date." in (
-                refused.get_data(as_text=True)
-            )
-            _committed()
-            assert db.session.get(TransactionEntry, card.id).is_credit is True
-            assert db.session.get(Transaction, payback.id) is not None
-            assert _claimed(seed_user, line)
-
-    def test_the_un_tick_names_only_the_paybacks_line(
-        self, app, auth_client, seed_user,
-    ):
-        """Kroger matched AND its payback matched: the un-tick frees the payback's line alone.
-
-        The X would free both (its confirmation names both); the un-tick
-        keeps Kroger and its own match, so its caption and its posted field
-        name the CARD PAYMENT line only.  Reached through CC-380's state.
-        """
-        with app.app_context():
-            txn, kroger, kroger_line, payback, card_line = _cc380(
-                seed_user, payback_line=True,
-            )
-
-            page = _list(auth_client, txn.id)
-            _path, _query, x_vals = _x_press(page, txn.id, kroger.id)
-            assert x_vals == {
-                "shown_lines": ",".join(
-                    str(i) for i in sorted((kroger_line.id, card_line.id))
-                ),
-            }
-            fields, url = _edit_form(_list(auth_client, txn.id, editing=kroger.id))
-            assert ("shown_lines", str(card_line.id)) in fields
-            unticked = [pair for pair in fields if pair != ("is_credit", "true")]
-
-            response = auth_client.patch(url, data=MultiDict(unticked))
-
-            assert response.status_code == 200, response.get_data(as_text=True)
-            _committed()
-            assert db.session.get(Transaction, payback.id) is None
-            assert not _claimed(seed_user, card_line)
-            assert _claimed(seed_user, kroger_line), "Kroger keeps its own match"
-
-
 class TestACompanionIsNeverShownTheOwnersLines:
     """Ruling R-CC132 ("Refuse, shown first"), and R-CC130 before it."""
 
@@ -585,75 +350,21 @@ class TestACompanionIsNeverShownTheOwnersLines:
             assert db.session.get(TransactionEntry, kroger.id) is not None
             assert _claimed(seed_user, line)
 
-    def test_a_companions_x_on_the_last_card_purchase_is_refused(
-        self, app, companion_client, seed_user,
-    ):
-        """Kroger frees no line of its own; its payback's would go: refused, the payback named."""
-        with app.app_context():
-            txn, card, payback, line = _card_payback_matched(
-                seed_user, companion_visible=True,
-            )
-            page = companion_client.get(
-                f"/companion/period/{txn.pay_period_id}",
-            ).get_data(as_text=True)
-            path, query, vals = _x_press(page, txn.id, card.id)
-            assert not vals
-            assert _confirm(_x(page, txn.id, card.id)) == "Delete this entry?"
-
-            refused = companion_client.delete(path, query_string=query)
-
-            assert refused.status_code == 400
-            assert (
-                _PAYBACK_REFUSAL
-                in html_lib.unescape(refused.get_data(as_text=True))
-            )
-            _committed()
-            assert db.session.get(TransactionEntry, card.id) is not None
-            assert db.session.get(Transaction, payback.id) is not None
-            assert _claimed(seed_user, line)
-
-    def test_a_companions_un_tick_is_refused(
-        self, app, companion_client, seed_user,
-    ):
-        """The companion's edit form names nothing; its un-tick is refused, nothing changes."""
-        with app.app_context():
-            txn, card, payback, line = _card_payback_matched(
-                seed_user, companion_visible=True,
-            )
-            page = _list(companion_client, txn.id, editing=card.id)
-            assert "Un-ticking CC" not in page
-            fields, url = _edit_form(page)
-            assert all(name != "shown_lines" for name, _value in fields)
-            unticked = [pair for pair in fields if pair != ("is_credit", "true")]
-
-            refused = companion_client.patch(url, data=MultiDict(unticked))
-
-            assert refused.status_code == 400
-            assert (
-                _PAYBACK_REFUSAL
-                in html_lib.unescape(refused.get_data(as_text=True))
-            )
-            _committed()
-            assert db.session.get(TransactionEntry, card.id).is_credit is True
-            assert db.session.get(Transaction, payback.id) is not None
-            assert _claimed(seed_user, line)
-
-    def test_a_companions_card_refund_goes_on_the_card_and_leaves_the_payback(
+    def test_a_companions_card_refund_goes_on_the_owners_card(
         self, app, companion_client, seed_user,
     ):
         """A companion's card refund, posted from the rendered form, goes on the owner's card.
 
-        It was refused (R-CC132): the add form's card refund equal to the old
-        line's $60.00 would delete the payback whose payment a match names.
-        Since task#2930 the form's CC tick files the refund ON the
-        owner's card (ruling#2888), so it cannot reach the old line's
-        payback: the payback and its claimed line stand, and the refund is a
-        credit on the card.
+        It was refused (R-CC132) while the add form's card refund could bring
+        an old flagged line's card total to zero and delete the payback whose
+        payment a match named.  Since task#2930 the form's CC tick files the
+        refund ON the owner's card (ruling#2888), a credit on the card; the
+        old line and its payback went at step#1034, so the envelope here holds
+        one plain $60.00 purchase beside it.
         """
         with app.app_context():
-            txn, card, payback, line = _card_payback_matched(
-                seed_user, companion_visible=True,
-            )
+            txn = _groceries(seed_user, companion_visible=True)
+            card = _purchase(seed_user, txn, "60.00", "Kroger")
             visa = add_card(seed_user, "Visa")
             db.session.commit()
             page = companion_client.get(
@@ -675,67 +386,9 @@ class TestACompanionIsNeverShownTheOwnersLines:
                 e for e in db.session.get(Transaction, txn.id).purchases
                 if e.id != card.id
             )
-            assert (refund.account_id, refund.amount, refund.is_credit) == (
-                visa.id, Decimal("-60.00"), False,
+            assert (refund.account_id, refund.amount) == (
+                visa.id, Decimal("-60.00"),
             )
-            assert db.session.get(Transaction, payback.id) is not None
-            assert _claimed(seed_user, line)
-
-    def test_a_companions_re_price_to_a_zero_card_total_is_refused(
-        self, app, companion_client, seed_user,
-    ):
-        """A re-price that would delete the payback: R-CC132's refusal, posted from the rendered form.
-
-        Kroger $60.00 and a -$20.00 card return leave a $40.00 payback whose
-        payment a match names; re-pricing the return to $60.00 brings the card
-        total to $0.00 and would delete it.  The companion's edit form names
-        nothing, so the press is refused with the payback's sentence -- never
-        as "out of date" -- and nothing changes.
-        """
-        with app.app_context():
-            txn = _groceries(seed_user, companion_visible=True)
-            a_later_period(seed_user)
-            db.session.commit()
-            _purchase(seed_user, txn, "60.00", "Kroger", is_credit=True)
-            back = plant_old_flagged_purchase(
-                txn.id, seed_user["user"].id, entry_service.EntryDetails(
-                    figure=typed(Decimal("-20.00")), description="Return",
-                    purchased_on=_day(seed_user),
-                ),
-            )
-            db.session.commit()
-            payback = credit_workflow.get_active_payback(txn.id)
-            line = a_bank_line(
-                seed_user, an_import(seed_user), amount="-40.00",
-                posted_on=_day(seed_user), description="CARD PAYMENT",
-            )
-            db.session.commit()
-            _accept(seed_user, line, transactions=[payback])
-            transaction_service.apply_requested_status(
-                payback, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
-            db.session.commit()
-            fields, url = _edit_form(
-                _list(companion_client, txn.id, editing=back.id),
-            )
-            repriced = [
-                ("amount", "60.00") if name == "amount" else (name, value)
-                for name, value in fields
-            ]
-            assert ("direction", "refund") in repriced
-
-            refused = companion_client.patch(url, data=MultiDict(repriced))
-
-            assert refused.status_code == 400
-            body = html_lib.unescape(refused.get_data(as_text=True))
-            assert _PAYBACK_REFUSAL in body
-            assert "unexplained" not in body and "out of date" not in body
-            _committed()
-            assert db.session.get(TransactionEntry, back.id).amount == (
-                Decimal("-20.00")
-            )
-            assert db.session.get(Transaction, payback.id) is not None
-            assert _claimed(seed_user, line)
 
     def test_a_crafted_phone_card_draws_no_line_for_a_companion(
         self, app, companion_client, seed_user,
@@ -772,129 +425,6 @@ class TestACompanionIsNeverShownTheOwnersLines:
             assert "unexplained" not in body
             assert _KROGER_LINE not in body
 
-    def test_a_companions_x_over_a_matched_last_card_purchase_names_the_purchase(
-        self, app, companion_client, seed_user,
-    ):
-        """Kroger's own line AND its payback would go: the refusal is the PURCHASE's sentence.
-
-        Reached through finding CC-380's state (CC ticked on a matched
-        purchase).  The X is withheld on the page; the crafted press is
-        refused, nothing changes.
-        """
-        with app.app_context():
-            txn, kroger, line, payback, _second = _cc380(
-                seed_user, companion_visible=True,
-            )
-            page = companion_client.get(
-                f"/companion/period/{txn.pay_period_id}",
-            ).get_data(as_text=True)
-            assert _x(page, txn.id, kroger.id) is None
-
-            refused = companion_client.delete(
-                f"/transactions/{txn.id}/entries/{kroger.id}",
-                query_string={"host": "tp"},
-            )
-
-            assert refused.status_code == 400
-            assert (
-                "Kroger is matched to a line on the bank statement, so only "
-                "the account owner can delete it."
-                in html_lib.unescape(refused.get_data(as_text=True))
-            )
-            _committed()
-            assert db.session.get(TransactionEntry, kroger.id) is not None
-            assert db.session.get(Transaction, payback.id) is not None
-            assert _claimed(seed_user, line)
-
-
-class TestLeavingCreditNamesThePaybacksLine:
-    """Undo CC and the popover's Status leaving Credit (R-CC80)."""
-
-    def test_the_card_names_the_line_and_undo_cc_sends_it(
-        self, app, auth_client, seed_user,
-    ):
-        """The caption beside Undo CC; the button's line; the press frees it."""
-        with app.app_context():
-            source, payback, line = _credit_row_matched(seed_user)
-
-            page = _popover(auth_client, source.id)
-            assert f'id="payback-withdraws-{source.id}"' in page
-            assert (
-                "Undo CC, or setting Status back to Projected, deletes this "
-                "row's CC payback and withdraws 1 accepted match, so 1 bank "
-                "line is unexplained again on your statement screen: "
-                f"{_line_day(seed_user)} CARD PAYMENT -$200.00."
-                in " ".join(page.split())
-            )
-            path = f"/transactions/{source.id}/unmark-credit"
-            vals = _vals(page, "delete", path)
-            assert vals == {"shown_lines": str(line.id)}
-
-            response = auth_client.delete(path, query_string=vals)
-
-            assert response.status_code == 200, response.get_data(as_text=True)
-            _committed()
-            assert db.session.get(Transaction, payback.id) is None
-            assert db.session.get(Transaction, source.id).status_id == (
-                ref_cache.status_id(StatusEnum.PROJECTED)
-            )
-            assert not _claimed(seed_user, line)
-
-    def test_an_undo_cc_from_a_card_drawn_before_the_match_is_redrawn(
-        self, app, auth_client, seed_user,
-    ):
-        """The card read before the match: refused, the card redrawn naming the line."""
-        with app.app_context():
-            source = a_transaction(
-                seed_user, name="Rogue Equipment", amount="200.00",
-                template=False,
-            )
-            db.session.flush()
-            a_later_period(seed_user)
-            plant_old_credit(source)
-            db.session.commit()
-            path = f"/transactions/{source.id}/unmark-credit"
-            stale = _vals(_popover(auth_client, source.id), "delete", path)
-            assert stale == {"shown_lines": ""}
-            payback = credit_workflow.get_active_payback(source.id)
-            line = a_bank_line(
-                seed_user, an_import(seed_user), amount="-200.00",
-                posted_on=_day(seed_user), description="CARD PAYMENT",
-            )
-            db.session.commit()
-            _accept(seed_user, line, transactions=[payback])
-
-            refused = auth_client.delete(path, query_string=stale)
-
-            assert refused.status_code == 400
-            body = refused.get_data(as_text=True)
-            assert "Here it is as it is now; press again to go ahead." in body
-            assert f'id="payback-withdraws-{source.id}"' in body
-            _committed()
-            assert db.session.get(Transaction, payback.id) is not None
-            assert _claimed(seed_user, line)
-            assert _vals(body, "delete", path) == {"shown_lines": str(line.id)}
-
-    def test_status_leaving_credit_posts_the_line_and_goes_ahead(
-        self, app, auth_client, seed_user,
-    ):
-        """The popover's Save, Status set to Projected: the form posts the line, the payback goes."""
-        with app.app_context():
-            source, payback, line = _credit_row_matched(seed_user)
-            fields = _form_fields(_popover(auth_client, source.id))
-            assert fields["shown_lines"] == str(line.id)
-            fields["status_id"] = str(ref_cache.status_id(StatusEnum.PROJECTED))
-
-            response = auth_client.patch(
-                f"/transactions/{source.id}", data=fields,
-            )
-
-            assert response.status_code == 200, response.get_data(as_text=True)
-            _committed()
-            assert db.session.get(Transaction, payback.id) is None
-            assert not _claimed(seed_user, line)
-
-
 def _undone_in_another_tab(seed_user, line):
     """Another tab undoes the act naming *line*: the Undo's service door, ``release_match``."""
     match_id = db.session.query(StatementMatchMember.match_id).filter(
@@ -915,9 +445,12 @@ class TestALineAnotherTabFreedRedrawsTheDoor:
     5c-2b too, by the per-call comparison inside their one match step: the
     four here and the delete dialog's
     ``test_cc5_4a5_delete_dialog::...::test_a_delete_naming_a_line_another_tab_freed_is_redrawn``
-    all pass on the pre-leaf tree, measured.  Since that leaf the CLOSE
-    refuses it, and these are the cases that grade the close at those five
-    doors.
+    all passed on the pre-leaf tree, measured.  Since that leaf the CLOSE
+    refuses it, and these were the cases that grade the close at those five
+    doors.  Two were an old Credit row's (Undo CC, and Status leaving Credit,
+    naming its CC Payback's line) and went at step#1034, which left no row in
+    Credit (ruling#5552); a row on the card's Undo CC is graded the same way
+    in ``tests/test_routes/test_undo_cc_on_the_card.py``.
     """
 
     def test_the_x_is_refused_and_the_redrawn_x_goes_ahead(
@@ -946,71 +479,6 @@ class TestALineAnotherTabFreedRedrawsTheDoor:
             _committed()
             assert db.session.get(TransactionEntry, kroger.id) is None
 
-    def test_the_un_tick_is_refused(self, app, auth_client, seed_user):
-        """The edit form named the payback's line under CC; that match is gone: nothing changes."""
-        with app.app_context():
-            txn, card, payback, line = _card_payback_matched(seed_user)
-            fields, url = _edit_form(_list(auth_client, txn.id, editing=card.id))
-            assert ("shown_lines", str(line.id)) in fields
-            unticked = [pair for pair in fields if pair != ("is_credit", "true")]
-            _undone_in_another_tab(seed_user, line)
-
-            refused = auth_client.patch(url, data=MultiDict(unticked))
-
-            assert refused.status_code == 400
-            assert "Nothing was saved: this page was out of date." in (
-                refused.get_data(as_text=True)
-            )
-            _committed()
-            assert db.session.get(TransactionEntry, card.id).is_credit is True
-            assert db.session.get(Transaction, payback.id) is not None
-
-    def test_undo_cc_is_redrawn_and_the_redrawn_press_goes_ahead(
-        self, app, auth_client, seed_user,
-    ):
-        """The card named the CARD PAYMENT line beside Undo CC; that match is gone."""
-        with app.app_context():
-            source, payback, line = _credit_row_matched(seed_user)
-            path = f"/transactions/{source.id}/unmark-credit"
-            vals = _vals(_popover(auth_client, source.id), "delete", path)
-            assert vals == {"shown_lines": str(line.id)}
-            _undone_in_another_tab(seed_user, line)
-
-            refused = auth_client.delete(path, query_string=vals)
-
-            assert refused.status_code == 400
-            body = refused.get_data(as_text=True)
-            assert "Here it is as it is now; press again to go ahead." in body
-            _committed()
-            assert db.session.get(Transaction, payback.id) is not None
-
-            again = _vals(body, "delete", path)
-            assert again == {"shown_lines": ""}
-            assert auth_client.delete(path, query_string=again).status_code == 200
-            _committed()
-            assert db.session.get(Transaction, payback.id) is None
-
-    def test_status_leaving_credit_is_redrawn(self, app, auth_client, seed_user):
-        """The popover's Save, Status set to Projected, posted the line; that match is gone."""
-        with app.app_context():
-            source, payback, line = _credit_row_matched(seed_user)
-            fields = _form_fields(_popover(auth_client, source.id))
-            assert fields["shown_lines"] == str(line.id)
-            fields["status_id"] = str(ref_cache.status_id(StatusEnum.PROJECTED))
-            _undone_in_another_tab(seed_user, line)
-
-            refused = auth_client.patch(f"/transactions/{source.id}", data=fields)
-
-            assert refused.status_code == 400
-            assert "Here it is as it is now; press again to go ahead." in (
-                refused.get_data(as_text=True)
-            )
-            _committed()
-            assert db.session.get(Transaction, payback.id) is not None
-            assert db.session.get(Transaction, source.id).status_id == (
-                ref_cache.status_id(StatusEnum.CREDIT)
-            )
-
 
 class TestOneReadAnswersManyRemovals:
     """``match_withdrawal.pending_for_each``: the grid's one read is each removal's own."""
@@ -1037,11 +505,12 @@ class TestOneReadAnswersManyRemovals:
     def test_a_row_leaving_with_its_movements_is_not_counted_as_kept(
         self, app, seed_user,
     ):
-        """``rows_leaving`` parity: a minted envelope deleted with its purchase is not "kept".
+        """A minted envelope is "kept" when its purchase goes alone, not when it goes too.
 
-        The answer the act gives a press that deletes the row too
-        (``take_out_of_matches(rows_leaving=...)``, the read
-        ``pending_for_rows`` makes for a row delete): the creation naming the
+        The X takes the purchase and leaves its envelope
+        (``pending_for_each``); the envelope's own delete takes both
+        (``pending_for_rows``, the read behind
+        ``take_out_of_matches(rows_leaving=...)``).  The creation naming the
         envelope stays only while the envelope does.
         """
         with app.app_context():
@@ -1051,10 +520,7 @@ class TestOneReadAnswersManyRemovals:
             envelope = db.session.get(Transaction, created.transaction_id)
 
             alone = match_withdrawal.pending_for_each({"x": [purchase]})["x"]
-            leaving = match_withdrawal.pending_for_each(
-                {"x": [purchase]}, {"x": [envelope]},
-            )["x"]
+            leaving = match_withdrawal.pending_for_rows([envelope])
 
             assert alone.kept_rows == 1, "the envelope stays"
             assert leaving.kept_rows == 0
-            assert leaving == match_withdrawal.pending_for_rows([envelope])

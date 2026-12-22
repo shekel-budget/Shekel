@@ -133,9 +133,11 @@ class TestBreakdown:
     def test_window_filters_non_measured_rows(self, app, seed_user, seed_periods, db):
         """Only settled expenses in the window count.
 
-        Seeds one settled expense (included) plus a projected, a credit, a
-        cancelled, a settled income, a deleted expense, and a settled expense
-        in a DIFFERENT period -- all excluded.  Spent total is the one row.
+        Seeds one settled expense (included) plus a projected, a cancelled, a
+        settled income, a deleted expense, and a settled expense in a
+        DIFFERENT period -- all excluded.  Spent total is the one row.  A row
+        stored in Credit was excluded beside them until step#1034: no row
+        stores Credit since (ruling#5552).
 
         The deleted expense is built as the delete door leaves it (ruling
         R-CC75): settled, its payment taken off through the one removal act,
@@ -147,8 +149,6 @@ class TestBreakdown:
             _txn(db, seed_user, seed_periods[0], "Kept", "Rent", "500.00")
             _txn(db, seed_user, seed_periods[0], "Proj", "Rent", "999.00",
                  status_enum=StatusEnum.PROJECTED)
-            _txn(db, seed_user, seed_periods[0], "Cred", "Rent", "999.00",
-                 actual="999.00", status_enum=StatusEnum.CREDIT)
             _txn(db, seed_user, seed_periods[0], "Cxl", "Rent", "999.00",
                  status_enum=StatusEnum.CANCELLED)
             _txn(db, seed_user, seed_periods[0], "Inc", "Salary", "999.00",

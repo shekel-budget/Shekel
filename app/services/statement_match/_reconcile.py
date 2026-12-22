@@ -561,10 +561,8 @@ def _opened_pane(
     because the SEARCH widens it and 67 rows a keystroke is what finding
     **N-374** is about; this render has no search at all, so the period would
     be a bound the owner cannot widen -- which is the cap **N-374** refused --
-    and :mod:`._panel` measures the class it would strand: all 9 of the 9 card
-    payments on the developer's own Checking have payback rows their own
-    period does NOT hold (2026-08-30), and a hand-built group against those
-    paybacks is the ONLY act ruling **R-GJ** leaves such a line.
+    and :mod:`._panel` measured the class it would strand (2026-08-30): a line
+    whose rows its own period does NOT hold.
 
     **Nothing is derived unless THIS RENDER holds that card**, and the test is
     membership of the sections actually built rather than the tab's KIND

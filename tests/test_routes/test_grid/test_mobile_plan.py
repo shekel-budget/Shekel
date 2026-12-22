@@ -324,7 +324,6 @@ class TestMobilePlanTab:
                 estimated_amount=Decimal("1200.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             html = self._render_plan_partial(
                 app,
@@ -402,7 +401,6 @@ class TestMobilePlanTab:
                 estimated_amount=Decimal("2500.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             html = self._render_plan_partial(
                 app,
@@ -478,14 +476,12 @@ class TestMobilePlanTab:
                 estimated_amount=Decimal("100.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             txn_b = SimpleNamespace(
                 id=11, name="Groceries", settled_amount=None,
                 estimated_amount=Decimal("25.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             html = self._render_plan_partial(
                 app,

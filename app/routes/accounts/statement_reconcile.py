@@ -738,8 +738,8 @@ def statement_reconcile_match(account_id, line_id):
     row on the account when the owner searches** (:class:`~app.services
     .statement_match.MatchCandidates`).  The developer ruled that shape on
     2026-08-30, on the measurement in that class's own module: the period
-    holds the payroll group a card is usually about, and the search is what
-    keeps a card payment groupable against paybacks its period does not hold.
+    holds the payroll group a card is usually about, and the search reaches a
+    row that its period does not hold.
 
     Args:
         account_id: The account being reconciled.

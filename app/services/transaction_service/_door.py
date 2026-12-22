@@ -116,12 +116,12 @@ def apply_requested_status(
     So the routes stop choosing.  A door states the status the USER asked for
     and this decides what applying it means.  After plan step X-ap the only
     ``app/`` callers of the seam are this function, :func:`._settle.settle_transaction`,
-    :func:`._envelope_close.settle_from_entries`, ``credit_workflow`` (an old Credit row's
-    revert, not a settled status) and ``transfer_service._status`` (a transfer,
+    :func:`._envelope_close.settle_from_entries` and ``transfer_service._status`` (a transfer,
     one row, which settles through ``transfer_service`` because every write of a
     transfer does: the transfer paragraph of ``CLAUDE.md``'s Architecture) -- so
     a FOURTH transaction settle door cannot be opened by reaching for the obvious
-    primitive, which is how the third one was.
+    primitive, which is how the third one was.  ``credit_workflow`` was a
+    fourth caller, an old Credit row's revert, until step#1034 deleted it.
 
     **It reconciled the stored ledger too, until task#3097** deleted
     that reconcile with the stored ledger's transaction doors

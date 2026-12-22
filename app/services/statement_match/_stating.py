@@ -354,15 +354,15 @@ def _reject_spending_answer(
     chooser-whose-submission-can-never-succeed shape this package has closed
     four times.
 
-    **And it is the standing bar that would be traded away.**  Restating
+    **And the owner's own decision would be traded away for it.**  Restating
     *never a purchase* as *ask me every time* takes the merchant out of
-    :attr:`~._bars.CreationBars.never` and leaves only
-    :attr:`~._bars.CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD`, which
-    :mod:`._bars` records as INTERIM and deletes whole when ``credit_card:CC3b``
-    ships.  Measured on the developer's own data: that is `Capital One Credit
-    Card`, 9 unexplained outflows and `-$7,412.94`.  One select, no warning,
-    under a caption reading *an answer can always be changed*.  Found by
-    adversarial review 2026-08-26.
+    :attr:`~._bars.CreationBars.never`.  ADD stays shut by
+    :attr:`~._bars.CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD`, which is permanent
+    (:mod:`._bars`), but the screen stops saying the owner decided it.  Found
+    by adversarial review 2026-08-26, when that bar was to be deleted and the
+    trade would have opened ADD on `Capital One Credit Card`, 9 unexplained
+    outflows and `-$7,412.94`: one select, no warning, under a caption reading
+    *an answer can always be changed*.
 
     So the refusal is stated the way ruling **R-GJ** states it -- *no answer
     lifts it*, and *never a purchase* is the answer that fits -- rather than as

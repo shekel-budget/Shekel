@@ -281,7 +281,11 @@ class TestRegisterUser:
             assert "12 characters" not in str(exc_info.value)
 
     def test_register_user_creates_default_categories(self, app, db):
-        """register_user() creates 24 default categories for the new user."""
+        """register_user() creates 23 default categories for the new user.
+
+        23 since step#1034 took "Credit Card: Payback" out of the defaults
+        (ruling#5811): no payback row is filed under it any more.
+        """
         with app.app_context():
             user = registration_service.register_user(registration_spec(
                 email="cats@example.com", password="securepass123",
@@ -292,7 +296,7 @@ class TestRegisterUser:
             categories = db.session.query(Category).filter_by(
                 user_id=user.id
             ).all()
-            assert len(categories) == 24
+            assert len(categories) == 23
 
     def test_register_user_categories_have_correct_groups(self, app, db):
         """register_user() creates categories spanning all expected groups."""
@@ -309,7 +313,7 @@ class TestRegisterUser:
             groups = {c.group_name for c in categories}
             assert groups == {
                 "Income", "Home", "Auto", "Family",
-                "Health", "Financial", "Transfers", "Credit Card",
+                "Health", "Financial", "Transfers",
             }
 
     def test_register_user_categories_include_income_salary(self, app, db):
@@ -373,7 +377,7 @@ class TestRegisterUser:
                 assert cat.sort_order is not None
 
     def test_register_user_categories_have_sort_order(self, app, db):
-        """register_user() assigns sequential sort_order to categories."""
+        """register_user() assigns sequential sort_order to its 23 categories (24 before step#1034)."""
         with app.app_context():
             user = registration_service.register_user(registration_spec(
                 email="sort@example.com", password="securepass123",
@@ -385,7 +389,7 @@ class TestRegisterUser:
                 user_id=user.id
             ).order_by(Category.sort_order).all()
             orders = [c.sort_order for c in categories]
-            assert orders == list(range(24))
+            assert orders == list(range(23))
 
     def test_register_user_categories_rollback_on_failure(self, app, db):
         """register_user() categories are discarded on transaction rollback."""

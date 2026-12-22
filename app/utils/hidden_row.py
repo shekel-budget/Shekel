@@ -83,8 +83,8 @@ class HiddenRow:
 
         **The ONE producer of** :attr:`archived`: the row's recurring item is
         inactive.  A row whose item is archived says so, however it was hidden
-        (ruling **R-CC107**'s last sentence).  A row with no item -- a CC
-        payback -- is never archived.
+        (ruling **R-CC107**'s last sentence).  A row with no item -- an
+        ad-hoc transfer -- is never archived.
 
         **Read off the row's own definition** (``row.template``), as the
         request's owner lock left it.  Until plan step ``balance:X-bn`` it was

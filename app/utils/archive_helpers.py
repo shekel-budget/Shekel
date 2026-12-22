@@ -598,7 +598,7 @@ def account_has_history(account_id: int) -> bool:
     return db.session.query(
         db.or_(
             db.session.query(Transaction)
-            .outerjoin(Transaction.template)
+            .join(Transaction.template)
             .filter(
                 db.or_(
                     Transaction.account_id == account_id,
@@ -650,20 +650,17 @@ def account_holds_other_rows_movements(account_id: int) -> bool:
 
     Returns:
         True if any ``budget.transaction_entries`` row names this account
-        while its parent row sits on another account and under no definition
-        of this account's.
+        while its parent row sits on another account and under a definition
+        of another account's.
     """
     return db.session.query(
         db.session.query(TransactionEntry)
         .join(TransactionEntry.transaction)
-        .outerjoin(Transaction.template)
+        .join(Transaction.template)
         .filter(
             TransactionEntry.account_id == account_id,
             Transaction.account_id != account_id,
-            db.or_(
-                Transaction.template_id.is_(None),
-                TransactionTemplate.account_id != account_id,
-            ),
+            TransactionTemplate.account_id != account_id,
         ).exists()
     ).scalar()
 

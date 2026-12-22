@@ -96,6 +96,18 @@ on:
 permissions:
   contents: read
 
+# ── One run for each pull request ─────────────────────────────────
+# A push to a pull request's branch cancels the run of the head it replaced,
+# whose merge no one can land any more: on the six CI machines of the
+# project's own computer that run would hold machines the new one waits for
+# (task#5147).  Every other run, a push to main's or a queue group's, is a
+# group of its own, named by its run's id, so nothing cancels it: the queue
+# lands a group on its checks, and a run of main's is the record of what main
+# took.  The prefixes keep a pull request's number from naming a run's id.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pull-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 # ── The process clock, for every job ─────────────────────────────
 env:
   # ── The process clock is skewed off the app's ON PURPOSE ──────

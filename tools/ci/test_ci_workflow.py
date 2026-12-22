@@ -584,6 +584,22 @@ class TestTheEventIsReadWhereItIsUsed:
         for event, pull in (("pull_request", number), ("merge_group", queued)):
             assert landing.named([event, "a" * 40, pull]) == int(number), event
 
+    def test_only_a_pull_request_s_newer_run_cancels_an_older(self):
+        """A pull request's runs share one group, keyed by its number, and each other run is
+        a group of its own, keyed by its run's id, so a newer push cancels only a pull
+        request's older run (task#5147).  A group shared by main's pushes would wait each
+        behind the last, and GitHub keeps one run waiting, so a third would cancel the one
+        waiting; one shared by queue groups would cancel a group the queue is judging.  The
+        two keys' prefixes differ, so pull request 19 and run 19 never meet."""
+        concurrency = yaml.safe_load(
+            (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["concurrency"]
+        assert concurrency == {
+            "group": "ci-${{ github.event_name == 'pull_request'"
+                     " && format('pull-{0}', github.event.pull_request.number)"
+                     " || format('run-{0}', github.run_id) }}",
+            "cancel-in-progress": True,
+        }
+
 
 class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
     """The ``landing`` job: the plan tracker's ``/ci/landing`` door asked with three secrets

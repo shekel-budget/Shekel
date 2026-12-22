@@ -97,6 +97,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
 from app.services.amount_ownership import derived_ownership
 from app.services.card_today import today_on_a_card
@@ -213,9 +214,9 @@ def another_transfer_answers(xfer: Transfer, day: date) -> bool:
     The transfer occurrence index's own predicate, the twin of
     :func:`one_off.another_row_answers` over the transaction index (the
     module docstring says why they are two): unique on ``(template, scenario,
-    occurs_on)`` over live rows, no status term, ``is_override`` not excluded,
-    asked of every live row where the index since step#5216 holds those with no
-    place in a schedule's line.
+    occurs_on)`` over live rows with no place in a schedule's line (step#5216),
+    which every transfer of a rule-less definition is (:func:`take_the_places_away`),
+    no status term, ``is_override`` not excluded.
 
     Args:
         xfer: The placed transfer, before any write.
@@ -235,6 +236,29 @@ def another_transfer_answers(xfer: Transfer, day: date) -> bool:
         )
         .first()
     ) is not None
+
+
+def take_the_places_away(template: TransferTemplate) -> None:
+    """Take every transfer of *template* out of the line its schedule kept.
+
+    The transfer twin of :func:`one_off.take_the_places_away`, which states why
+    a definition with no schedule holds no place (step#5216) and why the
+    narrowed date index refuses none of the rows it leaves; here because every
+    write of a transfer goes through this package.  Every transfer of the
+    template loses its place, whatever its state and in every scenario, and
+    becomes a placed transfer answering its date (**R-BAL94**).
+
+    Args:
+        template: The transfer template whose schedule is being cleared.  Its
+            transfers are written through the ORM, each its own UPDATE under its
+            version counter; nothing is flushed here.
+    """
+    for xfer in db.session.query(Transfer).filter(
+        Transfer.transfer_template_id == template.id,
+        Transfer.user_id == template.user_id,
+        Transfer.place_in_line.isnot(None),
+    ):
+        xfer.place_in_line = None
 
 
 def reject_a_day_another_row_answers(xfer: Transfer, day: date | None) -> None:

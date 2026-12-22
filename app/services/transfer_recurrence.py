@@ -374,8 +374,8 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     # balance:X-au-d.
     dating = RowDating.of(template, comes_on=schedule.comes_on)
 
-    def _new_row(period, occurrence):
-        """Build one generated transfer for *occurrence*.
+    def _new_row(placement):
+        """Build one generated transfer for *placement*.
 
         Every derived column comes from the ONE statement of them
         (:class:`DerivedTransferFields`), which the maintain pass assigns onto
@@ -394,18 +394,24 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         paycheck's payday (plan step R5-a, rulings R-R94 / R-R95).
 
         Args:
-            period: The :class:`~app.services.pay_calendar.DerivedPeriod` the
-                transfer is funded in.
-            occurrence: The date this transfer answers.
+            placement: The
+                :class:`~app.services.recurrence_engine.PlannedOccurrence` to
+                answer: the paycheck the transfer is funded in, the date it
+                answers and its place in the schedule's line.
 
         Returns:
             The created :class:`~app.models.transfer.Transfer`.
         """
         return _create_from_definition(
             _derive_row_fields(
-                template, dating.of_an_added_row(occurrence, period),
+                template,
+                dating.of_an_added_row(placement.occurrence, placement.period),
             ),
-            template, PlacedRow(period.period_id, occurrence),
+            template,
+            PlacedRow(
+                placement.period.period_id, placement.occurrence,
+                placement.place_in_line,
+            ),
             scenario_id, plan.projected_id,
         )
 
@@ -672,7 +678,8 @@ def _create_from_definition(
             pair.
         template: The TransferTemplate the row is linked to.
         placed: The :class:`~app.services._recurrence_maintain.PlacedRow` -- which
-            paycheck funds this row and which occurrence it answers.  It is ONE
+            paycheck funds this row and which occurrence it answers, its date and
+            its place in the schedule's line (step#5216).  It is ONE
             argument rather than two so neither call site can pair a period with
             another period's occurrence, and so this door stays inside pylint's
             five-argument ceiling (plan step **R17**).
@@ -687,6 +694,7 @@ def _create_from_definition(
             user_id=template.user_id,
             pay_period_id=placed.period_id,
             occurs_on=placed.occurs_on,
+            place_in_line=placed.place_in_line,
             scenario_id=scenario_id,
             status_id=projected_id,
             transfer_template_id=template.id,
@@ -742,9 +750,11 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     Args:
         work: The :class:`~app.services._recurrence_maintain.MaintainWork` from
             :func:`~app.services._recurrence_maintain.classify_maintain_work`.
-        derived: The pass's :class:`DerivedTransferFields`, kept rows' and
-            added ones' (``recurrence_engine._pass.DerivedRows``) -- the single
-            statement of what a generated transfer's definition says.
+        derived: The pass's :class:`DerivedTransferFields`, kept rows' by
+            their id and added ones' by the place in the line they answer
+            (``recurrence_engine._pass.DerivedRows``, ``PlacedRow.place_in_line``,
+            step#5216) -- the single statement of what a generated transfer's
+            definition says.
         template: The TransferTemplate being maintained; supplies the owner
             every service call is checked against, and the link every created
             row carries.
@@ -778,7 +788,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     created = [
         _create_from_definition(
-            derived.added[create.occurs_on], template, create,
+            derived.added[create.place_in_line], template, create,
             scenario_id, projected_id,
         )
         for create in work.create_in

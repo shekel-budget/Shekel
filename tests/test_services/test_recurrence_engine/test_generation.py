@@ -501,6 +501,7 @@ class TestGenerateForTemplate:
             held = set()
             for row in populated:
                 if row.pay_period_id not in held:
+                    row.place_in_line = None
                     row.occurs_on = None
                     held.add(row.pay_period_id)
             db.session.flush()

@@ -100,6 +100,7 @@ from app.services.transfer_service._delete import delete_transfer
 from app.services.transfer_service._placed import (
     another_transfer_answers,
     date_after_move,
+    take_the_places_away,
 )
 from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
 from app.services.transfer_service._restore import restore_transfer
@@ -128,5 +129,6 @@ __all__ = [
     "restore_transfer",
     "record_leg_clearing",
     "settle_transfer",
+    "take_the_places_away",
     "update_transfer",
 ]

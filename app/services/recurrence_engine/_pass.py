@@ -48,7 +48,12 @@ from typing import NamedTuple
 
 from app.exceptions import RecurrenceConflict
 from app.extensions import db
-from app.services._occurrence_claims import occurrences_to_write
+from app.services._occurrence_claims import (
+    AnswersBy,
+    answer_key,
+    occurrence_keys,
+    occurrences_to_write,
+)
 from app.services._recurrence_common import check_scenario_ownership
 from app.services._recurrence_maintain import (
     MaintainOutcome,
@@ -140,16 +145,19 @@ class MaintainActs(NamedTuple):
 class DerivedRows(NamedTuple):
     """What a definition derives for every row one maintain pass writes.
 
-    **Kept rows by their id, added ones by the occurrence they answer**
-    (task#4810).  One ``{occurs_on: fields}`` map served both while a row's fields
-    were its occurrence's alone.  On a card they are not: a row already there keeps
-    the day it came onto it and one arriving takes today
+    **Kept rows by their id, added ones by the place in the line they answer**
+    (task#4810; the place since step#5216).  One ``{occurs_on: fields}`` map served
+    both while a row's fields were its occurrence's alone.  On a card they are not:
+    a row already there keeps the day it came onto it and one arriving takes today
     (:class:`~app.services.card_row_dates.RowDating`), so a row kept and a row added
     are two questions, and the pass states one answer per row for its writer and its
-    preview alike.
+    preview alike.  An added row is keyed by its PLACE because the place is what it
+    is written to answer (``MaintainWork.create_in``'s
+    :class:`~app.services._recurrence_maintain.PlacedRow`); its date is the place's
+    date in the walk, one per place, so the two keys name the same rows.
 
     **Neither is keyed by the pay period**, and that is the reason worth having once.
-    ``classify_maintain_work`` keeps a row whose ``occurs_on`` the rule names, and the
+    ``classify_maintain_work`` keeps a row whose occurrence the rule names, and the
     row may sit in a period the rule does NOT name (the owner moved it, then cleared
     the override through the conflict chooser): keyed by period that lookup raised
     ``KeyError`` -- a 500 -- or, where the landing period happened to be named,
@@ -158,7 +166,7 @@ class DerivedRows(NamedTuple):
 
     Attributes:
         kept: ``{row id: <the engine's derived fields>}`` for ``MaintainWork.update``.
-        added: ``{occurs_on: <the engine's derived fields>}`` for
+        added: ``{place_in_line: <the engine's derived fields>}`` for
             ``MaintainWork.create_in``.
     """
 
@@ -169,13 +177,19 @@ class DerivedRows(NamedTuple):
 def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
     """Return what this pass creates rows for and which existing rows it keeps.
 
-    A dated row is kept for one of three reasons, asked in this order:
+    **A row is asked by the key it holds** (step#5216,
+    :func:`~app.services._occurrence_claims.answer_key`): a row with a place in
+    its schedule's line by its place, a dated row with no place by its date --
+    the row a schedule added later finds on a date it names, which it takes into
+    its line rather than owing the date again (R-BAL25, R-BAL94).  The claims
+    the create arm reads ask the same key, so a row this keeps is never written
+    beside.  A dated row is kept for one of three reasons, asked in this order:
 
-    * **the rule names its date in a paycheck this pass writes into**: the row is
-      the one the pass would write;
+    * **the rule names its occurrence in a paycheck this pass writes into**: the
+      row is the one the pass would write;
     * **the rule names it out of the pass's reach**
-      (:attr:`~._plan.GenerationPlan.out_of_reach`): the bill still falls on that
-      date, and no pass from here on would write its row again.  One before the first
+      (:attr:`~._plan.GenerationPlan.out_of_reach`): the bill still falls due,
+      and no pass from here on would write its row again.  One before the first
       payday has no paycheck of its own, so it is dated from the one it sits in;
     * **the row is left over** from a paycheck that has ended
       (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`),
@@ -194,16 +208,22 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
         The :class:`~app.services._recurrence_maintain.NamedOccurrences`.
     """
     placements = () if plan is None else plan.placements
+    # The paycheck each named occurrence is funded in, under each key a row may
+    # answer it by.  The ones in reach are read last, so one of them wins a
+    # key both name, as it did while this map was keyed by date alone.
     funded_in = {} if plan is None else {
-        **plan.out_of_reach,
-        **{placement.occurrence: placement.period for placement in placements},
+        key: placement.period
+        for placement in (*plan.out_of_reach, *placements)
+        for key in occurrence_keys(placement)
+        if key[0] is not AnswersBy.PAYCHECK
     }
     kept = {}
     for row in existing:
         if row.occurs_on is None:
             continue
-        if row.occurs_on in funded_in:
-            own = funded_in[row.occurs_on]
+        key = answer_key(row)
+        if key in funded_in:
+            own = funded_in[key]
             kept[row.id] = (
                 schedule.calendar.period_by_id(row.pay_period_id)
                 if own is None else own
@@ -232,7 +252,7 @@ def _derived_rows(
         The :class:`DerivedRows`.
     """
     funded_in = {
-        placement.occurrence: placement.period for placement in named.placements
+        placement.place_in_line: placement.period for placement in named.placements
     }
     dating = RowDating.of(template, comes_on=schedule.comes_on)
     return DerivedRows(
@@ -243,9 +263,11 @@ def _derived_rows(
             for row in work.update
         },
         added={
-            create.occurs_on: acts.derive_for(
+            create.place_in_line: acts.derive_for(
                 template,
-                dating.of_an_added_row(create.occurs_on, funded_in[create.occurs_on]),
+                dating.of_an_added_row(
+                    create.occurs_on, funded_in[create.place_in_line],
+                ),
             )
             for create in work.create_in
         },
@@ -267,16 +289,17 @@ def create_for_unclaimed_occurrences(selector, plan, build) -> list:
         plan: The pass's :class:`~._plan.GenerationPlan`.  Never ``None``: both
             callers return early on a plan that resolved to nothing, and
             "generate into no plan" is not a state this can answer.
-        build: The engine's own row builder, called as
-            ``build(period, occurrence)`` and returning the row it created.
-            Both engines add to the session inside it, so what comes back is
-            what this returns.
+        build: The engine's own row builder, called with each
+            :class:`~._plan.PlannedOccurrence` to write -- its paycheck, its
+            date and its place in the line, all three of which the row states
+            -- and returning the row it created.  Both engines add to the
+            session inside it, so what comes back is what this returns.
 
     Returns:
         The rows *build* created, in occurrence order.
     """
     return [
-        build(placement.period, placement.occurrence)
+        build(placement)
         for placement in occurrences_to_write(selector, plan.placements)
     ]
 

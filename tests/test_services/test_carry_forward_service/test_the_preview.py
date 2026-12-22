@@ -608,6 +608,11 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
             ))
             second.pay_period_id = seed_periods[1].id
+            # Rows with no place, which the date key holds (step#5216): the
+            # engine's rows hold their places, and a row with a place answers
+            # it whatever its date.
+            first.place_in_line = None
+            second.place_in_line = None
             second.occurs_on = first.occurs_on
             _add_entry(source, seed_user, "30.00")
             db.session.commit()

@@ -59,15 +59,15 @@ logger = logging.getLogger(__name__)
 class TransferSpec:  # pylint: disable=too-many-instance-attributes
     """The canonical inputs for creating a transfer.
 
-    Bundles the fourteen fields :func:`create_transfer` needs into one
+    Bundles the sixteen fields :func:`create_transfer` needs into one
     cohesive value object so the sole transfer-creation path takes a
-    single argument rather than a fourteen-field signature.  Every field
+    single argument rather than a sixteen-field signature.  Every field
     is read by ``create_transfer`` and supplied together by every caller
     (the new-transfer route, the recurrence engine, the materialize path)
     -- this is one "transfer to create" request, mirroring the columns
     of the ``Transfer`` row it produces.
 
-    Pylint: ``too-many-instance-attributes`` (15/7) -- these are the
+    Pylint: ``too-many-instance-attributes`` (16/7) -- these are the
     irreducible inputs of one creation request, read as a flat unit by
     the single consumer; there is NO cohesive sub-group to nest, so
     splitting would fragment one concept for no gain.  Mirrors the
@@ -108,6 +108,11 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
             ``routes/transfers/_instances``, since plan step
             ``balance:X-ci-1``, ruling **R-BAL94**); ``None`` only for an
             ad-hoc transfer, which no definition placed.
+        place_in_line: Its place in its template's schedule's line
+            (step#5216, ruling#5682), from the transfer recurrence engine, the
+            key ``idx_transfers_template_scenario_place`` holds it by; ``None``
+            from every other caller, whose transfer belongs to no line (a
+            one-time transfer answers its date, an ad-hoc one nothing).
         on_card_from: The day a repeating transfer came onto the card it pays
             (**ruling#4836**), from the transfer recurrence engine;
             ``None`` from every other caller.
@@ -129,6 +134,7 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
     name: str | None = None
     due_date: date | None = None
     occurs_on: date | None = None
+    place_in_line: int | None = None
     on_card_from: date | None = None
     first_due_on: date | None = None
 
@@ -251,6 +257,7 @@ def create_transfer(spec: TransferSpec) -> Transfer:
         notes=spec.notes,
         due_date=spec.due_date,
         occurs_on=spec.occurs_on,
+        place_in_line=spec.place_in_line,
         on_card_from=spec.on_card_from,
         first_due_on=spec.first_due_on,
         is_override=False,

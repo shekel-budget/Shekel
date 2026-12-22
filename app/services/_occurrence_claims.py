@@ -6,8 +6,12 @@ one query that reads it**, for every reader there is: both recurrence engines'
 generate loops and their maintain pass's create arm, the engine's read-only
 predictor that carry-forward routes on (``rows_to_generate_in_period``), and the
 balance seam's definition walk, which estimates the rows generation has not
-written (``balance_at._definition_walk``).  Three pieces:
+written (``balance_at._definition_walk``).  Four pieces:
 
+  - :func:`answer_key` and :func:`occurrence_keys`, the one statement of which
+    key a row answers an occurrence by (:class:`AnswersBy`: its place in its
+    schedule's line, else its date, else its paycheck, step#5216), which the
+    maintain pass's question of which rows the rule still names reads too;
   - :class:`OccurrenceClaims`, the one statement of what a row claims;
   - :func:`rows_claiming_each`, the one query that reads the rows claiming
     MANY definitions' occurrences at once, and :func:`rows_claiming`, its
@@ -37,7 +41,7 @@ write cannot be given two different rules.
 Services-boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
 
-from datetime import date
+from enum import Enum
 from typing import NamedTuple
 
 from sqlalchemy import (
@@ -56,6 +60,84 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from app.extensions import db
 
 
+class AnswersBy(Enum):
+    """Which of its three keys a row answers an occurrence by (step#5216).
+
+    **A row answers by the key it holds**, which is the one each of its table's
+    three unique indexes keys it by:
+
+    * ``PLACE`` -- a row with a place in its schedule's line answers that place
+      (ruling#5682, ``idx_transactions_template_scenario_place``), whatever date
+      it falls due on, so a change of when the bills fall due re-dates the line
+      and an occurrence keeps the row the owner paid, deleted or re-priced;
+    * ``DATE`` -- a dated row with no place answers its date (rulings
+      **R-BAL25**, **R-BAL94**, ``idx_transactions_template_scenario_occurrence``):
+      a one-off's row, a cleared schedule's survivor, or a row on a date its
+      schedule does not name, so a schedule added later that names that date
+      finds the row there (decided on step#5216, "What a row with no place
+      answers, and a cleared schedule's rows");
+    * ``PAYCHECK`` -- a row with no date answers no occurrence and holds its
+      paycheck whole (finding **REC-516**, ``..._undated``).
+
+    So a rule whose dates did not change names the same rows by place it named
+    by date, and the migration that gave each row its place moved no figure.
+    """
+
+    PLACE = "place"
+    DATE = "date"
+    PAYCHECK = "paycheck"
+
+
+def answer_key(row) -> "tuple[AnswersBy, object]":
+    """Return the key *row* answers an occurrence by (:class:`AnswersBy`).
+
+    **The one statement of which key a row holds**, read by the claims
+    (:class:`OccurrenceClaims`) and by the maintain pass's question of which rows
+    the rule still names (``recurrence_engine._pass._named_by``), so what blocks a
+    write and what keeps a row are asked of the same key.
+
+    Args:
+        row: A Transaction or Transfer of a recurring definition, in any state.
+
+    Returns:
+        ``(AnswersBy.PLACE, its place)`` when it holds one, else
+        ``(AnswersBy.DATE, its occurs_on)`` when it is dated, else
+        ``(AnswersBy.PAYCHECK, its pay_period_id)``.
+    """
+    if row.place_in_line is not None:
+        return (AnswersBy.PLACE, row.place_in_line)
+    if row.occurs_on is not None:
+        return (AnswersBy.DATE, row.occurs_on)
+    return (AnswersBy.PAYCHECK, row.pay_period_id)
+
+
+def occurrence_keys(placement) -> "tuple[tuple[AnswersBy, object], ...]":
+    """Return every key a row answering *placement* could hold.
+
+    Its place, its date, and the paycheck it is placed in where that paycheck is
+    saved: a row holding any one of them answers it (:func:`answer_key`).  A
+    projected paycheck (no ``period_id``) and a date the saved schedule cannot
+    place (no ``period``) hold no saved row, so they name no paycheck key.
+
+    Args:
+        placement: A ``recurrence_engine.PlannedOccurrence`` or a
+            ``recurrence.OccurrencePlacement`` -- duck-typed on ``.occurrence``,
+            ``.place_in_line`` and ``.period``, because importing either type
+            here would close a cycle (the ``recurrence_engine`` package that
+            defines the first imports this module).
+
+    Returns:
+        The keys, place first.
+    """
+    keys = (
+        (AnswersBy.PLACE, placement.place_in_line),
+        (AnswersBy.DATE, placement.occurrence),
+    )
+    if placement.period is None or placement.period.period_id is None:
+        return keys
+    return (*keys, (AnswersBy.PAYCHECK, placement.period.period_id))
+
+
 class OccurrenceClaims(NamedTuple):
     """WHICH of a template's occurrences its existing rows already answer.
 
@@ -72,16 +154,17 @@ class OccurrenceClaims(NamedTuple):
     (2026-08-28): 8 rows, ``$1,482.93``, six of them duplicating a due date a
     ``Paid`` row already covered.
 
-    **A row claims the occurrence in its ``occurs_on``, and a row whose
-    ``occurs_on`` is NULL claims its PAY PERIOD instead.**  The second half is
-    not a fallback or a fence -- it is the honest reading of a column whose NULL
-    means "this row answers no occurrence" (see ``Transaction.occurs_on``).
-    Such a row cannot be compared against an occurrence at all, so the only
-    claim it can make is the pre-R17 one: it holds the paycheck it sits in.
-    Two live writers create them -- ``carry_forward_service._execute`` rolls an
-    unspent envelope forward, and the one-time branch of
-    ``routes/transfers/_instances.py`` materialises a transfer whose template
-    has no rule -- and the backfill deliberately leaves NULL every row no
+    **Each row claims by the key it holds** (:class:`AnswersBy`, step#5216): a
+    row with a place claims its place, a dated row with no place its date, and
+    a row with no date its PAY PERIOD.  The last is not a fallback or a fence
+    -- it is the honest reading of a column whose NULL means "this row answers
+    no occurrence" (see ``Transaction.occurs_on``).  Such a row cannot be
+    compared against an occurrence at all, so the only claim it can make is
+    the pre-R17 one: it holds the paycheck it sits in.  One live writer creates
+    them, ``carry_forward_service._execute`` rolling an unspent envelope
+    forward (the one-time branch of ``routes/transfers/_instances.py`` was a
+    second until plan step ``balance:X-ci-1`` dated its transfer, ruling
+    **R-BAL94**), and the backfill deliberately left NULL every row no
     occurrence claims.
 
     **Letting a NULL row claim NOTHING was measured, and it moves money.**  The
@@ -94,13 +177,11 @@ class OccurrenceClaims(NamedTuple):
     Claiming the period creates exactly the 11, which is today's answer.
 
     Attributes:
-        answered: The ``occurs_on`` values this template's rows already hold.
-        held_undated: The ``budget.pay_periods.id`` values held by rows that
-            answer no occurrence, which therefore claim their paycheck whole.
+        keys: The :func:`answer_key` of every row read, each an
+            ``(AnswersBy, value)`` pair.
     """
 
-    answered: frozenset
-    held_undated: frozenset
+    keys: frozenset
 
     @classmethod
     def over(cls, rows) -> "OccurrenceClaims":
@@ -118,34 +199,21 @@ class OccurrenceClaims(NamedTuple):
         Returns:
             The claims those rows make.
         """
-        return cls(
-            answered=frozenset(
-                row.occurs_on for row in rows if row.occurs_on is not None
-            ),
-            held_undated=frozenset(
-                row.pay_period_id for row in rows if row.occurs_on is None
-            ),
-        )
+        return cls(keys=frozenset(answer_key(row) for row in rows))
 
     def blocks(self, placement) -> bool:
         """Return True when *placement* is already answered and must be skipped.
 
         Args:
-            placement: A ``recurrence_engine.PlannedOccurrence`` -- duck-typed
-                on ``.occurrence`` and ``.period.period_id`` exactly as the rest
-                of this module does, because importing that type here would
-                close a cycle (the ``recurrence_engine`` package that defines
-                it imports this module, through its generate and maintain
-                passes).
+            placement: A ``recurrence_engine.PlannedOccurrence`` or a
+                ``recurrence.OccurrencePlacement`` (:func:`occurrence_keys`).
 
         Returns:
-            True when some existing row already answers this occurrence, or
-            holds its paycheck without answering any occurrence.
+            True when some existing row holds its place, or holds no place and
+            answers its date, or holds its paycheck without answering any
+            occurrence.
         """
-        return (
-            placement.occurrence in self.answered
-            or placement.period.period_id in self.held_undated
-        )
+        return not self.keys.isdisjoint(occurrence_keys(placement))
 
 
 class ClaimAsk(NamedTuple):
@@ -156,8 +224,9 @@ class ClaimAsk(NamedTuple):
             :class:`~app.services._recurrence_common.TemplateRowSelector` --
             which table its rows are in, its template, and the scenario they
             must match.
-        placements: The occurrences asked about -- ``PlannedOccurrence``
-            values, duck-typed on ``.occurrence`` and ``.period.period_id``,
+        placements: The occurrences asked about -- ``PlannedOccurrence`` or
+            ``OccurrencePlacement`` values, duck-typed on ``.place_in_line``,
+            ``.occurrence`` and ``.period.period_id`` (:func:`occurrence_keys`),
             one per occurrence, whose ``period`` may repeat.
     """
 
@@ -183,12 +252,16 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
 
     **The query IS the claim rule** (:class:`OccurrenceClaims`), rather than a
     wider fetch the caller then filters, and it stays exact for many
-    definitions: a row counts for its OWN definition when it answers one of
-    that definition's occurrences, or when it answers NO occurrence and holds
-    one of the paychecks that definition would write into.  So each pair names
-    a definition beside its own date or paycheck -- ``(template, occurs_on)``
-    and ``(template, pay_period_id)`` -- and a row is never returned for a date
-    only ANOTHER definition names.
+    definitions: a row counts for its OWN definition when the key it holds
+    (:class:`AnswersBy`) is one of that definition's occurrences' -- its place,
+    or with no place its date, or with no date one of the paychecks that
+    definition would write into.  So each pair names a definition beside its
+    own place, date or paycheck -- ``(template, place_in_line)``,
+    ``(template, occurs_on)`` and ``(template, pay_period_id)`` -- and a row is
+    never returned for a key only ANOTHER definition names.  The date arm asks
+    only rows with no place (step#5216): a row with a place answers that place
+    whatever its date, so returning it for a date would hand the caller a row
+    that claims nothing asked.
 
     **It names the asked definitions alone as well** (``template = ANY(<their
     ids>)``, task#4802), because neither arm's row comparison states the
@@ -210,7 +283,8 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
     definition the owner has out to the Horizon's last year names tens of
     thousands of occurrences, so that list fails at about 32,767 of them.  Two
     arrays are two parameters however many pairs they hold, and the asked
-    definitions' ids are one more.
+    definitions' ids are one more.  Three arms are six arrays and one list of
+    ids, seven parameters.
 
     A pay period id is ``None`` on a PROJECTED paycheck, which holds no saved
     row, so no undated row can hold one: such a placement adds no undated pair,
@@ -287,23 +361,9 @@ def _rows_claiming_one_table(model, fk_key, scenario_id, group) -> "dict[tuple, 
     Raises:
         ValueError: When two asks in *group* name one definition.
     """
-    dated: "list[tuple[int, date]]" = []
-    undated: "list[tuple[int, int]]" = []
-    seen: set[int] = set()
-    for ask in group:
-        template_id = ask.selector.template.id
-        if template_id in seen:
-            raise ValueError(
-                f"{model.__name__} template {template_id} was asked about "
-                f"twice in one claims read: its rows cannot be told apart by "
-                f"which ask named the date, so ask once with every placement."
-            )
-        seen.add(template_id)
-        for placement in ask.placements:
-            dated.append((template_id, placement.occurrence))
-            if placement.period.period_id is not None:
-                undated.append((template_id, placement.period.period_id))
-    if not dated:
+    pairs = _pairs_by_key(model, group)
+    placed = pairs[AnswersBy.PLACE]
+    if not placed:
         return {}
     fk_col = getattr(model, fk_key)
     rows = (
@@ -311,20 +371,32 @@ def _rows_claiming_one_table(model, fk_key, scenario_id, group) -> "dict[tuple, 
         .filter(
             model.scenario_id == scenario_id,
             # The asked definitions named alone, so the planner can read
-            # their rows through the table's template index: neither arm's
-            # row comparison states the column by itself (task#4802).
+            # their rows through the table's template index: no arm's row
+            # comparison states the column by itself (task#4802).
             fk_col == any_(literal(
-                sorted({template_id for template_id, _ in dated}),
+                sorted({template_id for template_id, _ in placed}),
                 ARRAY(Integer),
             )),
+            # The three arms are :class:`AnswersBy`'s three keys, each asked
+            # only of the rows that hold it, so the query returns exactly the
+            # rows :class:`OccurrenceClaims` reads a claim from.  A NULL place
+            # matches no pair, so the place arm needs no guard of its own.
             or_(
-                tuple_(fk_col, model.occurs_on).in_(
-                    _pairs(dated, Date, "occurs_on"),
+                tuple_(fk_col, model.place_in_line).in_(
+                    _pairs(placed, Integer, "place_in_line"),
+                ),
+                and_(
+                    model.place_in_line.is_(None),
+                    tuple_(fk_col, model.occurs_on).in_(
+                        _pairs(pairs[AnswersBy.DATE], Date, "occurs_on"),
+                    ),
                 ),
                 and_(
                     model.occurs_on.is_(None),
                     tuple_(fk_col, model.pay_period_id).in_(
-                        _pairs(undated, Integer, "pay_period_id"),
+                        _pairs(
+                            pairs[AnswersBy.PAYCHECK], Integer, "pay_period_id",
+                        ),
                     ),
                 ),
             ),
@@ -337,6 +409,42 @@ def _rows_claiming_one_table(model, fk_key, scenario_id, group) -> "dict[tuple, 
             (model, getattr(row, fk_key), scenario_id), [],
         ).append(row)
     return found
+
+
+def _pairs_by_key(model, group) -> "dict[AnswersBy, list[tuple[int, object]]]":
+    """Return the ``(template id, value)`` pairs *group*'s occurrences name, by key.
+
+    Read off :func:`occurrence_keys`, the one statement of which keys answer an
+    occurrence, so the query asks each table exactly what a claim is.
+
+    Args:
+        model: The mapped class every ask in *group* reads, for the refusal.
+        group: The :class:`ClaimAsk` values naming one table and scenario.
+
+    Returns:
+        One list per :class:`AnswersBy`, every list present and possibly empty.
+
+    Raises:
+        ValueError: When two asks in *group* name one definition.
+    """
+    pairs: "dict[AnswersBy, list[tuple[int, object]]]" = {
+        answers_by: [] for answers_by in AnswersBy
+    }
+    seen: set[int] = set()
+    for ask in group:
+        template_id = ask.selector.template.id
+        if template_id in seen:
+            raise ValueError(
+                f"{model.__name__} template {template_id} was asked about "
+                f"twice in one claims read: its rows cannot be told apart by "
+                f"which ask named the occurrence, so ask once with every "
+                f"placement."
+            )
+        seen.add(template_id)
+        for placement in ask.placements:
+            for answers_by, value in occurrence_keys(placement):
+                pairs[answers_by].append((template_id, value))
+    return pairs
 
 
 def _pairs(pairs, second_type, second_name):
@@ -459,8 +567,11 @@ def occurrences_to_write(selector, placements) -> list:
 
 
 __all__ = [
+    "AnswersBy",
     "ClaimAsk",
     "OccurrenceClaims",
+    "answer_key",
+    "occurrence_keys",
     "occurrences_to_write",
     "occurrences_to_write_each",
     "rows_claiming",

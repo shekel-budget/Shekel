@@ -373,6 +373,12 @@ def remove_transfer_definition(
     for xfer in deletable_transfers:
         transfer_service.delete_transfer(xfer.id, current_user.id, soft=False)
 
+    # The settled transfers kept above outlive the template, which their key
+    # lets go of (``transfers.transfer_template_id`` is ``ON DELETE SET NULL``),
+    # and a transfer of no definition answers no place in a line
+    # (``ck_transfers_place_is_a_dated_occurrence``, step#5216).  So they leave
+    # the template's line first, through the act a cleared schedule takes.
+    transfer_service.take_the_places_away(template)
     db.session.delete(template)
     # The version-pinned DELETE lands here, under the guard, so the
     # promotion below reads an active set this template has left.

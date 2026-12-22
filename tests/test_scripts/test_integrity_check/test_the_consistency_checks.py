@@ -224,8 +224,10 @@ class TestDataConsistency:
         template, generated = self._template_with_generated_row(
             seed_user, seed_periods,
         )
+        generated.place_in_line = None
         generated.occurs_on = None
         override_sibling = generate_row_of(template, seed_periods[1])
+        override_sibling.place_in_line = None
         override_sibling.occurs_on = None
         moved_by_the_owner(override_sibling, into=seed_periods[0])
 
@@ -255,6 +257,7 @@ class TestDataConsistency:
         template, generated = self._template_with_generated_row(
             seed_user, seed_periods,
         )
+        generated.place_in_line = None
         generated.occurs_on = None
         duplicate = generate_row_of(template, seed_periods[1])
         db.session.flush()
@@ -263,6 +266,7 @@ class TestDataConsistency:
             "DROP INDEX budget.idx_transactions_template_scenario_undated"
         ))
         try:
+            duplicate.place_in_line = None
             duplicate.occurs_on = None
             duplicate.pay_period_id = generated.pay_period_id
             db.session.flush()
@@ -358,6 +362,11 @@ class TestDataConsistency:
             "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
         ))
         try:
+            # Rows with no place, which the date key holds (step#5216): the
+            # engine's rows hold their places in the line, and a row with a
+            # place answers it whatever its date.
+            generated.place_in_line = None
+            duplicate.place_in_line = None
             duplicate.occurs_on = generated.occurs_on
             db.session.flush()
 
@@ -416,6 +425,9 @@ class TestDataConsistency:
         db.session.execute(db.text(
             "DROP INDEX budget.idx_transactions_template_scenario_occurrence"
         ))
+        # Rows with no place, which the date key holds, as in the case above.
+        generated.place_in_line = None
+        duplicate.place_in_line = None
         duplicate.occurs_on = generated.occurs_on
         db.session.flush()
 
@@ -433,10 +445,9 @@ class TestDataConsistency:
 
         A row with a place is keyed by it (``idx_transactions_template_
         scenario_place``), so the index is dropped to stage the pair, as the
-        cases above drop theirs.  The engine's two rows are given places by
-        hand, the generation pass writing none until step#5216's next task,
-        on different dates: the date arm cannot see them, so only the place
-        arm can report them.
+        cases above drop theirs.  The engine's two rows, on different dates,
+        are given one place by hand: the date arm cannot see them, so only
+        the place arm can report them.
         """
         template, generated = self._template_with_generated_row(
             seed_user, seed_periods,

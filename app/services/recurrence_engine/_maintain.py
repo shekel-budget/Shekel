@@ -333,7 +333,9 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
             from :func:`~app.services._recurrence_maintain.classify_maintain_work`.
         derived: The pass's :class:`~._pass.DerivedRows` of
             :class:`~._amounts.DerivedRowFields` -- the single statement of
-            what a generated row's definition says, for each row in *work*.
+            what a generated row's definition says, for each row in *work*:
+            a kept row's by its id, an added row's by the place in the line it
+            answers (``PlacedRow.place_in_line``, step#5216).
         template: The definition every written row is linked to.  Taken whole
             rather than as an id since plan step balance:X-au-d, because
             :class:`~._pass.MaintainActs` gives both
@@ -353,14 +355,15 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
         ``(created, updated)`` -- the rows this pass added and the rows it
         brought into line.
     """
-    # ``occurs_on`` is deliberately absent from this loop, and that is plan
-    # step **R17**'s central claim: a row's OCCURRENCE is what it IS, not
-    # something its definition re-derives per pass.  It is not in
-    # ``DerivedRowFields``, so this splat cannot reach it, and a maintained row
-    # therefore keeps the occurrence it was created for.  What a pass should do
-    # when a rule EDIT moves the occurrence set out from under an existing row
-    # is the question the skip-predicate leaf owns; baking the answer in here
-    # would decide it silently.
+    # ``occurs_on`` and ``place_in_line`` are deliberately absent from this
+    # loop, and that is plan step **R17**'s central claim: a row's OCCURRENCE
+    # is what it IS, not something its definition re-derives per pass.  Neither
+    # is in ``DerivedRowFields``, so this splat cannot reach them, and a
+    # maintained row therefore keeps the occurrence it was created for.  What a
+    # pass should do when a rule EDIT moves the occurrence set out from under an
+    # existing row is the re-dating's question (a day change re-dates the line,
+    # task#5689, ruling#5204); baking the answer in here would decide it
+    # silently.
     #
     # **The AMOUNT travels as one attribute since plan step X-au-k**, and this
     # loop is why that matters.  ``DerivedRowFields`` carries
@@ -393,7 +396,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     created = []
     for create in work.create_in:
         txn = Transaction(
-            **derived.added[create.occurs_on]._asdict(),
+            **derived.added[create.place_in_line]._asdict(),
             # The OWNER sits here rather than in ``DerivedRowFields``, and the
             # loop above is exactly why (plan step ``pay_calendar:C13-a``): it
             # ``setattr``s every derived field onto an EXISTING row, and a row
@@ -403,6 +406,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
             template_id=template.id,
             pay_period_id=create.period_id,
             occurs_on=create.occurs_on,
+            place_in_line=create.place_in_line,
             scenario_id=scenario_id,
             status_id=projected_id,
             is_override=False,

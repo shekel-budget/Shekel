@@ -133,22 +133,30 @@ class PlacedRow(NamedTuple):
     30 days or more one paycheck can host a definition more than once, so the
     period is not a name for the occurrence and never was.
 
-    **It is a pair rather than a second map beside ``derived``.**  The applier
-    already takes ``{period_id: DerivedRowFields}``; threading the occurrence as
-    another dict keyed the same way would be two structures that have to agree,
-    which is the shape this module exists to remove.  Carrying it on the
-    decision itself means the classifier states it once and the applier reads
-    it, and neither engine can pair a period with another period's occurrence.
+    **It is one record rather than a second map beside ``derived``.**
+    Threading the occurrence as another dict keyed the same way as the
+    applier's derived fields would be two structures that have to agree, which
+    is the shape this module exists to remove.  Carrying it on the decision
+    itself means the classifier states it once and the applier reads it, and
+    neither engine can pair a period with another period's occurrence.
+
+    **The place in the line rides beside the date since step#5216**
+    (ruling#5682): the new row answers its PLACE, which its unique key holds
+    and the pass's derived fields are keyed by
+    (``recurrence_engine._pass.DerivedRows.added``), and falls due on the date.
 
     Attributes:
         period_id: The ``budget.pay_periods.id`` the new row lands in.
         occurs_on: The date this template's cadence names for it -- the value
             :class:`~app.services.recurrence_engine._plan.PlannedOccurrence`
             carries and both write loops discarded before R17.
+        place_in_line: Its place in the schedule's line, the
+            :class:`~app.services.recurrence_engine._plan.PlannedOccurrence`'s.
     """
 
     period_id: int
     occurs_on: date
+    place_in_line: int
 
 
 class NamedOccurrences(NamedTuple):
@@ -164,11 +172,13 @@ class NamedOccurrences(NamedTuple):
     Attributes:
         placements: The occurrences the rule names now in the paychecks this pass
             writes into -- ``recurrence_engine.PlannedOccurrence`` values,
-            duck-typed on ``.occurrence`` and ``.period.period_id``.  The only ones
-            a row is CREATED for.
-        kept: ``{row id: the paycheck the rule funds its date in}`` for every row the
-            pass keeps, and ``None`` for one the rule names no date for, which is left
-            over and keeps its own (``recurrence_engine._pass`` says which rows are
+            duck-typed on ``.place_in_line``, ``.occurrence`` and
+            ``.period.period_id``.  The only ones a row is CREATED for.
+        kept: ``{row id: the paycheck the rule funds its occurrence in}`` for every
+            row the pass keeps, the occurrence asked by the key the row holds (its
+            place, else its date), and ``None`` for one the rule names no occurrence
+            for, which is left over and keeps its own date
+            (``recurrence_engine._pass`` says which rows are
             here and why).  One mapping, read by the decision (a dated row not in it is
             retired) and by the dates derived for each row, so no row is kept without
             its date being settled.
@@ -344,7 +354,10 @@ def classify_maintain_work(
     as it found it and asks.  The second shape is the engine's to claim.
 
     **"Still names it" is asked of the row's OCCURRENCE since plan step R17**,
-    where it was asked of the row's pay PERIOD.  That is the same re-keying
+    where it was asked of the row's pay PERIOD, and of the key the row holds
+    since step#5216 (``_occurrence_claims.answer_key``: its place in its
+    schedule's line, else its date), which *named* has already settled.  That
+    is the same re-keying
     ledger row **D57** forced on the generate path, made here for the same
     reason: the period a row sits in is where its money lands, not what the row
     answers, and the owner can move it.  The developer ruled the consequence on
@@ -435,9 +448,10 @@ def classify_maintain_work(
     row both block a write and be deleted in the same pass, leaving a period
     the rule names with no row at all.  Now that an undated row is retained,
     the two sets are DISJOINT by construction -- every row in ``work.retire``
-    has an ``occurs_on`` that is not ``None`` and that no placement names, while
-    :func:`rows_claiming` returns only rows whose ``occurs_on`` a placement names
-    or is ``None``, both derived from the same ``placements``.  **It is kept as
+    is dated and holds a key no placement names, while :func:`rows_claiming`
+    returns only rows that are undated or hold a key a placement names, both
+    read off the same ``placements`` through the same key
+    (``_occurrence_claims.answer_key``).  **It is kept as
     a FORWARD GUARD, not because its old reason still holds**: it costs one set
     build and it is what stops a future arm that routes an undated row back to
     ``retire`` from silently re-creating the pairing.
@@ -524,7 +538,10 @@ def classify_maintain_work(
         if row.id not in retiring
     ])
     work.create_in.extend(
-        PlacedRow(placement.period.period_id, placement.occurrence)
+        PlacedRow(
+            placement.period.period_id, placement.occurrence,
+            placement.place_in_line,
+        )
         for placement in named.placements
         if not claims.blocks(placement)
     )

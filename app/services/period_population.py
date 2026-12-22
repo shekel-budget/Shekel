@@ -72,10 +72,11 @@ def populate_periods_from_active_templates(
 
     Both engines' shared ``OccurrenceClaims`` skips any occurrence a
     template-linked row already answers, so this is safe to re-run: a retried
-    extend / top-up creates nothing and cannot violate either partial unique
-    generation index -- ``(template, scenario, occurs_on)`` for a row that
-    answers an occurrence, ``(template, scenario, pay_period_id)`` for one that
-    answers none (plan step **R17**).
+    extend / top-up creates nothing and cannot violate any partial unique
+    generation index -- ``(template, scenario, place_in_line)`` for a row with
+    a place in its schedule's line (step#5216), ``(template, scenario,
+    occurs_on)`` for a dated row with none, ``(template, scenario,
+    pay_period_id)`` for one that answers no occurrence (plan step **R17**).
 
     **This is the caller plan step R4b-1 was written for.**  *period_ids* is
     the newly created batch, and until R4b-1 it was handed to each engine as

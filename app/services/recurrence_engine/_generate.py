@@ -75,26 +75,28 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     # balance:X-au-d.
     dating = RowDating.of(template, comes_on=schedule.comes_on)
 
-    def _new_row(period, occurrence):
-        """Build and stage one generated transaction for *occurrence*.
+    def _new_row(placement):
+        """Build and stage one generated transaction for *placement*.
 
         Every derived column comes from the ONE statement of them
-        (:class:`~._amounts.DerivedRowFields`); the five below say what this
-        row IS rather than what the template says.  ``occurs_on`` is
-        deliberately not among the derived: it is WHICH occurrence this row
-        answers, so a maintain pass may not rewrite it.
+        (:class:`~._amounts.DerivedRowFields`); the six below say what this
+        row IS rather than what the template says.  ``occurs_on`` and
+        ``place_in_line`` are deliberately not among the derived: they are
+        WHICH occurrence this row answers, its date and its place in the line
+        (step#5216, its unique key), so a maintain pass may not rewrite them.
 
         Args:
-            period: The :class:`~app.services.pay_calendar.DerivedPeriod` the
-                row is funded in.
-            occurrence: The date this row answers.
+            placement: The :class:`~._plan.PlannedOccurrence` to answer: the
+                paycheck the row is funded in, the date it answers and its
+                place in the schedule's line.
 
         Returns:
             The staged :class:`~app.models.transaction.Transaction`.
         """
         txn = Transaction(
             **_derive_row_fields(
-                template, dating.of_an_added_row(occurrence, period),
+                template,
+                dating.of_an_added_row(placement.occurrence, placement.period),
             )._asdict(),
             # The OWNER sits here beside the other four rather than inside
             # ``DerivedRowFields`` (plan step ``pay_calendar:C13-a``), for the
@@ -104,8 +106,9 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
             # row does not change hands because its template was edited.
             user_id=template.user_id,
             template_id=template.id,
-            pay_period_id=period.period_id,
-            occurs_on=occurrence,
+            pay_period_id=placement.period.period_id,
+            occurs_on=placement.occurrence,
+            place_in_line=placement.place_in_line,
             scenario_id=scenario_id,
             status_id=plan.projected_id,
             is_override=False,

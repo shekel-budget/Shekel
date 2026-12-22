@@ -69,7 +69,9 @@ class TestCarryForwardOverrideSibling:
             target_existing = generate_row_of(template, seed_periods[1])
             # The pre-R17 shape, laid on bare: each row claims its PAYCHECK
             # rather than an occurrence (see the class docstring).
+            source.place_in_line = None
             source.occurs_on = None
+            target_existing.place_in_line = None
             target_existing.occurs_on = None
             db.session.flush()
 
@@ -283,7 +285,9 @@ class TestCarryForwardOverrideSiblingTransfers:
             target_xfer = generate_transfer_of(template, seed_periods[1])
             # The pre-R17 shape, laid on bare: each transfer claims its
             # PAYCHECK rather than an occurrence (see the class docstring).
+            source_xfer.place_in_line = None
             source_xfer.occurs_on = None
+            target_xfer.place_in_line = None
             target_xfer.occurs_on = None
             db.session.flush()
 

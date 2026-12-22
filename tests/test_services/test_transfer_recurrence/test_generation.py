@@ -754,6 +754,7 @@ class TestATransferRecordsItsOccurrence:
             victim = created[0]
             victim_id = victim.id
             victim_period = victim.pay_period_id
+            victim.place_in_line = None
             victim.occurs_on = None
             db.session.flush()
             assert victim.is_override is False

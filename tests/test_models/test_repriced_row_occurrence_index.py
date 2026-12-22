@@ -131,6 +131,16 @@ class TestTheGuaranteeItBought:
                 generate_row_of(template, seed_periods_today[1]), "12.00",
             )
 
+            # Rows with no place, which the date key holds (step#5216): the
+
+            # engine's rows hold their places, and a row with a place answers
+
+            # it whatever its date.
+
+            own.place_in_line = None
+
+            sibling.place_in_line = None
+
             sibling.occurs_on = own.occurs_on
             with pytest.raises(
                 sqlalchemy.exc.IntegrityError,
@@ -164,6 +174,11 @@ class TestTheMigrationsPreFlight:
             sibling = repriced_by_the_owner(
                 generate_row_of(template, seed_periods_today[1]), "12.00",
             )
+            # Rows with no place, which the date key holds (step#5216): the
+            # engine's rows hold their places, and a row with a place answers
+            # it whatever its date.
+            own.place_in_line = None
+            sibling.place_in_line = None
             sibling.occurs_on = own.occurs_on
             db.session.flush()
 

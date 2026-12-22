@@ -86,6 +86,8 @@ from flask import Response, flash
 
 from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer_template import TransferTemplate
 from app.routes._redirect_target import RedirectTarget
 from app.routes._recurrence_form_refusals import (
     RecurrenceFormContext,
@@ -96,6 +98,7 @@ from app.schemas.validation import (
     RECURRENCE_STARTS_ON_KEY,
     end_bound_before_start_message,
 )
+from app.services import one_off, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import (
@@ -201,6 +204,15 @@ def _clear_recurrence_rule(template: Any) -> None:
     true by construction and there is nothing left to ask.  Dis-associating it
     is what deletes it: the relationship carries ``delete-orphan``.
 
+    **The schedule's line goes with it** (step#5216, decided on its card in
+    "What a row with no place answers, and a cleared schedule's rows"): a
+    definition with no schedule holds no place, so every row it keeps loses
+    the place its schedule gave it and answers its date, as a one-off's row
+    does (:func:`app.services.one_off.take_the_places_away`, and its transfer
+    twin through the transfer service).  One act with the rule's delete, so no
+    door can clear a schedule and leave its places behind.  A paycheck line's
+    rule writes no rows, so it has no line to take away.
+
     Flushed before returning so the DELETE lands in statement order here rather
     than wherever the unit of work's dependency sort would put it -- the same
     reason the previous shape flushed.  **Not** because a caller re-authors
@@ -218,6 +230,10 @@ def _clear_recurrence_rule(template: Any) -> None:
     if not template.recurs:
         return
     template.recurrence_rule = None
+    if isinstance(template, TransactionTemplate):
+        one_off.take_the_places_away(template)
+    elif isinstance(template, TransferTemplate):
+        transfer_service.take_the_places_away(template)
     db.session.flush()
 
 

@@ -592,7 +592,9 @@ class TestARowRecordsItsOccurrence:
             assert len(created) >= 2
 
             live, removed = created[0], created[1]
+            live.place_in_line = None
             live.occurs_on = None
+            removed.place_in_line = None
             removed.occurs_on = None
             removed.is_deleted = True
             db.session.flush()
@@ -660,6 +662,7 @@ class TestARowRecordsItsOccurrence:
             victim = created[0]
             victim_id = victim.id
             victim_period = victim.pay_period_id
+            victim.place_in_line = None
             victim.occurs_on = None
             db.session.flush()
             assert victim.is_override is False

@@ -53,7 +53,9 @@ restatable after its lines are gone.  **It is not immortal, and the difference
 is the answer.**  Deleting an IMPORT removes the merchants its sightings alone
 name AND no stated answer is about
 (``statement_import._reads.orphan_merchants_by_import`` decides,
-``_undo._forget_merchants`` deletes), because such a row preserves nothing:
+``_merchants.forget_merchants`` deletes), and removing one LINE does the same
+for its sightings (``orphan_merchants_by_line``, step#1241), because such a
+row preserves nothing:
 no rule is keyed on it, the section does not render it, and nothing else can
 reach it.  That leaves no merchant named by no sighting ONLY because no door
 creates one: ``resolve_merchants`` writes every row it mints onto a sighting

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
-from app.utils.money import round_money
+from app.utils.money import MONEY_COLUMN_MAX, round_money
 
 from ._errors import StatementParseError
 
@@ -28,9 +28,6 @@ from ._errors import StatementParseError
 #: row per line, so an unbounded file is an unbounded write amplified twice.
 #: The size in BYTES is ``MAX_CONTENT_LENGTH``'s to bound, before a reader runs.
 MAX_LINES = 20_000
-
-#: The largest figure a statement's money columns hold (``Numeric(12, 2)``).
-_LARGEST_FIGURE = Decimal("9999999999.99")
 
 
 def decode(payload: bytes, file_format: str) -> str:
@@ -106,9 +103,10 @@ def money(raw: str, label: str, *, ignoring: str = "") -> Decimal:
     page 500s, permanently, with no in-app way to remove the row.
 
     **The size is refused before the rounding, against the column's own
-    width.**  A larger figure either raised ``InvalidOperation`` from
-    ``quantize`` (``1E+30``, found by adversarial robustness review 2026-08-22)
-    or rounded and reached the database as an overflow.  Its size is taken with
+    width** (:data:`app.utils.money.MONEY_COLUMN_MAX`).  A larger figure
+    either raised ``InvalidOperation`` from ``quantize`` (``1E+30``, found by
+    adversarial robustness review 2026-08-22) or rounded and reached the
+    database as an overflow.  Its size is taken with
     ``copy_abs``, which only drops the sign: ``abs`` is arithmetic, rounds to
     the context and so raised ``Overflow`` itself on an exponent past it
     (``1E+9999999``, task#5115), which nothing here catches.
@@ -143,7 +141,7 @@ def money(raw: str, label: str, *, ignoring: str = "") -> Decimal:
             f"This file has {label} that is not a real number: {raw!r}.  "
             f"Nothing was imported."
         )
-    if value.copy_abs() > _LARGEST_FIGURE:
+    if value.copy_abs() > MONEY_COLUMN_MAX:
         raise StatementParseError(
             f"This file has {label} too large to record: {raw!r}.  Nothing "
             f"was imported."

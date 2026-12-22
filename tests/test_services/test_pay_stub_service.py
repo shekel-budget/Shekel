@@ -49,6 +49,7 @@ from tests._test_helpers import (
 # The worked example and its helpers have one home (plan step salary:S11-c-2c,
 # SAL-594); each is imported under the name this suite always used, and
 # importing ``world_fixture`` registers the ``world`` fixture here.
+# Pylint: ``unused-import`` -- ``world_fixture`` is used by its registration alone.
 from tests.test_services._pay_stub_example import (  # pylint: disable=unused-import
     GROSS as _GROSS,
     NET as _NET,
@@ -357,7 +358,7 @@ class TestRecording:
         )
         figures = _figures(world)
         figures = StubFigures(
-            payday=figures.payday, base_pay=figures.base_pay,
+            payday=figures.payday, base_pay=figures.base_pay, ytd_gross=figures.ytd_gross,
             line_amounts={
                 **figures.line_amounts,
                 foreign.id: LineFigure(foreign.paycheck_line_kind_id, Decimal("1.00")),

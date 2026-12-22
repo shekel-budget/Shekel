@@ -40,7 +40,7 @@ from app.services.balance_at import BalanceContext
 from app.services.balance_at._inputs import _contribution_inputs_for_accounts
 from app.services.pay_calendar import PayCadence, PayCalendar, PayCalendarError
 from app.services.payroll_basis import PayrollBasis
-from tests._tax_configs import tax_configs_for
+from tests._tax_configs import payroll_on, tax_configs_for
 from app.services.tax_report_service import compute_tax_report
 
 from tests._test_helpers import (
@@ -267,7 +267,8 @@ class TestTheCountIsTheSchedule:
             configs = tax_configs_for(profile, 2026)
 
             breakdowns = paycheck_calculator.project_salary(
-                PayrollBasis(profile, calendar), periods, configs,
+                payroll_on(PayrollBasis(profile, calendar), {2026: configs}),
+                periods,
             )
 
             total = sum(b.earnings.gross_biweekly for b in breakdowns)

@@ -96,15 +96,25 @@ def pkgbuild(name: str, body: str, more: str = "") -> str:
             f'package() {{\n{body}\n}}\n')
 
 
-# alpha: a program, a link to it and its unit; beta: a config file.
-ALPHA = pkgbuild("alpha", 'install -Dm755 "$startdir/run" "$pkgdir/usr/lib/alpha/run"\n'
-                          'ln -s run "$pkgdir/usr/lib/alpha/link"\n'
-                          'install -Dm644 "$startdir/alpha.service" '
-                          '"$pkgdir/usr/lib/systemd/system/alpha.service"')
-BETA = pkgbuild("beta", 'install -Dm644 "$startdir/beta.conf" "$pkgdir/etc/beta.conf"')
-BOTH = {"packages/alpha/PKGBUILD": ALPHA, "packages/alpha/run": "echo alpha\n",
-        "packages/alpha/alpha.service": "[Service]\n", "packages/beta/PKGBUILD": BETA,
-        "packages/beta/beta.conf": "beta = 1\n"}
+def _both(alpha: str, beta: str) -> dict[str, str]:
+    """A commit's files holding two packages: ``alpha``, a program, a link to it and its unit; and
+    ``beta``, a config file."""
+    return {f"packages/{alpha}/PKGBUILD": pkgbuild(
+                alpha, 'install -Dm755 "$startdir/run" "$pkgdir/usr/lib/alpha/run"\n'
+                       'ln -s run "$pkgdir/usr/lib/alpha/link"\n'
+                       'install -Dm644 "$startdir/alpha.service" '
+                       '"$pkgdir/usr/lib/systemd/system/alpha.service"'),
+            f"packages/{alpha}/run": "echo alpha\n",
+            f"packages/{alpha}/alpha.service": "[Service]\n",
+            f"packages/{beta}/PKGBUILD": pkgbuild(
+                beta, 'install -Dm644 "$startdir/beta.conf" "$pkgdir/etc/beta.conf"'),
+            f"packages/{beta}/beta.conf": "beta = 1\n"}
+
+
+# alpha and beta, by those names, for a case that names them to a source itself; and by the names
+# a sources file may give them.
+BOTH = _both("alpha", "beta")
+NAMED = _both("homelab-alpha", "homelab-beta")
 
 
 # The throwaway machine's systemctl: it notes each command it is told, a line each, and answers

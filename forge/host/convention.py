@@ -4,9 +4,10 @@ packages it installs, and each version.
 Every piece root runs is a local Arch package (ruling#5333), built from the commit Josh approved:
 
 - **Where:** a repository's packages are its folders ``packages/NAME/``, each holding a
-  ``PKGBUILD``.  NAME is the package's name.  Its ``package()`` installs files from its folder,
-  or from elsewhere in the commit's tree, which the build unpacks whole (``build.py``), so a file
-  the repository keeps for another use is installed from where it is kept.
+  ``PKGBUILD``.  NAME is the package's name, which begins ``homelab-``: ``sources.py`` says why,
+  and refuses any other.  Its ``package()`` installs files from its folder, or from elsewhere in
+  the commit's tree, which the build unpacks whole (``build.py``), so a file the repository keeps
+  for another use is installed from where it is kept.
 - **Which:** an apply builds and installs, of the packages the commit holds, those named by a
   branch of its source that takes the commit (``select``, ``sources.py``), and leaves out the
   rest, saying why.

@@ -12,7 +12,7 @@ from homelab_apply import apply
 from machine import Machine
 from refusal import Refusal
 from sources import Source
-from throwaway import BOTH, Repository, directly, host, terminal
+from throwaway import NAMED, Repository, directly, host, terminal
 
 PKGBUILD = 'pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"\npkgrel=1\n'
 
@@ -109,12 +109,12 @@ def test_an_apply_builds_and_shows_only_what_a_branch_taking_the_commit_names(
     """The whole apply of a commit only dev holds: the build is asked for alpha alone, Josh is
     shown why beta is left out and alpha's diff alone, and nothing is installed."""
     shekel.git("branch", "main")
-    commit = shekel.commit("packages", BOTH)
+    commit = shekel.commit("packages", NAMED)
     sources = write_sources(f'[shekel]\nurl = "{shekel.path}"\n'
                             f'[shekel.branches.dev]\nrule = "reachable from branch"\n'
-                            f'packages = ["alpha"]\n'
+                            f'packages = ["homelab-alpha"]\n'
                             f'[shekel.branches.main]\nrule = "reachable from branch"\n'
-                            f'packages = ["beta"]\n')
+                            f'packages = ["homelab-beta"]\n')
     asked = []
 
     def recording(command: list[str], environment: dict[str, str]) -> list[str]:
@@ -124,9 +124,9 @@ def test_an_apply_builds_and_shows_only_what_a_branch_taking_the_commit_names(
     with terminal(f"{'0' * 7}\n") as path:
         with pytest.raises(Refusal, match="is not the first 7 or more characters"):
             apply(commit, host(tmp_path, sources, machine, path, recording))
-    assert asked == [["alpha"]]
+    assert asked == [["homelab-alpha"]]
     shown = capsys.readouterr().out.splitlines()
-    assert shown[1:3] == ["beta: left out: only main installs it, and main does not hold it",
-                          "alpha:"]
+    assert shown[1:3] == ["homelab-beta: left out: only main installs it, and main does not "
+                          "hold it", "homelab-alpha:"]
     assert not [line for line in shown if "beta.conf" in line]
     assert not machine.installed()

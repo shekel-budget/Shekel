@@ -111,7 +111,9 @@ public.
 ## A change, from a session to the machine
 
 1. A session writes the change in Shekel's tree: a package under `packages/` and the files it
-   installs, kept where the repository keeps them. It lands in `dev` by a pull request, past CI.
+   installs, kept where the repository keeps them. A package's name begins `homelab-`, as no
+   repository's does, so that pacman never takes an unrelated package for it (`sources.py`). It
+   lands in `dev` by a pull request, past CI.
 2. It gives Josh a commit of `dev` that holds the change, by its full id, and says what the diff
    will show.
 3. Josh runs `sudo homelab-apply COMMIT`. He sees where the commit was fetched, each package left

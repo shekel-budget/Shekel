@@ -14,11 +14,11 @@ url = "https://example.invalid/shekel.git"
 
 [shekel.branches.dev]
 rule = "reachable from branch"
-packages = ["homelab-apply", "forge"]
+packages = ["homelab-apply", "homelab-forge"]
 
 [shekel.branches.main]
 rule = "reachable from branch"
-packages = ["shekel-prod"]
+packages = ["homelab-prod"]
 
 [homelab]
 url = "ssh://git@example.invalid/homelab.git"
@@ -34,8 +34,8 @@ def test_each_source_and_branch_is_read_in_the_order_the_file_names_it(
     """Each table is a source, with its address and each branch's rule and packages."""
     assert read_sources(write_sources(BOTH)) == [
         Source("shekel", "https://example.invalid/shekel.git",
-               (Branch("dev", REACHABLE, ("homelab-apply", "forge")),
-                Branch("main", REACHABLE, ("shekel-prod",)))),
+               (Branch("dev", REACHABLE, ("homelab-apply", "homelab-forge")),
+                Branch("main", REACHABLE, ("homelab-prod",)))),
         Source("homelab", "ssh://git@example.invalid/homelab.git",
                (Branch("main", DESCENDS, ()),))]
 
@@ -84,18 +84,18 @@ _HOMELAB_MAIN = 'rule = "descends from installed"\npackages = []\n'
      "branch 'main': holds .*, not exactly"),
     (BOTH.replace('rule = "descends from installed"', 'rule = "any"'),
      "its rule is 'reachable from branch' or 'descends from installed', not 'any'"),
-    (BOTH.replace("packages = []", 'packages = "backup"'),
-     "its packages are a list of packages' names, not 'backup'"),
+    (BOTH.replace("packages = []", 'packages = "homelab-backup"'),
+     "its packages are a list of names, each homelab-NAME, .*: not 'homelab-backup'"),
     (BOTH.replace("packages = []", "packages = [1]"),
-     r"its packages are a list of packages' names, not \[1\]"),
-    (BOTH.replace("packages = []", 'packages = ["../backup"]'),
-     "its packages are a list of packages' names"),
-    (BOTH.replace("packages = []", 'packages = ["-backup"]'),
-     "its packages are a list of packages' names"),
-    (BOTH.replace("packages = []", 'packages = ["back up"]'),
-     "its packages are a list of packages' names"),
+     r"its packages are a list of names, each homelab-NAME, .*: not \[1\]"),
+    (BOTH.replace("packages = []", 'packages = ["homelab-../backup"]'),
+     "its packages are a list of names, each homelab-NAME, "),
+    (BOTH.replace("packages = []", 'packages = ["homelab--backup"]'),
+     "its packages are a list of names, each homelab-NAME, "),
+    (BOTH.replace("packages = []", 'packages = ["homelab-back up"]'),
+     "its packages are a list of names, each homelab-NAME, "),
     (BOTH.replace("packages = []", 'packages = [""]'),
-     "its packages are a list of packages' names"),
+     "its packages are a list of names, each homelab-NAME, "),
 ])
 def test_a_malformed_file_is_refused(
         write_sources: Callable[[str], Path], text: str, refused: str) -> None:
@@ -105,10 +105,22 @@ def test_a_malformed_file_is_refused(
         read_sources(write_sources(text))
 
 
+@pytest.mark.parametrize("name", ["forge", "restic", "homelab", "homelab-", "Homelab-x",
+                                  "shekel-forge", "my-homelab-x"])
+def test_a_package_not_named_as_the_homelabs_is_refused(
+        write_sources: Callable[[str], Path], name: str) -> None:
+    """A name that does not begin ``homelab-``, or ends there, could be a repository's."""
+    with pytest.raises(Refusal, match=(
+            rf"source 'homelab', branch 'main': its packages are a list of names, each "
+            rf"homelab-NAME, which no repository's package has, so that pacman never takes one "
+            rf"for another: not \['{name}'\]$")):
+        read_sources(write_sources(BOTH.replace("packages = []", f'packages = ["{name}"]')))
+
+
 @pytest.mark.parametrize(("packages", "refused"), [
-    ('["forge"]', "under shekel's dev and homelab's main"),
-    ('["shekel-prod"]', "under shekel's main and homelab's main"),
-    ('["backup", "backup"]', "under homelab's main and homelab's main"),
+    ('["homelab-forge"]', "under shekel's dev and homelab's main"),
+    ('["homelab-prod"]', "under shekel's main and homelab's main"),
+    ('["homelab-backup", "homelab-backup"]', "under homelab's main and homelab's main"),
 ])
 def test_a_package_named_twice_is_refused(
         write_sources: Callable[[str], Path], packages: str, refused: str) -> None:

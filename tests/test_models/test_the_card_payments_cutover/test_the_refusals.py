@@ -123,7 +123,7 @@ class TestWhatPasses:
         """Checking's $531.94 filed as paying another account, and no card: no owner is in scope.
 
         A loan payment is filed so too; the conversion reaches only an owner
-        holding a card payment line.
+        holding an active card.
         """
         Statements(
             owner=seed_user, card=None, paying=checking_statement(seed_user),
@@ -214,6 +214,20 @@ class TestTheCard:
 
         admitted()
 
+    def test_two_cards_are_refused_on_a_checking_line_alone(self, seed_user):
+        """A Visa and an Amex, neither's file imported: checking's $612.40 paid one of them."""
+        add_card(seed_user, "Visa")
+        add_card(seed_user, "Amex")
+        Statements(
+            owner=seed_user, card=None, paying=checking_statement(seed_user),
+        ).paying_shows(-SIX_TWELVE, JAN_12)
+        db.session.commit()
+
+        refused(_names(
+            1, "owner(s) holding a card payment line no match answers hold more "
+            "than one active credit card", str(seed_user["user"].id),
+        ))
+
 
 @pytest.mark.usefixtures("seed_periods")
 class TestThePairing:
@@ -237,6 +251,28 @@ class TestThePairing:
         db.session.commit()
 
         refused(_names(1, _UNPAIRED, a_line(line, "Checking")))
+
+    def test_a_card_whose_file_was_never_imported_is_refused(self, seed_user):
+        """The Visa added and no statement of its own: checking's payment has no partner.
+
+        ruling#5573: the release records the payments or does not install.  The
+        control archives the Visa: with no active card, the line pays an account
+        the conversion does not reach, and it is admitted.
+        """
+        card = add_card(seed_user)
+        line = Statements(
+            owner=seed_user, card=None, paying=checking_statement(seed_user),
+        ).paying_shows(-SIX_TWELVE, JAN_12)
+        db.session.commit()
+
+        refused(_names(1, _UNPAIRED, a_line(line, "Checking")))
+        db.session.rollback()
+
+        db.session.execute(text(
+            "UPDATE budget.accounts SET is_active = false WHERE id = :card"
+        ), {"card": card.id})
+
+        admitted()
 
     def test_two_card_lines_of_one_amount_are_refused(self, seed_user):
         """$612.40 arriving on Jan 8 and again on Jan 9, leaving checking once: all three named."""
@@ -339,30 +375,26 @@ class TestTheWords:
 
     @pytest.mark.parametrize("merchant", ("CREDIT-CASH BACK REWARD", "CAPITAL ONE PYMT"))
     def test_a_card_line_named_otherwise_is_no_payment(self, seed_user, merchant):
-        """Cash back, or a name without the word for how it was paid: no owner is in scope."""
-        card = add_card(seed_user)
-        statements = Statements.of(seed_user, card)
+        """Cash back, or a name without the word for how it was paid: checking's line is alone.
+
+        The Visa's $612.40 is no payment line, so it is not named, and the
+        checking line that paid the Visa has no partner.
+        """
+        statements = Statements.of(seed_user, add_card(seed_user))
         statements.card_shows(SIX_TWELVE, JAN_8, merchant=merchant)
-        statements.paying_shows(-SIX_TWELVE, JAN_12)
+        left = statements.paying_shows(-SIX_TWELVE, JAN_12)
         db.session.commit()
 
-        admitted()
-        upgrade()
-
-        assert transfers_into(card) == []
+        refused(_names(1, _UNPAIRED, a_line(left, "Checking")))
 
     def test_a_card_line_named_a_payment_by_another_source_is_no_payment(self, seed_user):
-        """The Visa's payment line read by an import of SECU's CSV: no owner is in scope."""
-        card = add_card(seed_user)
-        Statements(
-            owner=seed_user, card=an_import(seed_user, account=card),
+        """The Visa's payment line read by an import of SECU's CSV: checking's line is alone."""
+        _, left = Statements(
+            owner=seed_user, card=an_import(seed_user, account=add_card(seed_user)),
             paying=checking_statement(seed_user),
         ).payment()
 
-        admitted()
-        upgrade()
-
-        assert transfers_into(card) == []
+        refused(_names(1, _UNPAIRED, a_line(left, "Checking")))
 
     @pytest.mark.parametrize(("source", "category"), (
         (StatementSourceEnum.SECU_CHECKING_CSV, "Transfers/Transfer"),

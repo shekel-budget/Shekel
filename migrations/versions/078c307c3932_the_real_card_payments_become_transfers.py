@@ -33,10 +33,18 @@ A line counts as either when ANY import of that source said so, as
 * **the card's payment lines**: on an active credit card, posted after its
   books open, named a payment by the card's statement, and answered by
   nothing (no match member names it and it is not skipped);
-* **the paying lines**: those owners' unanswered lines SECU files as paying
-  another account, posted after their own account's books open and after the
-  card's (a payment by then is inside the card's opening balance, and its
-  card line is out of the first set for the same reason).
+* **the paying lines**: the unanswered lines SECU files as paying another
+  account, of an owner holding an active credit card, posted after their own
+  account's books open and after the card's (a payment by then is inside the
+  card's opening balance, and its card line is out of the first set for the
+  same reason).
+
+**A line of EITHER set brings its owner in.**  Read from the card's lines
+alone, an owner who had added the card and not imported its file was in no
+set: the upgrade passed and recorded nothing, over the CC Paybacks
+:mod:`3dc073ccf390` had just deleted (measured on production's dump of
+2026-12-22).  Checking's lines are read whatever the card's statement shows,
+so one with no partner refuses the release.
 
 **A pair is one card line and one paying line of the same owner whose figures
 cancel** (``card.amount = -paying.amount``, the card's line money arriving,
@@ -107,12 +115,13 @@ definition of the owner's holds, archived ones included
 **Fail-closed, before any write.**  Each refusal names its lines or rows and
 the repair, in this order:
 
-* an owner holding a card payment line and more than one active card: the
+* an owner holding a line of either set and more than one active card: the
   paying lines are bounded by THE card's books, and which card a checking line
   paid is not a fact the pairing may guess;
 * a line of either set that does not pair one to one: no partner, two lines
   of one amount, or a card line of money leaving under a payment's name (a
-  payment returned);
+  payment returned).  Every checking line is this case where the card's file
+  was never imported (ruling#5573: production is not left half converted);
 * the transfer doors' own refusals, stated here as their rule: a paying
   account that is a loan or a card (``transfer_service._validation
   ._reject_unmodeled_source``: no transfer leaves either); an archived paying
@@ -316,38 +325,27 @@ _CARD_LINES = (
     f"AND {_said_by('l', _CAPITAL_ONE_CARD, f'm.name LIKE {_A_PAYMENT_TO_THE_CARD!r}')}"
 )
 
-#: Every owner the conversion reaches: whoever holds a card payment line.
-_OWNERS_IN_SCOPE = f"SELECT DISTINCT owner_id FROM ({_CARD_LINES}) o"
+#: The paying lines (module docstring), one row per line.  The join on the
+#: active cards keeps them to owners holding one, so an owner whose card's
+#: statement shows no payment is reached by checking's.  Read for its rows only
+#: once an owner holding two cards is refused, so the join finds one card each.
+_PAYING_LINES = (
+    "SELECT l.id AS line_id, l.account_id AS paying_id, a.user_id AS owner_id, "
+    "       l.posted_on, l.amount "
+    "FROM budget.bank_statement_lines l "
+    "JOIN budget.accounts a ON a.id = l.account_id "
+    f"JOIN ({_ACTIVE_CARDS}) c ON c.owner_id = a.user_id "
+    f"WHERE {_inside_books('l.account_id', 'l.posted_on')} "
+    f"AND {_inside_books('c.card_id', 'l.posted_on')} "
+    f"AND {_unanswered('l')} "
+    f"AND {_said_by('l', _SECU_CHECKING, _FILED_AS_PAYING)}"
+)
 
-
-def paying_lines(owners: str) -> str:
-    """Return the SELECT of *owners*' paying lines (module docstring).
-
-    Taken over a set of owners rather than reading :data:`_OWNERS_IN_SCOPE`
-    itself, because the proof after the write asks it of the owners the
-    pairs named, whose card lines are answered by then.
-
-    Args:
-        owners: A one-column SELECT of ``auth.users`` ids.
-
-    Returns:
-        The SELECT, one row per line: ``line_id, paying_id, owner_id,
-        posted_on, amount``.  Read only once an owner holding two cards is
-        refused, so the card join finds one card per owner.
-    """
-    return (
-        "SELECT l.id AS line_id, l.account_id AS paying_id, a.user_id AS owner_id, "
-        "       l.posted_on, l.amount "
-        "FROM budget.bank_statement_lines l "
-        "JOIN budget.accounts a ON a.id = l.account_id "
-        f"JOIN ({_ACTIVE_CARDS}) c ON c.owner_id = a.user_id "
-        f"WHERE a.user_id IN ({owners}) "
-        f"AND {_inside_books('l.account_id', 'l.posted_on')} "
-        f"AND {_inside_books('c.card_id', 'l.posted_on')} "
-        f"AND {_unanswered('l')} "
-        f"AND {_said_by('l', _SECU_CHECKING, _FILED_AS_PAYING)}"
-    )
-
+#: Every owner the conversion reaches: whoever holds a line of either set.
+_OWNERS_IN_SCOPE = (
+    f"SELECT owner_id FROM ({_CARD_LINES}) c "
+    f"UNION SELECT owner_id FROM ({_PAYING_LINES}) k"
+)
 
 _OWNERS_WITH_CARDS_SQL = (
     f"SELECT o.owner_id FROM ({_OWNERS_IN_SCOPE}) o "
@@ -362,7 +360,7 @@ _KEYED_LINES = (
     f"FROM ({_CARD_LINES}) c "
     "UNION ALL "
     "SELECT line_id, owner_id, -amount, false "
-    f"FROM ({paying_lines(_OWNERS_IN_SCOPE)}) k"
+    f"FROM ({_PAYING_LINES}) k"
 )
 
 #: How a refusal names a bank line: what the statements page shows of it.
@@ -400,7 +398,7 @@ _PAIRS = (
     "       (SELECT b.id FROM budget.scenarios b "
     "         WHERE b.user_id = c.owner_id AND b.is_baseline) AS scenario_id "
     f"FROM ({_CARD_LINES}) c "
-    f"JOIN ({paying_lines(_OWNERS_IN_SCOPE)}) k "
+    f"JOIN ({_PAYING_LINES}) k "
     "  ON k.owner_id = c.owner_id AND k.amount = -c.amount"
 )
 
@@ -831,8 +829,7 @@ def refuse_unless_recorded(bind, written: list[dict]) -> None:
 
     The proof of the total rule in both directions (module docstring), run
     after the write so a false claim aborts the transaction rather than
-    shipping.  The paying lines are asked of the owners the pairs named,
-    whose card lines are answered by now.
+    shipping.  Both sets are asked of every owner, as the refusals read them.
 
     Args:
         bind: A SQLAlchemy connection.
@@ -842,16 +839,14 @@ def refuse_unless_recorded(bind, written: list[dict]) -> None:
         RuntimeError: Naming the line left, or the pair written otherwise than
             planned.
     """
-    owners = sorted({pair["owner_id"] for pair in written})
-    their_paying_lines = paying_lines("SELECT unnest(CAST(:owners AS integer[]))")
     left = bind.execute(sa.text(
         f"SELECT {_A_LINE} FROM budget.bank_statement_lines l "
         "JOIN budget.accounts a ON a.id = l.account_id "
         f"WHERE l.id IN (SELECT line_id FROM ({_CARD_LINES}) c "
         "               UNION ALL "
-        f"               SELECT line_id FROM ({their_paying_lines}) k) "
+        f"               SELECT line_id FROM ({_PAYING_LINES}) k) "
         "ORDER BY l.posted_on, l.id"
-    ), {"owners": owners}).scalars().all()
+    )).scalars().all()
     if left:
         raise RuntimeError(
             f"{len(left)} card payment line(s) are left unanswered after the "

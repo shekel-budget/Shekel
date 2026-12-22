@@ -143,16 +143,26 @@ dev = [
     "zizmor>=1.30.1,<2.0.0",
     "djlint>=1.46.4,<2.0.0",
     # rumdl is the Markdown lint and format gate (living docs only; see
-    # ``.rumdl.toml``).  0.2.79 and 0.3.0 re-wrap a checkbox item that has
-    # nested sub-items wrongly: the "[x] " counts as zero width, so their own
-    # fix writes lines over 100 characters, and one item has no form 0.2.79
-    # accepts at all (developer ruling R-BAL332, 2026-10-20).  0.2.79 is
-    # excluded by name; 0.3.x is a new 0.x major, so it moves only by an
-    # edit here, judged by polyglot-lint.  Two rumdl versions can reject each
-    # other's formatting, so after a move sync the venv before a Markdown
-    # commit, or a stale venv fails it: ``./scripts/test.sh`` syncs it, and
-    # replaces a ``.venv`` link, which a bare ``uv sync`` writes through.
-    "rumdl>=0.2.78,<0.3.0,!=0.2.79",
+    # ``.rumdl.toml``).  0.2.79 to 0.4.2 re-wrap a checkbox item that has
+    # nested sub-items wrongly: they measure its first line without its
+    # "[x] ", so their own fix writes it at 101 to 104 characters.  Their own
+    # check passes some of those lines and refuses others (on 0.4.2, a
+    # 103-character line of ordinary words and a 104-character line of
+    # two-letter words), so a document either goes over the limit unseen or
+    # has no layout the check accepts.  Developer ruling R-BAL332
+    # (ruling#2076) skipped 0.2.79 and 0.3.0 by name, and the ``<0.3.0``
+    # major ceiling held the rest of 0.3.x, so rumdl stayed at 0.2.78.
+    # 0.4.3 fixes it (ruling#5591), measured 2026-12-21 on the ten items
+    # 0.2.79 failed on and on items written to trip it.  No document here
+    # holds an item of that shape whose first line 0.4.2 lengthens, so
+    # polyglot-lint alone cannot judge a rumdl move:
+    # tools/ci/test_rumdl_line_limit.py does, in CI's tools job, failing 0.2.79
+    # to 0.4.2 and passing 0.2.78 and 0.4.3 (ruling#5598).  Two
+    # rumdl versions can reject each other's formatting, so after a move sync
+    # the venv before a Markdown commit, or a stale venv fails it:
+    # ``./scripts/test.sh`` syncs it, and replaces a ``.venv`` link, which a
+    # bare ``uv sync`` writes through.
+    "rumdl>=0.4.3,<0.5",
     # Runs the local hooks in ``.pre-commit-config.yaml`` before each commit,
     # mirroring the CI gate for commits made outside a Claude Code session;
     # CI remains the enforced gate.
@@ -195,6 +205,16 @@ rehearsal = [
 package = false
 default-groups = ["dev"]
 exclude-newer = "7 days"
+# rumdl 0.4.3, its last file uploaded 2026-12-20 21:15 UTC, is inside that
+# window; the developer took it at once for its fix of the checkbox-item
+# wrap (ruling#5591, the comment above rumdl's requirement).  This admits
+# rumdl's uploads before 2026-12-21, so 0.4.3 and no later release.  Passed
+# to ``uv lock`` once instead, the same override is recorded in the lock,
+# and a run reading this file then refuses it (``uv lock --check`` exit 1,
+# measured 2026-12-21, uv 0.13.17).  From 2026-12-27 21:15 UTC it admits
+# nothing the window does not, and it holds every later rumdl back:
+# step#5594 deletes it then.
+exclude-newer-package = { rumdl = "2026-12-21T00:00:00Z" }
 
 # THE BYTES A SOURCE BUILD MAY RUN (ruling#2494).  The lock holds two
 # packages only as source, psycopg-c (the image's C driver) and pylint-flask

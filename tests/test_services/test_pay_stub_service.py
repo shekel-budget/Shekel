@@ -49,7 +49,8 @@ from tests._test_helpers import (
 # The worked example and its helpers have one home (plan step salary:S11-c-2c,
 # SAL-594); each is imported under the name this suite always used, and
 # importing ``world_fixture`` registers the ``world`` fixture here.
-# Pylint: ``unused-import`` -- ``world_fixture`` is used by its registration alone.
+# Pylint: ``unused-import`` -- importing ``world_fixture`` IS its use: pytest
+# finds the ``world`` fixture by the module-level name.
 from tests.test_services._pay_stub_example import (  # pylint: disable=unused-import
     GROSS as _GROSS,
     NET as _NET,
@@ -107,11 +108,11 @@ class TestWhatAStubAddsUpTo:
     def test_the_worked_example_adds_up_by_hand(self, world):
         """Each line by its own kind, the one-off by its kind, the waterfall's net."""
         totals = pay_stub_service.totals_of(world["profile"], _figures(world))
-        assert totals.gross == Decimal("2999.62")
-        assert totals.pre_tax == Decimal("315.00")
+        assert totals.pay.gross == Decimal("2999.62")
+        assert totals.pay.pre_tax == Decimal("315.00")
         assert totals.taxes == Decimal("472.00")
-        assert totals.post_tax == Decimal("110.00")
-        assert totals.after_tax == Decimal("0.00")
+        assert totals.pay.post_tax == Decimal("110.00")
+        assert totals.pay.after_tax == Decimal("0.00")
         assert totals.net == _NET
 
     def test_an_after_tax_one_off_joins_the_net_and_not_the_gross(self, world):
@@ -121,8 +122,8 @@ class TestWhatAStubAddsUpTo:
                          Decimal("20.00")),
         ))
         totals = pay_stub_service.totals_of(world["profile"], figures)
-        assert totals.gross == Decimal("2944.62")
-        assert totals.after_tax == Decimal("20.00")
+        assert totals.pay.gross == Decimal("2944.62")
+        assert totals.pay.after_tax == Decimal("20.00")
         assert totals.net == Decimal("2067.62")
 
     def test_a_printed_net_a_cent_off_is_refused_and_nothing_is_written(self, world):
@@ -150,7 +151,7 @@ class TestWhatAStubAddsUpTo:
             world, _figures(world), phone=PaycheckLineKindEnum.POST_TAX_DEDUCTION,
         )
         totals = pay_stub_service.totals_of(world["profile"], figures)
-        assert (totals.gross, totals.post_tax, totals.net) == (
+        assert (totals.pay.gross, totals.pay.post_tax, totals.net) == (
             Decimal("2939.62"), Decimal("170.00"), Decimal("1982.62"),
         )
         with pytest.raises(PayStubRefused) as refused:
@@ -604,7 +605,7 @@ class TestTheReport:
             world, _figures(world), health=PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
         )
         totals = pay_stub_service.totals_of(world["profile"], figures)
-        assert (totals.pre_tax, totals.pre_fica, totals.net) == (
+        assert (totals.pay.pre_tax, totals.pay.pre_fica, totals.net) == (
             Decimal("315.00"), Decimal("280.00"), _NET,
         )
         stub = _record(world, figures)

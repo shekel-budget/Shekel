@@ -61,6 +61,7 @@ from ._migrations import (
     _pay_schedule_carries_a_cadence,
     rewind_paycheck_lines_rename,
     replay_paycheck_lines_rename,
+    paycheck_line_kind_names,
     _R5A_REVISION_FILE,
     restore_rule_due_day_column,
     restore_pay_period_derived_columns,

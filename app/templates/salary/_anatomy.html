@@ -1,5 +1,6 @@
 {% from "_money_macros.html" import money %}
 {% from "_tax_rules_macros.html" import rules_sentence %}
+{% from "salary/_gross_macros.html" import taxed_not_paid %}
 {# Paycheck anatomy: the composition card (the primary HTMX swap target for
    period stepping) plus the deductions bar-list card (an hx-swap-oob
    sibling, so stepping to a neighbouring period updates both at once).
@@ -78,7 +79,10 @@
        paint a mark for $0.00.  The spine is a disposition of GROSS (plan
        step salary:R18-b): a taxable earning is already inside it, and an
        after-tax earning is outside it, so the net segment is the part of
-       gross KEPT and the after-tax total is stated beside the deposit. #}
+       gross KEPT and the after-tax total is stated beside the deposit.  An
+       amount taxed and never paid (step#2638, ruling#5262) is in neither the
+       gross nor the deposit, so no segment holds it: its tax is inside the
+       taxes segment, and the footer states the amount beside the gross. #}
     <div class="sal-comp-bar"
          aria-label="Net {{ composition.pct_net }} percent, pre-tax {{ composition.pct_pre_tax }} percent, taxes {{ composition.pct_taxes }} percent, post-tax {{ composition.pct_post_tax }} percent of gross">
       {% if composition.pct_net > 0 %}
@@ -128,11 +132,18 @@
       </span>
     </div>
 
+    {# The taxable figure starts from the TAXED gross, the gross plus what is
+       taxed and never paid (step#2638), so the footer states that amount
+       beside the gross and the line adds up: gross + not paid - pre-tax =
+       taxable (ruling#5262). #}
     <div class="sal-comp-foot">
       <span>Gross <span class="font-mono">{{ money(composition.gross) }}</span>
         {% if composition.taxable_earnings_total > 0 %}
         (base <span class="font-mono">{{ money(composition.base) }}</span>
         + earnings <span class="font-mono">{{ money(composition.taxable_earnings_total) }}</span>)
+        {% endif %}
+        {% if composition.not_paid_total > 0 %}
+        {{ taxed_not_paid(composition.not_paid_total) }}
         {% endif %}
         &middot; taxable <span class="font-mono">{{ money(composition.taxable) }}</span></span>
       {# What priced THIS paycheck's taxes, from the engine's answer, so it
@@ -159,12 +170,14 @@
 </div>
 
 {# The paycheck's LINES, grouped in waterfall order (plan step salary:R18-b):
-   taxable earnings, the two pre-tax kinds (plan step salary:S11-e), post-tax
-   deductions, after-tax earnings.  The group label is the kind vocabulary's
+   taxable earnings, the amounts taxed but not paid to you (step#2638), the
+   two pre-tax kinds (plan step salary:S11-e), post-tax deductions, after-tax
+   earnings.  The group label is the kind vocabulary's
    own heading (``GROUP_LABELS``) and the
    bar's class suffix is the kind's enum value, generated -- never compared
    -- in Jinja; an earning bar wears the settled-money tone, a deduction the
-   accent or the neutral, so the side reads from the color AND the label. #}
+   accent or the neutral, and an amount taxed but never paid is hatched
+   (salary.css), so the side reads from the color AND the label. #}
 <div class="card" id="anatomy-lines"{% if oob %} hx-swap-oob="true"{% endif %}>
   <div class="card-header">
     <h6 class="mb-0"><i class="bi bi-list-ul"></i> Lines this paycheck</h6>

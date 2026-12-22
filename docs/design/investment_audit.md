@@ -263,12 +263,15 @@ Decided 2026-07-06 (developer ruling). Locked.
 1. **Chart history: LOCKED.** Solid modeled history + dashed projection split at a Today marker,
    retirement-date landmark when a planned retirement date is set; the contributions-only baseline
    stays as the second dashed series.
+
 2. **Limit bar: LOCKED goal framing.** Accent/neutral fill while filling, `--shekel-done` at
    exactly-at-limit, `--shekel-danger` ONLY when `ytd > limit` with the over-amount stated in text
    ("$600 over the 2026 limit"). Requires the over-limit flag/delta in the service (the clamped pct
    cannot express it) -- Opus scope.
+
 3. **Levers: LOCKED.** Horizon and What-if contribution become lever cards below the band chart
    (loan/retirement grammar); comparison verdict figures token-mapped. Same HTMX fragment mechanics.
+
 4. **Additions: ALL THREE LOCKED.**
    - Growth-vs-contributed YTD figure (measured; new producer, Opus scope; honest caption per the
      audit's anchor-cadence caveat).
@@ -276,11 +279,13 @@ Decided 2026-07-06 (developer ruling). Locked.
    - On-page balance true-up: a loan-style "Record balance" form appending a dated anchor
      (`AccountAnchorHistory`), so statement day does not require a cockpit round-trip per account.
      Route work is Opus scope.
+
 5. **Mechanical ride-alongs** (from the audit, no gate contested): initial-chart/slider horizon
    mismatch fixed by rendering the first paint at the default horizon on ONE period basis; single
    nav affordance + `acct_glyph` + `acctd-type-tag` chrome; token colors on the comparison strip;
    employer formula sentence folds into the Parameters card (Surface 5 demotion); Parameters card
    restyled below the band; dead `projection` context key dropped.
+
 6. **Lived workflow (recorded 2026-07-06):** the developer checks ONLY the growth projection, and it
    is buried (sixth surface down the page). They want to update the balance directly on the page.
    They rarely adjust parameters. The deduction-warning banner "takes up a lot of real estate for

@@ -3,7 +3,17 @@
 import re
 from decimal import Decimal
 
-from tests._test_helpers import start_test_pay_list
+import pytest
+
+from app.enums import WithholdingKindEnum
+from app.extensions import db as _db
+from app.models.ref import FilingStatus
+from app.models.salary_profile import SalaryProfile
+from tests._test_helpers import (
+    add_test_pay_stub,
+    record_test_pay_stub_year_to_date,
+    start_test_pay_list,
+)
 
 from ._helpers import _shell_autoload_target, _seed_taxes_profile
 
@@ -27,12 +37,6 @@ def _measured_stub(profile, payday, ytd_gross, ytd):
     Returns:
         The flushed stub.
     """
-    # Pylint: import-outside-toplevel -- file-wide test convention.
-    from app.enums import WithholdingKindEnum  # pylint: disable=import-outside-toplevel
-    from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-        add_test_pay_stub,
-        record_test_pay_stub_year_to_date,
-    )
 
     kinds = (
         WithholdingKindEnum.FEDERAL_INCOME, WithholdingKindEnum.STATE_INCOME,
@@ -66,7 +70,8 @@ class TestTaxesTab:
       marginal: 33,900 sits in the 12,400-50,400 band -> 12.00%
     """
 
-    def test_taxes_tab_hand_pinned_figures(self, app, auth_client, seed_user, seed_periods, db):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_taxes_tab_hand_pinned_figures(self, app, auth_client, seed_user, db):
         """The full-modeled baseline renders every hand-computed figure."""
         with app.app_context():
             profile = _seed_taxes_profile(seed_user, db)
@@ -130,10 +135,6 @@ class TestTaxesTab:
         one stub or the other, so the row reads "the tax formulas, then your <4th> and <7th>
         pay stubs" -- the formulas first, the stubs in payday order.
         """
-        # Pylint: import-outside-toplevel -- file-wide test convention.
-        from app.enums import WithholdingKindEnum  # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import add_test_pay_stub  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             profile = _seed_taxes_profile(seed_user, db)
             for period in (seed_periods[6], seed_periods[3]):
@@ -173,11 +174,6 @@ class TestTaxesTab:
         job, named only when more than one is active.  A made-up stub on the
         fourth payday of the first job; the second job has none.
         """
-        # Pylint: import-outside-toplevel -- file-wide test convention.
-        from app.enums import WithholdingKindEnum  # pylint: disable=import-outside-toplevel
-        from app.models.salary_profile import SalaryProfile  # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import add_test_pay_stub  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             first = _seed_taxes_profile(seed_user, db)
             second = SalaryProfile(
@@ -273,7 +269,7 @@ class TestTaxesTab:
             assert "Jan 16, 2026" in html   # assumptions "Measured through"
             assert (
                 "Measured through Jan 16, 2026, as your Jan 16 pay stub prints it. "
-                "Gross $10,000.00 Federal $1,600.00 State $360.00 "
+                "Gross Pay $10,000.00 Federal $1,600.00 State $360.00 "
                 "Social Security $611.66 Medicare $143.53"
             ) in text
             assert f'href="/salary/stubs/{stub.id}"' in html
@@ -289,9 +285,6 @@ class TestTaxesTab:
         year is fully modeled and the card offers to enter one for it.  Each
         is named, as more than one job is active.
         """
-        # Pylint: import-outside-toplevel -- file-wide test convention.
-        from app.models.salary_profile import SalaryProfile  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             first = _seed_taxes_profile(seed_user, db)
             second = SalaryProfile(
@@ -317,7 +310,7 @@ class TestTaxesTab:
             assert resp.status_code == 200
             assert (
                 "Taxes Tab Profile Measured through Feb 13, 2026, as your Feb 13 "
-                "pay stub prints it. Gross $20,000.00 Federal $3,066.76 "
+                "pay stub prints it. Gross Pay $20,000.00 Federal $3,066.76 "
                 "State $719.72 Social Security $1,240.00 Medicare $290.00 "
                 "Second Job No 2026 pay stub used for pricing has its "
                 "year-to-date figures entered yet"
@@ -325,7 +318,8 @@ class TestTaxesTab:
             assert f'href="/salary/{second.id}/stubs/new"' in html
             assert f'href="/salary/{first.id}/stubs/new"' not in html
 
-    def test_taxes_tab_actc_and_nc_child_deduction(self, app, auth_client, seed_user, seed_periods, db):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_taxes_tab_actc_and_nc_child_deduction(self, app, auth_client, seed_user, db):
         """An MFJ 4-child household renders the ACTC row and NC child deduction.
 
         Hand-computed (130k MFJ, 4 qualifying children, seed_periods = 10
@@ -348,10 +342,6 @@ class TestTaxesTab:
             -> 184.00 x 10 = 1,840.00 -> NC refund 1,840.00 - 578.55 = 1,261.45
         """
         with app.app_context():
-            from app.extensions import db as _db
-            from app.models.ref import FilingStatus
-            from app.models.salary_profile import SalaryProfile
-
             filing_status = (
                 _db.session.query(FilingStatus)
                 .filter_by(name="married_jointly").one()
@@ -387,7 +377,8 @@ class TestTaxesTab:
             assert "Refundable child tax credit (ACTC) modeled" in html
             assert "nonrefundable" not in html  # the stale caveat is gone
 
-    def test_taxes_tab_empty_state_without_profile(self, app, auth_client, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_taxes_tab_empty_state_without_profile(self, app, auth_client):
         """No active salary profile renders the empty state, not a crash."""
         with app.app_context():
             resp = auth_client.get(
@@ -399,7 +390,8 @@ class TestTaxesTab:
             assert "No active salary profile" in html
             assert "Set up salary" in html
 
-    def test_taxes_tab_non_htmx_renders_shell(self, app, auth_client, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_taxes_tab_non_htmx_renders_shell(self, app, auth_client):
         """A non-HTMX GET renders the shell with Taxes active (D13)."""
         with app.app_context():
             resp = auth_client.get("/analytics/taxes")

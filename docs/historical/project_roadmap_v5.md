@@ -1,3 +1,8 @@
+> **ARCHIVED. Historical record only -- this document governs nothing and
+> may be out of date.** Archived 2026-12-21 as no longer needed (ruling#5599). The live plan is
+> the tracker, Shekel's plan server; the code as committed is the source of truth for what the app
+> does.
+
 # Budget App -- Project Roadmap v5
 
 **Version:** 5.4 **Date:** July 19, 2026 **Parent Documents:** project_requirements_v2.md,
@@ -53,16 +58,16 @@ deleted.
 
 1. **Section 2 Stage B (double-entry ledger): the deferral was reversed and the ledger was built.**
    One day after v5.2 deferred Stage B indefinitely, the revisit valve fired: balance divergence
-   reappeared (net-worth views valuing a loan's pre-payment periods at original principal, PRs
-   #43/#44), and the follow-up investigation concluded the recurring balance and net-worth defects
-   were architectural -- the app had no single balance-at-T seam. The Option D decision record chose
-   a staged build guarded by parallel-run oracles instead of the big-bang migration the ROI review
-   had priced. Between June 27 and July 4 the whole program shipped to production: the `balance_at`
-   seam (Level 1), the append-only posting ledger piloted on transfers, cash/envelope postings, loan
-   real-split postings, the loan read switch, and confirmed-ledger financial statements. A follow-on
-   "fail-loud ledger authority" arc (complete through C9 on `dev`) rebuilt the loan balance as a
-   total fold over an event stream with the payoff date derived, never stored. Section 2.2 is
-   rewritten accordingly; the arc's tail is the current active work.
+   reappeared (net-worth views valuing a loan's pre-payment periods at original principal,
+   PRs #43/#44), and the follow-up investigation concluded the recurring balance and net-worth
+   defects were architectural -- the app had no single balance-at-T seam. The Option D decision
+   record chose a staged build guarded by parallel-run oracles instead of the big-bang migration the
+   ROI review had priced. Between June 27 and July 4 the whole program shipped to production: the
+   `balance_at` seam (Level 1), the append-only posting ledger piloted on transfers, cash/envelope
+   postings, loan real-split postings, the loan read switch, and confirmed-ledger financial
+   statements. A follow-on "fail-loud ledger authority" arc (complete through C9 on `dev`) rebuilt
+   the loan balance as a total fold over an event stream with the payoff date derived, never stored.
+   Section 2.2 is rewritten accordingly; the arc's tail is the current active work.
 2. **UI/UX overhaul marked COMPLETE.** Every screen on the rollout list has been rebuilt under the
    Steel Ink design language and developer-accepted, and the cross-page polish pass (Waves 0-2,
    sessions S1-S16) closed its register. Shipped to production through PR #63 (July 13). Small

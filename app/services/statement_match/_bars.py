@@ -39,14 +39,14 @@ fourth is that movement undone.**
   income, and no answer lifts this one either.  **It is not a holding state**,
   which is what parts it from the bar above: the transfer's card side is
   offered to the card's statement, so the line is matched like any other, and
-  where the books hold no such transfer the owner can add one.
+  where the books hold no such transfer TRANSFER makes it (step#5047).
 * :attr:`CreationBar.PAYMENT_RETURNED` -- money going back OUT of the card under
   the name its statement gives a payment (task#5115).  It bought nothing, so
   recording it as a purchase would count it as spending, and no answer lifts it.
-  It has a bar of its own because the one above tells the owner to add a
-  transfer to the card, which this line is not; the app refuses a transfer going
-  out of a card, so no sentence may offer that either.  No real file holds one
-  yet (0 of 378 lines, 2026-12-21).
+  It has a bar of its own because the one above tells the owner to match or
+  make a transfer to the card, which this line is not; the app refuses a
+  transfer going out of a card, so no act records it, and its sentence says so
+  (task#5274).  No real file holds one yet (0 of 378 lines, 2026-12-21).
 
 **What the source's opinion is read FOR, and the correction that got it
 right.**  ``source_category`` is the bank's own words, and
@@ -222,21 +222,22 @@ def _core_sentence(
         # **What to do is part of the CLAIM here**, where the other two leave
         # it to the door: the line is the transfer that paid the card, so
         # naming the transfer is naming what the line is, and the screen has to
-        # say it too -- a payment with no transfer in the books waits on the
-        # owner adding one (ruling#5048).
+        # say it too -- a payment with no transfer in the books is made one by
+        # TRANSFER (step#5047).  *It told the owner to add the transfer by
+        # hand first, while TRANSFER had no door* (ruling#5048).
         return (
             f"This statement calls {merchant} a payment to this card, so it "
             f"is the transfer that paid the card and not a purchase, a refund "
-            f"or income.  Match it to that transfer.  If your records have no "
-            f"such transfer, add it first, from the account the money came "
-            f"from to this card, and then match this line to it."
+            f"or income.  Match it to that transfer, or, if your records have "
+            f"none, press Transfer and pick the account it came from."
         )
     if barred_by is CreationBar.PAYMENT_RETURNED:
         return (
             f"{merchant} is what this statement calls a payment to this card, "
             f"and on this line the money went back out, so it is a payment that "
-            f"was returned.  It bought nothing, so recording it here would "
-            f"count it as spending."
+            f"was returned.  The app cannot record that yet: it bought "
+            f"nothing, so recording it here would count it as spending, and no "
+            f"transfer may leave a card."
         )
     return (
         f"Your bank files {merchant} as a payment to an account you hold "
@@ -784,11 +785,12 @@ def is_a_holding_state(
     transfer.**  Where the app holds the transfer it could be, the walk
     suggests that transfer's side on this account and the line is work the
     owner finishes with MATCH (task#5273, ruling#5257).  Where it holds none
-    the line is a STATE, not a task: it waits on the Transfers tab, where the
-    owner makes its transfer (step#5047), and counting it as outstanding work
-    would ask about money the app has nowhere to put until the other account
-    and its transfer exist.  *Until task#5273 every such line was a state,
-    while TRANSFER had no door.*
+    the line is a STATE, not a task: it sits on the Transfers tab, where the
+    owner makes its transfer (step#5047), and is not counted as outstanding
+    work, because the account it paid may not exist in the app yet (ruling#5257
+    kept the owner's 17 card payments out of the inbox for that reason).
+    *Until task#5273 every such line was a state, while TRANSFER had no
+    door.*
 
     **A payment to THIS account is not one** (task#5052): the
     transfer that made it has a side here to match, so the line is offered to

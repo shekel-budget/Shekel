@@ -1,0 +1,43 @@
+{% from "accounts/_statement_queue_macros.html" import held_answer %}
+
+{# WHAT A TRANSFER ASKS, for the account just picked (step#5047, task#5274).
+
+   `accounts.statement_reconcile_transfer` renders this into the TRANSFER
+   tab's own `transfer-question-<line>` element when its account picker
+   changes: the rows the line could already be, among them the transfers with
+   that account (ruling#5258, ruling#5461), and, into a loan, which month the
+   payment pays (ruling#5265).  The door asks both again at Apply.
+
+   Context: refusal (the door's own sentence where it refused the account, or
+   None), and where that is None, question (a TransferQuestion, or None where
+   no account is picked), line (the BankLine) and separate_from (the rows the
+   body already answered for). #}
+{% if refusal %}
+<div class="alert alert-warning d-flex gap-2 align-items-start mb-2 py-2" role="alert">
+  <i class="bi bi-exclamation-triangle mt-1"></i>
+  <div class="small">{{ refusal }}</div>
+</div>
+{% elif question %}
+{% if question.held %}{{ held_answer(line, "This is a separate transfer", question.held, separate_from, "transfer_separate-") }}{% endif %}
+{% if question.loan_month %}
+{# THE UNPAID MONTH ARRIVES CHOSEN (ruling#5265): the loan's record says it
+   is the month the money pays unless the owner says it is extra toward
+   principal, which is offered only before that month's due day. #}
+<fieldset class="mb-2">
+  <legend class="form-label small mb-1">
+    {{ question.loan_month.loan_name }} is a loan. Which month does this pay?
+  </legend>
+  {% for answer in question.loan_month.answers %}
+  <div class="form-check">
+    <input class="form-check-input" type="radio" autocomplete="off"
+           id="loan_month-{{ line.line_id }}-{{ loop.index }}"
+           name="loan_month-{{ line.line_id }}"
+           value="{{ answer.token }}"{% if loop.first %} checked{% endif %}>
+    <label class="form-check-label small" for="loan_month-{{ line.line_id }}-{{ loop.index }}">
+      {{ answer.words }}{% if loop.first %}, which is unpaid{% endif %}
+    </label>
+  </div>
+  {% endfor %}
+</fieldset>
+{% endif %}
+{% endif %}

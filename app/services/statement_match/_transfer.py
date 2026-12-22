@@ -74,6 +74,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.enums import SettledDayBasisEnum
 from app.exceptions import NotFoundError, ValidationError
@@ -101,14 +102,19 @@ from app.utils.log_events import (
 from ._accept import MatchContent, record_match
 from ._candidates import matched_subjects
 from ._creations import CreatedSubject, MadeTransfer, TransferCreation
-from ._held_transfers import reject_unanswered
+from ._held_transfers import held_for_transfer, reject_unanswered
 from ._loan_month import loan_due_date, loan_month_question
+from ._offers import BankLine
 from ._reads import ReviewSet
 from ._resolve import load_lines
 from ._rules import is_inflow
 from ._scope import ReviewScope
 from ._subjects import CandidateRow, RowKind
 from ._valuation import recorded_leg_payment
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from ._already_held import AlreadyHeld
+    from ._loan_month import LoanMonthQuestion
 
 _logger = logging.getLogger(__name__)
 
@@ -118,7 +124,7 @@ _logger = logging.getLogger(__name__)
 _SUBJECT = "this transfer"
 
 
-def _other_account(creation: TransferCreation, scope: ReviewScope) -> Account:
+def _other_account(other_account_id: int, scope: ReviewScope) -> Account:
     """Return the account the owner named as the other end, refusing one it cannot be.
 
     The submitted id is a wire value, so it is proved here before anything
@@ -129,7 +135,7 @@ def _other_account(creation: TransferCreation, scope: ReviewScope) -> Account:
     offers none.
 
     Args:
-        creation: What the owner submitted.
+        other_account_id: The account the owner named, as submitted.
         scope: The pass, the one statement of whose account the line is on.
 
     Returns:
@@ -139,9 +145,9 @@ def _other_account(creation: TransferCreation, scope: ReviewScope) -> Account:
         NotFoundError: The id names no account of the owner's.
         ValidationError: It names the line's own account, or an archived one.
     """
-    other = db.session.get(Account, creation.other_account_id)
+    other = db.session.get(Account, other_account_id)
     if other is None or other.user_id != scope.owner_id:
-        raise NotFoundError(f"Account {creation.other_account_id} not found.")
+        raise NotFoundError(f"Account {other_account_id} not found.")
     if other.id == scope.account_id:
         raise ValidationError(
             f"That line is already on {other.name}, and a transfer moves "
@@ -200,6 +206,88 @@ def _reject_before_the_other_books(
         f"moved {way} it by then is already inside what they open with.  If "
         f"this money really moved {way} {other.name}, its books have to start "
         f"before {line.posted_on.isoformat()} first.  Nothing was changed."
+    )
+
+
+def _source_and_destination(
+    scope: ReviewScope, other: Account, arriving: bool,
+) -> "tuple[Account, Account]":
+    """Return the account the money left and the one it arrived in, refusing an unmodeled source.
+
+    Money leaving the line's account went TO the other one; money arriving
+    came FROM it.  The ONE set of sources no transfer may leave, a card (a
+    cash advance) and a loan (a disbursement), is asked here, for the door
+    and for the pane's question alike; ``create_transfer`` asks it again.
+
+    Args:
+        scope: The pass, whose statement's account is one end.
+        other: The account the owner named, already proved theirs.
+        arriving: Whether the money arrived in the statement's account.
+
+    Returns:
+        ``(source, destination)``.
+
+    Raises:
+        ValidationError: When the source is a card or a loan.
+    """
+    here = db.session.get(Account, scope.account_id)
+    source, destination = (other, here) if arriving else (here, other)
+    transfer_service.reject_unmodeled_source(source)
+    return source, destination
+
+
+@dataclass(frozen=True)
+class TransferQuestion:
+    """What the Transfer pane asks once the owner has picked the other account.
+
+    task#5274 of step#5047.  The two questions the door refuses a press
+    over, asked of the same producers so the pane draws what the door will
+    ask: the rows the line could already be (ruling#5258, ruling#5461) and,
+    into a loan, which month it pays (ruling#5265).
+
+    Attributes:
+        held: The rows the line could already be, or ``None``.
+        loan_month: The loan's question, or ``None`` where the money did not
+            go into a loan.
+    """
+
+    held: "AlreadyHeld | None"
+    loan_month: "LoanMonthQuestion | None"
+
+
+def transfer_question(
+    scope: ReviewScope, review: ReviewSet, line: BankLine,
+    other_account_id: int,
+) -> TransferQuestion:
+    """Return what TRANSFER asks of *line* made a transfer with *other_account_id*.
+
+    Asked of the page's review, not under the door's lock: the door asks
+    both again at the press (:func:`_graded`).
+
+    Args:
+        scope: The pass.
+        review: The pass's review.
+        line: The bank line whose pane asks, as the review holds it.
+        other_account_id: The account the owner picked, as submitted.
+
+    Returns:
+        The :class:`TransferQuestion`.
+
+    Raises:
+        NotFoundError: The account is not the owner's.
+        ValidationError: The door would refuse it: the line's own account,
+            an archived one, or a card or a loan the money would leave.
+    """
+    other = _other_account(other_account_id, scope)
+    _, destination = _source_and_destination(
+        scope, other, is_inflow(line.amount),
+    )
+    return TransferQuestion(
+        held=held_for_transfer(review, line, other),
+        loan_month=loan_month_question(
+            destination, line.posted_on,
+            require_baseline_scenario(scope.owner_id).id,
+        ),
     )
 
 
@@ -330,13 +418,9 @@ def _graded(
         scope.account_id, frozenset({creation.line_id}),
         matched_subjects(scope.account_id), for_write=True,
     )[0]
-    other = _other_account(creation, scope)
-    here = db.session.get(Account, scope.account_id)
+    other = _other_account(creation.other_account_id, scope)
     arriving = is_inflow(line.amount)
-    source, destination = (other, here) if arriving else (here, other)
-    # The ONE set of sources no transfer may leave: a card (a cash advance)
-    # and a loan (a disbursement).  ``create_transfer`` asks it again.
-    transfer_service.reject_unmodeled_source(source)
+    source, destination = _source_and_destination(scope, other, arriving)
     # One construction for the refusal and the settle, so the day graded is
     # the day written.
     day = SettleDay(day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED)

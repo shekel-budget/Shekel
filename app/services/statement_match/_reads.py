@@ -59,9 +59,9 @@ from ._creations import IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
 from ._leftovers import CreatableLine, RecordableInflow, leftovers
 from ._propose import propose
-from ._rules import is_inflow
 from ._scope import ReviewScope
 from ._section import MerchantSection
+from ._transfer_ends import TransferEnds
 from ._undisposed import HoldingTest, inbox_partition
 from ._verdict import ruled
 
@@ -91,14 +91,16 @@ class CardSubject:
 class ReviewSet:  # pylint: disable=too-many-instance-attributes
     """Everything the review screen needs, in one value.
 
-    Pylint: too-many-instance-attributes (11/7) -- **eleven because the
-    screen renders eleven distinct things**, not because the value wants
+    Pylint: too-many-instance-attributes (12/7) -- **twelve because the
+    screen renders twelve distinct things**, not because the value wants
     splitting.  Nine are cards the owner reads and acts in;
     :attr:`declined_lines` annotates two of them; and
     :attr:`answers` is neither -- it is a pass-level fact about MERCHANTS,
     carried here because the question it answers is asked of every CARD and
     cannot be answered from any of the lists (its own entry below argues the
-    placement).  *This said NINE over eight cards, and was already wrong by
+    placement).  :attr:`transfer_ends` is the twelfth, a pass-level fact
+    about the owner's ACCOUNTS asked of every card for the same reason
+    (task#5274 of step#5047).  *This said NINE over eight cards, and was already wrong by
     one at plan step ``bank_import:X-gj-4c``, which added :attr:`add_shut`
     without re-counting; ``X-gj-4b`` added the eleventh.*  Re-counted off the
     field block rather than incremented, which is the discipline
@@ -302,6 +304,10 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             **No default**, for :attr:`~._bars.BarredLine.also_pays_an_account`'s
             own reason: an empty set means *nothing is barred*, which is the
             value that reads as safe and would open a verb the door refuses.
+        transfer_ends: Which of the owner's accounts a TRANSFER from this
+            statement's lines may name, and where the verb is shut for money
+            leaving this account (:class:`~._transfer_ends.TransferEnds`):
+            read once for every card's pane.
         declined_lines: WHAT THIS PASS CONSIDERED and would not conclude
             about, by line id, in the words of the tier that declined
             (:attr:`~._propose.ProposedMatches.declined_lines`).  It carried
@@ -331,27 +337,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     merchants: MerchantSection
     bounds: ReviewBounds
     answers: MerchantAnswers
+    transfer_ends: TransferEnds
     declined_lines: "dict[int, str]" = field(default_factory=dict)
-
-    def offers_a_transfer_in(self, line: BankLine) -> bool:
-        """Return whether *line*'s pane offers a transfer INTO the account.
-
-        task#5052.  What a payment to this card can be matched to,
-        and so the difference between *match it* and *add the transfer first*
-        on its card (:func:`~._cards.add_shut_card`).
-
-        Args:
-            line: The payment to this card.
-
-        Returns:
-            Whether any row its MATCH pane offers
-            (:meth:`~._already_held.HeldRows.offered_to`) is a transfer's
-            receiving side.
-        """
-        return any(
-            row.transfer_id is not None and is_inflow(row.cash_amount)
-            for row in self.held_rows.offered_to(line)
-        )
 
     def card_subject(self, line_id: int) -> "CardSubject | None":
         """Return the line this pass renders a card for, and what claims it.
@@ -895,6 +882,7 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         ),
         merchants=parts.merchants,
         bounds=bounds,
+        transfer_ends=TransferEnds.of(scope.owner_id, account_id),
         # **The near tier's own bound, published by the pass that applied it**,
         # for the reason the crowded days beside it are: a reader re-deriving
         # it would be scoring a different population.  It sits on the SET

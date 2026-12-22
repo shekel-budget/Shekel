@@ -43,6 +43,7 @@ from app.utils.digit_strings import parse_row_id
 
 from ._subjects import CandidateRow, RowKind
 from ._outcome import FiledMerchant
+from ._submission import parse_day
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import DerivedPeriod
@@ -665,6 +666,11 @@ class RecordedIncome:
     pay_period_id: int
 
 
+#: What the Transfer pane submits for extra toward principal: a word no day
+#: can be spelled as (:meth:`LoanMonthAnswer.from_token`).
+LOAN_PRINCIPAL = "principal"
+
+
 @dataclass(frozen=True)
 class LoanMonthAnswer:
     """Which month a payment into a loan pays, as the owner answered (ruling#5265).
@@ -683,6 +689,51 @@ class LoanMonthAnswer:
     """
 
     installment: date | None
+
+    @property
+    def token(self) -> str:
+        """Return this answer as the one form value the Transfer pane submits.
+
+        Stated once, here, in both directions (:meth:`from_token` reads it),
+        for :attr:`~._submission.ReviewedRow.token`'s reason (task#5274).
+
+        Returns:
+            The installment's ``YYYY-MM-DD``, or :data:`LOAN_PRINCIPAL`.
+        """
+        if self.installment is None:
+            return LOAN_PRINCIPAL
+        return self.installment.isoformat()
+
+    @property
+    def words(self) -> str:
+        """Return what the pane calls this answer.
+
+        Returns:
+            ``The payment due 2026-12-22`` or ``Extra toward principal``.
+        """
+        if self.installment is None:
+            return "Extra toward principal"
+        return f"The payment due {self.installment.isoformat()}"
+
+    @classmethod
+    def from_token(cls, raw: str) -> "LoanMonthAnswer":
+        """Return the answer *raw* names, refusing anything :attr:`token` never spells.
+
+        Args:
+            raw: One submitted ``loan_month-<line_id>`` value.
+
+        Returns:
+            The :class:`LoanMonthAnswer`.
+
+        Raises:
+            ValueError: When *raw* is neither :data:`LOAN_PRINCIPAL` nor a
+                day read by :func:`~._submission.parse_day`.
+        """
+        if not isinstance(raw, str):
+            raise ValueError("a loan month must be submitted as text")
+        if raw == LOAN_PRINCIPAL:
+            return cls(installment=None)
+        return cls(installment=parse_day(raw))
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ from app.services.statement_match import (
     MerchantSection,
     ReviewBounds,
     ReviewSet,
+    TransferEnds,
 )
 from app.services.statement_match._already_held import (  # pylint: disable=protected-access
     HeldRows,
@@ -176,6 +177,11 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
                 unpriceable_count=bounds.get("unpriceable_count", 0),
             ),
             declined_lines=bounds.get("declined", {}),
+            # No account a transfer may name (task#5274): these cases
+            # exercise no TRANSFER.
+            transfer_ends=TransferEnds(
+                out_of_here=None, sources=(), destinations=(),
+            ),
         )
 
     @staticmethod

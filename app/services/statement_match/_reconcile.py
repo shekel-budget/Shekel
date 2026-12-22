@@ -197,10 +197,10 @@ SWEEP_LABELS: "tuple[tuple[str, str], ...]" = (
 class HoldingChip:
     """One count of lines that are NOT work, in the hero's quiet row.
 
-    Ruling **bank_import:R-HQ**.  A card payment with no card account to pair
-    with, and a line older than the pay calendar, are states rather than
-    tasks; the chip says how many and how much, and the tab that owns them is
-    one click away.
+    Ruling **bank_import:R-HQ**.  A payment to another account with no
+    transfer the app could suggest for it (ruling#5257), and a line older than
+    the pay calendar, are states rather than tasks; the chip says how many and
+    how much, and the tab that owns them is one click away.
 
     Attributes:
         label: What these lines are, in the reader's words.
@@ -210,7 +210,7 @@ class HoldingChip:
             every parked line is an outflow and
             :attr:`~._offers.BankLine.amount` is signed positive INTO the
             account, so carrying the raw sum would print `-$7,412.94` under
-            the words *waiting for the account they paid* --
+            the words *payments to your other accounts* --
             :attr:`~app.services.bank_agreement.BankAgreement.bank_ahead` was
             corrected for exactly that, one module over, after two reviews
             found `-$15,028.03` on screen under *ran ahead*.
@@ -470,7 +470,9 @@ def _chips(
     chips = []
     if transfers:
         chips.append(HoldingChip(
-            label="waiting for the account they paid",
+            # *It read "waiting for the account they paid" while TRANSFER had
+            # no door* (task#5274): the tab's cards make their transfer now.
+            label="payments to your other accounts with no transfer yet",
             count=len(transfers),
             amount=sum(
                 (abs(card.line.amount) for card in transfers),

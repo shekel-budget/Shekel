@@ -31,6 +31,7 @@ from app.schemas.validation._helpers import (
 from app.services.statement_import import supported_sources
 from app.services.statement_match import (
     NEW_ENVELOPE,
+    LoanMonthAnswer,
     PlaceIn,
     ReviewedDifference,
     ReviewedLine,
@@ -671,6 +672,76 @@ class StatementIncomeSchema(BaseSchema):
     separate_from = fields.List(ReviewedRowField(), required=False)
 
 
+class LoanMonthField(fields.Field):
+    """Which month a payment into a loan pays, as the Transfer pane submitted it.
+
+    ruling#5265, task#5274 of step#5047.  **The format is the service's, read
+    through the service's own reader**
+    (:meth:`~app.services.statement_match.LoanMonthAnswer.from_token`), for
+    :class:`ReviewedRowField`'s reason: the pane writes the token and this
+    reads it, so the two cannot be two spellings of one format.
+    """
+
+    default_error_messages = {
+        "invalid": "That is not a month this page could have shown you.",
+    }
+
+    def _deserialize(self, value, attr, data, **kwargs):
+        """Return the answer *value* names.
+
+        Args:
+            value: The submitted token.
+            attr: The field name being loaded (marshmallow's contract).
+            data: The whole payload being loaded (marshmallow's contract).
+            **kwargs: Marshmallow's contract, unused.
+
+        Returns:
+            The :class:`~app.services.statement_match.LoanMonthAnswer`.
+
+        Raises:
+            ValidationError: When *value* is not a token this app emitted.
+        """
+        try:
+            return LoanMonthAnswer.from_token(value)
+        except ValueError as exc:
+            raise self.make_error("invalid") from exc
+
+
+class StatementTransferSchema(BaseSchema):
+    """Validate ONE bank line becoming the transfer the books lack (step#5047).
+
+    **The line and the account at the other end, and no figure or day**: the
+    amount, the day and the direction come from the recorded LINE inside the
+    same transaction (:mod:`app.services.statement_match._transfer`), so a
+    stale page cannot commit a number the bank did not state.
+
+    **Which account may be the other end is the DOOR's question, not this
+    schema's**: that it is the owner's, live, not the line's own and not a
+    card or loan the money would leave are facts about the database, and a
+    nested error here would refuse the ENTIRE pass -- the failure mode
+    :class:`StatementPurchaseSchema` records having cost 124 proposals and 90
+    creations once.  A card OK'd on TRANSFER with no account picked never
+    reaches here: its reader reports it as a card with no act chosen.
+    """
+
+    line_id = RowId(
+        required=True,
+        error_messages={"required": "Which statement line are you recording?"},
+    )
+    other_account_id = RowId(
+        required=True,
+        error_messages={
+            "required": "Which of your accounts did this money move to or from?",
+        },
+    )
+    #: The rows the owner was shown and answered are not this line, on
+    #: :class:`StatementPurchaseSchema`'s terms: absent loads as absent.
+    separate_from = fields.List(ReviewedRowField(), required=False)
+    #: Which month a payment into a loan pays, or absent where none was
+    #: asked: the door says whether the account needed one.
+    loan_month = LoanMonthField(required=False)
+
+
 class StatementSkipSchema(BaseSchema):
     """Validate ONE bank line being recorded as explained by nothing.
 
@@ -762,6 +833,14 @@ class StatementBatchSchema(Schema):
         fields.Nested(StatementSkipSchema), required=False,
         load_default=list,
     )
+    #: The lines the owner said are money moving between two of their own
+    #: accounts, each to be made the transfer the books lack (step#5047).
+    #: **Its own list** for ``incomes``' reason: it reaches a different door,
+    #: which writes a transfer touching two accounts.
+    transfers = fields.List(
+        fields.Nested(StatementTransferSchema), required=False,
+        load_default=list,
+    )
 
     @validates_schema
     def validate_pass_is_not_too_large(self, data, **kwargs):
@@ -782,13 +861,14 @@ class StatementBatchSchema(Schema):
             len(data.get("matches", ()))
             + len(data.get("creations", ()))
             # **Every kind of act, and the sum is why this arm is stated over
-            # a list rather than per field**: four lists each carrying
-            # their own ceiling would admit FOUR TIMES what the bound says.
+            # a list rather than per field**: five lists each carrying
+            # their own ceiling would admit FIVE TIMES what the bound says.
             # *This comment said "a third list" until plan step
             # ``bank_import:X-gj-4b`` added the fourth*, which is a claim about
             # the lines below it rather than a turn of phrase.
             + len(data.get("incomes", ()))
             + len(data.get("skips", ()))
+            + len(data.get("transfers", ()))
         )
         if total > MAX_BATCH_ITEMS:
             raise ValidationError(

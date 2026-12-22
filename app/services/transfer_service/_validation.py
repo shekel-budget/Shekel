@@ -283,6 +283,31 @@ def reject_unmodeled_source(from_account: Account) -> None:
     _reject_transfer_out_of_revolving(from_account)
 
 
+def unmodeled_source_refusal(from_account: Account) -> str | None:
+    """Return what :func:`reject_unmodeled_source` would say of *from_account*, or ``None``.
+
+    For a screen that must not OFFER what the door refuses (task#5274 of
+    step#5047): the Transfer pane on a bank line leaves a card and a loan out
+    of the accounts the money may have come from, and says why it cannot
+    record a line of money leaving one.  **It asks the one set and spells
+    none of it**, so a refusal joining :func:`reject_unmodeled_source` is
+    left off the screen's choices with no second edit, and the screen
+    prints the door's own sentence.
+
+    Args:
+        from_account: The account a transfer would leave, with its
+            ``account_type`` loaded.
+
+    Returns:
+        The refusal's sentence, or ``None`` where a transfer may leave it.
+    """
+    try:
+        reject_unmodeled_source(from_account)
+    except ValidationError as refused:
+        return str(refused)
+    return None
+
+
 def _reject_payment_before_origination(
     to_account: Account, period: DerivedPeriod, due_date: date | None,
 ) -> None:

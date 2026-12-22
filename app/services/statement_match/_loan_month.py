@@ -59,10 +59,10 @@ from app.exceptions import ValidationError
 from app.services.installment_calendar import installment_after
 from app.services.loan_ledger import LoanCalendars, latest_recorded_on
 
+from ._creations import LoanMonthAnswer
+
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.account import Account
-
-    from ._creations import LoanMonthAnswer
 
 
 @dataclass(frozen=True)
@@ -80,6 +80,19 @@ class LoanMonthQuestion:
     loan_name: str
     unpaid: date
     extra_offered: bool
+
+    @property
+    def answers(self) -> "tuple[LoanMonthAnswer, ...]":
+        """Return the answers the Transfer pane offers, the suggested one first.
+
+        Returns:
+            The unpaid month, which the pane draws chosen (ruling#5265), then
+            extra toward principal where :attr:`extra_offered`.
+        """
+        month = LoanMonthAnswer(installment=self.unpaid)
+        if not self.extra_offered:
+            return (month,)
+        return (month, LoanMonthAnswer(installment=None))
 
 
 def loan_month_question(

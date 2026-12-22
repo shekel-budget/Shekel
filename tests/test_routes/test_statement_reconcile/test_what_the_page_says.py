@@ -299,7 +299,9 @@ class TestAHoldingChipLeadsToTheTabThatHoldsItsLines:
         href, count, label = (
             chip.group(1).replace("&amp;", "&"), chip.group(2), chip.group(3)
         )
-        assert label == "waiting for the account they paid"
+        # *"waiting for the account they paid" while TRANSFER had no door*
+        # (task#5274 of step#5047, the developer's word 2026-12-21).
+        assert label == "payments to your other accounts with no transfer yet"
         landed = auth_client.get(href)
 
         assert landed.status_code == 200

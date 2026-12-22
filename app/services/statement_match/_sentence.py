@@ -412,9 +412,11 @@ def for_parked_transfer(parked: "BarredLine") -> "tuple[Span, ...]":
     """Return the sentence for a payment to an account the owner holds.
 
     Ruling **bank_import:R-GJ** parks such a line and **R-HQ** makes it a
-    HOLDING state rather than inbox work.  The card says what the money did
-    and what the app is waiting for; it carries no control, because there is
-    no door (see :data:`~._verbs.TRANSFER_WAITS`).
+    HOLDING state rather than inbox work, where the app has no transfer to
+    suggest for it (ruling#5257).  The card says what the money did and what
+    is left to say: which of the owner's accounts it paid, which its TRANSFER
+    pane asks (task#5274 of step#5047).  *It said what the app was waiting
+    for, and its card carried no control, while TRANSFER had no door.*
 
     **It is the only sentence composed FROM a bar**, and it had a twin --
     ``for_parked_never``, which opened on ``Skipped`` for a line the owner had
@@ -441,7 +443,7 @@ def for_parked_transfer(parked: "BarredLine") -> "tuple[Span, ...]":
         Span.words(Verb.TRANSFER.word, Ink.VERB),
         Span.words("to", Ink.PLAIN),
         Span.words(parked.line.merchant_label, Ink.STRONG),
-        Span.words("waiting for that account", Ink.MUTED),
+        Span.words("pick the account it paid", Ink.MUTED),
     )
 
 
@@ -450,12 +452,13 @@ def for_card_payment(*, can_match: bool) -> "tuple[Span, ...]":
 
     task#5052, ruling#5048.  **The one inbox card whose line the
     app can name and has no suggestion for**: the card's own statement says it
-    is a payment, so what is left is which transfer it is, or adding that
-    transfer.
+    is a payment, so what is left is which transfer it is, or making that
+    transfer, which TRANSFER does once the owner picks the account it came
+    from (task#5274 of step#5047).
 
     Args:
-        can_match: Whether this pass offers a transfer into the card
-            (:meth:`~._reads.ReviewSet.offers_a_transfer_in`).
+        can_match: Whether this pass offers a transfer the line could be
+            (:meth:`~._already_held.HeldRows.offers_a_transfer_to`).
 
     Returns:
         The spans.
@@ -468,7 +471,7 @@ def for_card_payment(*, can_match: bool) -> "tuple[Span, ...]":
     return (
         Span.words(Verb.TRANSFER.word, Ink.VERB),
         Span.words("to this card", Ink.PLAIN),
-        Span.words("add it first, then match this line to it", Ink.MUTED),
+        Span.words("pick the account it came from", Ink.MUTED),
     )
 
 

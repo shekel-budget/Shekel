@@ -203,6 +203,30 @@ class HeldRows:
         """
         return any(held.is_offered_to(line) for held in self.rows)
 
+    def offers_a_transfer_to(self, line: "BankLine") -> bool:
+        """Return whether a transfer this line could be is offered to it.
+
+        task#5274 of step#5047: where the books hold one, MATCH is what the
+        card names (item 4 of the card).  **A transfer that fits THIS line**:
+        one side of a transfer, moving the line's way near its day
+        (:func:`_could_be`, the test TRANSFER's own question asks), that the
+        line's MATCH pane offers.  *It was any transfer arriving in the
+        account, at any day* (``ReviewSet.offers_a_transfer_in``), so one
+        planned for next spring told a payment today to match it.
+
+        Args:
+            line: The bank line a card is about.
+
+        Returns:
+            Whether any such row is offered to it.
+        """
+        return any(
+            held.row.transfer_id is not None
+            and _could_be(held.row, line)
+            and held.is_offered_to(line)
+            for held in self.rows
+        )
+
 
 @dataclass(frozen=True)
 class EnvelopeHome:

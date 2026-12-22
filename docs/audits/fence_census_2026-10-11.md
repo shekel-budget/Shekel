@@ -270,3 +270,56 @@ take that checker's verdict, and wiring stays while anything it runs stays.
 | A-68, the five append-only ORM guards | not a fence | the words in front of the append-only trigger, which refuses the same writes on all five tables |
 | A-68, `app/models/_derived_flag.py:14` | not a fence | a query built on the flag fails to build, whoever writes it |
 | A-69 | not a fence | it is the writer; the checker around it ends at step#1204, and the row's status and settle day both saying "settled" at step#1178 |
+| A-38 | too high | step#1054: a balance read that keeps nothing in the read pass never asks whose account it was handed |
+| A-41 | fence | step#1055: it copies a loan's first due date onto the payment's stored start, at six saves |
+| A-57 | not a fence | one hook every request passes; a page nobody listed is closed (`app/login_gate.py:104`) |
+| A-58, a row looked up by its id | too high | step#5894: each route calls the check by hand; the database can show a request only its owner's rows |
+| A-58, a submitted link to another row | too high | step#1223, step#2390, step#2282, step#2271, step#2345, step#2386, step#1049: a key that carries the owner; step#1044 for the account a payroll line pays into |
+| A-58, `require_owner` | too high | step#5895: 210 views carry it, and one without it is open to the companion |
+| A-59, a wrong two-factor code's count | too high | step#5896: the two doors that take a code count it by hand |
+| A-59, CSRF, the rate limits, the last-activity stamp | not a fence | every request passes the first, the default limits and the last; a stricter limit is a setting of its door, and the count that stops password guessing is inside the password check |
+| A-67, `_require_pinned_locale` | fence | step#5897: it compares the running locale with the one written in four other files |
+| A-67, `_ALLOWED_SCHEMAS`, `_reject_sentinel` | not a fence | the one is the list of schemas to create; the other gives the words before PostgreSQL refuses the placeholder password |
+| A-60, purchase tracking on an income item (4) | too high | step#5902 |
+| A-60, which repeats an item may have (4) | too high | step#5901; a due-date repeat's interval is step#4604's |
+| A-60, a monthly ceiling on a due-date repeat (1) | too high | step#4604 |
+| A-60, paydays moved off closed days on a short cadence (2) | too high | step#1158; the same two functions' first payday off its rhythm is a request, since the row stored is a legal rhythm |
+| A-60, an account type's flags (2) | too high | step#2254 |
+| A-60, a companion's new password (1) | too high | step#5904: the 12-character minimum is not in the function that stores a password |
+| A-60, a loan statement dated ahead (3) | too high | step#5900 |
+| A-60, a pension's dates (1) | too high | step#2285 |
+| A-60, a percentage over 100% (1) | too high | step#2273 |
+| A-60, an account paid by an earning (1) | too high | step#2275 |
+| A-60, a goal's fields against its mode (3) | too high | step#1080 |
+| A-60, the other 35 of today's 58 functions | not a fence | the database refuses the same thing (16), the form is what is wrong and not a stored row (14), the hash refuses it for every writer (4), or every reader refuses it (1, a state with no tax law, ruling#626) |
+| A-61, a file read whole, in order, agreeing with itself and with what is recorded (5) | too high | step#5906 |
+| A-61, whose bank account and which kind (2) | too high | step#5907 |
+| A-61, a line outside its file's days (1) | too high | step#2243 |
+| A-61, the other 4 of today's 12 | not a fence | three are keys the database holds; one is a limit on a file's size |
+| A-62, a day later than the day it is entered (5) | too high | step#5900 |
+| A-62, a scheduled item's due date moved (2) | too high | step#1172 |
+| A-62, a paid day on an unpaid item (1) | too high | step#1178 |
+| A-62, Paid on income, Received on an expense (1) | too high | step#1206 |
+| A-62, a payment of $0.00 (2) | too high | step#1041, then step#1178 for an item that is not a transfer |
+| A-62, a bill's payment record, and a figure beside purchases (3) | too high | step#2024 |
+| A-62, the old card shape (2) | too high | step#1034 |
+| A-62, purchase tracking on an income item (1) | too high | step#5902 |
+| A-62, a plain item on a loan (1) | too high | step#5903 |
+| A-62, a leftover already spent (1) | too high | step#5905 |
+| A-62, a save from a stale page (2) | too high | step#1083 |
+| A-62, the transfer service's checks (5) | too high | step#1774 |
+| A-62, an unpaid item inside the books (4) | too high | step#5221, step#5222: no unpaid item is stored, and what stays is a question to the owner |
+| A-62, books opened past a stated balance (1) | too high | step#1234 |
+| A-62, a loan payment's typed start (1) | too high | step#1055 |
+| A-62, an escrow change under a recorded payment (2) | too high | step#5910; dated before the loan, step#2308 |
+| A-62, a pay stub's figures (1) | too high | step#5911 |
+| A-62, a payday out of place (5) | too high | step#5912; inside an existing paycheck, step#1098 |
+| A-62, a payday with a time on it (1) | too high | step#5862 |
+| A-62, a pay rhythm two paydays share a day on (1) | too high | step#1158 |
+| A-62, what a removed paycheck holds (2) | too high | step#5913 |
+| A-62, a goal against its account's kind (3) | too high | step#2394, step#1080 |
+| A-62, an account's kind or links changed (5) | too high | step#2394, step#2786, step#2345, step#2305, step#1049, step#5901 |
+| A-62, a match with an empty side (1) | too high | step#1102 |
+| A-62, a match that does not add up (5) | too high | step#5908; a card payback's figure, step#1034 |
+| A-62, a payment between the owner's own accounts (2) | too high | step#5909 |
+| A-62, the other 69 of today's 129 | not a fence | the database refuses the same thing, the page asks for an answer and the row would be legal without it, or the name matched and nothing is refused |

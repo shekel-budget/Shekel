@@ -252,7 +252,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
         leg = CandidateRow(
             kind=RowKind.LEG, row_id=7, label="Transfer to Savings (transfer leg)",
             cash_amount=-_AMOUNT, settled_on=None, is_settled=False,
-            states_own_figure=True, version_id=1, transfer_id=7,
+            version_id=1, transfer_id=7,
         )
         offered = Candidates(rows=[leg], unpriceable=(), held_elsewhere=())
 

@@ -84,7 +84,7 @@ def _row(row_id, amount, settled_on=_DAY, is_settled=True, label=None,
         version_id=1,
         kind=RowKind.TRANSACTION, row_id=row_id,
         label=label or f"row {row_id}", cash_amount=Decimal(amount),
-        settled_on=settled_on, is_settled=is_settled, states_own_figure=True,
+        settled_on=settled_on, is_settled=is_settled,
         period=_period(*period),
     )
 
@@ -101,6 +101,6 @@ def _bill(row_id, amount, period=_PERIOD, label=None):
         version_id=1,
         kind=RowKind.TRANSACTION, row_id=row_id,
         label=label or f"bill {row_id}", cash_amount=Decimal(amount),
-        settled_on=None, is_settled=False, states_own_figure=True,
+        settled_on=None, is_settled=False,
         period=_period(*period),
     )

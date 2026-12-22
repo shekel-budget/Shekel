@@ -41,7 +41,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
             version_id=1,
             kind=RowKind.PURCHASE, row_id=row_id, label="Kroger",
             cash_amount=Decimal(amount), settled_on=settled_on,
-            is_settled=settled_on is not None, states_own_figure=True,
+            is_settled=settled_on is not None,
             parent_id=900, purchased_on=purchased_on,
         )
 
@@ -130,7 +130,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
                 version_id=1,
                 kind=RowKind.TRANSACTION, row_id=10, label="Bill",
                 cash_amount=Decimal("-25.00"), settled_on=None,
-                is_settled=False, states_own_figure=True,
+                is_settled=False,
                 period=_period(date(2026, 5, 8), date(2026, 5, 8)),
             )],
         )
@@ -162,7 +162,6 @@ class TestAnUndatedPurchaseIsBoundedByTheDayItWasMADE:
             version_id=1,
             kind=RowKind.PURCHASE, row_id=10, label="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
-            states_own_figure=True,
             parent_id=900, purchased_on=made_on,
         )
 
@@ -321,14 +320,12 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
             version_id=1,
             kind=RowKind.PURCHASE, row_id=1, label="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
-            states_own_figure=True,
             parent_id=900, purchased_on=date(2026, 4, 21),
         )
         made_late = CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=2, label="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
-            states_own_figure=True,
             parent_id=900, purchased_on=date(2026, 5, 7),
         )
 
@@ -396,7 +393,6 @@ def _ticked(row_id, amount, made_on, asserted_for, label=None):
         kind=RowKind.PURCHASE, row_id=row_id,
         label=label or f"Groceries: purchase {row_id}",
         cash_amount=Decimal(amount), settled_on=asserted_for, is_settled=True,
-        states_own_figure=True,
         parent_id=900, purchased_on=made_on,
         settle_day_basis=SettledDayBasisEnum.ASSERTED,
     )

@@ -13,10 +13,10 @@ separate tests; ruling#5151 and ruling#5150 made them one.
 * it is near enough to be paired (:func:`~._pairing.within_window`);
 * it is not an envelope still planned, which is money its owner MEANT to
   spend, so every swipe into it would be asked about
-  (:attr:`~._subjects.CandidateRow.is_planned_envelope`);
-* it is not a credit-card payback, which is worth the card spending it repays
-  and is not this account's swipe in another shape
-  (:attr:`~._subjects.CandidateRow.states_own_figure`).
+  (:attr:`~._subjects.CandidateRow.is_planned_envelope`).
+
+A fourth test, that it is not a credit-card payback, went at step#1034's
+task#5717 (finding#5716), after the paybacks did (ruling#5552).
 
 **Two kinds of row are left out that could be the money all the same.**  A plan
 the recorded statements do not reach is not held (:func:`~._reads._held_rows`,
@@ -67,8 +67,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 def _could_be(row: "CandidateRow", line: "BankLine") -> bool:
     """Return whether *row* is a candidate for *line* at all.
 
-    The four tests the module header lists, which hold in every direction.
-    Whether a candidate COUNTS is its name's and its home's answer.
+    The three tests the module header lists after the first, which hold in
+    every direction.  Whether a candidate COUNTS is its name's and its home's
+    answer.
 
     Args:
         row: A row no accepted match claims.
@@ -76,12 +77,11 @@ def _could_be(row: "CandidateRow", line: "BankLine") -> bool:
 
     Returns:
         Whether the row's money moves the line's way, near its day, and is
-        neither an envelope still planned nor a card payback.
+        not an envelope still planned.
     """
     return (
         is_inflow(row.cash_amount) == is_inflow(line.amount)
         and not row.is_planned_envelope
-        and row.states_own_figure
         and within_window(row, line)
     )
 

@@ -257,8 +257,8 @@ class TestWhatAOneToOneMatchSTILLRefuses:
         ``_reject_uncorrectable_row``'s "no figure of its own" clause; under
         ruling **R-BAL81** a row that settles from its purchases is worth
         ``0`` and is not a candidate, so it is refused as unavailable one
-        refusal earlier.  That clause's remaining subject is the CC payback,
-        the next case.
+        refusal earlier.  That clause went at step#1034's task#5717
+        (finding#5716), after its last subject, the CC payback, did.
         """
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date

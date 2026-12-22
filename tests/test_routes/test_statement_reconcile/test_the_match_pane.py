@@ -1,6 +1,7 @@
-"""The MATCH pane: it prices what is ticked, tags a row the bank never shows alone, applies a
-proposed card, renders a ticked row whatever list is showing, and shows the dates a human
-verifies by on both surfaces that render it.
+"""The MATCH pane: it prices what is ticked, applies a proposed card, renders a ticked row
+whatever list is showing, and shows the dates a human verifies by on both surfaces that render
+it.  Its tag for a row the bank never shows alone went with its last subject, the CC payback
+(step#1034's task#5717, finding#5716).
 """
 
 import re
@@ -125,103 +126,6 @@ class TestTheMatchPanePricesWhatIsTicked:
 
         assert "Data Manager" in pane
         assert "Health Insurance Allowance" not in pane
-
-
-class TestThePaneTagsARowTheBankNeverShowsAloneOnItsOwn:
-    """Plan step ``bank_import:X-gc``: the caveat, on the surface that renders it.
-
-    A row whose figure is not its own -- a CC payback, or a container priced
-    from the purchases inside it -- can never be a bank line by itself, so the
-    pane tags it and says why (:data:`~app.services.statement_match._caveat
-    .NOT_SHOWN_ALONE`).  The row STAYS tickable, because ruling **R-GJ** leaves
-    grouping it against the line that does carry its money as a parked card
-    payment's one remaining arm.
-
-    **Its tagging case went with the paybacks** at step#1034's task#5693
-    (ruling#5552): a CC payback was the one such row the pane listed, and
-    whether any row reaches the caveat now is finding#5716, which either
-    grades its words on that row or deletes the caveat.  The discriminating
-    case below stays, so a caveat drawn on every row still fails.
-
-    **These cases are here because plan step ``bank_import:X-gi-2`` deleted
-    the pair that graded the render.**  They lived on the hand-build workbench
-    (``test_statement_workbench.TestTheNeverShowedPanel``), which was the only
-    other surface that listed candidate rows; ``tests/test_services
-    /test_statement_match/test_candidates.py`` grades the DERIVATION and cannot
-    see a template.  Deleting a page must not silently delete the coverage of a
-    disclosure the surviving page still renders, which is exactly what an
-    adversarial review of that step measured happening.
-
-    **Asserted inside the PANE and not page-wide**, which is the discipline the
-    deleted pair kept for the same reason: this page renders many badges, and a
-    body-wide search would be graded by whatever else says the same words.
-
-    **The case pins its row into the CANDIDATE loop by its rendered ``id``,
-    and that is a correctness fix rather than thoroughness.**  The pane has TWO
-    row lists -- a tier's PROPOSAL (``id="proposed-<line>-..."``) and the
-    candidate list this caveat is rendered in (``id="row-<line>-..."``) -- and
-    only the second carries the badge at all.  A first version of the
-    discriminating case gave its row the line's own figure, so a tier proposed
-    it and it rendered in the FIRST list: the case passed with the badge forced
-    on unconditionally, because the block under test never ran.  Measured by
-    mutation.  So the figures here are deliberately unequal.
-    """
-
-    def _a_card_payment_line(self, seed_user, db, description):
-        """Record one unexplained outflow on the owner's first day.
-
-        Args:
-            seed_user: The seeded user bundle.
-            db: The session.
-            description: What the bank called it.
-
-        Returns:
-            The :class:`~app.models.statement_import.BankStatementLine`.
-        """
-        return a_bank_line(
-            seed_user, an_import(seed_user), amount="-500.00",
-            posted_on=seed_user["bootstrap_period"].start_date,
-            description=description,
-        )
-
-    def test_the_pane_does_NOT_tag_a_row_the_bank_would_have_shown(
-        self, auth_client, db, seed_user,
-    ):
-        """The discriminating half, without which the pair grades nothing.
-
-        A tag on every row would withdraw the alarm from the payments the bank
-        really did fail to make, which is the half of ruling **R-FP** this
-        list exists for.  A render that tagged unconditionally fails here;
-        the case that failed a render tagging nothing went with the paybacks
-        (the class docstring).
-        """
-        bank_day = seed_user["bootstrap_period"].start_date
-        line = self._a_card_payment_line(
-            seed_user, db, "ACH DEBIT NOTHING EXPLAINS THIS",
-        )
-        # **NOT the line's own `-$500.00`.**  A row that matches the figure is
-        # PROPOSED, and a proposal renders in the pane's other list, which
-        # carries no caveat markup at all -- so the case would pass however
-        # this block behaved.  See the class docstring.
-        ghost = a_transaction(
-            seed_user, name="Ghost Payment", amount="123.45",
-            status=StatusEnum.DONE, settled_on=bank_day,
-        )
-        db.session.commit()
-
-        pane = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
-            data={"csrf_token": "x"},
-        ).get_data(as_text=True)
-
-        # As its payment (ruling **R-CC43**; the case above says why).
-        (payment,) = ghost.covering_movements
-        assert f'id="row-{line.id}-settlement-{payment.id}"' in pane, (
-            "the row was not offered in the CANDIDATE list, so the absence "
-            "assertions below would pass over a block that never ran"
-        )
-        assert "not a line of its own" not in pane
-        assert "never shows it as a line by itself" not in pane
 
 
 class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:

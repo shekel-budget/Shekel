@@ -256,70 +256,45 @@ def _reject_uncorrectable_row(
     `$178.29` Geico payment, finding **N-335**.  The bank's figure is the
     record, so where it names ONE row it is simply written to that row.
 
-    Two row shapes are still refused, and each is a genuine indeterminacy
-    rather than a tolerance:
+    One row shape is still refused, and it is a genuine indeterminacy rather
+    than a tolerance: one side of a TRANSFER, a LEG or a leg's payment
+    (:attr:`~._subjects.CandidateRow.figure_is_correctable`, which the
+    PROPOSER asks too, so a near miss is never offered on one).  A transfer
+    is one row, whose one figure both of its sides carry (the transfer
+    paragraph of ``CLAUDE.md``'s Architecture), so correcting one side means
+    correcting the TRANSFER, which is not this door.  The sentence below is
+    worded for it, that accessor's one term.
 
-    * a row whose FIGURE IS NOT ITS OWN TO STATE, which the row now SAYS
-      (:attr:`~._subjects.CandidateRow.states_own_figure`) rather than this door
-      re-deriving.  A difference on one says a CARD PURCHASE is missing or
-      wrong, which is a different repair on a different row.  **The census
-      that answers it is TWO published predicates and it moved to the
-      candidate constructor at plan step X-f6d-1**, because the PROPOSER has
-      to ask the same question and is pure: a near miss offered on such a
-      row is an Accept button that can never succeed.  **Its one reachable
-      subject is the CC PAYBACK** (ruling **R-BAL81**, plan step
-      ``balance:X-bi-4a``): the census's other member, an envelope holding
-      purchases, is worth ``0`` to the offer and is never a candidate, so
-      the sentence below is written for the payback -- through ``X-bi-4a``'s
-      first cut it named the envelope's purchases, and an owner reading it
-      beside a payback was told to fix a purchase the row does not hold;
-    * one side of a TRANSFER (:attr:`~._subjects.CandidateRow.transfer_id`,
-      a LEG or a leg's payment).  A transfer is one row, whose one figure
-      both of its sides carry (the transfer paragraph of ``CLAUDE.md``'s
-      Architecture), so correcting one side means correcting the TRANSFER,
-      which is not this door.
+    **A second shape, a row whose figure is not its own to state, was
+    refused here until step#1034's task#5717** (finding#5716): no candidate
+    has such a figure now.  An envelope holding purchases is worth ``0`` to
+    the offer and is never one (ruling **R-BAL81**), and the CC payback, its
+    last subject, went with the paybacks at task#5693 (ruling#5552).
 
-    **BOTH are asked of every member of a GROUP too** (plan step X-f6d-4), and
-    that is a correction rather than a widening.  A first version of this step
-    dispatched on ``len(rows) == 1``, so ticking one extra row turned either
-    refusal into a residual: measured by adversarial design review 2026-08-23,
-    an envelope short `$180.00` of purchases booked `$180.00` to Uncategorized
-    instead of naming the missing purchase, on a screen whose own sentence says
-    that is what to fix.  The census is asked per ROW because that is what it
-    is about; what a GROUP adds is only that nothing says WHICH member the
-    remainder belongs to (:func:`_reject_unaccepted_difference`).
-
-    **Both are asked of a SETTLEMENT as of a TRANSACTION** (plan step
-    ``credit_card:CC-5-4a-1``): a row's payment matched on the row's terms
-    carries the row's own answer to both -- the door that writes the figure
-    is the row's -- so the one kind exempt here is the PURCHASE, which
-    states its own figure and belongs to no transfer.
+    **It is asked of every member of a GROUP too** (plan step X-f6d-4), and
+    that is a correction rather than a widening.  A first version of that
+    step dispatched on ``len(rows) == 1``, so ticking one extra row turned a
+    refusal into a residual: measured by adversarial design review
+    2026-08-23, an envelope short `$180.00` of purchases booked `$180.00` to
+    Uncategorized instead of naming the missing purchase.  The refusal is
+    asked per ROW because that is what it is about; what a GROUP adds is only
+    that nothing says WHICH member the remainder belongs to
+    (:func:`_reject_unaccepted_difference`).
 
     Args:
         row: One app row the match names, already priced.
         sides: What the two halves come to.
 
     Raises:
-        ValidationError: With the figures in the message, and naming which of
-            the two it is, so the sentence says what to do next.
+        ValidationError: With the bank's figure in the message and the
+            transfer named, so the sentence says what to do next.
     """
-    if row.kind is RowKind.PURCHASE:
-        return
-    if row.transfer_id is not None:
+    if not row.figure_is_correctable:
         raise ValidationError(
             f"Your bank shows {sides.bank:+,.2f} and these do not match it.  "
             f'"{row.label}" is one half of a transfer, and a transfer\'s two '
             f"halves must stay equal, so change the transfer itself and then "
             f"match it." + _NOTHING
-        )
-    if not row.states_own_figure:
-        raise ValidationError(
-            f"These do not add up.  Your bank shows {sides.bank:+,.2f} and "
-            f'what you picked comes to {sides.app:+,.2f}.  "{row.label}" '
-            f"repays what was spent on the card under the row it names, so "
-            f"it has no figure of its own to correct -- the difference is a "
-            f"card purchase that is missing or wrong under that row, and "
-            f"that is what to fix." + _NOTHING
         )
 
 

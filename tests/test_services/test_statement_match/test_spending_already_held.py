@@ -27,9 +27,10 @@ accepted exact matches.
   reach, and a plan out there is not (**ruling#4889**);
 * a bill whose label does not name the merchant and no rule reaches is the
   known limit, pinned so it cannot be mistaken for a defect;
-* an envelope still planned is not money the books hold, and neither is a
-  card payback, whatever each is named; one marked paid with no purchase in
-  it is;
+* an envelope still planned is not money the books hold, whatever it is
+  named; one marked paid with no purchase in it is (a card payback was the
+  other such row until the paybacks went, ruling#5552, and its clause went
+  at step#1034's task#5717);
 * an ARRIVING row is not spending, and the screen and the door read ONE
   value;
 * a REFUND is asked the same question with the sign turned (ruling#5151).

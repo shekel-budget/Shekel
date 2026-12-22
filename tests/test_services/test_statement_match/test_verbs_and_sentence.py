@@ -82,7 +82,7 @@ def _a_row(label="Data Manager", amount="-100.00", row_id=1):
     return CandidateRow(
         kind=RowKind.TRANSACTION, row_id=row_id, label=label,
         cash_amount=Decimal(amount), settled_on=date(2026, 8, 21),
-        is_settled=True, states_own_figure=False, version_id=1,
+        is_settled=True, version_id=1,
     )
 
 
@@ -318,7 +318,7 @@ class TestASpanCarriesWordsOrAFigureAndNeverBoth:
                 kind=RowKind.TRANSACTION, row_id=1, label="Data Manager",
                 cash_amount=Decimal("-100.00"),
                 settled_on=date(2026, 8, 21), is_settled=True,
-                states_own_figure=False, version_id=1,
+                version_id=1,
             ),),
             day_gap=0,
         )),

@@ -14,7 +14,8 @@ above are what the owner may ASK for, and that one is what an act DID create,
 carried to the write door so an undo can take it back.
 
 **The split is a line cap made useful rather than worked around.**  Adding the
-fact a scored near miss needs (:attr:`~._subjects.CandidateRow.states_own_figure`)
+fact a scored near miss then needed (``CandidateRow.states_own_figure``, which
+went at step#1034's task#5717 with the rows whose figure was not their own)
 took :mod:`._offers` past this project's 1,000-line module bound, and the two
 honest answers to that are to cut the record or to cut the module.  Nothing
 here changed on the way across.

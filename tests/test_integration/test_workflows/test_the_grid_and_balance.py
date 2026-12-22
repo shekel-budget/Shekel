@@ -9,8 +9,6 @@ from decimal import Decimal
 
 import time_machine
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.models.ref import AccountType, Status, TransactionType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -20,13 +18,13 @@ from app.services import account_service
 from app.services import (
     carry_forward_service,
     recurrence_engine,
-    status_seam,
     transaction_service,
 )
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
+from app.services.grid_view_service import drawn_status
 from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
     typed,
@@ -43,7 +41,7 @@ from tests.oracles.recurrence_baseline import MONTHLY
 from app.services.row_valuation import settled_figure
 from app.models.amount_ownership import AmountOwnership
 from app.utils.balance_predicates import is_projected
-from tests._cards import add_card_with_its_payoff
+from tests._cards import DRAWN_CREDIT, add_card_with_its_payoff
 
 
 class TestSalaryToGrid:
@@ -385,9 +383,7 @@ class TestFullBudgetWorkflow:
             assert resolved_amount(by_name_p0["Rent"]) == Decimal("1200.00")
             assert settled_figure(by_name_p0["Rent"]) == Decimal("1195.00")
             # Dining Out is drawn Credit, its $75.00 moved on the card, none on checking.
-            assert status_seam.drawn_status_id(by_name_p0["Dining Out"]) == (
-                ref_cache.status_id(StatusEnum.CREDIT)
-            )
+            assert drawn_status(by_name_p0["Dining Out"]) == DRAWN_CREDIT
             assert resolved_amount(by_name_p0["Dining Out"]) == Decimal("75.00")
             assert [
                 (m.account_id, m.amount) for m in by_name_p0["Dining Out"].entries

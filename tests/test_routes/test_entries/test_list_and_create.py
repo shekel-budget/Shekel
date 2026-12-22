@@ -126,20 +126,6 @@ class TestListEntries:
             # Edit form uses hx-patch for submission.
             assert b"hx-patch" in resp.data
 
-    def test_credit_entry_shows_cc_badge(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
-        """Credit entries display a CC badge in the entry list."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            _add_entry(txn, seed_user, "40.00", "Amazon", is_credit=True)
-
-            resp = auth_client.get(f"/transactions/{txn.id}/entries")
-            assert resp.status_code == 200
-            assert b"CC" in resp.data
-            assert b"bg-warning-subtle" in resp.data
-
     def test_out_of_period_entry_shows_warning(
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,
@@ -199,7 +185,7 @@ class TestCreateEntry:
 
         task#2930, ruling#2888: the form's tick (posted as
         ``is_credit``, loaded as ``on_card``) files the purchase on the one
-        card, the add door writes no CC flag, and the list chips the card.
+        card, and the list chips the card.
         """
         with app.app_context():
             card = add_card(seed_user, "Visa")
@@ -220,14 +206,13 @@ class TestCreateEntry:
                 transaction_id=txn.id,
             ).one()
             assert entry.account_id == card.id
-            assert entry.is_credit is False
             assert b'title="On Visa"' in resp.data
 
     def test_create_minimum_fields(
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,
     ):
-        """POST with only required fields uses default is_credit=False."""
+        """POST with only required fields files the purchase on its row's account."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             resp = auth_client.post(
@@ -243,7 +228,7 @@ class TestCreateEntry:
             entry = db.session.query(TransactionEntry).filter_by(
                 transaction_id=txn.id,
             ).one()
-            assert entry.is_credit is False
+            assert entry.account_id == txn.account_id
             assert entry.amount == Decimal("25.50")
 
     def test_validation_error_zero_amount(

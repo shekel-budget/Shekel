@@ -305,19 +305,12 @@ was the hardcoded `26` this table used to name.
 
 ---
 
-### 1.8 `services/credit_workflow.py` -- Priority P2 ✅
+### 1.8 `services/credit_workflow.py` -- deleted
 
-**Status: Complete (9 tests).** All edge cases covered.
-
-| Category | Tests Needed                                                                       | Status |
-| -------- | ---------------------------------------------------------------------------------- | ------ |
-| IDEM     | `mark_as_credit()` called twice → returns same payback (existing test covers this) | ✅     |
-| BE       | Auto-creates "Credit Card: Payback" category if missing                            | ✅     |
-| SM       | `unmark_credit()` reverts status to projected                                      | ✅     |
-
-**New tests added: 3**, of which `test_auto_creates_cc_category_if_missing` is left. The other two
-graded a payback Credit no longer writes (task#2929) or a state no writer can make (plan
-step X-au-c3), and went with them.
+step#1034 deleted this module, the CC Payback rows it wrote and the tests planned here for them.
+The Credit press and its undo are `transaction_service._credit`, graded in
+`test_credit_puts_the_row_on_the_card.py`, `test_undo_cc_takes_the_row_off_the_card.py` and
+`test_credit_workflow.py` (the press's refusals).
 
 ---
 

@@ -6,7 +6,10 @@ earlier failure filed is open.  Each workflow has an ``alert`` job of its own:
 ``.github/workflows/updates.yml``'s, run when the refresh, the publish, the queue or the
 release-due job failed, as the teller :data:`tools.update.teller.UPDATE`; and
 ``.github/workflows/docker-publish.yml``'s, run when a scheduled rebuild's build failed, as
-:data:`tools.update.teller.IMAGE_BUILD` (ruling#3724).
+:data:`tools.update.teller.IMAGE_BUILD` (ruling#3724).  The calendar sweep and the tax-law
+watch have no such job: a failed scheduled run of either on the Gitea on this computer is told
+from this computer, through the installed ``quill alert``, by :mod:`tools.update.scheduled_alert`,
+which takes its inputs from :func:`inputs` here (ruling#5416).
 
 **The card is the failure's one record** (ruling#4318): no GitHub issue is opened beside
 it, so what reaches the developer is the card, first in the High group, as a pull request
@@ -46,13 +49,17 @@ import sys
 from collections.abc import Callable, Sequence
 
 from tools.ci.plan_door import Answer, Route, posted
-from tools.update.teller import IMAGE_BUILD, UPDATE, Untaken, failure, told
+from tools.update.teller import (CALENDAR_SWEEP, IMAGE_BUILD, TAX_LAW, UPDATE, Untaken, failure,
+                                 told)
 
 #: Each teller's place, as no other teller names one, and the title of the card a failure
-#: there files.
+#: there files: the two workflows' here, and the two scheduled checks' that
+#: :mod:`tools.update.scheduled_alert` tells from this computer (ruling#5416).
 FAILURES = {
     UPDATE: ("the weekly update", "The weekly update failed"),
     IMAGE_BUILD: ("the weekly image build", "The weekly image build failed"),
+    CALENDAR_SWEEP: ("the calendar sweep", "The calendar sweep failed"),
+    TAX_LAW: ("the tax-law watch", "The tax-law watch failed"),
 }
 
 

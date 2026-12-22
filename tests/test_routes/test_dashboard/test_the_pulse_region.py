@@ -14,6 +14,8 @@ from tests._test_helpers import (
     last_covered_day,
     add_anchor_history as _add_anchor_history,
     add_txn as _add_txn,
+    create_savings_account,
+    create_transfer,
     current_pay_period,
     generate_row_of,
     make_expense_template,
@@ -308,6 +310,33 @@ class TestDashboardPulseRendering:
             # No dated bill events and no undated shelf with zero due rows.
             assert "street__event--" not in html
             assert "Anytime this period" not in html
+
+    def test_an_undated_transfer_sits_on_the_shelf(
+        self, app, auth_client, seed_user, seed_periods_today, db,
+    ):
+        """A $50.00 transfer to savings with no due date: on the shelf at $50.00.
+
+        It has no day to be drawn on, so the axis draws no bill for it.
+        """
+        with app.app_context():
+            savings = create_savings_account(
+                seed_user, db.session, "Rainy Day", Decimal("0.00"),
+            )
+            transfer = create_transfer(
+                seed_user, seed_user["account"], savings,
+                current_pay_period(seed_user["user"].id),
+                amount=Decimal("50.00"),
+            )
+            db.session.commit()
+            assert transfer.due_date is None, "precondition: undated"
+
+            html = auth_client.get("/dashboard").data.decode()
+
+            shelf = html[html.index("Anytime this period:"):]
+            shelf = " ".join(shelf[:shelf.index("</div>")].split())
+            assert "Transfer to Rainy Day" in shelf
+            assert '<span class="font-mono">$50.00</span>' in shelf
+            assert "street__station-name" not in html
 
     def test_peak_chip_renders_highest_point_ahead(
         self, app, auth_client, seed_user, seed_periods_today, db,

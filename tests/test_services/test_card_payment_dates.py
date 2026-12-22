@@ -8,7 +8,8 @@ is not where a change of terms moves a due date or cuts a cycle
 (:func:`~app.services.card_statement.close_of_statement_paid_on`), and a refund is
 dated the day it was made whether or not the bank has been seen to give it.  A
 reward, income on the card, is dated by its row's date whether or not it is
-marked received (task#4586, which found no test reading it).  Each
+marked received (task#4586, which found no test reading it), and an ad-hoc transfer
+into the card with no date by its paycheck's first day (task#5814).  Each
 figure is computed by hand in the test that asserts it.  The rule itself is
 :mod:`tests.test_services.test_card_payment_price`.
 
@@ -23,13 +24,15 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import CardPaymentModeEnum, StatusEnum
+from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.card_terms import set_terms
 from app.services.carry_forward_service import carry_forward_unpaid
+from app.services.settle_day import SettleDay
+from app.services.transfer_service import SideDay
 from tests._test_helpers import add_entry, add_txn, freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
@@ -38,6 +41,7 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
 )
 from tests.test_services.test_card_payment_price import (
     _card,
+    _one_off,
     _price,
     _row,
     _spend,
@@ -462,6 +466,40 @@ class TestARewardHasOneDate:
             settled_on=received_on,
         )
         db.session.commit()
+        template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+
+        assert _price(template, _JAN_27, date(2026, 1, 20)) == Decimal("30.00")
+
+
+class TestATransferWithNoDate:
+    """An ad-hoc transfer into the card with no date counts from its paycheck's first day."""
+
+    @pytest.mark.parametrize(
+        "moved_on", [None, date(2026, 1, 7)],
+        ids=["unmarked", "moved_after_the_close"],
+    )
+    def test_the_minimum_reads_it_before_the_close(
+        self, seed_user, seed_periods, moved_on,
+    ):
+        """$2,000 bought Jan 3 and $500 sent in the Jan 2 paycheck: 2% of 1,500 = $30.00.
+
+        It is dated Jan 2, so the Jan 5 statement holds it whether or not it is
+        marked.  Dated Jan 7, the day it moved, it fell after the close: 2% of
+        $2,000 = $40.00, less the $500 paid since, $0.00.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "2000.00", date(2026, 1, 3))
+        transfer = _one_off(seed_user, card, seed_periods[0], "500.00", None)
+        assert transfer.due_date is None, "precondition: undated"
+        if moved_on is not None:
+            transfer_service.settle_transfer(
+                transfer.id, transfer.user_id, submitted=None,
+                side_days=tuple(
+                    SideDay(account_id, SettleDay(moved_on, SettledDayBasisEnum.ENTERED))
+                    for account_id in (transfer.from_account_id, card.id)
+                ),
+            )
+            db.session.commit()
         template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
 
         assert _price(template, _JAN_27, date(2026, 1, 20)) == Decimal("30.00")

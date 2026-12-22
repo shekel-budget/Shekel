@@ -170,11 +170,8 @@ def txn_to_bill_dict(
     the ``amount`` field is set from the row's resolved BUDGET so it shares
     the same declared base as ``entry_remaining`` and
     ``entry_over_budget`` (built from the same figure in
-    :func:`_entry_progress_fields`).  ``amount_base`` carries the
-    label the template surfaces to the user ("budget") so the base is
-    disclosed in the UI, not implicit.  Non-entry-tracked rows show what
-    the row CONTRIBUTES; ``amount_base`` is None there so the template
-    skips the label.
+    :func:`_entry_progress_fields`).  Non-entry-tracked rows show what
+    the row CONTRIBUTES.
 
     **That contribution arrives as an ARGUMENT** (plan step X-au-c2).  It
     read ``txn.effective_amount``, a model property that could not answer
@@ -204,23 +201,13 @@ def txn_to_bill_dict(
 
     Returns:
         Dict matching the bills template contract, including the
-        entry progress fields from _entry_progress_fields and the
-        ``amount_base`` label that discloses which base the amount
-        cell uses.
+        entry progress fields from _entry_progress_fields.
     """
     days_until = (txn.due_date - today).days if txn.due_date else None
-    is_entry_tracked = txn.tracks_purchases
-    if is_entry_tracked:
-        amount = budget
-        amount_base = "budget"
-    else:
-        amount = contribution
-        amount_base = None
     bill = {
         "id": cell_key(txn),
         "name": txn.name,
-        "amount": amount,
-        "amount_base": amount_base,
+        "amount": budget if txn.tracks_purchases else contribution,
         "due_date": txn.due_date,
         "period_start_date": txn.pay_period.start_date,
         "category_group": txn.category.group_name if txn.category else None,
@@ -251,7 +238,7 @@ def _entry_progress_fields(txn: PlanItem, budget: Decimal) -> dict:
     states, so it can EXCEED the base for a row whose refunds exceeded its
     purchases (developer ruling **bank_import:R-IK**, 2026-09-01); the reason is written once,
     there.  ``txn_to_bill_dict`` anchors the amount cell on the same base and
-    passes it in; the template surfaces ``bill.amount_base`` to disclose it.
+    passes it in.
 
     Expects txn.template and txn.entries to already be loaded on the
     transaction object (eager-loaded by the caller).  Read over the row's

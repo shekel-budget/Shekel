@@ -336,7 +336,7 @@ The state-tax and FICA POST doors were deleted at plan step salary:X-at-1: the t
 | SM       | `mark_done` without `actual_amount` → status only                    | ✅ `test_mark_done_without_actual_amount`             |
 | SM       | `cancel_transaction` → status=cancelled, `effective_amount`=0        | ✅ `test_cancel_transaction`                          |
 | SM       | `mark_credit` → puts the row on the card, no payback                 | ✅ `test_mark_credit_puts_the_row_on_the_card`        |
-| SM       | `unmark_credit` → reverts to projected, deletes payback              | ✅ `test_unmark_credit_reverts_and_deletes_payback`   |
+| SM       | `unmark_credit` → takes the row off the card, back to projected      | ✅ `test_routes/test_undo_cc_on_the_card.py`          |
 | HP       | `create_transaction` (full form) → creates with all fields           | ✅ `test_create_transaction_full_form`                |
 | BE       | `create_inline` when no baseline scenario → 400                      | ✅ `test_create_inline_no_scenario`                   |
 | SM       | Delete template-linked txn → soft-delete (`is_deleted=True`)         | ✅ `test_soft_delete_template_transaction` (existing) |

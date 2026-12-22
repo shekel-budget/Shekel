@@ -131,8 +131,8 @@ class TestARefusedItemDoesNotCostTheOthers:
 
         The accept door applies each member in turn, and a settle verb can
         refuse on the second -- which is exactly the refusal the developer's
-        own statement met, where a settled credit-card payback cannot be
-        re-derived.
+        own statement met, where a settled credit-card payback could not be
+        re-derived (gone with the paybacks at step#1034).
         Here the shape is narrower and buildable: a purchase whose recorded day
         the bank's stated day would move PAST the day the bank posted, which
         ``entry_service.update_entry`` refuses because money cannot clear

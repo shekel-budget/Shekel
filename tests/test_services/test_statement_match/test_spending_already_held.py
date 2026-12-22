@@ -27,9 +27,10 @@ accepted exact matches.
   reach, and a plan out there is not (**ruling#4889**);
 * a bill whose label does not name the merchant and no rule reaches is the
   known limit, pinned so it cannot be mistaken for a defect;
-* an envelope still planned is not money the books hold, and neither is a
-  card payback, whatever each is named; one marked paid with no purchase in
-  it is;
+* an envelope still planned is not money the books hold, whatever it is
+  named; one marked paid with no purchase in it is (a card payback was the
+  other such row until the paybacks went, ruling#5552, and its clause went
+  at step#1034's task#5717);
 * an ARRIVING row is not spending, and the screen and the door read ONE
   value;
 * a REFUND is asked the same question with the sign turned (ruling#5151).
@@ -56,7 +57,6 @@ from app.services.statement_match._pairing import (  # pylint: disable=protected
 )
 
 from tests._cards import add_savings
-from tests._test_helpers import payback_row_of
 
 from ._builders import (
     a_bank_line,
@@ -581,31 +581,6 @@ class TestWhatIsNotSpendingTheBooksHold:
 
         assert _offered(seed_user, RowKind.SETTLEMENT) == {
             payment.id: Decimal("-500.00"),
-        }
-        assert _the_fact_for(seed_user, line) is None
-
-    def test_a_card_PAYBACK_named_for_the_merchant_is_not(
-        self, app, db, seed_user,
-    ):
-        """What a payback is worth is the card spending it repays.
-
-        ``CC Payback: Food Lion`` names the merchant and is money leaving in
-        the paycheck the line falls in, and the swipe it repays went on the
-        card.  A checking swipe is never that money in another shape.
-        """
-        envelope = an_envelope(seed_user, name=MERCHANT)
-        later = a_later_period(seed_user)
-        payback = payback_row_of(
-            db.session, seed_user, envelope, Decimal("60.00"),
-            seed_user["bootstrap_period"].start_date,
-        )
-        line = _a_swipe(
-            seed_user, an_import(seed_user), posted_on=later.start_date,
-        )
-
-        assert MERCHANT in payback.name
-        assert _offered(seed_user, RowKind.TRANSACTION) == {
-            payback.id: Decimal("-60.00"),
         }
         assert _the_fact_for(seed_user, line) is None
 

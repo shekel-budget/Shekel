@@ -21,7 +21,7 @@ from tests.test_services.test_statement_match._builders import (
 )
 from tests._test_helpers import resolved_amount
 
-from ._helpers import _submit, _minted, _a_transfer, _a_cc_payback, _payroll
+from ._helpers import _submit, _minted, _a_transfer, _payroll
 
 
 class TestTheFigureTheOwnerAcceptedIsReconciled:
@@ -396,37 +396,6 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
 
         assert "other account's statement already shows" in str(caught.value)
         assert not _minted(seed_user)
-
-    def test_two_lines_against_a_row_that_CANNOT_be_corrected_still_refuse(
-        self, app, db, seed_user,
-    ):
-        """The widening moved the SHAPE test, not the row refusals.
-
-        The uncorrectable row is a CC payback (:func:`_a_cc_payback`): through
-        plan step ``balance:X-bi-4a``'s first cut it was an envelope holding
-        a purchase, which ruling **R-BAL81** keeps out of the offer
-        altogether.
-        """
-        statement = an_import(seed_user)
-        first = seed_user["bootstrap_period"].start_date
-        line_a = a_bank_line(
-            seed_user, statement, amount="-100.00", posted_on=first,
-        )
-        line_b = a_bank_line(
-            seed_user, statement, amount="-80.06",
-            posted_on=first + timedelta(days=1),
-        )
-        payback = _a_cc_payback(seed_user, amount="180.00")
-
-        with pytest.raises(ValidationError) as caught:
-            _submit(
-                seed_user, lines=[line_a, line_b], transactions=[payback],
-            )
-
-        assert "no figure of its own" in str(caught.value)
-        assert payback.settled_on is None
-        assert not _minted(seed_user)
-
 
 class TestThePairMustBeTheSameDirection:
     """The sign check, which a GROUP could not reach until this step.

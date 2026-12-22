@@ -111,8 +111,11 @@ ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f821
 # /usr/bin/python3, which the stub docker of tests/test_scripts/
 # test_private_cluster.py runs by its shebang with PATH cut to /usr/bin:/bin;
 # and tzdata, the time zones Python's zoneinfo reads, without which the app
-# cannot start (app/utils/dates.py).  tzdata's install asks for a zone unless
-# apt is told no one answers.  The base image has no /etc/hosts, so hosts gives localhost
+# cannot start (app/utils/dates.py).  It carries the packages
+# forge-host-test-packages lists too, which says why each (ruling#5747): the
+# tools job installs from that one list only those its runner lacks, and
+# here, without its comments, they join the one install.  tzdata's install
+# asks for a zone unless apt is told no one answers.  The base image has no /etc/hosts, so hosts gives localhost
 # its addresses.  The runner's account is GitHub's: runner, uid 1001, in docker;
 # init.sh mounts its home from the scratch disk.
 #
@@ -126,9 +129,12 @@ ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f821
 FROM scratch AS inputs-certificate
 
 FROM ubuntu AS guest-root
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN --mount=type=bind,from=guest-downloads,target=/downloads \
+    --mount=type=bind,source=forge-host-test-packages,target=/forge-host-test-packages \
     apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    && grep -v '^#' /forge-host-test-packages \
+    | DEBIAN_FRONTEND=noninteractive xargs apt-get install -y --no-install-recommends \
         ca-certificates curl e2fsprogs gcc git iproute2 libc6-dev libpq-dev libpq5 openssl pigz \
         procps python3 tzdata xz-utils \
         /downloads/debs/*.deb \

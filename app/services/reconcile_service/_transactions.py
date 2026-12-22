@@ -96,12 +96,10 @@ def _cash_amount(txn: Transaction, booked: Decimal) -> "Decimal | None":
     """Return what the STATEMENT shows for *txn*, or ``None`` when it is *booked*.
 
     Finding **N-226**, widened by ruling **R-FM**.  An envelope settles at
-    ``sum(entries)`` over EVERY entry it holds, and THREE kinds of those never
-    leave checking at the tick:
+    ``sum(entries)`` over EVERY entry it holds, and TWO kinds of those never
+    leave checking at the tick (a third, a purchase the old CC flag marked,
+    went at step#1034, which put each on the card: finding#2975):
 
-    * a CARD purchase marked by the flag, which leaves later through its own
-      CC Payback sibling -- which is exactly why the purchase arm refuses to
-      OFFER one;
     * a purchase whose money moved through ANOTHER account than the row's
       (plan step ``credit_card:CC-5-2``, ruling **R-CC15**) -- the card's
       statement shows it and the purchase arm offers it THERE; and
@@ -115,17 +113,16 @@ def _cash_amount(txn: Transaction, booked: Decimal) -> "Decimal | None":
 
     **It prints both rather than changing what a tick books**, which is the
     only correct direction: ``actual_amount`` legitimately IS total spend, the
-    cash ledger already leaves both terms out (a card purchase is a movement
-    that moves nothing and a dated purchase posts on its own day,
-    ``cash_ledger.movement_cash_leg``), and moving the booked figure would make
+    cash ledger already leaves both terms out of this account (a purchase on
+    another account is a movement THERE, and a dated purchase posts on its
+    own day), and moving the booked figure would make
     the panel disagree with the grid and the analytics.
 
     Both terms are the cash ledger's own, taken as ONE published sum
     (``cash_ledger.off_statement_sum``) rather than as two additions restated
     here: one rule, one statement, so a change to what either means cannot
-    leave the panel saying the old thing.  Its other caller is the statement
-    matcher's corrected figure for a line (``_landing.corrected_figure``),
-    which asks the same question of a bank line.
+    leave the panel saying the old thing.  This is its one caller since the
+    statement matcher's corrected figure dropped it (finding **BAL-523**).
 
     Args:
         txn: The row being offered, with ``entries`` loaded.
@@ -133,15 +130,13 @@ def _cash_amount(txn: Transaction, booked: Decimal) -> "Decimal | None":
             (``transaction_service.settle_amounts_by_key``).
 
     Returns:
-        ``booked`` minus the card entries, the purchases whose money moved
-        through another account (plan step ``credit_card:CC-5-2``: a card
-        swipe recorded in a checking envelope) and the already-posted
-        purchases on this account, when the row holds any, else ``None`` --
-        which is every bill, every deposit and every envelope whose purchases
-        are all debits on its own account and all outstanding.
-        Production carries 18 card entries in history and ZERO on a Projected
-        envelope, so the card term is latent; the posted term is LIVE, on 2 of
-        the 9 posted purchases (`$45.85`) measured 2026-08-14.
+        ``booked`` minus the purchases whose money moved through another
+        account (plan step ``credit_card:CC-5-2``: a card swipe recorded in a
+        checking envelope) and the already-posted purchases on this account,
+        when the row holds any, else ``None`` -- which is every bill, every
+        deposit and every envelope whose purchases are all on its own account
+        and all outstanding.  The posted term was LIVE on 2 of production's 9
+        posted purchases (`$45.85`) measured 2026-08-14.
     """
     not_on_this_statement = cash_ledger.off_statement_sum(txn)
     if not not_on_this_statement:

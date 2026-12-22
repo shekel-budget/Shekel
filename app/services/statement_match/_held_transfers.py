@@ -32,21 +32,14 @@ was drawn, or one the page showed and the owner has edited since, is asked
 about rather than passed.  A row this press's own MATCH claimed is no longer
 held, and so no longer asked about.
 
-**Its three misses, stated.**  A card payback is not asked about: ADD's
-question leaves out a row worth another row's spending
-(:attr:`~._subjects.CandidateRow.states_own_figure`).  The card's release
-runbook (step#1243) marks every payback paid before the card's books open,
-and this door refuses a line on or before that day, but a payment the bank
-posts a day later passes, and made a transfer to the card it counts the
-money twice beside the paybacks: finding#5475, owned by step#1034, the
-cutover that retires paybacks.  And a transfer only
-PLANNED is held only where this account's statement could have shown it
-(ruling#4889, ``_covered.covered_paychecks``): one planned in the next
-paycheck is not asked about when the line is the newest the file holds,
-which is step#5198's question for a deposit.  And a transfer recorded from
-the WRONG account has no side on this one: $500.00 planned from Savings to the
-card, which the bank took from Checking, is made a second time unasked
-(step#6032).
+**Its two misses, stated.**  A transfer only PLANNED is held only where this
+account's statement could have shown it (ruling#4889,
+``_covered.covered_paychecks``): one planned in the next paycheck is not
+asked about when the line is the newest the file holds, which is step#5198's
+question for a deposit.  And a transfer recorded from the WRONG account has no
+side on this one: $500.00 planned from Savings to the card, which the bank
+took from Checking, is made a second time unasked (step#6032).  A card payback
+was a third (finding#5475) until step#1034 retired the paybacks.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, no
 Flask import, no query.  It READS and never writes.

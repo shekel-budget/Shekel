@@ -285,9 +285,11 @@ under <strong>{{ add.income_category }}</strong>.
   </div>
   {# WHAT THE BOOKS MAY ALREADY HOLD THIS AS (ruling bank_import:R-BI19 and
      ruling#5151): the rows named for this merchant or inside the envelope the line
-     would go in, BELOW the control that says which envelope that is, because
-     picking another one redraws them.  The element is always here, so there is
-     somewhere to draw them on a card that opened with none. #}
+     would go in, on any of the owner's accounts, and the ones at exactly the
+     bank's amount on another account (step#5197).  BELOW the control that says
+     which envelope that is, because picking another one redraws them.  The
+     element is always here, so there is somewhere to draw them on a card that
+     opened with none. #}
   <div class="rec-held mt-2" id="held-{{ card.line.line_id }}">
     {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
   </div>

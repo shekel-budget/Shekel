@@ -218,7 +218,7 @@ def _transaction_candidates(
       Python;
     * it CONTRIBUTES to a balance and is not soft-deleted
       (:func:`~app.utils.balance_predicates.balance_contributing_clause`) -- a
-      Credit or Cancelled row is not money this account moved, and it is the
+      Cancelled row is not money this account moved, and it is the
       shared gate every cash reader here narrows with rather than a filter
       written again;
     * its pay period is one of *reach*'s :attr:`~RowReach.planned_in`, every
@@ -500,17 +500,16 @@ def _purchase_candidates(
     is what makes the 267 card-swipe lines on the developer's own statement
     matchable at all.
 
-    Two clauses beyond the account and the owner:
+    One clause beyond the account and the owner: its PARENT contributes.  A
+    purchase under a soft-deleted or Cancelled row posts nothing
+    (ruling **R-FM**), so offering one would propose to record a movement the
+    ledger books at zero.  A purchase on a card is on the CARD's account, so
+    the account clause alone keeps it off checking's statement and offers it
+    on the card's.
 
-    * NOT a card purchase.  A card purchase never touches this account -- it
-      leaves later through its own CC Payback sibling -- so a checking
-      statement cannot be showing one.  It is the same clause
-      ``ck_transaction_entries_card_purchase_clears_nowhere`` makes structural
-      for the clearing link;
-    * its PARENT contributes.  A purchase under a soft-deleted, Credit or
-      Cancelled row posts nothing (ruling **R-FM**), so offering one would
-      propose to record a movement the ledger books at zero;
-    **A THIRD clause stood here until plan step balance:X-am** (ruling
+    **A clause leaving out a purchase the old CC flag marked stood here until
+    step#1034** put each such purchase on the card (ruling#5552,
+    finding#2975).  **Another stood here until plan step balance:X-am** (ruling
     **balance:R-HA**): the parent must not be ARCHIVED.  It was added by
     adversarial financial review 2026-08-17 because the terminal ``Settled``
     status was not excluded by ``balance_contributing_clause``, so the screen
@@ -539,7 +538,6 @@ def _purchase_candidates(
         .options(contains_eager(TransactionEntry.transaction))
         .filter(
             TransactionEntry.account_id.in_(reach.account_ids),
-            TransactionEntry.is_credit.is_(False),
             balance_contributing_clause(),
             Transaction.pay_period_id.in_(reach.period_ids),
             # NOT the row's own payment record (plan step **X-bi-3a**): a

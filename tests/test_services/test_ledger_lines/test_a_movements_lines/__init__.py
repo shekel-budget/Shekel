@@ -20,9 +20,9 @@ with it.  What they pin, with hand-computed arithmetic:
     account's class.
   * **The figure** -- a settled row's recorded actual and a transfer's
     settled figure, never the estimate or the nominal amount.
-  * **What books** -- a dated DEBIT movement under a contributing parent; a
-    card purchase leaves through its CC Payback; an un-dated purchase is in
-    flight and books nothing.
+  * **What books** -- a dated movement under a contributing parent, on the
+    account it moved through, a card purchase's on the card; an un-dated
+    purchase is in flight and books nothing.
   * **Where it books** -- a line is filed in the paycheck and on the day its
     movement records, so a revert-and-move leaves the old paycheck with no
     line and a re-settle books into the new one.

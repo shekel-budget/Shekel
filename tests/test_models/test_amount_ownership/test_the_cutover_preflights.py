@@ -95,10 +95,11 @@ class TestTheTemplateCutoverRefusesRatherThanStrandingARow:
     Driven against a clone of production 2026-09-03: empty on all 525, and
     naming the row after one due date was nulled by hand.  **That nulled-date
     case is gone since plan step balance:X-bv-2** (ruling **R-BAL17**):
-    ``ck_transactions_template_row_needs_due_date`` refuses the row at flush,
+    ``due_date``'s NOT NULL refuses the row at flush,
     so the guard's ``due_date IS NULL`` arm -- frozen migration code, and
-    kept -- can no longer be handed its subject; the CHECK's DDL is that
-    arm's successor and its own tests grade it.
+    kept -- can no longer be handed its subject; the column is that
+    arm's successor and its own tests grade it
+    (``test_template_row_needs_due_date``).
     """
 
     def test_a_clean_population_strands_nothing(

@@ -569,6 +569,31 @@ class TestGit:
         self._fetch(inputs, tmp_path / "waited", url, newer, check=True)
         pinned.join()
 
+    def test_a_list_of_the_refs_waits_for_a_pass_begun_after_it(
+        self, inputs: Inputs, tmp_path: Path,
+    ) -> None:
+        """The landing check asks for a release's tag so (``tools/quill/_versions.py``): the
+        repository is stored already, at the commit pinned before, and the new release's tag is
+        not.  A fetch of a commit that is stored waits for nothing.
+        """
+        commit = self._stored_action(inputs, tmp_path)
+        bare = inputs.store / "git" / "github.com" / "acme" / "action.git"
+        url = "https://github.com/acme/action"
+        inputs.pass_began(-3600)
+        began = time.monotonic()
+        self._fetch(inputs, tmp_path / "clone", url, commit, check=True)
+        assert time.monotonic() - began < 1
+        tagged = threading.Timer(
+            1, self._git, ("update-ref", "refs/tags/v1.0.0", commit), {"cwd": bare})
+        finished = threading.Timer(2, inputs.pass_began, (0,))
+        tagged.start()
+        finished.start()
+        listed = self._git("-c", f"http.proxy={inputs.proxy}", "-c",
+                           f"http.sslCAInfo={inputs.authority}", "ls-remote", url,
+                           "refs/tags/v1.0.0", "refs/tags/v1.0.0^{}", cwd=tmp_path)
+        finished.join()
+        assert listed == f"{commit}\trefs/tags/v1.0.0"
+
     def test_a_repository_of_another_account_is_served(
         self, inputs: Inputs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:

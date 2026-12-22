@@ -156,10 +156,10 @@ class EntryUpdateSchema(BaseSchema):
     settled_on = fields.Date(allow_none=True)
     # **The CC tick and its "Which card" pick** (task#3142,
     # ruling#2888): changing the tick MOVES the purchase, onto the card, back to
-    # its row's account or to another card; on an old flagged line it keeps
-    # or takes off the flag (``entry_service._details.tick_edit``).  It posts
-    # as ``is_credit`` (``data_key``), the add form's name.  Absent asks
-    # nothing: a partial update.
+    # its row's account or to another card
+    # (``entry_service._details.tick_edit``).  It posts as ``is_credit``
+    # (``data_key``), the add form's name.  Absent asks nothing: a partial
+    # update.
     on_card = fields.Boolean(data_key="is_credit")
     card_account_id = RowId()
     # **The edit form's word that it draws the tick as the purchase IS**
@@ -175,8 +175,7 @@ class EntryUpdateSchema(BaseSchema):
     # The bank lines the edit form's CC caption NAMED (plan step
     # ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC127**): what the
     # tick frees by moving the purchase out of a match naming it
-    # (task#3142), or what un-ticking the envelope's last old flagged line frees
-    # when it deletes a payback a match names.  Posted by the owner's edit
+    # (task#3142).  Posted by the owner's edit
     # form, empty when it names none.  ``allow_none`` is presence:
     # :class:`~app.schemas.validation._helpers.ShownIds` says why.
     shown_lines = ShownIds(allow_none=True)

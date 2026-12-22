@@ -112,10 +112,10 @@ def locked_for_write(query):
     those are compatible with each other, so it would serialise nothing.  Not
     ``FOR UPDATE``: it also blocks the ``FOR KEY SHARE`` a foreign-key check
     takes, so it would hold up an unrelated writer referencing the same line
-    for no benefit, and it is the strength
-    :mod:`app.services.credit_workflow` argues would deadlock against exactly
-    those checks.  ``FOR NO KEY UPDATE`` conflicts with itself, which is the
-    whole of what the exclusivity needs.  Named by adversarial security
+    for no benefit, and it is the strength ``credit_workflow`` argued would
+    deadlock against exactly those checks (until step#1034 deleted it).
+    ``FOR NO KEY UPDATE`` conflicts with itself, which is the whole of what the
+    exclusivity needs.  Named by adversarial security
     review 2026-09-02.
 
     **The flag is ``key_share=True``, and stating it is the point of this
@@ -625,13 +625,14 @@ def resolve_rows(
     measured FALSE on 2026-08-19.**  The claim was that only a parent/child
     pairing can move a figure another item names, and that the accept door's
     guard against an envelope named beside its own purchase refuses it.  But
-    settling a matched purchase runs ``entry_service.update_entry``, which
-    re-derives the envelope's CC Payback through ``sync_entry_payback`` and
-    WRITES its ``estimated_amount`` -- and that payback is a candidate on the
-    same account, a SIBLING of the purchase rather than its parent, invisible
-    to that guard.  Measured: a `$60.00` payback dropping to `$50.00`
-    mid-pass, with the second match accepted against the stale `$60.00` and
-    the ledger booking `$50.00` for a `-$60.00` bank line.  Re-pricing is
+    settling a matched purchase ran ``entry_service.update_entry``, which
+    re-derived the envelope's CC Payback through ``sync_entry_payback`` (until
+    step#1034 deleted it) and WROTE its ``estimated_amount`` -- and that
+    payback was a candidate on the same account, a SIBLING of the purchase
+    rather than its parent, invisible to that guard.  Measured: a `$60.00`
+    payback dropping to `$50.00` mid-pass, with the second match accepted
+    against the stale `$60.00` and the ledger booking `$50.00` for a
+    `-$60.00` bank line.  Re-pricing is
     total where an enumeration of sibling writers is one writer from being
     wrong again.  *(The guard is deleted since plan step
     ``credit_card:CC-5-4a-5``, leaf 5c-2c-1 -- finding **CC-386**, ruling

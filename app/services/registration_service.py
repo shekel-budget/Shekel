@@ -95,7 +95,6 @@ DEFAULT_CATEGORIES = [
     ("Financial", "Extra Debt Payment"),
     ("Transfers", "Incoming"),
     ("Transfers", "Outgoing"),
-    ("Credit Card", "Payback"),
 ]
 
 

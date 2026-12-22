@@ -4,9 +4,6 @@
 
 from __future__ import annotations
 
-import shutil
-import subprocess
-
 from tests._repo_root import REPO_ROOT
 
 
@@ -35,27 +32,6 @@ RUNBOOK_SECRETS = REPO_ROOT / "docs" / "runbook_secrets.md"
 # one side without the other surfaces as a test failure (rather than as
 # a silent acceptance of the leaked default at runtime).
 ENV_EXAMPLE_DB_URL_SENTINEL = "REPLACE-ME-WITH-THE-OWNER-ROLE-PASSWORD"
-
-
-# Subprocess timeout for ``docker compose config`` invocations.
-DOCKER_SUBPROCESS_TIMEOUT_S = 60
-
-
-def _docker_available() -> bool:
-    """Return True when ``docker`` is on PATH and ``docker info`` succeeds."""
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = subprocess.run(
-            ["docker", "info"],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        return False
-    return result.returncode == 0
 
 
 def _service_secret_names(compose: dict[str, object], service: str) -> set[str]:

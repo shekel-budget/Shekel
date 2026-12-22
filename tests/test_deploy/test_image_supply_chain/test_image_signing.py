@@ -18,11 +18,12 @@ from tests._repo_root import REPO_ROOT
 from tests.test_deploy._repository import (
     DEPLOY_LIB,
     DEPLOY_SCRIPT,
+    checked_out,
     image_address,
     named,
+    repository_in,
     signing_identity,
 )
-from tools.release import ReleaseError, repository
 
 from ._helpers import GITIGNORE, DEPLOY_README, DOCKER_PUBLISH_WORKFLOW, RELEASE_SKILL
 
@@ -268,21 +269,19 @@ class TestTheDeployNamesTheRepositoryOnce:
     it follows a move of the code by itself; the deploy, which names the repository, does
     not.  The move to saltyreformed-labs was followed by hand (``16a2a6cf8``, 2026-10-20),
     and the move to shekel-budget left the deploy pulling from the old address and accepting
-    only the old repository's signature.  So the name is held to the repository this
-    checkout's ``origin`` names, and the next move fails CI until the deploy moves with it.
+    only the old repository's signature.  So the name is held to the ``owner/name`` this
+    checkout's ``origin`` names, and the next rename fails CI until the deploy moves with it.
+
+    By ``owner/name`` alone, on whichever host serves ``origin`` (ruling#5136): CI runs on
+    GitHub and on this computer's Gitea, whose copy of the repository has the same name.  So a
+    move from one host to the other is not seen here, though the deploy pulls from GHCR and
+    accepts GitHub's signer alone: step#4380, which moves both to Gitea, takes that over.
     """
 
     def test_the_name_is_the_repository_origin_names(self) -> None:
-        """The one name is the repository the checkout fetches as ``origin``: in CI, the
-        repository CI runs in."""
-        try:
-            origin = repository(REPO_ROOT)
-        except ReleaseError as error:
-            pytest.fail(
-                f"{DEPLOY_SCRIPT} accepts only an image signed in the GitHub repository "
-                f"{named()!r}, and this checkout's origin names none: {error}.  If the code "
-                f"has moved off GitHub, the deploy's address and signer move with it first."
-            )
+        """The one name is ``owner/name`` of the repository the checkout fetches as
+        ``origin``: in CI, the repository CI runs in, on either host."""
+        origin = checked_out()
         assert named() == origin, (
             f"{DEPLOY_SCRIPT} names {named()!r} on its REPOSITORY line, but this checkout's "
             f"origin is {origin!r}: the code has moved and the deploy has not.  That line "
@@ -291,6 +290,20 @@ class TestTheDeployNamesTheRepositoryOnce:
             f"pull with no credential and carry the identity built from the new name "
             f"(ruling#4384 point 6)."
         )
+
+    @pytest.mark.parametrize("written", [
+        "git@github.com:{}.git",
+        "https://github.com/{}",
+        "http://10.250.255.1:3000/{}",
+        "ssh://git@127.0.0.1:2222/{}.git/",
+    ])
+    def test_origin_is_read_as_owner_and_name_on_any_host(self, written: str) -> None:
+        """``origin`` as a clone over SSH writes it, as GitHub's checkout does, and as it does
+        on Gitea's runner, which gives the address and port the runner registered with, and
+        over SSH with a port, ``.git`` and a final ``/``: each is read as the last two parts of
+        its path.  One with no two parts names none."""
+        assert repository_in(written.format(named())) == named()
+        assert repository_in(named().split("/")[1]) is None
 
     def test_no_other_line_of_the_deploy_names_it(self) -> None:
         """Neither the script nor the functions it sources spells the repository again, in

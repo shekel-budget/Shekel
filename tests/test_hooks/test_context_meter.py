@@ -29,6 +29,8 @@ import subprocess
 
 import pytest
 
+from tests.test_hooks.conftest import git
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HOOK = ROOT / "scripts" / "hooks" / "context_meter.py"
 SETTINGS = ROOT / ".claude" / "settings.json"
@@ -120,6 +122,7 @@ _COMPACTION = {"type": "system", "subtype": "compact_boundary", "isSidechain": F
                "content": "Conversation compacted",
                "compactMetadata": {"trigger": "auto", "preTokens": 341_575}}
 
+TRIAL = "card is on the auto-compaction trial"
 THIRD = "context passed the 33% line"
 MIDDLE = "context passed the 45% line"
 STOP = "context passed the 65% line"
@@ -216,6 +219,129 @@ class TestEachLineIsAnnouncedOnce:
         said = _context(_write(tmp_path / "s.jsonl", _assistant(700_000)))
         assert said.index(THIRD) < said.index(MIDDLE) < said.index(STOP)
         assert len(said.splitlines()) == 3
+
+
+class TestACardOnTheTrialIsCarriedThrough:
+    """step#5938: on a trial card the stop is the card's end, not a third.
+
+    The figures and the words expected on every OTHER card are ruling#1834's,
+    and no case above changed for these.
+    """
+
+    CARD = 5780
+
+    def test_the_stop_rule_is_said_at_the_first_batch(self, tmp_path, checkout):
+        """Before the harness has written a figure, and quoting none.
+
+        Measured 2026-12-22: three live sessions of one batch each never heard
+        it while it waited for a figure.  It names what it departs from: those
+        texts come back whole after a compaction and still say to stop.
+        """
+        transcript = _write(tmp_path / "s.jsonl", {"type": "user"})
+        said = _context(transcript, cwd=str(checkout(f"card/{self.CARD}")))
+        assert TRIAL in said
+        assert "The project's rule for this card (the Decision on step#5938" in said
+        assert f"carries step#{self.CARD} to its end, landed in dev" in said
+        assert "{" not in said and "}" not in said
+        assert len(said.splitlines()) == 1
+        assert "tokens" not in said
+
+    @pytest.mark.parametrize("words", [
+        # Each text it departs from (step#5938's spec, item 4).
+        'CLAUDE.md\'s "stop at a boundary with `/handoff`"',
+        '/charter item 4\'s "stop at a piece\'s end"',
+        '/handoff\'s "at every leaf boundary"',
+        '"CLEARED at leaf boundaries"',
+        '"stop at a THIRD of context"',
+        '"stop at the first leaf boundary"',
+        # What a piece's end is.
+        "its commit with its task's file, a push, and the start of the next task",
+        # Each stop that is still needed (the spec's item 5).
+        "a question of CLAUDE.md rule 8's four kinds left waiting",
+        "the developer's word",
+        "one problem still failing after repeated fixes",
+        "labelled moves-money, which ends its trial",
+        "comes out of TRIAL_CARDS in scripts/hooks/compaction_trial.py",
+        # How a landed card's session ends.
+        f"measure.py --card {CARD}` saves its figures",
+        "/handoff's steps 5 to 7 for a landed card",
+    ])
+    def test_the_stop_rule_leaves_nothing_out(self, tmp_path, checkout, words):
+        """Each text it departs from, each stop it keeps, and the card's end."""
+        transcript = _write(tmp_path / "s.jsonl", _assistant(40_000))
+        assert words in _context(transcript, cwd=str(checkout(f"card/{self.CARD}")))
+
+    def test_a_context_that_heard_it_keeps_it(self, tmp_path, checkout):
+        """A checkout detached mid-card names no card, and the trial's session
+        is not told to stop at a third by the rule its own replaced."""
+        root = checkout(f"card/{self.CARD}")
+        transcript = _write(tmp_path / "s.jsonl", _assistant(40_000))
+        _append(transcript, _announcement_record(_context(transcript, cwd=str(root))),
+                _assistant(460_000))
+        git(root, "checkout", "-q", "--detach")
+        assert _context(transcript, cwd=str(root)) == ""
+        _append(transcript, _assistant(650_000))
+        said = _context(transcript, cwd=str(root))
+        assert STOP in said and THIRD not in said and MIDDLE not in said
+
+    def test_it_quotes_no_figure_once_there_is_one(self, tmp_path, checkout):
+        """Its rule turns on no figure, and one read just after a compaction
+        can be the one from before it (step#5963)."""
+        transcript = _write(tmp_path / "s.jsonl", _assistant(40_000))
+        said = _context(transcript, cwd=str(checkout(f"card/{self.CARD}")))
+        assert TRIAL in said and "tokens" not in said
+
+    def test_it_is_said_once(self, tmp_path, checkout):
+        """The harness files the answer; the next batches say nothing."""
+        cwd = str(checkout(f"card/{self.CARD}"))
+        transcript = _write(tmp_path / "s.jsonl", _assistant(40_000))
+        _append(transcript, _announcement_record(_context(transcript, cwd=cwd)),
+                _assistant(60_000))
+        assert _context(transcript, cwd=cwd) == ""
+
+    def test_a_third_and_45_percent_say_nothing(self, tmp_path, checkout):
+        """At 649,999 tokens neither line is said, only the trial's rule."""
+        cwd = str(checkout(f"card/{self.CARD}"))
+        said = _context(_write(tmp_path / "s.jsonl", _assistant(649_999)), cwd=cwd)
+        assert TRIAL in said
+        assert THIRD not in said and MIDDLE not in said and STOP not in said
+
+    def test_65_percent_still_stops_it(self, tmp_path, checkout):
+        """650,000 means no compaction ran, so the line is said as before."""
+        cwd = str(checkout(f"card/{self.CARD}"))
+        transcript = _write(tmp_path / "s.jsonl", _assistant(40_000))
+        _append(transcript, _announcement_record(_context(transcript, cwd=cwd)),
+                _assistant(650_000))
+        said = _context(transcript, cwd=cwd)
+        assert STOP in said and "commits what is clean and stops" in said
+        assert "650,000 of 1,000,000 tokens" in said
+        assert TRIAL not in said
+
+    def test_a_compaction_has_it_said_again(self, tmp_path, checkout):
+        """The rule went with the old context, and the texts it departs from
+        came back, so each new context hears it."""
+        cwd = str(checkout(f"card/{self.CARD}"))
+        transcript = _write(tmp_path / "s.jsonl", _assistant(340_000))
+        _append(transcript, _announcement_record(_context(transcript, cwd=cwd)),
+                _COMPACTION, _assistant(60_000))
+        assert TRIAL in _context(transcript, cwd=cwd)
+
+    def test_a_lane_hears_it_once_it_has_claimed(self, tmp_path, checkout):
+        """A lane starts detached and claims in its first act (``lane.py``)."""
+        root = checkout("dev")
+        git(root, "checkout", "-q", "--detach")
+        transcript = _write(tmp_path / "s.jsonl", _assistant(40_000))
+        assert _context(transcript, cwd=str(root)) == ""
+        checkout(f"card/{self.CARD}")
+        assert TRIAL in _context(transcript, cwd=str(root))
+
+    @pytest.mark.parametrize("branch", ["card/5938", "dev"])
+    def test_any_other_card_keeps_the_ruling(self, tmp_path, checkout, branch):
+        """All three lines, in order, and no word of the trial."""
+        said = _context(_write(tmp_path / "s.jsonl", _assistant(700_000)),
+                        cwd=str(checkout(branch)))
+        assert said.index(THIRD) < said.index(MIDDLE) < said.index(STOP)
+        assert TRIAL not in said
 
 
 class TestItReadsOnlyThisSessionsTranscript:

@@ -58,8 +58,8 @@ because it reads :meth:`~._bars.CreationBars.bar_for` rather than the screen's
 partition -- so the split moved no refusal.  Measured on the developer's own
 dev database: nine Capital One ACH payments became `$7,412.94` of purchases in
 eight new envelopes, beside 22 ``CC Payback`` rows RECORDING `$6,286.46` of the
-same card's spending, in one pass, past a warning paragraph.  **Those rows are
-still standing**; closing this door repairs nothing behind it, which is
+same card's spending, in one pass, past a warning paragraph.  Closing this door
+repaired nothing behind it: removing what it had made was
 ``bank_import:X-gb``'s.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a

@@ -179,7 +179,7 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     is what deleted it.
 
     **TOTAL over the parent's contributing gate, as every reader of a
-    purchase is** (ruling **R-FM**): a soft-deleted or Credit / Cancelled
+    purchase is** (ruling **R-FM**): a soft-deleted or Cancelled
     parent's purchases post nothing and fold to nothing
     (``cash_ledger._movement_scope._movements_of``), so its covering
     movement is worth nothing here too -- the producer's own gate, and this

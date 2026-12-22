@@ -166,14 +166,10 @@ def leg_candidate(
     shadow's counter; the shadow was written by the same doors in the same
     edits, so every figure, day and window read the same.
 
-    A leg states its own figure in the sense this package asks
-    (``states_own_figure``): it is neither an envelope worth its purchases
-    nor a payback worth another row's spend, so the bank is taken to show it
-    alone (:attr:`~._subjects.CandidateRow.not_shown_alone`).  Whether the
-    bank's figure may be WRITTEN to it is a different question, answered by
-    whether the other account's statement has shown the transfer's other
-    side (*other_side_matched*): until it has, the bank's figure is written
-    to the transfer (ruling#5258,
+    Whether the bank's figure may be WRITTEN to it is answered by whether the
+    other account's statement has shown the transfer's other side
+    (*other_side_matched*): until it has, the bank's figure is written to the
+    transfer (ruling#5258,
     :attr:`~._subjects.CandidateRow.figure_is_correctable`).
 
     Its name is the leg's: "Transfer to" or "Transfer from" and the account
@@ -212,7 +208,6 @@ def leg_candidate(
         cash_amount=amount,
         settled_on=leg.settled_on,
         is_settled=leg.status.is_settled,
-        states_own_figure=True,
         transfer_id=leg.transfer.id,
         # The endpoint that is not this leg's: the money arrived here from
         # the source, or left here for the destination.

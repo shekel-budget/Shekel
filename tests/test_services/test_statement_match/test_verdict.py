@@ -26,6 +26,8 @@ from app.services.statement_match import (
     CreatableLine,
     MerchantSection,
     NewEnvelope,
+    Placement,
+    PlacementKind,
     PurchaseCreation,
     PurchaseDestination,
     ReviewBounds,
@@ -34,21 +36,16 @@ from app.services.statement_match import (
     RuleVerdict,
     TransferEnds,
 )
-from app.services.statement_match._already_held import (  # pylint: disable=protected-access
+# Pylint: ``shekel-private-module-import`` -- a test of a service's INTERNALS
+# reaches for them by name, the convention this package's test modules keep.
+# pylint: disable=shekel-private-module-import
+from app.services.statement_match._already_held import (
     AlreadyHeld,
     EnvelopeHome,
     HeldRows,
 )
-from app.services.statement_match._filing import (  # pylint: disable=protected-access
-    _rule_filings,
-)
-from app.services.statement_match._placement import (  # pylint: disable=protected-access
-    Placement,
-    PlacementKind,
-)
-from app.services.statement_match._verdict import (  # pylint: disable=protected-access
-    ruled,
-)
+from app.services.statement_match._filing import _rule_filings
+from app.services.statement_match._verdict import ruled
 from tests.test_services.test_statement_match._builders import nothing_said
 
 DAY = date(2026, 8, 17)
@@ -108,7 +105,7 @@ def _row(kind=RowKind.TRANSACTION, row_id=ENVELOPE_ID, parent_id=None):
     return CandidateRow(
         kind=kind, row_id=row_id, name="Groceries",
         cash_amount=Decimal("-10.89"), settled_on=DAY, is_settled=False,
-        states_own_figure=False, version_id=1, parent_id=parent_id,
+        version_id=1, parent_id=parent_id,
     )
 
 

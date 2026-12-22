@@ -154,33 +154,6 @@ class TestTheOutstandingSet:
                 TransactionEntry, entry.id,
             ).settled_on == _BEFORE_THE_STATEMENT
 
-    def test_a_credit_purchase_matches_nothing(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-    ):
-        """A credit-card purchase never touches checking, so it is not on the
-        statement being reconciled.
-
-        It leaves through its own CC Payback sibling transaction, so the
-        reservation ignores its dates entirely -- recording one would be
-        recording a fact nothing reads, against a statement it never appeared
-        on.
-        """
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            entry = _make_entry(
-                txn, seed_user["user"], amount="50.00", description="Amazon",
-                purchased_on=_BEFORE_THE_STATEMENT, is_credit=True,
-            )
-            db.session.commit()
-
-            assert self._listed(seed_user) == []
-            assert self._reconcile(seed_user, [entry.id]) == 0
-
-            db.session.expire_all()
-            assert db.session.get(
-                TransactionEntry, entry.id,
-            ).settled_on is None
-
     def test_a_purchase_made_after_the_statement_matches_nothing(
         self, app, db, seed_user, seed_periods, seed_entry_template,
     ):

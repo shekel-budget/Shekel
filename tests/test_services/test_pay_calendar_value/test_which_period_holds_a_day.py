@@ -530,7 +530,7 @@ class TestPeriodStartingAfter:
 
         ``period_starting_on_or_after(payday)`` answers that period ITSELF, so
         a caller that reached for the inclusive search to mean "the next one"
-        would file a credit-card payback in the very period it pays back.
+        would be handed the very period it asked from.
         """
         cal = calendar()
         payday = cal.periods[1].start_date
@@ -540,13 +540,13 @@ class TestPeriodStartingAfter:
         assert cal.period_starting_before(payday) is cal.periods[0]
 
     def test_they_SKIP_an_unsaved_candidate(self):
-        """The materialisation filter, which is what makes the FK write safe.
+        """The materialisation filter, which is what makes the answer's id safe to use.
 
-        ``create_cc_payback_transaction`` writes this answer's ``period_id``
+        ``create_cc_payback_transaction`` wrote this answer's ``period_id``
         into ``transactions.pay_period_id``, which is ``NOT NULL``, with no
-        guard of its own -- because the SEARCH cannot answer a period that has
-        none.  A projection is not the risk (these never project); the risk is
-        the other way ``period_id`` is ``None``, an unsaved candidate, which
+        guard of its own until step#1034 deleted it -- because the SEARCH
+        cannot answer a period that has none.  A projection is not the risk
+        (these never project); the risk is the other way ``period_id`` is ``None``, an unsaved candidate, which
         ``derive_periods`` accepts by design and which plan step C3's writer
         builds.  ``WITH_INTERIOR_UNSAVED`` puts one BETWEEN two saved paydays,
         which is the position a head-or-tail shape cannot test.

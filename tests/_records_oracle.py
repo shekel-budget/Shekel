@@ -44,7 +44,7 @@ from app.utils.balance_predicates import balance_excluded_status_ids
 def settled_transfer_effect(account_id: int, scenario_id: int) -> Decimal:
     """Return an account's net effect from its settled transfer legs.
 
-    Over every DATED, debit covering movement ON the account (its own
+    Over every DATED covering movement ON the account (its own
     ``account_id``, ruling **R-BAL75**) that is a leg's record of a transfer
     in *scenario_id*, its transfer's settled figure (its one home since plan
     step ``balance:X-bi-6-4d-2``), ``+`` on the to-side (money in) and ``-``
@@ -54,8 +54,8 @@ def settled_transfer_effect(account_id: int, scenario_id: int) -> Decimal:
     movement and adds nothing (ruling **R-BAL82**).
 
     **The narrowings are the posting rule, restated** (leaf ``X-bi-6-4a``):
-    the worked-out ledger books a movement iff it is dated, a debit, and its
-    parent contributes, whatever the parent's status (ruling **R-BAL101**),
+    the worked-out ledger books a movement iff it is dated and its parent
+    contributes, whatever the parent's status (ruling **R-BAL101**),
     by its loader's clauses (``cash_ledger._movement_scope._dated_arms``)
     and ``cash_ledger.movement_cash_leg`` -- and, for a transfer leg, iff it
     is the leg's RECORD, which the join this reads returns alone.
@@ -88,7 +88,6 @@ def settled_transfer_effect(account_id: int, scenario_id: int) -> Decimal:
         TransactionEntry.account_id == account_id,
         Transfer.scenario_id == scenario_id,
         TransactionEntry.settled_on.isnot(None),
-        TransactionEntry.is_credit.is_(False),
     ).all()
     return sum(
         (
@@ -102,7 +101,7 @@ def settled_transfer_effect(account_id: int, scenario_id: int) -> Decimal:
 def posted_purchase_effect(account_id: int, scenario_id: int) -> Decimal:
     """Return an account's net effect from its DATED non-transfer movements.
 
-    Over every non-card entry carrying a ``settled_on`` ON THIS ACCOUNT
+    Over every entry carrying a ``settled_on`` ON THIS ACCOUNT
     (``TransactionEntry.account_id``, the movement's own -- ruling
     **R-BAL75**) whose parent is a non-deleted, balance-contributing
     transaction in *scenario_id* -- never a transfer's, by structure: a
@@ -153,7 +152,6 @@ def posted_purchase_effect(account_id: int, scenario_id: int) -> Decimal:
             Transaction.is_deleted.is_(False),
             Transaction.status_id.notin_(balance_excluded_status_ids()),
             TransactionEntry.settled_on.isnot(None),
-            TransactionEntry.is_credit.is_(False),
         )
         .scalar()
     )

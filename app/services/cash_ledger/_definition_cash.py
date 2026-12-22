@@ -160,7 +160,7 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
     period begins up to two weeks before the installment it funds, ruling
     D5's contract time, so a price change inside that window would answer
     one figure here and another everywhere else).  That argument is now the
-    schema's: ``ck_transactions_template_row_needs_due_date`` and
+    schema's: ``Transaction.due_date``'s NOT NULL and
     ``ck_transfers_template_row_needs_due_date`` refuse the row at flush,
     every writer of a linked row dates it (``compute_due_date``'s answer,
     which always exists, or ``one_off.due_date_for``'s where the definition

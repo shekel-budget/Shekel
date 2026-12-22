@@ -112,6 +112,7 @@ from tests._app_fixtures import (
     _calendar_sweep,
     _seeded_snapshots,
     app,
+    below_the_old_credit_drop,
     below_the_transfer_column_drop,
     client,
     db,

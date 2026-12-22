@@ -70,7 +70,8 @@ def _full_edit_save(auth_client, txn, status_id, **overrides):
     ``_gates._reject_generated_due_date_edit`` before this suite's subject
     matter runs, which is the same trap the finalised arm above exists to
     avoid: seven cases here failed on that refusal the moment the gate landed,
-    all of them testing the settle and none of them testing the date.
+    all of them testing the settle and none of them testing the date.  A row no
+    rule generated gets the input, so it submits its date.
 
     **The amount it posts is the one the popover RENDERS, which is the amount
     model's answer and not the raw column** (plan step balance:X-cf).  The
@@ -106,10 +107,8 @@ def _full_edit_save(auth_client, txn, status_id, **overrides):
         # two paragraphs already describe, on a third field.
         payload["estimated_amount_as_rendered"] = rendered
         payload["pay_period_id"] = str(txn.pay_period_id)
-        if txn.template_id is None:
-            payload["due_date"] = (
-                txn.due_date.isoformat() if txn.due_date else ""
-            )
+        if not txn.recurs:
+            payload["due_date"] = txn.due_date.isoformat()
     payload.update(overrides)
     return auth_client.patch(f"/transactions/{txn.id}", data=payload)
 

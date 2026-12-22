@@ -410,8 +410,8 @@ def _assign_transactions_to_days(
     filtered.  It could drop only what the SQL dropped, so no figure moved;
     what it did was hide the SQL filter from every behaviour test (switching
     the filter off left them green), so the filter was graded only by two
-    tests that stubbed both statements of it.  The cancelled and credit
-    tests grade the one statement now.
+    tests that stubbed both statements of it.  The cancelled tests grade
+    the one statement now.
 
     **It takes the CONTEXT rather than the five settings it reads off it**
     (plan step X-au-c2).  Adding each row's figures,

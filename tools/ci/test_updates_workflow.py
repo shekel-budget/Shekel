@@ -55,6 +55,18 @@ def _runs_no_outside_action(uses: str) -> bool:
         for step in runs["steps"] if "uses" in step)
 
 
+def steps_bound(job: dict) -> int:
+    """The limit a job whose every step carries one must carry (ruling#2761, ruling#5417):
+    its steps' limits together, a step whose action is another repository's, or runs one
+    (:func:`_runs_no_outside_action`), counted twice, as its post step, if it has one, runs
+    under the same limit (actions/runner's ActionRunner.cs), plus :data:`JOB_LIMIT_MARGIN`."""
+    limits = [step["timeout-minutes"] for step in job["steps"]]
+    posts = [step["timeout-minutes"] for step in job["steps"]
+             if "uses" in step and not (step["uses"].startswith(LOCAL_ACTION)
+                                        and _runs_no_outside_action(step["uses"]))]
+    return sum(limits) + sum(posts) + JOB_LIMIT_MARGIN
+
+
 class TestTheUpdateWorkflowKeepsItsKeyFromPackageCode:
     """``updates.yml``: the job that runs package code sees no secret, each job holding the
     App's key names the environment only main may use (ruling#2472), runs main's own code
@@ -215,8 +227,7 @@ class TestAStalledUpdateRunFailsLoudly:
     def test_each_step_s_limit_cuts_it_off_before_its_job_s_limit_could(self):
         """Every job carries a limit (:func:`tools.ci.test_ci_workflow._is_a_limit`), and every
         step of each job but :data:`NO_STEP_LIMITS` one of its own, whose steps carry none; the
-        job's limit is its steps' total, a step using another repository's action counted
-        twice, plus :data:`JOB_LIMIT_MARGIN`.
+        job's limit is :func:`steps_bound`.
 
         A step cut off by its own limit fails, so its job fails and the alert, which runs on
         ``failure()``, opens its issue; a job cut off by its own limit is cancelled, which
@@ -236,9 +247,7 @@ class TestAStalledUpdateRunFailsLoudly:
                 assert limits == [None] * len(limits), (name, limits)
                 continue
             assert all(_is_a_limit(step) for step in limits), (name, limits)
-            posts = [step["timeout-minutes"] for step in job["steps"]
-                     if "uses" in step and not step["uses"].startswith(LOCAL_ACTION)]
-            assert limit == sum(limits) + sum(posts) + JOB_LIMIT_MARGIN, (name, limit, limits)
+            assert limit == steps_bound(job), (name, limit, limits)
 
     def test_a_step_using_this_repository_s_action_has_no_post_step(self):
         """Each action of this repository's that an update step uses is composite and runs no

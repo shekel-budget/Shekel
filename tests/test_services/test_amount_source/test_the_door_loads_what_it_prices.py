@@ -819,7 +819,7 @@ class TestThePlanDoorReadsAnExpensesPurchases:
         )
         add_entry(
             db.session, seed_user, paycheck, Decimal("500.00"),
-            seed_periods[1].start_date, is_credit=True,
+            seed_periods[1].start_date,
         )
         db.session.commit()
         basis = _basis_for(seed_user)

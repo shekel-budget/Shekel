@@ -244,8 +244,8 @@
 
     {# Status selector.  Pre-hint (grid audit D2, ruled 2026-07-11):
        options the transfer state machine would reject render disabled
-       -- which permanently grays Credit and Received here, since the
-       transfer map excludes both entirely.  The allowed_status_ids
+       -- which permanently grays Received here, since the transfer map
+       excludes it entirely.  The allowed_status_ids
        default keeps legacy render sites without the context
        permissive. #}
     {% set allowed_ids = allowed_status_ids if allowed_status_ids is defined else none %}

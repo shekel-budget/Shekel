@@ -412,7 +412,7 @@ def inbox_partition(
 
     **A holding state is proposed against the transfer sides ALONE, and
     FIRST** (task#5273, ruling#5257).  Such a line is a transfer, so a
-    purchase, a bill or a card payback at its figure is never its suggestion,
+    purchase or a bill at its figure is never its suggestion,
     and the rows above stay freed.  First, because the grid's badge must know
     which payment lines are suggested one, and it cannot afford the rest of
     the offer set that proposing them among every line would take

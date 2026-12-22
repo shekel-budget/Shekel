@@ -183,9 +183,9 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         What makes ``/grid`` price a salary row through the AMOUNT MODEL
         (``ctx.amounts()`` -> ``SalaryPricing.net_for``), which is the second
         of the two paths ledger row **P63** was about.  The row is the
-        engine's own (:func:`~tests._test_helpers.generate_row_of`), derived
-        and undated by hand, so the amount model dispatches it to the salary
-        rule rather than to a stated figure.
+        engine's own (:func:`~tests._test_helpers.generate_row_of`) and derived,
+        so the amount model dispatches it to the salary rule rather than to a
+        stated figure.
         """
         profile = (
             db.session.query(SalaryProfile)

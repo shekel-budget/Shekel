@@ -22,8 +22,9 @@ cannot disagree:
   warnings' listing prices each due date by
   (:func:`app.services.balance_at.statements_to_fall_due`), so where the
   listing names it under its own due date the two are one figure; after that
-  date the money in since its close says what is left and whether grace was
-  kept.
+  date the money in since its close says what is left, and what was left at
+  the due date's end whether its minimum was met and grace kept
+  (ruling#5785).
 * **The open cycle** is the one holding the pass's day, from the latest
   statement's close to the next close
   (:func:`app.services.card_statement.cycle_containing`).
@@ -168,14 +169,17 @@ class CardStatementFigures:
             asked of its own due date
             (:func:`app.services.balance_at.statement_closed_on`): its close,
             balance, due date and minimum; what is still to pay of it by each
-            amount (:attr:`~StatementToFallDue.still_to_pay`); whether grace is
-            kept (:attr:`~StatementToFallDue.grace_kept`); and what true-ups
-            since its balance was taken lowered the card by
+            amount (:attr:`~StatementToFallDue.still_to_pay`); whether its
+            minimum was met and grace kept by its due date
+            (:attr:`~StatementToFallDue.minimum_met`,
+            :attr:`~StatementToFallDue.grace_kept`, ruling#5785); and what
+            true-ups since its balance was taken lowered the card by
             (:attr:`~StatementToFallDue.lowered_by_true_ups`).
         due_date_passed: Whether the pass's day is after :attr:`latest`'s due
-            date.  Its minimum's and grace's answers are then what was paid by
-            that date; until then they are the plan's
-            (:attr:`~StatementToFallDue.grace_kept`), which the page says.
+            date.  Its minimum's and grace's answers are then what was left at
+            that date's end; until then they are the plan's
+            (:attr:`~StatementToFallDue.left_by_due_date`), which the page
+            says.
         purchases: The cycle holding the pass's day, which opens on
             :attr:`latest`'s close, and its purchases (:class:`CyclePurchases`).
         credit_used: What is owed against the credit limit, ``None`` for terms

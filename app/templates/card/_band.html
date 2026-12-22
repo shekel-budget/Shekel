@@ -1,4 +1,5 @@
 {% from "_money_macros.html" import money, worded %}
+{% from "card/_card_macros.html" import true_up_drop %}
 {# A card page's band (step#1035; rulings #5541, #5543, #5671 and #5673): what
    the card owes and the payment that pays it, the latest statement's figures
    as chips beside it, and what the card owes at the end of each day from the
@@ -13,10 +14,16 @@
    (card.band), so a true-up from the hero moves the hero, the chips and the
    path together.  card_page.js re-creates the chart when the canvas returns.
 
-   Before the latest statement's due date its minimum and grace are the plan's
-   answer, and their chips say "as planned" (design principle 2); after it
-   they say what was paid by then.  A dormant card (no terms) has no statement,
-   so no chips and no path, and says where its terms are saved.
+   The minimum and grace chips judge what was left of the latest statement at
+   its due date's end (ruling#5785): payments, refunds and true-ups dated by
+   then count, and a payment made later never does.  Before the due date that
+   is the plan's answer, and they say "as planned" (design principle 2).  The
+   Due chip says what is left to pay now, a late payment counted.  Under the
+   chips, what true-ups since the statement lowered the card by with no
+   payment recorded, whenever they did (ruling#5786): an unmarked payment the
+   bank took reads $0.00 then, so checking reads high until it is marked.  A
+   dormant card (no terms) has no statement, so no chips and no path, and says
+   where its terms are saved.
 
    Every figure is the producer's (app.services.card_page.CardPageFigures,
    through routes/card/dashboard.card_band_context); this only draws them.
@@ -65,11 +72,11 @@
         <div class="pulse-chip__value">{{ latest.due_on.strftime('%a, %b %-d') }}</div>
         <div class="cardp-chip__sub"><span class="font-mono">{{ money(statement.left_to_pay) }}</span> left to pay</div>
       </div>
-      <div class="pulse-chip{% if not statement.minimum_met %} {{ 'pulse-chip--danger' if passed else 'pulse-chip--warning' }}{% endif %}" id="card-chip-minimum">
+      <div class="pulse-chip{% if not latest.minimum_met %} {{ 'pulse-chip--danger' if passed else 'pulse-chip--warning' }}{% endif %}" id="card-chip-minimum">
         <div class="pulse-chip__label">Minimum</div>
         <div class="pulse-chip__value font-mono">{{ money(latest.minimum) }}</div>
         <div class="cardp-chip__sub">
-          {%- if statement.minimum_met %}met{% if not passed %}, as planned{% endif %}
+          {%- if latest.minimum_met %}met{% if not passed %}, as planned{% endif %}
           {%- elif passed %}<i class="bi bi-exclamation-triangle" aria-hidden="true"></i> missed
           {%- else %}<span class="font-mono">{{ money(statement.minimum_left) }}</span> still to pay
           {%- endif -%}
@@ -104,6 +111,13 @@
     </div>
     {% endif %}
   </div>
+
+  {% if statement is not none and statement.figures.latest.lowered_by_true_ups is not none %}
+  <div class="cardp-band-note" id="card-band-true-ups">
+    <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+    {{ true_up_drop(statement.figures.latest.lowered_by_true_ups) }}
+  </div>
+  {% endif %}
 
   {% if statement is not none %}
   {% set path_start = statement.figures.day_path.owed_by_day[0][0] %}

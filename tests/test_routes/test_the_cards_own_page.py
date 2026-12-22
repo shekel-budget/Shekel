@@ -61,6 +61,8 @@ _JAN_8 = date(2026, 1, 8)
 _JAN_12 = date(2026, 1, 12)
 _JAN_15 = date(2026, 1, 15)
 _JAN_16 = date(2026, 1, 16)
+_JAN_17 = date(2026, 1, 17)
+_JAN_18 = date(2026, 1, 18)
 _JAN_30 = date(2026, 1, 30)
 
 #: What an htmx request carries; the fragments redirect without it.
@@ -432,6 +434,85 @@ class TestTheChipsAfterTheDueDate:
             ["pulse-chip", "pulse-chip--warning"],
             "Grace period Lost not paid in full by Jan 27",
         )
+
+    def test_a_payment_made_late_misses_the_minimum(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$800 bought Jan 3 and $800 paid Jan 29: nothing left now, the minimum missed.
+
+        The review's measured case (finding M1).  Jan 29's $800 leaves $800 -
+        $800 = $0.00 to pay now, but by the end of Jan 27 nothing was paid:
+        the $25.00 minimum was missed and grace lost (ruling#5785).
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _one_off(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 29))
+
+        page = _page(auth_client, card)
+
+        assert _chip(page, "card-chip-due") == (
+            ["pulse-chip"], "Due Tue, Jan 27 $0.00 left to pay",
+        )
+        assert _chip(page, "card-chip-minimum") == (
+            ["pulse-chip", "pulse-chip--danger"], "Minimum $25.00 missed",
+        )
+        assert _chip(page, "card-chip-grace") == (
+            ["pulse-chip", "pulse-chip--warning"],
+            "Grace period Lost not paid in full by Jan 27",
+        )
+        assert 'id="card-band-true-ups"' not in page
+
+
+class TestTheChipsBesideATrueUp:
+    """Read Sun Jan 18, a true-up of Jan 17 having lowered the card with no payment recorded."""
+
+    @pytest.fixture(name="frozen_on")
+    def _frozen_on(self):
+        """Sun Jan 18, in the Jan 16 paycheck."""
+        return _JAN_18
+
+    def test_one_that_cleared_the_card_keeps_grace_and_is_named(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The common example trued up to $0.00 Jan 17, Jan 16's row unmarked.
+
+        The review's measured case (finding H1).  The true-up prices Jan 16's
+        unmarked payoff row at $0.00 (ruling#2887), so no payment is recorded,
+        but the card owes nothing by Jan 27: $0.00 left, the minimum met and
+        grace kept, as planned (ruling#5785).  Under the chips, the $0 - $900
+        drop and the request to record the payment (ruling#5786); the
+        statement is paid in full, so no warning states it above.
+        """
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+        _true_up(card, "0.00", _JAN_17)
+
+        page = _page(auth_client, card)
+
+        assert _chip(page, "card-chip-due") == (
+            ["pulse-chip"], "Due Tue, Jan 27 $0.00 left to pay",
+        )
+        assert _chip(page, "card-chip-minimum") == (
+            ["pulse-chip"], "Minimum $25.00 met, as planned",
+        )
+        assert _chip(page, "card-chip-grace") == (
+            ["pulse-chip"], "Grace period Kept as planned",
+        )
+        assert _words(_element(page, "card-band-true-ups")) == (
+            "The balance went down $900.00 by Jan 17 with no payment recorded."
+            " If that was a payment, record it."
+        )
+        assert 'id="card-statement-2026-01-27"' not in page
+
+    def test_none_draws_no_note(self, auth_client, seed_user, seed_periods):
+        """The common example with no true-up: nothing lowered the card, so no note."""
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        page = _page(auth_client, card)
+
+        assert _chip(page, "card-chip-grace") == (
+            ["pulse-chip"], "Grace period Kept as planned",
+        )
+        assert 'id="card-band-true-ups"' not in page
 
 
 class TestTheCreditUsedChip:

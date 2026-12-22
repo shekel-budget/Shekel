@@ -29,6 +29,8 @@ from app.services.balance_at import (
     BalanceContext,
     CardCharge,
     NextCardPayment,
+    StatementShortfall,
+    TrueUpDrop,
     statement_closed_on,
     statements_to_fall_due,
 )
@@ -326,6 +328,127 @@ class TestTheLatestStatement:
 
         with pytest.raises(ValueError, match="is not a credit card"):
             statement_closed_on(seed_user["account"], ctx, _JAN_5)
+
+
+class TestWhatWasLeftAtTheDueDate:
+    """The minimum and grace judge what was left at the due date's end (ruling#5785).
+
+    Payments, refunds and true-ups dated by the due date count; money dated
+    later never does.  What is left to pay now is a second read, which counts
+    a late payment.
+    """
+
+    def test_a_payment_made_late_meets_nothing(self, seed_user, seed_periods):
+        """$800 bought Jan 3 and $800 paid Jan 29, read Jan 30: the minimum missed, grace lost.
+
+        By the end of Jan 27 nothing was paid: $25.00 of the minimum and all
+        $800.00 were left, and everything on the card at the end of Jan 26,
+        $800.00.  Now Jan 29's $800 counts: $800 - $800 = $0.00 left three
+        ways.  The first payment after the due date is Jan 29's $800.00.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _one_off(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 29))
+
+        latest = _figures(card, _JAN_30).statement.latest
+
+        assert latest.left_by_due_date == {
+            _MINIMUM: Decimal("25.00"),
+            _STATEMENT: Decimal("800.00"),
+            _CARD: Decimal("800.00"),
+        }
+        assert _left(latest) == {_MINIMUM: _ZERO, _STATEMENT: _ZERO, _CARD: _ZERO}
+        assert latest.minimum_met is False
+        assert latest.grace_kept is False
+        assert latest.shortfall is StatementShortfall.BELOW_THE_MINIMUM
+        assert latest.paid_with.next_payment == NextCardPayment(
+            dated_on=date(2026, 1, 29), amount=Decimal("800.00"),
+        )
+
+    def test_a_true_up_that_cleared_the_card_keeps_grace(self, seed_user, seed_periods):
+        """Payoff rows, $800 Jan 3 and $100 Jan 12, trued up to $0.00 Jan 17 unmarked; read Jan 18.
+
+        The true-up restates what is owed, so Jan 16's unmarked row pays
+        $0.00 (ruling#2887) and no payment is recorded.  At the end of Jan 27
+        the card owes $0.00, capping all three amounts at $0.00: the minimum
+        met and grace kept (ruling#5785), where counting payments alone,
+        $0.00 against $800.00, lost it.  The true-up lowered the card by $0 -
+        $900 owed: $900.00 on Jan 17 (ruling#5786 states it).
+        """
+        card = _card(seed_user)
+        _bought(seed_user, card, seed_periods)
+        _payoff(seed_user, card)
+        _true_up(card, "0.00", date(2026, 1, 17))
+
+        latest = _figures(card, date(2026, 1, 18)).statement.latest
+
+        assert latest.paid_with.payments == _ZERO
+        assert latest.left_by_due_date == {
+            _MINIMUM: _ZERO, _STATEMENT: _ZERO, _CARD: _ZERO,
+        }
+        assert latest.minimum_met is True
+        assert latest.grace_kept is True
+        assert latest.shortfall is None
+        assert latest.lowered_by_true_ups == TrueUpDrop(
+            on=date(2026, 1, 17), by=Decimal("900.00"),
+        )
+
+    @pytest.mark.parametrize(("trued_up_on", "left", "judged"), [
+        (
+            _JAN_27,
+            {_MINIMUM: _ZERO, _STATEMENT: _ZERO, _CARD: _ZERO},
+            (True, True),
+        ),
+        (
+            date(2026, 1, 28),
+            {
+                _MINIMUM: Decimal("25.00"),
+                _STATEMENT: Decimal("800.00"),
+                _CARD: Decimal("800.00"),
+            },
+            (False, False),
+        ),
+    ])
+    def test_a_true_up_counts_dated_by_the_due_date(
+        self, seed_user, seed_periods, trued_up_on, left, judged,
+    ):
+        """$800 bought Jan 3, nothing paid, trued up to $0.00; read Jan 30.
+
+        Dated Jan 27, the due date itself, the true-up is inside what was owed
+        at its end, $0.00: the minimum met and grace kept.  Dated Jan 28, the
+        end of Jan 27 still owed $800.00, so $25.00 and $800.00 were left
+        (everything on the card at the end of Jan 26 is $800.00 too).
+        Either way nothing is left now, and the drop is $800.00 on its day.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _true_up(card, "0.00", trued_up_on)
+
+        latest = _figures(card, _JAN_30).statement.latest
+
+        assert latest.left_by_due_date == left
+        assert (latest.minimum_met, latest.grace_kept) == judged
+        assert _left(latest) == {_MINIMUM: _ZERO, _STATEMENT: _ZERO, _CARD: _ZERO}
+        assert latest.lowered_by_true_ups == TrueUpDrop(
+            on=trued_up_on, by=Decimal("800.00"),
+        )
+
+    def test_a_cent_short_loses_grace(self, seed_user, seed_periods):
+        """$800 owed at the close, $799.99 paid Jan 20, read Jan 8: one cent left, grace lost.
+
+        $800.00 - $799.99 = $0.01 of the statement left by Jan 27, so it is
+        paid in part; the $25.00 minimum is met by the $799.99.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _one_off(seed_user, card, seed_periods[1], "799.99", date(2026, 1, 20))
+
+        latest = _figures(card, _JAN_8).statement.latest
+
+        assert latest.left_by_due_date[_STATEMENT] == Decimal("0.01")
+        assert latest.minimum_met is True
+        assert latest.grace_kept is False
+        assert latest.shortfall is StatementShortfall.PAID_IN_PART
 
 
 class TestCreditUsed:

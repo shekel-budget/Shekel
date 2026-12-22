@@ -621,8 +621,9 @@ class CardPayments:
         (:func:`app.services.card_statement.due_date_for`), whether that date
         has passed or not: past, a payment asked of it lands tomorrow (ruling
         R-G), so what is still to pay of it is what the money in since its
-        close has not paid, late payments included; and the payments by its
-        due date say whether grace was kept.
+        close has not paid, late payments included; and what was left at its
+        due date's end says whether its minimum was met and grace kept
+        (ruling#5785).
 
         **A statement is named by its close here, never by a due date**,
         because the two part under a change of terms that cuts a cycle: close
@@ -711,6 +712,7 @@ class CardPayments:
         others = self._others_than(None, priced)
         balance = self._owed_by_date(None, valued_on, others, priced, ())
         payments, rest = _payments_apart(others)
+        still_to_pay = self._left_of(due_on, on, priced)
         return StatementToFallDue(
             closes=valued_on + _ONE_DAY,
             due_on=due_on,
@@ -723,12 +725,39 @@ class CardPayments:
                 credits=_counted_after(rest, valued_on, due_on),
                 next_payment=_first_paid_after([*payments, *estimated], due_on),
             ),
-            still_to_pay={
-                mode: self._price(payment, priced)
-                for mode, payment in _asked_of(due_on, on).items()
-            },
+            still_to_pay=still_to_pay,
+            left_by_due_date=(
+                still_to_pay if on <= due_on
+                else self._left_of(due_on, due_on, priced)
+            ),
             lowered_by_true_ups=self._lowered_between(valued_on, lands_on),
         )
+
+    def _left_of(
+        self, due_on: date, read_on: date, priced: "list[_Credit]",
+    ) -> "dict[CardPaymentModeEnum, Decimal]":
+        """Return what is left to pay by *due_on*, by amount, read on *read_on*.
+
+        Each mode's figure for a payment dated *due_on* (:func:`_asked_of`),
+        landing where ruling R-G lands it for a read on *read_on*: the
+        statement's :attr:`~StatementToFallDue.still_to_pay` read on the
+        pass's day, and its :attr:`~StatementToFallDue.left_by_due_date` read
+        on its due date once that has passed (ruling#5785), where the
+        payment lands the day after, so a true-up dated by then is read and
+        money dated later is not.
+
+        Args:
+            due_on: The due date.
+            read_on: The day it is read on.
+            priced: Every worked-out row, priced.
+
+        Returns:
+            One figure per member, never negative.
+        """
+        return {
+            mode: self._price(payment, priced)
+            for mode, payment in _asked_of(due_on, read_on).items()
+        }
 
     def choices_toward(
         self, statement: StatementToFallDue, on: date,

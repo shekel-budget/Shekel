@@ -40,7 +40,7 @@ from app.routes.card._bp import card_bp
 from app.routes.card._helpers import load_card_or_404
 from app.routes.card._page import card_page_context
 from app.services.account_projection import is_revolving
-from app.services.balance_at import BalanceContext, StatementShortfall
+from app.services.balance_at import BalanceContext
 from app.services.card_page import (
     CardStatementFigures,
     DayPath,
@@ -69,18 +69,23 @@ class StatementOnBand:
         balance: Its balance in the page's words (ruling#5542): what it owed,
             or the credit it held, never a minus sign
             (:func:`~app.services.liability_sign.worded_owed`).
-        left_to_pay: What is left to pay of its balance by its due date, as
-            the plan stands (the statement balance's
-            :attr:`~app.services.balance_at.StatementToFallDue.still_to_pay`).
-        minimum_left: What is left to pay of its minimum by its due date.
-        minimum_met: Whether none of its minimum is left to pay.
+        left_to_pay: What is left to pay of its balance as the plan stands
+            (the statement balance's
+            :attr:`~app.services.balance_at.StatementToFallDue.still_to_pay`):
+            by its due date until that passes, then what the money in since
+            its close, late payments included, has not paid.
+        minimum_left: What was left to pay of its minimum at its due date's
+            end (the minimum's
+            :attr:`~app.services.balance_at.StatementToFallDue.left_by_due_date`,
+            ruling#5785), which the Minimum chip states until then, beside
+            its met or missed answer
+            (:attr:`~app.services.balance_at.StatementToFallDue.minimum_met`).
     """
 
     figures: CardStatementFigures
     balance: WordedBalance
     left_to_pay: Decimal
     minimum_left: Decimal
-    minimum_met: bool
 
 
 def _statement_on_band(figures: CardStatementFigures) -> StatementOnBand:
@@ -97,8 +102,7 @@ def _statement_on_band(figures: CardStatementFigures) -> StatementOnBand:
         figures=figures,
         balance=worded_owed(latest.balance),
         left_to_pay=latest.still_to_pay[CardPaymentModeEnum.STATEMENT_BALANCE],
-        minimum_left=latest.still_to_pay[CardPaymentModeEnum.MINIMUM_PAYMENT],
-        minimum_met=latest.shortfall is not StatementShortfall.BELOW_THE_MINIMUM,
+        minimum_left=latest.left_by_due_date[CardPaymentModeEnum.MINIMUM_PAYMENT],
     )
 
 

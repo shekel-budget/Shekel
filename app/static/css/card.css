@@ -5,7 +5,7 @@
    acctd-* additions (the type tag, the empty note, the chart caption); the
    cardp-* classes below add only what is new on a card's page: the word
    beside the hero's figure, the payment line under it, the chips' caption
-   line, and the chips two to a row on a phone.
+   line, the note under the chips, and the chips two to a row on a phone.
    ============================================= */
 
 /* ruling#5673: "owed" (or "credit") at half the figure's size, in body type
@@ -45,8 +45,30 @@
   font-size: 0.95rem;
 }
 
+/* ruling#5786: under the chips, what true-ups lowered the card by with no
+   payment recorded -- a caution (an unmarked payment reads $0.00, so checking
+   reads high), so the icon takes the warning ink; the words stay secondary
+   and the figure number ink.  Inset as the band's sky is. */
+.cardp-band-note {
+  font-size: 0.8125rem;
+  color: var(--shekel-text-secondary);
+  padding: 0.5rem 1.375rem 0;
+}
+
+.cardp-band-note .font-mono {
+  color: var(--shekel-number-ink);
+}
+
+.cardp-band-note i {
+  color: var(--shekel-warning);
+}
+
 @media (max-width: 767.98px) {
   .cardp-statrow .pulse-chip {
     flex: 1 1 calc(50% - 0.75rem);
+  }
+
+  .cardp-band-note {
+    padding: 0.5rem 1rem 0;
   }
 }

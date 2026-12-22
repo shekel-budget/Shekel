@@ -18,7 +18,6 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import CardPaymentModeEnum
-from app.services import card_statement
 from app.utils.money import ZERO
 
 
@@ -137,8 +136,19 @@ class PaidWith:
 
 
 @dataclass(frozen=True)
-class StatementToFallDue:
+class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
     """One of a card's statements still to fall due, against the plan.
+
+    Pylint: ``too-many-instance-attributes`` (8/7) -- the eight are one
+    statement as the card payment rule answers it, and each is read on its
+    own: its close, due date, balance and minimum, the money that pays it,
+    what is left of it read on the pass's day and at its due date's end, and
+    what true-ups lowered the card by.  The eighth, :attr:`left_by_due_date`
+    (ruling#5785), is the second read of the rule :attr:`still_to_pay` is
+    the first, and no reader reads the two together: the card's page says
+    what is left to pay off one and whether the minimum was met and grace
+    kept off the other, and the warnings read only the first.  Nesting them
+    would add a level to every reader and group nothing any reads as a unit.
 
     Attributes:
         closes: Its close date: the first day not in its cycle.
@@ -157,18 +167,33 @@ class StatementToFallDue:
             minimum's X for a payment dated :attr:`due_on`; together with the
             credits they are the statement balance's (the module docstring of
             :mod:`._card_payment`, ruling#4258).
-        still_to_pay: What is left to pay of it by :attr:`due_on` as the plan
-            stands, by amount: the figure each mode prices a payment dated
-            :attr:`due_on` at, never negative.  One key per member.  Not what
-            planning a payment toward it takes, which counts what the card's
-            own payment then drops by: :class:`StatementChoices`.
+        still_to_pay: What is left to pay of it as the plan stands, read on
+            the pass's day, by amount: the figure each mode prices a payment
+            dated :attr:`due_on` at, never negative.  Until :attr:`due_on` has
+            passed, what is left by then.  After it, a payment asked of it
+            lands tomorrow (ruling R-G), so it counts the money in since,
+            late payments included: what the card's page says is left to pay,
+            where :attr:`left_by_due_date` says what was left by then.  One key
+            per member.  Not what planning a payment toward it takes, which
+            counts what the card's own payment then drops by:
+            :class:`StatementChoices`.
+        left_by_due_date: What was left to pay of it at the end of
+            :attr:`due_on`, by amount (ruling#5785): the same rule read on
+            the earlier of the pass's day and :attr:`due_on`.  So until then
+            it is :attr:`still_to_pay` itself, and after it a payment,
+            refund or true-up dated by :attr:`due_on` counts and a payment
+            dated later never does.  :attr:`minimum_met`, :attr:`grace_kept`
+            and :attr:`shortfall` read it.
         lowered_by_true_ups: What the true-ups dated after its balance was
             taken, and by the last day the rule reads one for a payment dated
             :attr:`due_on`, lowered what the card owes by, added up
             (:class:`TrueUpDrop`); ``None`` when there is none, or together
             they did not lower it.  It can be set on a statement with no
-            :attr:`shortfall`, an unmarked worked-out row having paid it, so a
-            reader shows it only beside one.
+            :attr:`shortfall`, an unmarked worked-out row having paid it, and
+            then the row reads $0.00, so checking reads high by as much until
+            it is marked.  A warning states it beside its shortfall
+            (ruling#4159); the card's page states it of its latest statement
+            whenever it is set (ruling#5786).
     """
 
     closes: date
@@ -177,33 +202,44 @@ class StatementToFallDue:
     minimum: Decimal
     paid_with: PaidWith
     still_to_pay: "dict[CardPaymentModeEnum, Decimal]"
+    left_by_due_date: "dict[CardPaymentModeEnum, Decimal]"
     lowered_by_true_ups: "TrueUpDrop | None"
 
     @property
-    def shortfall(self) -> "StatementShortfall | None":
-        """How short the plan pays it, ``None`` when it pays it in full."""
-        if self.still_to_pay[CardPaymentModeEnum.MINIMUM_PAYMENT] > ZERO:
-            return StatementShortfall.BELOW_THE_MINIMUM
-        if self.still_to_pay[CardPaymentModeEnum.STATEMENT_BALANCE] > ZERO:
-            return StatementShortfall.PAID_IN_PART
-        return None
+    def minimum_met(self) -> bool:
+        """Whether its minimum was paid by the end of :attr:`due_on` (ruling#5785).
+
+        None of the minimum's figure left then (:attr:`left_by_due_date`):
+        payments by then are its X (ruling#4258), and what the card owed then
+        caps it, so a true-up that cleared the card by then meets it, and a
+        payment made after the due date never does.  Before the due date, the
+        plan's answer.
+        """
+        return self.left_by_due_date[CardPaymentModeEnum.MINIMUM_PAYMENT] <= ZERO
 
     @property
     def grace_kept(self) -> bool:
-        """Whether it is paid in full by :attr:`due_on`, so the next cycle keeps grace.
+        """Whether it was paid in full by the end of :attr:`due_on`, so the next cycle keeps grace.
 
-        Ruling **R-CC2**'s test (:func:`app.services.card_statement.grace_kept`)
-        over what the plan pays it with (:attr:`paid_with`): its balance against
-        the payments and the other credits dated after its balance was taken and
-        by its due date, a refund lowering what is owed as a payment does.  As
-        the plan stands, so before the due date a payment planned by then
-        counts, and after it only what was paid by then: a payment made late
-        does not keep grace.  The card's page states it of its latest statement
-        (ruling#5543, step#1035).
+        Ruling **R-CC2**'s test, as ruling#5785 reads it: none of the
+        statement balance's figure left then (:attr:`left_by_due_date`).
+        Payments, refunds and true-ups dated by then count, as each lowers
+        what is owed, and a payment made late never does.  A true-up that
+        cleared the card keeps it: owing nothing, no interest is charged,
+        whether the drop was a payment or a statement entered too high.
+        Before the due date, the plan's answer.  The card's page states it of
+        its latest statement (ruling#5543, step#1035).
         """
-        return card_statement.grace_kept(
-            self.balance, self.paid_with.payments + self.paid_with.credits,
-        )
+        return self.left_by_due_date[CardPaymentModeEnum.STATEMENT_BALANCE] <= ZERO
+
+    @property
+    def shortfall(self) -> "StatementShortfall | None":
+        """How short it is paid by :attr:`due_on`, ``None`` when paid in full."""
+        if not self.minimum_met:
+            return StatementShortfall.BELOW_THE_MINIMUM
+        if not self.grace_kept:
+            return StatementShortfall.PAID_IN_PART
+        return None
 
 
 @dataclass(frozen=True)

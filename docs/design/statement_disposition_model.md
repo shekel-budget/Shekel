@@ -96,9 +96,11 @@ became purchases in eight `$0.00`-budget envelopes holding `$7,412.94`, past a w
 
 That is the strongest case for the answer, and the model's own docstring says what it really is:
 *"when the credit card arc gives Capital One its own account, the Checking-side line stops being
-'not a purchase' and becomes a payment to MATCH."* `_bars.py` says it of its own bar too, calling
-`PAYS_AN_ACCOUNT_YOU_HOLD` interim with a clean seam. So on the measured data `NEVER` is standing in
-for a verb the app cannot yet offer.
+'not a purchase' and becomes a payment to MATCH."* `_bars.py` said it of its own bar too, calling
+`PAYS_AN_ACCOUNT_YOU_HOLD` interim with a clean seam. So on the measured data `NEVER` was standing
+in for a verb the app could not yet offer. (Since then: TRANSFER is that verb, step#5047, and
+step#1034 keeps the bar for good, because a payment with no transfer in the app is still not a
+purchase.)
 
 It does not follow that the answer is worthless. An owner often knows a line is not spending without
 knowing what it IS, and refusing a wrong door without naming the right one is a real, honest,

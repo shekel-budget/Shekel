@@ -10,12 +10,13 @@ decisions").
 The overhaul merged the former ``checking_detail`` and ``interest_detail``
 pages into ONE :func:`cash_detail` page that serves EVERY cash account
 kind: Checking, the ``has_interest`` types (HYSA / Money Market / CD /
-HSA), and the previously page-less plain types (Savings, Credit Card, and
-plain custom types).  Loans (``has_amortization``), physical assets
-(``has_appreciation``), and retirement / investment accounts are NOT
-served here -- they keep their own screens
+HSA), and the previously page-less plain types (Savings and plain custom
+types).  Loans (``has_amortization``), physical assets
+(``has_appreciation``), retirement / investment accounts and, since
+step#1035, credit cards are NOT served here -- they keep their own screens
 (:func:`loan.dashboard`, :func:`property_detail`,
-:func:`investment.dashboard`).  ``checking_detail`` and
+:func:`investment.dashboard`, ``card.dashboard``); a card's old address
+redirects to its own page.  ``checking_detail`` and
 ``interest_detail`` survive only as thin redirect stubs to
 :func:`cash_detail` so external bookmarks and the not-yet-updated cockpit
 ``detail_endpoint`` macro still resolve.
@@ -64,7 +65,11 @@ from app.models.asset_appreciation_params import AssetAppreciationParams
 from app.models.interest_params import InterestParams
 from app.models.ref import CompoundingFrequency
 from app.routes.accounts._bp import accounts_bp
-from app.routes.accounts._cash_page import cash_detail_wrong_type, load_cash_account_or_404
+from app.routes.accounts._cash_page import (
+    cash_detail_wrong_type,
+    load_cash_account_or_404,
+    load_cash_detail_account_or_404,
+)
 from app.routes.accounts.history import balance_history_context
 from app.routes.accounts.outstanding import outstanding_context
 from app.routes.accounts.reconcile import (
@@ -72,7 +77,6 @@ from app.routes.accounts.reconcile import (
     reconcile_context,
     reconcile_statement,
 )
-from app.routes.card import card_page_context
 from app.services import (
     balance_at,
     cash_ledger,
@@ -529,10 +533,16 @@ def cash_detail(account_id):
     404 out.  The balance production contract lives on
     :func:`_cash_detail_context` (shared with the band fragment).
 
+    **A credit card is sent to its own page** (``card.dashboard``, step#1035,
+    ruling#5671), which hosts the anchored-cash cards this page shows below
+    its band, so a bookmark of a card's old address still lands.
+
     The Balance history card below the reconcile panel (plan step X-f2-b) is
     composed separately -- see the comment on the call.
     """
     account = load_cash_account_or_404(account_id)
+    if is_revolving(account):
+        return redirect(url_for("card.dashboard", account_id=account.id))
     # ONE read pass for the whole page.  Both builders below fold this
     # account, and handing each its own context would be two resolutions of
     # one question inside one request.  **The WALK ran twice as well -- the
@@ -542,7 +552,6 @@ def cash_detail(account_id):
     # to one.  (This comment named X-i1 as that half's owner; X-i4 reached it
     # first, by making the pass hand out the fold.)
     ctx = BalanceContext.build(current_user.id)
-    is_card = is_revolving(account)
     return render_template(
         "accounts/cash_detail.html",
         # Under ONE name rather than splatted: ``reconcile_context`` inside
@@ -564,14 +573,6 @@ def cash_detail(account_id):
         # also serves the BAND fragment, which re-renders on every
         # ``balanceChanged`` and carries neither card.
         books_difference=outstanding_context(account, ctx),
-        # The Card terms and Payment cards (plan step credit_card:CC-2, ruling
-        # R-CC25; task#2679), composed here for the reason the two above
-        # are: the band fragment ``_cash_detail_context`` also serves never
-        # renders them.  Gated by the ONE card predicate (CC-1); the terms are
-        # read only for a card, and ``None`` is the dormant state the partial
-        # renders blank.
-        is_card=is_card,
-        **card_page_context(account, ctx, is_card),
         **_cash_detail_context(account, ctx),
     )
 
@@ -596,7 +597,7 @@ def cash_band(account_id):
     """
     if not request.headers.get("HX-Request"):
         return redirect(url_for("accounts.cash_detail", account_id=account_id))
-    account = load_cash_account_or_404(account_id)
+    account = load_cash_detail_account_or_404(account_id)
     return render_template(
         "accounts/_cash_band.html",
         **_cash_detail_context(account, BalanceContext.build(current_user.id)),
@@ -608,7 +609,7 @@ def render_cash_balance_hero(account: Account) -> str | None:
 
     The cash page's DRAW (rulings R-CC74 / R-CC77, finding CC-365): the ONE
     function behind :func:`cash_balance_hero` -- the Cancel / Escape target
-    ``accounts.anchor._anchor_revert_url`` maps ``revert=cash`` to -- and
+    ``accounts._anchor_surfaces.revert_url`` maps ``revert=cash`` to -- and
     behind the anchor save opened from the hero, which answered with the
     grid's cell until then.  Renders ``accounts/_cash_balance_hero.html``
     with the resolver current-period balance the detail headline shows, off
@@ -643,7 +644,7 @@ def cash_balance_hero(account_id):
     """HTMX partial: the cash balance hero cell (D14 click-to-edit port).
 
     The Cancel / Escape revert target for the cash detail page's
-    click-to-edit anchor editor: ``accounts._anchor_revert_url`` maps
+    click-to-edit anchor editor: ``accounts._anchor_surfaces.revert_url`` maps
     ``revert=cash`` here.  The cell is :func:`render_cash_balance_hero`'s --
     the draw a save opened from the hero answers with too, before its
     ``balanceChanged`` re-renders the whole band via :func:`cash_band`.
@@ -652,7 +653,7 @@ def cash_balance_hero(account_id):
     """
     if not request.headers.get("HX-Request"):
         return redirect(url_for("accounts.cash_detail", account_id=account_id))
-    return render_cash_balance_hero(load_cash_account_or_404(account_id))
+    return render_cash_balance_hero(load_cash_detail_account_or_404(account_id))
 
 
 def _redirect_to_cash_detail(account_id):

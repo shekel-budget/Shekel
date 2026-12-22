@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_acct_macros.html" import acct_glyph %}
+{% from "_acct_macros.html" import acct_glyph, detail_endpoint %}
 {% from "_money_macros.html" import money %}
 {% from "_nav_macros.html" import back_link %}
 {% from "accounts/_statement_undo_macros.html" import undo_match %}
@@ -70,7 +70,7 @@
        href="{{ url_for('accounts.statement_agreement', account_id=account.id) }}">
       <i class="bi bi-clipboard-data"></i> Books vs bank
     </a>
-    {{ back_link(url_for('accounts.cash_detail', account_id=account.id), 'Account') }}
+    {{ back_link(url_for(detail_endpoint(account) | trim, account_id=account.id), 'Account') }}
   </div>
 </div>
 

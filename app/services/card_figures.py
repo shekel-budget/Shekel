@@ -62,6 +62,16 @@ class CreditUsed:
     left: Decimal
     percent: Decimal
 
+    @property
+    def over_by(self) -> Decimal | None:
+        """How far what is owed is over the limit, positive; ``None`` within it.
+
+        A card at its limit is not over it: what is left is ``0.00``.
+        """
+        if self.left < 0:
+            return -self.left
+        return None
+
 
 def credit_used(
     versions: "list[CreditCardParams]", owed: Decimal, day: date,
@@ -102,11 +112,16 @@ class CardNextPayment:
         amount: What its rows dated that day ask together, each at the figure
             every reader of it reads.
         leaves: The name of the account the payment comes out of.
+        on_paydays: Whether the payment is the card's payoff rows, each dated
+            a payday (:data:`app.services.card_payoff.PAYOFF_ROWS`), so the
+            card's page names the day a payday; a payment the owner scheduled
+            with the card company falls on each statement's due date instead.
     """
 
     dated_on: date
     amount: Decimal
     leaves: str
+    on_paydays: bool
 
 
 def next_payment(card: Account, ctx: BalanceContext) -> CardNextPayment | None:
@@ -139,8 +154,13 @@ def next_payment(card: Account, ctx: BalanceContext) -> CardNextPayment | None:
     payment = next_card_payment(template, ctx)
     if payment is None:
         return None
+    choice = card_payoff.current_choice(settings)
     return CardNextPayment(
         dated_on=payment.dated_on,
         amount=payment.amount,
         leaves=template.from_account.name,
+        on_paydays=(
+            choice is not None
+            and card_payoff.PAYMENT_CHOICES[choice] == card_payoff.PAYOFF_ROWS
+        ),
     )

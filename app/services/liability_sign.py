@@ -264,7 +264,27 @@ def worded_balance(account_type, balance: Decimal) -> WordedBalance:
     """
     if not asks_owed(account_type):
         return WordedBalance(figure=balance, word=None)
-    owes = owed(balance)
+    return worded_owed(owed(balance))
+
+
+def worded_owed(owes: Decimal) -> WordedBalance:
+    """Return how a liability's own page states what it OWES (ruling#5542).
+
+    :func:`worded_balance`'s liability half, for a reader that already holds the
+    amount owed rather than the balance held: a card's own page, whose producer
+    states every figure owed (:mod:`app.services.card_page`), so no reader flips
+    a sign back to ask this.  ``1,000.00`` owed reads ``$1,000.00 owed``,
+    ``0.00`` reads ``$0.00 owed``, and ``-50.00`` owed, a card the issuer owes
+    $50.00, reads ``$50.00 credit``: the credit's figure is how much the account
+    holds in credit, the size of what it owes, never a second sign flip.
+
+    Args:
+        owes: What a liability owes, positive when owed
+            (:func:`owed` of its balance).
+
+    Returns:
+        The :class:`WordedBalance`.
+    """
     if owes < 0:
-        return WordedBalance(figure=balance, word=CREDIT_WORD)
+        return WordedBalance(figure=abs(owes), word=CREDIT_WORD)
     return WordedBalance(figure=owes, word=OWED_WORD)

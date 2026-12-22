@@ -37,7 +37,7 @@
     Editing the terms from {{ form_terms.effective_date.strftime('%b %-d, %Y') }}.
     Saving with this date corrects them; a different date adds a new set of
     terms starting from these.
-    <a href="{{ url_for('accounts.cash_detail', account_id=account.id) }}#card-terms-form">Start from today's terms instead</a>
+    <a href="{{ url_for('card.dashboard', account_id=account.id) }}#card-terms-form">Start from today's terms instead</a>
   </p>
   {% elif form_terms is not none %}
   <p class="text-muted small mb-2">

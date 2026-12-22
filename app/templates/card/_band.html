@@ -1,0 +1,118 @@
+{% from "_money_macros.html" import money %}
+{# A card page's band (step#1035; rulings #5541, #5543, #5671 and #5673): what
+   the card owes and the payment that pays it, the latest statement's figures
+   as chips beside it, and what the card owes at the end of each day from that
+   statement to a due date.  The checking page's band grammar (.pulse-canvas /
+   .nw-sky / .nw-hero* / .pulse-chip* / .pulse-chart), its additions in
+   card.css.
+
+   The page wraps this partial in #card-band-region, redrawn on balanceChanged
+   (card.band), so a true-up from the hero moves the hero, the chips and the
+   path together.  card_page.js re-creates the chart when the canvas returns.
+
+   Before the latest statement's due date its minimum and grace are the plan's
+   answer, and their chips say "as planned" (design principle 2); after it
+   they say what was paid by then.  A dormant card (no terms) has no statement,
+   so no chips and no path, and says where its terms are saved.
+
+   Every figure is the producer's (app.services.card_page.CardPageFigures,
+   through routes/card/dashboard.card_band_context); this only draws them.
+
+   Context: account, figures, hero, owed_today, statement (StatementOnBand or
+   None), chart_json (or None). #}
+{% set payment = figures.next_payment %}
+<div class="pulse-canvas mb-4">
+  <div class="nw-sky">
+    <div class="nw-hero">
+      <div class="pulse-hero__label">{{ hero.word|capitalize }}</div>
+      {% include "card/_balance_hero.html" %}
+      <div class="nw-hero__cap">
+        {%- if owed_today %}as of today, {{ figures.owed_on.strftime('%a, %b %-d') }}
+        {%- else %}as of {{ figures.owed_on.strftime('%a, %b %-d') }}, the end of this paycheck
+        {%- endif -%}
+      </div>
+      {% if payment is not none %}
+      <div class="cardp-pays" id="card-next-payment">
+        <i class="bi bi-arrow-right-circle" aria-hidden="true"></i>
+        {% if payment.on_paydays -%}
+        Your {{ payment.dated_on.strftime('%b %-d') }} payday pays
+        {%- else -%}
+        Your payment on {{ payment.dated_on.strftime('%b %-d') }} pays
+        {%- endif %} <span class="font-mono">{{ money(payment.amount) }}</span> from {{ payment.leaves }}
+      </div>
+      {% endif %}
+    </div>
+
+    {% if statement is not none %}
+    {% set latest = statement.figures.latest %}
+    {% set passed = statement.figures.due_date_passed %}
+    {% set due = latest.due_on.strftime('%b %-d') %}
+    <div class="pulse-statrow nw-statrow cardp-statrow">
+      <div class="pulse-chip" id="card-chip-statement">
+        <div class="pulse-chip__label">{{ latest.closes.strftime('%b %-d') }} statement</div>
+        <div class="pulse-chip__value font-mono">{{ money(latest.balance) }}</div>
+        <div class="cardp-chip__sub">closed {{ latest.closes.strftime('%b %-d') }}</div>
+      </div>
+      <div class="pulse-chip" id="card-chip-due">
+        <div class="pulse-chip__label">Due</div>
+        <div class="pulse-chip__value">{{ latest.due_on.strftime('%a, %b %-d') }}</div>
+        <div class="cardp-chip__sub"><span class="font-mono">{{ money(statement.left_to_pay) }}</span> left to pay</div>
+      </div>
+      <div class="pulse-chip{% if not statement.minimum_met %} {{ 'pulse-chip--danger' if passed else 'pulse-chip--warning' }}{% endif %}" id="card-chip-minimum">
+        <div class="pulse-chip__label">Minimum</div>
+        <div class="pulse-chip__value font-mono">{{ money(latest.minimum) }}</div>
+        <div class="cardp-chip__sub">
+          {%- if statement.minimum_met %}met{% if not passed %}, as planned{% endif %}
+          {%- elif passed %}<i class="bi bi-exclamation-triangle" aria-hidden="true"></i> missed
+          {%- else %}<span class="font-mono">{{ money(statement.minimum_left) }}</span> still to pay
+          {%- endif -%}
+        </div>
+      </div>
+      <div class="pulse-chip{% if not latest.grace_kept %} pulse-chip--warning{% endif %}" id="card-chip-grace">
+        <div class="pulse-chip__label">Grace period</div>
+        <div class="pulse-chip__value">
+          {%- if latest.grace_kept %}<i class="bi bi-check-circle cardp-chip__icon" aria-hidden="true"></i> Kept
+          {%- else %}<i class="bi bi-x-circle cardp-chip__icon" aria-hidden="true"></i> Lost
+          {%- endif -%}
+        </div>
+        <div class="cardp-chip__sub">
+          {%- if not passed %}as planned
+          {%- elif latest.grace_kept %}paid in full by {{ due }}
+          {%- else %}not paid in full by {{ due }}
+          {%- endif -%}
+        </div>
+      </div>
+      {% set credit = statement.figures.credit_used %}
+      {% if credit is not none %}
+      <div class="pulse-chip{% if credit.over_by is not none %} pulse-chip--warning{% endif %}" id="card-chip-credit">
+        <div class="pulse-chip__label">Credit used</div>
+        <div class="pulse-chip__value font-mono">{{ "%.0f"|format(credit.percent) }}%</div>
+        <div class="cardp-chip__sub">
+          {%- if credit.over_by is not none %}<span class="font-mono">{{ money(credit.over_by) }}</span> over the <span class="font-mono">{{ money(credit.limit) }}</span> limit
+          {%- else %}<span class="font-mono">{{ money(credit.left) }}</span> of <span class="font-mono">{{ money(credit.limit) }}</span> left
+          {%- endif -%}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if statement is not none %}
+  {% set path_end = statement.figures.day_path.owed_by_day[-1][0] %}
+  <div class="pulse-chart">
+    <canvas id="card-day-path-canvas" data-chart='{{ chart_json }}'
+            role="img"
+            aria-label="What {{ account.name }} owes at the end of each day, from the {{ latest.closes.strftime('%b %-d') }} statement to the {{ path_end.strftime('%b %-d') }} due date"></canvas>
+  </div>
+  <div class="acctd-chart-cap">
+    What the card owes at the end of each day, from the {{ latest.closes.strftime('%b %-d') }} statement
+    to the {{ path_end.strftime('%b %-d') }} due date. Solid up to today, dashed ahead.
+  </div>
+  {% else %}
+  <div class="acctd-empty" id="card-no-statement">
+    No statements yet. Save the card's terms below to see its statement, due date and minimum.
+    <a href="#card-terms">Card terms</a>
+  </div>
+  {% endif %}
+</div>

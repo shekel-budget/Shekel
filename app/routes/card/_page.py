@@ -1,13 +1,12 @@
 """
 Shekel Budget App -- Card route package: what the card's page shows of it.
 
-The context of the two cards a revolving account shows below its balance band
-on the cash detail page (developer ruling **R-CC25**: the page that hosts
-every card form until CC-11's cockpit): the Card terms card with the APR
-(plan steps credit_card:CC-2 and CC-3) and the Payment card (task#2679).
-The cash detail route composes it (:func:`card_page_context`), and the
-partials render it: ``accounts/_card_terms.html`` and
-``accounts/_card_payment.html``.
+The context of the two cards a card's own page shows below its band
+(``card.dashboard``, step#1035; developer ruling **R-CC25** put them on the
+cash detail page until then): the Card terms card with the APR (plan steps
+credit_card:CC-2 and CC-3) and the Payment card (task#2679).  The page's
+route composes it (:func:`card_page_context`), and the partials render it:
+``accounts/_card_terms.html`` and ``accounts/_card_payment.html``.
 
 **And the warnings above the band** (task#4119): each statement the plan
 pays below its minimum by its due date, and the nearest it pays in part, with
@@ -272,21 +271,17 @@ def _payment_on_page(account: Account) -> PaymentOnPage | None:
     )
 
 
-def card_page_context(
-    account: Account, ctx: BalanceContext, is_card: bool,
-) -> dict:
+def card_page_context(account: Account, ctx: BalanceContext) -> dict:
     """The card's two cards' context: the terms and the APR, and the payment.
 
-    Three states under one key shape.  A non-card carries the keys empty
-    (the partials are not included; the template's context has one shape).  A
-    dormant card carries its ``None`` terms and its payment: the terms
-    partial renders the terms form blank and no APR section, so the APR
-    series is not read -- whatever rows the account holds are unread while it
-    is dormant, and the doors are gated the same way (plan step
-    credit_card:CC-3, developer ruling **R-CC28**); and the payment partial
-    offers payoff rows alone, a scheduled payment's dates being the terms'.
-    A configured card carries the terms and APR in force on the pass's own
-    day (``ctx.as_of``), both dated series newest first (step#2331,
+    Two states under one key shape.  A dormant card carries its ``None`` terms
+    and its payment: the terms partial renders the terms form blank and no APR
+    section, so the APR series is not read -- whatever rows the account holds
+    are unread while it is dormant, and the doors are gated the same way (plan
+    step credit_card:CC-3, developer ruling **R-CC28**); and the payment
+    partial offers payoff rows alone, a scheduled payment's dates being the
+    terms'.  A configured card carries the terms and APR in force on the
+    pass's own day (``ctx.as_of``), both dated series newest first (step#2331,
     **ruling#2333**), and its payment.
 
     A card with no terms is the opposite disposition to the interest-bearing
@@ -297,21 +292,15 @@ def card_page_context(
     door), so none is the ordinary state of a card not yet configured.
 
     Args:
-        account: The account being rendered.
+        account: The card being rendered.
         ctx: The page's read pass.
-        is_card: The ONE card predicate's answer for *account*, decided once
-            by the caller and also handed to the template.
 
     Returns:
         ``card_terms``, ``card_term_versions``, ``card_aprs``,
         ``card_apr_today`` and ``card_payment``, and
-        :func:`statements_due_context`'s two keys: no warning for a non-card
-        or a dormant card, which has no statements.
+        :func:`statements_due_context`'s two keys: no warning for a dormant
+        card, which has no statements.
     """
-    if not is_card:
-        return {"card_terms": None, "card_term_versions": [],
-                "card_aprs": [], "card_apr_today": None, "card_payment": None,
-                "card_statements_due": [], "card_plan_from": None}
     payment = _payment_on_page(account)
     versions = load_card_term_versions(account.id)
     if not versions:

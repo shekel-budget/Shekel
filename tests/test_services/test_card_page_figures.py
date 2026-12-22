@@ -111,7 +111,7 @@ class TestWhatItOwes:
         assert figures.owed_on == _JAN_15
 
     def test_the_payday_after_pays_the_figure(self, seed_user, seed_periods):
-        """Payoff rows each payday: the next is Jan 16 at $900.00, from checking.
+        """Payoff rows each payday: the next is Jan 16 at $900.00, from checking, a payday.
 
         Jan 16's row pays what the card owes at the end of Jan 15, the
         headline's own figure: $800 + $100 = $900.00.  Jan 2's row is dated
@@ -126,7 +126,7 @@ class TestWhatItOwes:
         assert figures.owed == Decimal("900.00")
         assert figures.next_payment == CardNextPayment(
             dated_on=_JAN_16, amount=Decimal("900.00"),
-            leaves=seed_user["account"].name,
+            leaves=seed_user["account"].name, on_paydays=True,
         )
 
     def test_no_payment_has_no_next(self, seed_user, seed_periods):

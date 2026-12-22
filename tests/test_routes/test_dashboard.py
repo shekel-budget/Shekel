@@ -1038,7 +1038,7 @@ class TestAnchorEditRevertCycle:
 
     The hero control opens ``accounts.anchor_form?revert=dashboard``; the
     editor's Cancel reverts to ``dashboard.balance_section`` (mapped by
-    ``accounts._anchor_revert_url``), which re-renders the #balance-display
+    ``accounts._anchor_surfaces.revert_url``), which re-renders the #balance-display
     fragment.  This locks the full round-trip at the route layer.
     """
 

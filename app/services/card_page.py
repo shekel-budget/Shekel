@@ -120,6 +120,10 @@ class CardStatementFigures:
             kept (:attr:`~StatementToFallDue.grace_kept`); and what true-ups
             since its balance was taken lowered the card by
             (:attr:`~StatementToFallDue.lowered_by_true_ups`).
+        due_date_passed: Whether the pass's day is after :attr:`latest`'s due
+            date.  Its minimum's and grace's answers are then what was paid by
+            that date; until then they are the plan's
+            (:attr:`~StatementToFallDue.grace_kept`), which the page says.
         next_close: The close date of the cycle holding the pass's day.
         credit_used: What is owed against the credit limit, ``None`` for terms
             that state no limit.
@@ -131,6 +135,7 @@ class CardStatementFigures:
     """
 
     latest: StatementToFallDue
+    due_date_passed: bool
     next_close: date
     credit_used: CreditUsed | None
     day_path: DayPath
@@ -227,6 +232,7 @@ def card_page_figures(card: Account, ctx: BalanceContext) -> CardPageFigures:
         latest = statement_closed_on(card, ctx, cycle.opens)
         statement = CardStatementFigures(
             latest=latest,
+            due_date_passed=ctx.as_of > latest.due_on,
             next_close=cycle.closes,
             credit_used=credit_used(versions, owed_now, reading.on),
             day_path=_day_path(card, ctx, versions, latest),

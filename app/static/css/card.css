@@ -1,0 +1,52 @@
+/* =============================================
+   CARD PAGE (card/dashboard.html, step#1035)
+   Shares the band vocabulary (.pulse-canvas / .nw-sky / .nw-hero* /
+   .pulse-chip* / .pulse-chart from dashboard.css and accounts.css) and the
+   acctd-* additions (the type tag, the empty note, the chart caption); the
+   cardp-* classes below add only what is new on a card's page: the word
+   beside the hero's figure, the payment line under it, the chips' caption
+   line, and the chips two to a row on a phone.
+   ============================================= */
+
+/* ruling#5673: "owed" (or "credit") at half the figure's size, in body type
+   and secondary ink, beside the hero's figure alone. */
+.cardp-hero__word {
+  font-family: var(--bs-body-font-family);
+  font-size: 0.5em;
+  font-weight: 600;
+  color: var(--shekel-text-secondary);
+  margin-left: 0.35rem;
+}
+
+/* The payment that pays what the card owes, under the hero's caption. */
+.cardp-pays {
+  font-size: 0.875rem;
+  color: var(--shekel-text-secondary);
+  margin-top: 0.375rem;
+}
+
+.cardp-pays .font-mono {
+  color: var(--shekel-number-ink);
+}
+
+.cardp-pays i {
+  color: var(--shekel-accent);
+}
+
+/* A chip's caption line: load-bearing figures ("$0.00 left to pay"), so
+   secondary ink, never muted. */
+.cardp-chip__sub {
+  font-size: 0.71875rem;
+  color: var(--shekel-text-secondary);
+  margin-top: 0.0625rem;
+}
+
+.cardp-chip__icon {
+  font-size: 0.95rem;
+}
+
+@media (max-width: 767.98px) {
+  .cardp-statrow .pulse-chip {
+    flex: 1 1 calc(50% - 0.75rem);
+  }
+}

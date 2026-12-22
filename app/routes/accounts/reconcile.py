@@ -57,10 +57,7 @@ from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
-from app.routes.accounts._cash_page import (
-    cash_detail_wrong_type,
-    load_cash_account_or_404,
-)
+from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.schemas.validation import ShownLinesSchema
 from app.schemas.validation.transactions import MarkDoneSchema
 from app.services import (
@@ -70,6 +67,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.account_projection import is_revolving
+from app.services.account_resolver import holds_anchored_cash
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.utils.auth_helpers import require_owner
@@ -626,7 +624,7 @@ def prompt_fragment(
         The rendered fragment, or ``""`` -- for an account with nothing to
         tick or untick, and for one this panel does not serve.
     """
-    if cash_detail_wrong_type(account):
+    if not holds_anchored_cash(account):
         return ""
     # The assertion arrives from the caller; the CALENDAR does not.  This
     # fragment is appended to a true-up's response, whose write door holds no

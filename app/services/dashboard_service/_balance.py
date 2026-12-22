@@ -20,7 +20,7 @@ def compute_balance_section(section: DashboardSection | None) -> dict:
 
     The narrow producer behind ``dashboard.balance_section`` -- the GET
     endpoint the dashboard anchor editor's Cancel / Escape (and the
-    409-conflict retry) reverts to (``accounts._anchor_revert_url`` maps
+    409-conflict retry) reverts to (``accounts._anchor_surfaces.revert_url`` maps
     ``revert=dashboard`` here).  It re-renders ``_pulse_balance.html``, the
     ``#balance-display`` control the editor replaced, so it returns a
     dict shaped like the pulse hero: a ``hero`` sub-dict carrying the

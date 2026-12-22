@@ -35,8 +35,9 @@ the worked example they share. The rulings made after them are named below the f
   on the card counts on the card from its own date, marked or not; the grid's totals show what
   leaves checking.
 
-**Ruled after those five**, to 2026-12-21, by what each overrides here. step#1033 owns them all, and
-the tracker's answer (`quill show`) outranks this list, which stops at that day:
+**Ruled after those five**, to 2026-12-21, and on cash back to 2026-12-22, by what each overrides
+here. step#1033 owns them all but the last entry's, which are step#1038's, and the tracker's answer
+(`quill show`) outranks this list, which stops at those days:
 
 - **ruling#3227, Paid from never lists a card** (overrides 3.2's first door, a bill settled with the
   card as its tender): it lists the bill's own account and every cash account. Credit alone puts a
@@ -55,6 +56,10 @@ the tracker's answer (`quill show`) outranks this list, which stops at that day:
   page ruling#3896 and ruling#4939, the Statements ruling#4578, ruling#4580 and ruling#5044.
 - **The card's warning** (3.5, 3.9): ruling#4116, ruling#4117, ruling#4118, ruling#4159,
   ruling#4178, ruling#4195, ruling#4272, ruling#4546, ruling#4556.
+- **The card's cash back** (3.7, which quotes what was picked; `R-CC4`, 3.8 and 3.11 with it): how
+  it is earned ruling#5566 and ruling#5571, what it opens at ruling#5567, what a redemption is
+  ruling#5568 and ruling#5812, the import ruling#5675 and ruling#5726, automatic redemptions
+  ruling#5569, ruling#5802 and ruling#5805, and the check against the issuer's site ruling#5570.
 
 How the card's payment is priced as built is stated once, in
 `app/services/balance_at/_card_payment.py`'s module docstring (3.5 says so too).
@@ -141,7 +146,7 @@ A credit card, from scratch, is:
   wrong opening; a wrong observation; an accepted unexplained line);
 - **whose interest is a real row** on the card when grace fails, priced by the app's ONE interest
   producer from the card's APR history and daily balances (`R-CC8`, `recurrence:R16-d`), and
-  **whose rewards accrue as a derived figure** with redemptions as real credit rows.
+  **whose cash back is a derived figure**, each redemption recorded on the card a real entry (3.7).
 
 ## 2. What the tree already gives the card, for free
 
@@ -390,7 +395,8 @@ terms governs from its day: every statement that closes BEFORE that day, and eve
 before it, stands. The one exception is a version dated before the earliest, which takes over the
 days the earliest held flat, as the nearest terms anyone stated for them. The one walk is
 `card_statement.terms_in_effect`, and every reader takes it: a statement the version in force at its
-CLOSE, a reward the version in force on its purchase's day.
+CLOSE, a reward the version in force on its purchase's day, and an automatic redemption the version
+in force the day before it, whose cash back reached the threshold (3.7).
 
 A STATEMENT is DERIVED (R-CC2): `card_statement.py`, pure, every function that reads the terms
 taking the card's SERIES and picking the version itself -- `cycle_containing` (closed-open, so a row
@@ -598,27 +604,110 @@ what it is), no sync that creates and deletes a conditional row, no fourth prici
 `CC4d` is re-opened: the row carries `template_id` and satisfies `ck_transactions_one_pricing_link`
 at `<= 1` today and at `= 1` after `X-bi-7d`).
 
-### 3.7 Rewards accrue as a derived figure; redemptions are rows
+### 3.7 Cash back is one walk from the books' opening; a redemption is an entry under one item
 
-`accrued = round_money(SUM(rate(day) x amount)) - SUM(redemptions)`, where `rate(day)` is the
-`cashback_rate` of the terms version in force on each purchase's day (3.4: a change of rate governs
-from its date, so a purchase before it keeps its rate). One walk over the whole history rounded once
-(a "since the last redemption" window reads `-$5.00` after a `$5.00` partial redemption of `$20.00`
-accrued, where the answer is `$15.00`), over the card's movements (purchases only: expense-parented
-movements, never the payment leg), a non-producer (rewards earned, not a balance). A redemption is a
-real credit row on the card: manual (a one-off, OWN figure, `0 < amount <= accrued`) or auto
-(`accrued >= auto_redeem_threshold`: one projected row of a card-owned rule-less definition, priced
-by the card rule, at most one live projected row at a time, held by a partial unique index the way
-the payback's `uq_transactions_credit_payback_unique` holds it today; confirmed by the ordinary
-settle). A confirmed redemption reduces the fold and so the next derived payment, by construction.
+**RULED 2026-12-21 and 2026-12-22 (developer), while `CC-9` (step#1038) was built, in place of this
+section's first text.** That one rounded the whole history's cash back once, had no figure for the
+cash back held when the books opened, gave a manual redemption no definition of its own, and stored
+one projected row at a time for an automatic one. The rulings amend `R-CC4` too, where it has every
+redemption a recorded event: an automatic one is worked out until the statement that shows it
+records it. The walk as built is stated once, in `app/services/balance_at/_card_rewards.py`'s module
+docstring. The option texts below are as picked; "[...]" leaves out an example measured on the
+owner's own statements, or a word on the build's order, which the ruling's card holds.
+
+`cash back(T) = held at the books' opening + earned through T - redeemed through T`
+
+One producer (`balance_at.card_rewards`). It is a figure beside the card's balance and no part of
+it: what the card owes falls when cash back is redeemed, never when it is earned.
+
+**What a purchase earns** (ruling#5566, and ruling#5571 for the day):
+
+> "Each purchase on its own, to the cent (half-up), a refund taking back its own rounded figure.
+> [...]"
+>
+> "The day it was bought (ruling#2333, as credit_card_params states it), the cash back counting as
+> earned on the posting day."
+
+So a purchase earns `round_money(rate x amount)`, `rate` the `cashback_rate` of the terms version in
+force on the day it was bought (3.4), and earns it on the day it posts. Three `$10.30` purchases at
+1.5% earn `$0.15` each, `$0.45`, where rounding their `$30.90` once gives `$0.46`. With the rate
+going from 1.5% to 2% on Mar 1, `$100.00` bought Feb 28 and posted Mar 2 earns `$1.50` on Mar 2.
+Rounding each purchase on its own is the issuer's way, measured on the owner's statements; which way
+it takes a half cent was not measured, and they hold no change of rate, so the rate's day is a
+choice. A payment, income on the card and a redemption earn nothing. An interest or fee charge is
+counted as earning, which the issuer never pays, until 3.6's definition tells it from a purchase
+(finding#5582). Rejected: one rounding over the whole history, or one for each statement, which both
+drift from the issuer's figure; the posting day's rate.
+
+**The cash back held when the books opened** (ruling#5567), `account_openings.opening_rewards`:
+
+> "On the card's opening record, beside its opening balance and dated by the same opening day, so
+> correcting the opening corrects both. [...]"
+
+Not stated, the walk counts from `$0.00` and the card's page says so. Rejected: a record with a date
+of its own (where the two days part, a purchase between them counts twice or not at all); no figure;
+a typed "earned" entry, which is a purchase that never happened.
+
+**A redemption is an entry under the card's one Cash back item** (ruling#5568), a spending item
+(ruling#5812), because cash back is "a rebate, never income" (ruling#5373):
+
+> "The card owns one 'Cash back' item, and every redemption is an entry under it: an imported
+> cash-back line lands there by itself, and a Redeem button adds one by hand."
+>
+> "[...] the Cash back item becomes a spending item whose entries are money back; every imported,
+> hand-entered or automatic redemption stays under it; all cash back counts under one category he
+> picks for the item, Uncategorized until he does. [...]"
+
+It is stored as a refund is, a purchase below zero, and told from one by the item's id
+(`card_cash_back_items`, one per card), never by a name, a type or a category. `$25.00` redeemed is
+`$25.00` less owed and `$25.00` less spent in the item's category, with Total Income `$0`. The
+statement's cash-back line is recorded at import with no press, under the guards a line filed by a
+rule gets (ruling#5675), and listed as "Filed at import" (ruling#5726); one the books may already
+hold, as when it was entered by hand, waits and is offered as that entry's match. By hand, the card
+page's Redeem form takes an amount and the day it was redeemed, and refuses one the cash back that
+day, or on the day of a redemption already recorded after it, does not cover.
+
+**Automatic redemptions are worked out, never stored** (ruling#5569):
+
+> "Work out every future one from the plan: exactly the threshold, the day after the balance reaches
+> it, every time over the whole plan. Each lowers what the card owes, so the planned card payments
+> from checking shrink as they will. Nothing is stored; the statement's real line replaces each when
+> it comes in. Swipes from the spending budgets are not planned on the card, so predicted dates run
+> a little late."
+
+Each is a credit on the card that is no payment (ruling#4258, 3.5). Owing `$1,000.00` and holding
+`$20.00` of cash back, a card that redeems at `$25.00` takes `$400.00` of groceries on Jan 14 and
+earns `$6.00` at 1.5%; it redeems `$25.00` on Jan 15 and holds `$1.00`, and its next payment, Jan
+16's of everything on it, is `$1,375.00`, not `$1,400.00`. None is worked out for today or a day
+before it, where the statement's line is the record.
+**Both ways of redeeming are the terms' to say**, because "the app needs to accommodate both manual
+and automatic redemptions" (the developer's note on these rulings): a version with no
+`auto_redeem_threshold` is redeemed by hand, a later one that sets it redeems by itself from its
+day, and a redemption by hand is open under either.
+
+**The grid draws no row for an automatic redemption** (ruling#5802: "I don't need a row for cash
+back at all as long as it's taken out of the amount owed cell"). A payment one lowers carries a
+marker with the exact amount (ruling#5805), the card's payments priced a second time without them:
+"$25.00 less: the card redeems $25.00 of cash back by itself on Jan 15." A payment none lowers
+carries none.
+
+**The cash back read off the issuer's site is a check** (ruling#5570):
+
+> "Build it now: he enters the figure and its day, shown beside the app's own figure for that day as
+> a check that never overwrites it."
+
+`card_cash_back_readings`, append-only. A difference is shown with what can cause it, and moves
+nothing.
 
 ### 3.8 What the card refuses
 
 No transfer OUT of the card (no cash advances, no balance transfers):
-`_reject_transfer_out_of_ revolving` beside `_reject_transfer_out_of_loan` at BOTH of its call
+`_reject_transfer_out_of_revolving` beside `_reject_transfer_out_of_loan` at BOTH of its call
 sites -- `transfer_service/_create.py:332` and `_endpoints.py:192` (the endpoint-move door the CC3d
 spec missed). `active_accounts_query` gains an orthogonal `revolving` filter; the salary deposit
-picker passes `revolving=False`. Direct income on the card (a refund, a redemption) stays allowed.
+picker passes `revolving=False`. Money coming in that is no transfer stays allowed: income recorded
+on the card or Received into it (ruling#3310), a refund, and a redemption, which is never income
+(3.7).
 
 ### 3.9 The card's screens
 
@@ -630,8 +719,8 @@ supporting cards; tables only for the grid and statements):
   has); chips = statement close / due date / minimum due / grace kept or lost / utilization against
   the limit; the chart = the balance path through the cycle with the close and due marked (a shape,
   so a chart); cards = the purchases of this cycle (movements, the one list that is a table because
-  it IS the statement), the payment (mode, next amount, pay-in-full), APR history, rewards (accrued,
-  redeem). Every figure through the seam.
+  it IS the statement), the payment (mode, next amount, pay-in-full), APR history, cash back (3.7:
+  earned, the next automatic redemption, the check, redeem). Every figure through the seam.
 - **The paycheck grid** (3.3 B) keeps its rows; a card chip marks a row on the card or a row whose
   movement is on the card; the payment leg is a payable on the due date's period; the `c` key and
   the palette's Credit command become "charge to card" (the picker under the multi-card policy: zero
@@ -791,7 +880,9 @@ inbox on the card account, and the balance is a level in the held sign, negative
   `statement_match/_vocabulary.py` holds them.
 - **A refund line**, any other money coming in, goes back into the envelope the owner names, or the
   one a merchant rule names. It is a negative purchase on the card, never income.
-- **An interest line** matches the finance-charge row, and **a reward credit** matches a redemption.
+- **An interest line** matches the finance-charge row.
+- **A cash-back line** is recorded with no press, as an entry under the card's Cash back item,
+  unless the books may already hold it (3.7, ruling#5675).
 
 **Its balance goes on the day the file states** (ruling#5117), and nothing is worked out from the
 lines, because the file states the balance's own moment (`DTASOF`) beside the days it covers. A
@@ -824,8 +915,9 @@ R-CC5 and R-CC6 (3.10); R-CC7 (the rename becomes a delete, 3.2); the step `CC0a
 (3.1), `CC1a`/`CC1b` (dissolved by R-CC14), `CC2b`'s wait (it becomes CC-3i behind
 `recurrence:R16-d`, 3.6), `CC3a`-`CC3c`'s shapes (3.2), `CC4c`/`CC4d`'s sync-maintained row and
 typed FK (3.6), `CC5a`'s `system_origin_id` (3.7); `X-bi-6`'s NO ACTION restore clause (3.2). R-CC2,
-R-CC4, R-CC8, R-CC10, R-CC11, R-CC12 and R-CC13 (the per-leaf trace standard) stand; R-CC3 stands as
-AMENDED by R-CC18 (3.5) with its finance-charge clause deferred by R-CC19 (3.6).
+R-CC8, R-CC10, R-CC11, R-CC12 and R-CC13 (the per-leaf trace standard) stand; R-CC3 stands as
+AMENDED by R-CC18 (3.5) with its finance-charge clause deferred by R-CC19 (3.6), and R-CC4 as
+amended by 3.7's rulings.
 
 ## 5. What it costs, and the order (the re-minted leaves)
 

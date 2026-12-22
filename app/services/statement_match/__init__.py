@@ -157,6 +157,11 @@ The public surface, and what each piece is for:
   **R-GG**).  :class:`PlannedRemoval` is what the screen prints beside the
   Undo button, from the door's own derivation, so the control names the money
   it is about to destroy.
+* :data:`SOURCE_WORDS` -- what each statement source's own words say a line
+  is (``._vocabulary``).  Exported for migration
+  ``d98d419b349b``, which finds the cash back a card already holds by the same
+  words the import reads, so the two cannot disagree about which lines those
+  are.
 * The value types :class:`MatchProposal`, :class:`MatchSubmission`,
   :class:`ReviewedRow`, :class:`ReviewedLine`, :class:`ReviewedDifference`,
   :class:`CandidateRow`,
@@ -318,6 +323,7 @@ from ._opened import (
     refused_match,
 )
 from ._verbs import Verb, VerbOffer
+from ._vocabulary import SOURCE_WORDS
 from ._reconcile import Tab, reconcile_page
 from ._filing import (
     RECEIPT_LIMIT,
@@ -331,6 +337,7 @@ __all__ = [
     "NEW_ENVELOPE",
     "RECEIPT_LIMIT",
     "RECORD_AS_INCOME",
+    "SOURCE_WORDS",
     "DIRECTORY_LIMIT",
     "REGISTER_LIMIT",
     "AcceptedGroup",

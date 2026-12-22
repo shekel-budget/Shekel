@@ -19,7 +19,7 @@ it is made:
   so is what books its counter leg to the per-owner Uncategorized fallback
   until they give it one (ruling **R-FN**'s rule, which
   ``statement_match._uncategorized`` states for the row a bank line requires);
-* priced **$0.00**, one version (:data:`_NO_PRICE`): every redemption row
+* priced **$0.00**, one version (:data:`NO_PRICE`): every redemption row
   states its own figure, because a redemption is not a price the item repeats
   (each is whatever the card paid out that day), so the series is there
   only because a definition's price series is never empty (the one-off
@@ -73,12 +73,14 @@ from app.services.one_off import another_row_answers, place_row_of
 from app.services.pay_calendar import DerivedPeriod
 
 #: What a card's Cash back item is called when it is made.  The owner may
-#: rename it; nothing reads the name to find it.
+#: rename it; nothing reads the name to find it.  Public with :data:`NO_PRICE`
+#: because migration ``d98d419b349b`` makes the item, for a card whose
+#: cash back it re-homes, as this module does.
 CASH_BACK_ITEM_NAME = "Cash back"
 
 #: The item's one price, which prices no redemption: each row states its own
 #: figure (the module docstring says why the series exists at all).
-_NO_PRICE = Decimal("0.00")
+NO_PRICE = Decimal("0.00")
 
 
 def is_a_cash_back_item(template_id: int) -> bool:
@@ -253,7 +255,7 @@ def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTempla
     )
     db.session.add(item)
     db.session.flush()
-    template_amount_service.set_amount(item, _NO_PRICE, effective_on=priced_from)
+    template_amount_service.set_amount(item, NO_PRICE, effective_on=priced_from)
     db.session.add(CardCashBackItem(
         card_account_id=card.id,
         transaction_template_id=item.id,
@@ -322,6 +324,7 @@ def place_redemption(
 
 __all__ = [
     "CASH_BACK_ITEM_NAME",
+    "NO_PRICE",
     "RedeemedUnder",
     "cash_back_item_for",
     "held_cash_back_item",

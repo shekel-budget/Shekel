@@ -15,7 +15,8 @@ and gives Josh the commit to apply.
 
 `homelab-apply COMMIT` takes the full 40-character id of a commit. In order:
 
-1. It refuses unless it runs as root and from a terminal, and while another apply holds its lock.
+1. It refuses unless it runs as root and from a terminal, while another apply holds its lock, and
+   while `/etc/pacman.conf` lacks the line `IgnorePkg = homelab-*` (below).
 2. It fetches the commit into root's own mirror of the source holding it, never from a checkout. The
    sources are `sources.toml`, beside the program (`sources.py`). Today it names one: Shekel's
    `dev`, whose rule takes a commit `dev` holds, so only what landed past CI is installed, and which
@@ -73,7 +74,27 @@ On the host:
 | `/usr/lib/systemd/system/root-inputs-check.*` | The check's service and timer, and the link in `timers.target.wants` that enables the timer. | root, the package's |
 | `/var/lib/homelab-apply/mirrors/NAME.git` | Root's mirror of each source. Its refs `refs/homelab-apply/installed/BRANCH` record the commit last installed from each branch. | root, 0700 |
 | `/var/lib/homelab-apply/builds/`, `lock` | Each apply's build, removed when it ends, and the lock one apply holds. | root, 0700 |
+| `/etc/pacman.conf`'s line `IgnorePkg = homelab-*` | Has an upgrade leave the homelab's packages alone (above). Made by hand, in no package. | root |
 | `/etc/homelab-apply/keys/NAME`, `known_hosts` | Root's key for a source reached by `ssh`, and the host keys it trusts. Made by hand, in no package. Shekel's source needs neither. | root |
+
+## The line in pacman.conf
+
+An upgrade must leave the homelab's packages alone. No repository has a package of their names, but
+anyone can publish one in the AUR, and `yay -Syu` would offer it over the approved one, whose
+version, `rCOUNT.ID`, ranks below every numeric one (`convention.py`). pacman and yay both leave
+alone what `IgnorePkg` names. Josh adds it by hand, once, before the first install, since
+`/etc/pacman.conf` is the package pacman's:
+
+```bash
+sudo sed -i '/^\[options\]$/a IgnorePkg = homelab-*' /etc/pacman.conf
+pacman-conf IgnorePkg
+```
+
+The second command prints `homelab-*`. `homelab-apply` refuses to run without the line, and
+`root-inputs-check` finds it missing each night, as when a `pacman.conf.pacnew` is taken whole. It
+changes nothing for a package of any other name. An upgrade offered one of these says so in one
+line, `ignoring package upgrade`, and goes on. Were a repository's package ever to need a newer
+version of one, pacman would ask whether to leave that package out.
 
 ## Installing it the first time
 
@@ -111,7 +132,9 @@ public.
 ## A change, from a session to the machine
 
 1. A session writes the change in Shekel's tree: a package under `packages/` and the files it
-   installs, kept where the repository keeps them. It lands in `dev` by a pull request, past CI.
+   installs, kept where the repository keeps them. A package's name begins `homelab-`, as no
+   repository's does, so that pacman never takes an unrelated package for it (`sources.py`). It
+   lands in `dev` by a pull request, past CI.
 2. It gives Josh a commit of `dev` that holds the change, by its full id, and says what the diff
    will show.
 3. Josh runs `sudo homelab-apply COMMIT`. He sees where the commit was fetched, each package left
@@ -149,7 +172,14 @@ newest.
 Of each path, every folder above it and each link on the way, it asserts that it is root's, that no
 group or other account can write it by its mode or an ACL, and that a write tried as each other
 account is refused; and of each program, that it is a package's file `pacman -Qkk` finds unchanged.
-What Arch's own repositories installed, unchanged, is trusted and not followed (ruling#5526).
+What Arch installed, unchanged, is trusted and not followed (ruling#5526): a file of a package whose
+signature pacman accepted when it installed it, as `pacman -Qi` says (`Validated By`). `pacman.conf`
+says whose it accepts, and this host's takes only a trusted key's; a repository added with
+`SigLevel = TrustAll` would be trusted as Arch is. A package nobody signed is followed, whatever its
+name: the homelab's own, and one built on this host.
+
+It finds too that `/etc/pacman.conf` lacks the line that has an upgrade leave the homelab's packages
+alone (above).
 
 It runs at the end of every apply, and each night at about 04:30 by its timer, which alerts through
 `notify-failure@` when it fails. By hand:
@@ -171,8 +201,8 @@ pytest forge/host -c /dev/null -q
 
 They build, re-pack and install packages into throwaway machines, as the test's account, each with a
 pacman database and repository of its own: they need `makepkg` and `strip`, `pacman`, `repo-add`,
-`fakeroot`, `bsdtar`, `setfacl`, `/usr/bin/python3`, and a temporary folder that takes ACLs. Each
-machine's `systemctl` and `busctl` answer from the units its test gives it, so they need no systemd
-running. They read nothing of this host's pacman or systemd, so they run on any machine with those,
-whatever its umask. They took 72 seconds here on 2026-12-21. CI's `tools` job runs them, with pacman
-and makepkg from Ubuntu's archive.
+`gpg`, which pacman's own package depends on, `fakeroot`, `bsdtar`, `setfacl`, `/usr/bin/python3`,
+and a temporary folder that takes ACLs. Each machine's `systemctl` and `busctl` answer from the
+units its test gives it, so they need no systemd running. They read nothing of this host's pacman or
+systemd, so they run on any machine with those, whatever its umask. They took 72 seconds here on
+2026-12-21. CI's `tools` job runs them, with pacman and makepkg from Ubuntu's archive.

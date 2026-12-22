@@ -26,6 +26,7 @@ from app.services.pay_calendar import (
     projection_paydays_in_month_through,
 )
 from tests._made_up_federal import made_up_credits, made_up_federal
+from tests._tax_configs import payroll_on
 from tests._test_helpers import (
     make_cadence_rule,
     make_line_cadence_rule,
@@ -184,7 +185,8 @@ class TestThePaycheckSeesTheWholeSchedule:
             # payday -- which is what plan step balance:X-bh-1 turned this
             # defect into: not a shorter argument, a different schedule.
             whole_break = paycheck_calculator.calculate_paycheck(
-                PayrollBasis(profile, calendar), derived_period, configs,
+                payroll_on(PayrollBasis(profile, calendar), {2026: configs}),
+                derived_period,
             )
             # The narrow calendar states nothing about the owner's pay
             # history, which since ruling balance:R-IA's 2026-08-31 amendment
@@ -194,8 +196,8 @@ class TestThePaycheckSeesTheWholeSchedule:
             # default reading, and that is deliberate: the step widens what a
             # calendar can be TOLD, not what it assumes.
             windowed_break = paycheck_calculator.calculate_paycheck(
-                payroll_basis(profile, [derived_period]),
-                derived_period, configs,
+                payroll_on(payroll_basis(profile, [derived_period]), {2026: configs}),
+                derived_period,
             )
             whole = whole_break.earnings.net_pay
             windowed = windowed_break.earnings.net_pay
@@ -224,11 +226,11 @@ class TestThePaycheckSeesTheWholeSchedule:
             # ITS OWN -- it must also be paired with an owner who has stated
             # a history, and stating a TRUE history makes it agree.
             assert paycheck_calculator.calculate_paycheck(
-                payroll_basis(
+                payroll_on(payroll_basis(
                     profile, [derived_period],
                     history_opens_on=date(2025, 1, 1),
-                ),
-                derived_period, configs,
+                ), {2026: configs}),
+                derived_period,
             ).earnings.net_pay == whole, (
                 "with the owner's history stated, the backward rhythm "
                 "reconstructs January's other two paydays from the cadence"

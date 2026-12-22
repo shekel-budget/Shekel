@@ -88,6 +88,7 @@ from app.models.statement_match import (
 )
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.line_source_id import LineSourceId
+from app.models.coverage_withdrawal import CoverageWithdrawal
 
 # Salary domain
 from app.models.salary_profile import SalaryProfile
@@ -101,7 +102,6 @@ from app.models.pay_stub import (
     PayStubOneOff,
     PayStubWithholding,
 )
-from app.models.ytd_tax_checkpoint import YtdTaxCheckpoint
 
 # Public API.  Every model class imported above is re-exported here.  Declaring
 # __all__ marks these otherwise side-effect-only imports (needed so Alembic
@@ -178,6 +178,7 @@ __all__ = [
     "StatementMatchMember",
     "StatementLineSkip",
     "LineSourceId",
+    "CoverageWithdrawal",
     # Salary domain
     "SalaryProfile",
     "SalaryRaise",
@@ -188,5 +189,4 @@ __all__ = [
     "PayStubLineAmount",
     "PayStubOneOff",
     "PayStubWithholding",
-    "YtdTaxCheckpoint",
 ]

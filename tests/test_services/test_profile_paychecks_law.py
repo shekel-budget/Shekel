@@ -73,20 +73,23 @@ class TestThePricersLaw:
         assert first["basis"] == TaxLawBasis(2026, 2026, 2026, 2026)
 
     def test_a_paycheck_is_priced_on_the_years_set(self, db, seed_user, monkeypatch):
-        """``over`` hands the engine ``law(2026)``'s own set and resolves nothing more.
+        """``over`` hands the engine a value whose law answers ``law(2026)``'s own set.
 
-        The engine is wrapped only to see the law it is handed; every
+        The engine is wrapped only to see the value it is handed; every
         paycheck is still priced by the real one.  No pay stub, so 2026 is
-        the only year ``over`` asks for.
+        the only year asked for, and nothing resolves it again.  Since
+        ruling#5356 the engine takes one ``Payroll`` whose law IS
+        :meth:`ProfilePaychecks.law`; it took a ``{year: set}`` mapping
+        until then.
         """
         paychecks, paydays = _pricer_and_paydays(db, seed_user)
         law = paychecks.law(2026)
         handed = []
         real = paycheck_calculator.project_salary
 
-        def seeing(basis, periods, tax_configs=None, *, configs_by_year=None):
-            handed.append(configs_by_year)
-            return real(basis, periods, tax_configs, configs_by_year=configs_by_year)
+        def seeing(payroll, periods):
+            handed.append(payroll)
+            return real(payroll, periods)
 
         monkeypatch.setattr(paycheck_calculator, "project_salary", seeing)
 
@@ -96,9 +99,36 @@ class TestThePricersLaw:
         assert len(breakdowns) == 10
         assert breakdowns[0].earnings.gross_biweekly == Decimal("5000.00")
         assert len(handed) == 1
-        assert handed[0] == {2026: law}
-        assert handed[0][2026] is law
+        assert handed[0].law(2026) is law
         assert counts["_configs_from_series"] == 0
+
+    def test_every_ask_prices_on_the_one_value_it_holds(self, db, seed_user, monkeypatch):
+        """Three asks a payday at a time hand the engine ONE value: its contract, its law.
+
+        ruling#5356: the pricer builds one ``Payroll`` and holds it for its
+        life, so the count its first ask walked is the one a later ask
+        reads, and the value's pay contract is the pricer's own
+        (:attr:`ProfilePaychecks.basis`).  A pricer building one per ask
+        would hand three distinct values.
+        """
+        paychecks, paydays = _pricer_and_paydays(db, seed_user)
+        handed = []
+        real = paycheck_calculator.project_salary
+
+        def seeing(payroll, periods):
+            handed.append(payroll)
+            return real(payroll, periods)
+
+        monkeypatch.setattr(paycheck_calculator, "project_salary", seeing)
+
+        for payday in paydays[:3]:
+            paychecks.at(payday)
+
+        assert len(handed) == 3
+        assert handed[1] is handed[0]
+        assert handed[2] is handed[0]
+        assert handed[0].basis is paychecks.basis
+        assert handed[0].law(2026) is paychecks.law(2026)
 
     def test_the_profile_it_prices_is_the_one_it_was_built_for(self, db, seed_user):
         """``profile`` is the profile handed in, so its W-4 inputs and its law are one object's."""

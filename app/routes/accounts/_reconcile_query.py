@@ -94,7 +94,7 @@ def requested_tab() -> Tab:
     Raises:
         werkzeug.exceptions.NotFound: When the value names no tab at all.
             **A 404 rather than a rendered apology**, which is the answer
-            :func:`~.bank_agreement._requested_day` already gives for the same
+            :func:`~._asked_day.requested_day` already gives for the same
             shape: nothing composes this URL by hand, so a value that does not
             resolve is a tampered or stale request rather than a person
             mid-edit.

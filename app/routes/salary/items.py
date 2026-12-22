@@ -529,9 +529,9 @@ def add_line(profile_id):
     """Add a payroll line -- a deduction or an earning -- to a salary profile.
 
     ``add_deduction`` on ``/salary/<id>/deductions`` until plan step
-    salary:R18-b (ruling **R-SAL38**): the one door authors a line of any of
-    the five kinds, and the schema refuses the one field that differs by
-    side (a target account on an earning).
+    salary:R18-b (ruling **R-SAL38**): the one door authors a line of any
+    kind, and the schema refuses the one field that differs by side (a
+    target account on an earning).
 
     **The line's cadence is a recurrence rule authored onto it** (plan step
     salary:R15-c, rulings **R-SAL31**, **R-SAL35**): the payload is loaded

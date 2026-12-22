@@ -6,22 +6,25 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from marshmallow import ValidationError
+from marshmallow import ValidationError, fields
 
-from app.enums import PaycheckLineKindEnum, RecurrenceUnitEnum
-from tests._stub_period import stub_period_on
-from tests._test_helpers import EMPTY_TAX_LAW, cadence_payload, made_up_law
-from app.services.recurrence import UNSET
+from app import ref_cache
+from app.enums import PaycheckLineKindEnum, PeriodPlacementEnum, RecurrenceUnitEnum
 from app.schemas.validation import (
     RECURRENCE_NEEDS_A_START,
     RECURRENCE_SUBMISSION_KEY,
     PaycheckLineCreateSchema,
     RaiseCreateSchema,
     RetirementReadinessQuerySchema,
+    RetirementSettingsSchema,
     SalaryProfileCreateSchema,
     TemplateCreateSchema,
 )
 from app.schemas.validation.retirement import errors_by_rail_control
+from app.services import paycheck_line_kinds
+from app.services.recurrence import UNSET, EndsOnDate
+from tests._stub_period import stub_period_on
+from tests._test_helpers import EMPTY_TAX_LAW, cadence_payload, made_up_law
 
 
 # ── SalaryProfileCreateSchema ────────────────────────────────────────
@@ -213,9 +216,6 @@ class TestDeductionCreateSchema:
         flash allowlist carries.  IDs for logic: the side is read through the
         kind vocabulary, never the name.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.services import paycheck_line_kinds  # pylint: disable=import-outside-toplevel
-
         kind_id = ref_cache.paycheck_line_kind_id(member)
         payload = {
             "name": "Line", "paycheck_line_kind_id": str(kind_id),
@@ -226,9 +226,11 @@ class TestDeductionCreateSchema:
         else:
             with pytest.raises(ValidationError) as exc:
                 PaycheckLineCreateSchema().load(payload)
+            # The words changed at step#2638: "an earning line is paid to
+            # you" is false of the "Taxed, not paid to you" kind.
             assert exc.value.messages["target_account_id"] == [
-                "Only a deduction can fund an account; an earning line is "
-                "paid to you and has no target account.",
+                "Only a deduction can fund an account. An earning line takes no "
+                "money out of your paycheck, so it has no target account.",
             ]
         # Without a target every kind loads.
         del payload["target_account_id"]
@@ -236,7 +238,7 @@ class TestDeductionCreateSchema:
 
 
     def test_a_chosen_cadence_with_a_blank_start_loads_and_the_span_is_composed(self):
-        """A line's start may be blank (the opening payday); a stated start and bound load as one value.
+        """A line's start may be blank (the opening payday); a start and bound load as one value.
 
         Plan step salary:R18-c (ruling **R-SAL38** (2), amending R-SAL30 /
         R-SAL31): the line schema carries the whole recurrence form mixin
@@ -246,9 +248,6 @@ class TestDeductionCreateSchema:
         template forms keep the requirement; an inverted window is refused
         on the end date, the mixin's own rule.
         """
-        from app.enums import PeriodPlacementEnum  # pylint: disable=import-outside-toplevel
-        from app.services.recurrence import EndsOnDate  # pylint: disable=import-outside-toplevel
-
         base = {
             "name": "Phone Allowance", "paycheck_line_kind_id": "1",
             "calc_method_id": "1", "amount": "45.0000",
@@ -379,6 +378,7 @@ class TestAnnualSalaryRange:
     """
 
     def _base(self, **overrides):
+        """A valid profile form's fields, with *overrides* laid over them."""
         data = {
             "name": "Test",
             "pay_amount": "2884.62",  # $75,000.00 a year / 26
@@ -412,6 +412,7 @@ class TestRaiseRangeValidation:
     """RaiseCreateSchema rejects out-of-range years and amounts (M-14)."""
 
     def _base(self, **overrides):
+        """A valid one-time raise's fields, with *overrides* laid over them."""
         data = {
             "raise_type_id": "1", "effective_date": "2026-07-01", "percentage": "3.00",
         }
@@ -478,6 +479,7 @@ class TestRaiseCreateSchemaEndYearAttribution:
 
     @staticmethod
     def _recurring(**overrides):
+        """A valid recurring raise's fields, with *overrides* laid over them."""
         data = {
             "raise_type_id": "1", "effective_date": "2027-01-01", "percentage": "5",
             "is_recurring": "on",
@@ -660,10 +662,6 @@ class TestErrorsByRailControl:
         review of plan step salary:S3-f-4).  So the census: of both schemas
         that read the rail's pair, ``raise_probes`` is the one such field.
         """
-        # pylint: disable=import-outside-toplevel
-        from marshmallow import fields
-        from app.schemas.validation import RetirementSettingsSchema
-
         for schema in (RetirementReadinessQuerySchema(), RetirementSettingsSchema()):
             nested = {
                 name for name, field in schema.fields.items()

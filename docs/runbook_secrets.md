@@ -130,10 +130,12 @@ Rotation Procedures).
 
 1. A key is a 64-character hex string (256 bits of entropy). The production config rejects any value
    shorter than 32 characters or matching a known placeholder.
+
 2. Install a new one at the source of truth for your posture:
 
    - **Posture 1 (env-backed):** generate it
      (`python -c "import secrets; print(secrets.token_hex(32))"`) and update `SECRET_KEY` in `.env`.
+
    - **Posture 2 (file-backed):** write the file in place as the operating user, the value never
      printed:
 
@@ -154,6 +156,7 @@ Rotation Procedures).
 
 4. Run the global session-invalidation script (see next section) so that any cookies signed under
    the old key are rejected even if an attacker captured them before the key was rotated.
+
 5. Impact: all active sessions are invalidated; users must re-authenticate.
 
 Measured 2026-12-16 in Posture 2, on a throwaway stack from card step#2166's branch laid out as

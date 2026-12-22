@@ -82,7 +82,8 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
 
     ``uq_template_amount_versions_transaction_effective`` and its transfer twin
     are PARTIAL unique indexes -- at most one version per template per date, so
-    a same-day correction edits that row rather than appending a second -- and
+    a same-day correction edits that row rather than appending a second, and
+    ``NULLS NOT DISTINCT``, so at most one with no date, its first price -- and
     each doubles as the index for the as-of lookup
     (``WHERE <fk> = ? AND effective_date <= ? ORDER BY effective_date DESC``).
     Partial rather than plain: half this table's rows carry ``NULL`` in either
@@ -128,20 +129,23 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
             "AND effective_date <= DATE '2100-12-31'",
             name="ck_template_amount_versions_effective_date_range",
         ),
-        # At most one version per template per date, per arm; also the as-of
-        # index.  Partial so the half of the table carrying NULL in one key is
-        # not indexed under it.
+        # At most one version per template per date, and at most one with no
+        # date (NULLS NOT DISTINCT), per arm; also the as-of index.  Partial so
+        # the half of the table carrying NULL in one key is not indexed under
+        # it.
         db.Index(
             "uq_template_amount_versions_transaction_effective",
             "transaction_template_id", "effective_date",
             unique=True,
             postgresql_where=db.text("transaction_template_id IS NOT NULL"),
+            postgresql_nulls_not_distinct=True,
         ),
         db.Index(
             "uq_template_amount_versions_transfer_effective",
             "transfer_template_id", "effective_date",
             unique=True,
             postgresql_where=db.text("transfer_template_id IS NOT NULL"),
+            postgresql_nulls_not_distinct=True,
         ),
         {"schema": "budget"},
     )
@@ -163,7 +167,11 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
         ),
         nullable=True,
     )
-    effective_date = db.Column(db.Date, nullable=False)
+    # NULL is the definition's FIRST price, which names no day it began: it
+    # answers every day before the first dated version, so a date on it would
+    # say nothing until a price stated from an earlier day turned that date into
+    # a price change nobody stated (step#5313).
+    effective_date = db.Column(db.Date, nullable=True)
     amount = db.Column(db.Numeric(12, 2), nullable=False)
 
     # Relationships

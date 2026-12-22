@@ -24,6 +24,11 @@ from tests._test_helpers import load_migration_module, run_migration_callable
 
 _XBP_REVISION_FILE = "4d4eb9cd3850_a_definitions_price_is_its_series_alone.py"
 
+#: The later revision that takes each series' first price's date away.
+_FIRST_PRICE_REVISION_FILE = (
+    "7c2e9f4b1d60_a_definitions_first_price_has_no_date.py"
+)
+
 
 def step_down_through_the_default_amount_drop(db_session, figures=()):
     """Run revision ``4d4eb9cd3850``'s whole downgrade: both columns back, restored.
@@ -37,6 +42,11 @@ def step_down_through_the_default_amount_drop(db_session, figures=()):
     series -- which is why a case whose subject is such a definition takes
     :func:`readd_the_default_amount_columns` instead -- or states each such
     copy in *figures*, as ruling#2749's re-run does.
+
+    **Revision ``7c2e9f4b1d60``'s downgrade runs first**, as it does in a real
+    step down: it dates each series' first price, which holds no date at head,
+    and this one's restore picks the newest version by date, where PostgreSQL
+    sorts a NULL as the newest of all.
 
     **It runs inside an Alembic environment, as ``flask db downgrade`` does.**
     The downgrade reads its ``-x`` arguments through ``alembic.context``,
@@ -56,6 +66,9 @@ def step_down_through_the_default_amount_drop(db_session, figures=()):
             :func:`tests._test_helpers.run_migration_callable`).
         figures: The ``-x`` values, each ``"<table>.<id>=<figure>"``.
     """
+    run_migration_callable(
+        load_migration_module(_FIRST_PRICE_REVISION_FILE).downgrade, db_session,
+    )
     config = Config()
     config.cmd_opts = Namespace(x=list(figures))
     with EnvironmentContext(config, script=None):

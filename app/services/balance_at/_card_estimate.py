@@ -77,6 +77,7 @@ from app.utils.plan_landing import landing_day
 from ._card_credits import _Credit
 from ._card_payment import CardPayments
 from ._card_payment_rule import _payment_of
+from ._card_rewards import RewardsWalk
 from ._cash_estimate import (
     EstimatedCashTier,
     EstimatedFlow,
@@ -139,18 +140,27 @@ class CardEstimate:
     Attributes:
         payments: The card's payments as the plan prices them, and the rule.
         tier: The card's ESTIMATED tier, which leaves these payments out.
+        rewards: The card's cash back walk, whose automatic redemptions past
+            the last saved paycheck the payments read as credits that are no
+            payment (task#5579), as the plan's rows read those in the plan
+            (:attr:`~._card_payment.CardPayments.redeemed`).
     """
 
-    def __init__(self, payments: CardPayments, tier: EstimatedCashTier) -> None:
-        """Bind the walk to the card's priced plan and its estimated tier.
+    def __init__(
+        self, payments: CardPayments, tier: EstimatedCashTier, rewards: RewardsWalk,
+    ) -> None:
+        """Bind the walk to the card's priced plan, its estimated tier and its cash back.
 
         Args:
             payments: The fold's :class:`~._card_payment.CardPayments`.
             tier: The fold's :class:`~._cash_estimate.EstimatedCashTier`,
                 bound to the same card and read pass.
+            rewards: The fold's :class:`~._card_rewards.RewardsWalk`, built
+                from the same walk, plan and tier.
         """
         self.payments = payments
         self.tier = tier
+        self.rewards = rewards
         self._held: "_Walked | None" = None
 
     def occurrences_of(
@@ -297,7 +307,7 @@ class CardEstimate:
             return []
         flows = [
             EstimatedFlow(
-                self.payments.card_id, payment.template,
+                self.payments.terms.card_id, payment.template,
                 PricedOccurrence(payment.unwritten, payment.credit.amount),
                 is_income=True,
             )
@@ -378,7 +388,8 @@ class CardEstimate:
         Returns:
             The :class:`_Walked`: the priced occurrences, by dated day and
             then definition, and the estimate's other money into the card
-            they read.
+            they read, the card's automatic redemptions past the last saved
+            paycheck through *reach* among it.
         """
         ctx = self.tier.ctx
         placed = sorted(
@@ -390,6 +401,10 @@ class CardEstimate:
             key=lambda pair: (_dated_on(pair[1]), pair[0].id),
         )
         beside, debits = _the_rest(self.tier.flows_through(reach), ctx.as_of)
+        beside.extend(
+            redemption.as_credit()
+            for redemption in self.rewards.past_the_plan(reach)
+        )
         payments = [
             _payment_of(
                 template, unwritten.period,

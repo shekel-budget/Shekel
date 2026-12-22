@@ -351,12 +351,8 @@ from ._cash_flow import (
 )
 from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
 from ._card_books import CardBooks, card_books, movements_on_top
-from ._card_rewards import (
-    AutomaticRedemption,
-    CardRewards,
-    CashBackShort,
-    card_rewards,
-)
+from ._card_rewards import AutomaticRedemption, CardRewards, CashBackShort
+from ._card_rewards_door import card_rewards
 from ._item_cash import cash_moved_by_item, expenses_paid_from
 from ._plan_item_day import plan_item_day
 from ._context import BalanceContext

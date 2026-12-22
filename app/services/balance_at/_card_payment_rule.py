@@ -45,20 +45,29 @@ _ONE_DAY = timedelta(days=1)
 
 
 class _CardTerms:
-    """A card's dated terms, read at most once and only if a mode asks."""
+    """A card's dated terms, read at most once and only if something asks.
+
+    One per fold (:func:`~._cash_fold._fold_walk`), shared by the card's
+    payment rule (:class:`~._card_payment.CardPayments`) and its cash back
+    (:class:`~._card_rewards.RewardsWalk`), so a pass reads the card's
+    series once whichever asks first.
+
+    Attributes:
+        card_id: The card's account id.
+    """
 
     def __init__(self, card_id: int) -> None:
-        """Hold the card whose terms a statement's rule may ask for.
+        """Hold the card whose terms a statement's rule or its cash back may ask for.
 
         Args:
             card_id: The card's account id.
         """
-        self._card_id = card_id
+        self.card_id = card_id
 
     @cached_property
     def loaded(self) -> "list[CreditCardParams]":
-        """The card's terms versions as stated, none for a dormant card."""
-        return load_card_term_versions(self._card_id)
+        """The card's terms versions as stated, earliest first; none for a dormant card."""
+        return load_card_term_versions(self.card_id)
 
     @property
     def versions(self) -> "list[CreditCardParams]":
@@ -73,7 +82,7 @@ class _CardTerms:
         """
         if not self.loaded:
             raise AmountUnresolvable(
-                f"Card {self._card_id}'s payment is worked out from a statement "
+                f"Card {self.card_id}'s payment is worked out from a statement "
                 "and the card has no terms, so it has no statement. State the "
                 "card's terms first."
             )

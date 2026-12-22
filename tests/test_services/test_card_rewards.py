@@ -40,7 +40,6 @@ from app.services.balance_at import (
     CashBackShort,
     card_rewards,
 )
-from app.services.balance_at._card_rewards import _redemption_rows, _walked
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.card_cash_back import held_cash_back_item, place_redemption
 from app.services.card_terms import set_terms
@@ -421,11 +420,7 @@ class TestPastTheSavedSchedule:
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_day(2, 5))
         folded = assembled_fold(card, ctx)
 
-        rewards = _walked(
-            folded, folded.card_payments.terms,
-            _redemption_rows(card.id, card.user_id), ctx.as_of,
-            through=date(2026, 6, 30),
-        )
+        rewards = folded.rewards.walked(date(2026, 6, 30))
 
         assert rewards.balance == Decimal("3.00")
         assert rewards.automatic == (

@@ -42,11 +42,26 @@ occurrence a definition spends on the card (the fold's estimated tier,
 :meth:`~._cash_estimate.EstimatedCashTier.flows_through`): earned the day that
 tier lands it, at the rate of the day its row would be due.
 
-**It reads no balance of the card.**  What a purchase earns, and when, is the
-purchase's alone, so the walk reads the card's walk, plan and estimated tier,
-never its running total, and never its own worked-out payments, which are priced
-off that total and earn nothing.  So the card's balance can come to read the
-automatic redemptions worked out here (task#5579) without reading itself.
+**It reads no balance of the card, so the card's balance reads it** (task#5579).
+What a purchase earns, and when, is the purchase's alone, so the walk reads the
+card's walk, plan and estimated tier, never its running total, and never its
+own worked-out payments, which are priced off that total and earn nothing.  The
+order is therefore one way: the card's fold builds this walk
+(:class:`RewardsWalk`) from its walk, plan and estimated tier before it prices
+the card's payments (:func:`~._cash_fold._fold_walk`), and the automatic
+redemptions worked out here are credits that are no payment on the card's
+running total (ruling#4258): its balance, and so every payment worked out
+from it, reads them by construction.  In the plan, through the last saved
+paycheck, the fold steps them onto its running total and its payment rule
+reads them (:attr:`~._card_payment.CardPayments.redeemed`); past it, the
+fold's estimate does (:meth:`~._cash_fold.AssembledCashFold.through`,
+:class:`~._card_estimate.CardEstimate`).  A recorded redemption lowers the
+walk's cash back on its day, so the automatic redemption it answers is not
+worked out again: the two are never matched, the walk simply holds less.
+None is a row (ruling#5802): the grid's Period timing row reads rows
+(:func:`~._cash_periods._cash_sums`), so a card's column moves by one that no
+row explains.  This module imports nothing of the fold, and the door that
+reads a card's cash back off its fold is :mod:`._card_rewards_door`.
 
 **A redemption by hand is judged by the same walk** (task#5577,
 :meth:`CardRewards.short_after`): walked again with it counted, it is refused
@@ -65,16 +80,15 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import cached_property
 from itertools import chain
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 from app.extensions import db
-from app.models.account import Account
 from app.models.card_cash_back_item import CardCashBackItem
 from app.models.credit_card_params import CreditCardParams
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.services.account_projection import is_revolving
 from app.services.card_statement import terms_in_effect
 from app.services.cash_ledger import CashLedgerWalk, InFlightMovement
 from app.services.pay_calendar import PayCalendar
@@ -83,14 +97,10 @@ from app.utils.books_boundary import books_hold
 from app.utils.money import ZERO, round_money
 from app.utils.plan_landing import landing_day
 
+from ._card_credits import _Credit
+from ._card_payment_rule import _CardTerms
 from ._cash_estimate import EstimatedCashTier
-from ._cash_fold import AssembledCashFold, assembled_fold
 from ._cash_plan import _CashPlan, dated_on_a_card
-
-if TYPE_CHECKING:
-    # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, task#4520).
-    from ._context import BalanceContext
 
 _ONE_DAY = timedelta(days=1)
 
@@ -138,6 +148,24 @@ class AutomaticRedemption:
 
     on: date
     amount: Decimal
+
+    def as_credit(self) -> _Credit:
+        """Return it as the money into the card the payment rule reads.
+
+        A credit that is no payment (ruling#4258), as a recorded redemption
+        is: it lowers what is owed, but a minimum counts payments alone.
+        Dated by and held from :attr:`on`, the day the card credits it, as a
+        movement into the card with no row of its own counts from the day it
+        moves (:mod:`._card_payment`'s module docstring); no transfer is its
+        own, so it is never a payment's own money.
+
+        Returns:
+            The :class:`~._card_credits._Credit`.
+        """
+        return _Credit(
+            dated_on=self.on, held_from=self.on, amount=self.amount,
+            transfer_id=None, is_payment=False,
+        )
 
 
 @dataclass(frozen=True)
@@ -250,97 +278,209 @@ class CardRewards:
         return None
 
 
-def card_rewards(account: Account, ctx: "BalanceContext") -> "CardRewards | None":
-    """Return *account*'s cash back on the pass's day, and its automatic redemptions after.
+class _Redeemed(NamedTuple):
+    """The automatic redemptions a walk worked out, and how far.
 
-    The automatic redemptions are worked out to the saved horizon
-    (:meth:`~app.services.pay_calendar.PayCalendar.horizon`), as far as the plan
-    a page shows goes, and the card's statements still to fall due are listed
-    to (:meth:`~._card_payment.CardPayments.statements_to_fall_due`); to the
-    pass's day for an owner with no saved paycheck, which works out none.
-
-    **Only a configured card has cash back**: a revolving account (asked first,
-    as every reader of a card's terms asks it: the terms outlive a re-type) with
-    a terms version, which states the rate; a dormant card derives none
-    (design 3.4).
-
-    Args:
-        account: The account to read.  Must belong to ``ctx.user_id``.
-        ctx: The read pass, whose day the balance is taken at.
-
-    Returns:
-        The :class:`CardRewards`, or ``None`` for an account that is no card
-        and for a card with no terms.
-
-    Raises:
-        ForeignAccountError: The card belongs to another owner.
-        BaselineMissingError: This pass has no baseline scenario: a card's
-            plan is one scenario's rows.
-        AmountUnresolvable: A planned or estimated item states no price.
+    Attributes:
+        through: The last day they were worked out to.
+        automatic: Each one through it, in date order.
     """
-    if not is_revolving(account):
-        return None
-    folded = assembled_fold(account, ctx)
-    versions = folded.card_payments.terms
-    if not versions:
-        return None
-    horizon = folded.calendar.horizon()
-    return _walked(
-        folded, versions, _redemption_rows(account.id, ctx.user_id), ctx.as_of,
-        through=ctx.as_of if horizon is None else horizon,
-    )
+
+    through: date
+    automatic: "tuple[AutomaticRedemption, ...]"
 
 
-def _walked(
-    folded: AssembledCashFold,
-    versions: "list[CreditCardParams]",
-    redemptions: "frozenset[int]",
-    as_of: date,
-    *,
-    through: date,
-) -> CardRewards:
-    """Return the card's cash back walked from its books' opening, worked out through *through*.
+class RewardsWalk:
+    """One account's cash back walk, worked out as far as a reader asks (task#5579).
 
-    ``balance(T) = opening + earned through T - redeemed through T``, each step
-    counted where the books hold its day (the module docstring), and the
-    automatic redemptions after *as_of* on top (:func:`_automatic`).
+    Built by the account's fold before it prices the card's payments
+    (:func:`~._cash_fold._fold_walk`), for every account and costing nothing
+    until asked, as :class:`~._card_payment.CardPayments` is.  **Only a
+    configured card has cash back**: a revolving account, which its plan
+    dates as a card (:attr:`~._cash_plan._CashPlan.card`, asked before its
+    terms, which outlive a re-type), with a terms version, which states the
+    rate.  Any other account, and a dormant card, has no :attr:`versions`, so
+    it works out nothing and reads nothing (design 3.4).
 
-    Args:
-        folded: The card's assembled fold on the pass: its walk, plan,
-            estimated tier and calendar.
-        versions: The card's terms versions, at least one.
-        redemptions: The ids of the rows of the card's Cash back item.
-        as_of: The pass's day.
-        through: The last day to work automatic redemptions out to, and to
-            read the estimated tier to.
+    **A walk is a prefix of any longer one**, which is what lets one walk
+    answer every shorter ask: a redemption is worked out from the cash back at
+    the close of the day before it, which no step dated after that day moves,
+    and reading the estimated tier further adds only steps attributed after
+    the shorter walk's last day, which land after it too (ruling R-G's floor
+    lands none earlier than its day).  So the automatic redemptions are
+    worked out at most once a reach, for the farthest day asked, as the card's
+    payments past the last saved paycheck are
+    (:class:`~._card_estimate.CardEstimate`); and a card whose terms never set
+    a threshold, redeeming nothing by itself, is not walked for them at all.
 
-    Returns:
-        The :class:`CardRewards`.
+    Attributes:
+        terms: The account's terms, shared with its payment's rule
+            (:class:`~._card_payment_rule._CardTerms`).
     """
-    opening = folded.walk.opening
-    stated = opening.opening_rewards
-    held = tuple(sorted(
-        step
-        for step in chain(
-            _recorded(folded.walk, versions, redemptions),
-            _planned(folded.plan, folded.calendar, versions, redemptions, as_of),
-            _estimated(folded.estimate, versions, as_of, through),
+
+    def __init__(
+        self,
+        walk: CashLedgerWalk,
+        plan: _CashPlan,
+        calendar: PayCalendar,
+        tier: EstimatedCashTier,
+        terms: _CardTerms,
+    ) -> None:
+        """Bind the walk to the account's facts, its plan, its estimate and its terms.
+
+        Args:
+            walk: The account's walk: the fold's, or the what-if's less one
+                movement (:func:`~._cash_fold_what_if.fold_without_movement`).
+            plan: The account's plan.
+            calendar: The owner's pay calendar the plan was keyed by.
+            tier: The account's ESTIMATED tier, bound to the read pass whose
+                day the cash back is read at.
+            terms: The account's terms.
+        """
+        self._walk = walk
+        self._plan = plan
+        self._calendar = calendar
+        self._tier = tier
+        self.terms = terms
+        self._held: "_Redeemed | None" = None
+
+    @property
+    def versions(self) -> "list[CreditCardParams]":
+        """The card's terms versions, earliest first; none off a card and for a dormant card."""
+        return [] if self._plan.card is None else self.terms.loaded
+
+    def walked(self, through: date) -> CardRewards:
+        """Return the card's cash back walked from its books' opening, through *through*.
+
+        ``balance(T) = opening + earned through T - redeemed through T``, each
+        step counted where the books hold its day (the module docstring), and
+        the automatic redemptions after the pass's day on top
+        (:func:`_automatic`).
+
+        Args:
+            through: The last day to work automatic redemptions out to, and
+                to read the estimated tier to.
+
+        Returns:
+            The :class:`CardRewards`.  Asked of a card with :attr:`versions`
+            alone: it has no rate otherwise.
+        """
+        opening = self._walk.opening
+        return CardRewards(
+            opening=opening.opening_rewards,
+            opened_on=opening.opened_on,
+            as_of=self._as_of,
+            automatic=self._automatic_through(through),
+            through=through,
+            steps=self._steps_through(through),
+            versions=tuple(self.versions),
         )
-        if books_hold(opening.opened_on, step.on)
-    ))
-    return CardRewards(
-        opening=stated,
-        opened_on=opening.opened_on,
-        as_of=as_of,
-        automatic=_automatic(
-            _closing(stated, held, (), as_of),
-            [step for step in held if step.on > as_of], versions, as_of,
-            through,
-        ),
-        through=through,
-        steps=held,
-        versions=tuple(versions),
-    )
+
+    def in_the_plan(self) -> "tuple[AutomaticRedemption, ...]":
+        """Return the automatic redemptions through the last saved paycheck.
+
+        What the card's fold steps onto its running total and its payment
+        rule reads (:attr:`~._card_payment.CardPayments.redeemed`).
+
+        Returns:
+            The redemptions, in date order; none off a card, on a card
+            redeemed by hand, and for an owner with no saved paycheck.
+        """
+        horizon = self._calendar.horizon()
+        return () if horizon is None else self._automatic_through(horizon)
+
+    def past_the_plan(self, last_day: date) -> "tuple[AutomaticRedemption, ...]":
+        """Return the automatic redemptions after the last saved paycheck, through *last_day*.
+
+        What the card's fold adds to its estimate as far as a reader samples
+        (:meth:`~._cash_fold.AssembledCashFold.through`), and its payments
+        past the last saved paycheck read
+        (:class:`~._card_estimate.CardEstimate`).  With
+        :meth:`in_the_plan`, every automatic redemption, each once.
+
+        Args:
+            last_day: The last day a reader asks about.
+
+        Returns:
+            The redemptions, in date order; none for a *last_day* inside the
+            saved schedule, which walks nothing.
+        """
+        horizon = self._calendar.horizon()
+        if horizon is None or last_day <= horizon:
+            return ()
+        return tuple(
+            each for each in self._automatic_through(last_day) if each.on > horizon
+        )
+
+    @property
+    def _as_of(self) -> date:
+        """The read pass's day: the cash back is the walk's at its close."""
+        return self._tier.ctx.as_of
+
+    def _automatic_through(self, last_day: date) -> "tuple[AutomaticRedemption, ...]":
+        """Return the automatic redemptions through *last_day*, worked out at most once a reach.
+
+        A walk held through a later day answers (the class docstring); one
+        asked past it is worked out again to the new day and replaces it.
+
+        Args:
+            last_day: The last day a redemption can be worked out on.
+
+        Returns:
+            The redemptions, in date order (:func:`_automatic`).
+
+        Raises:
+            AmountUnresolvable: A definition spending on the card states no
+                price for an occurrence past the last saved paycheck.
+        """
+        versions = self.versions
+        if all(version.auto_redeem_threshold is None for version in versions):
+            return ()
+        if self._held is None or self._held.through < last_day:
+            steps = self._steps_through(last_day)
+            self._held = _Redeemed(
+                through=last_day,
+                automatic=_automatic(
+                    _closing(self._walk.opening.opening_rewards, steps, (), self._as_of),
+                    [step for step in steps if step.on > self._as_of],
+                    versions, self._as_of, last_day,
+                ),
+            )
+        return tuple(each for each in self._held.automatic if each.on <= last_day)
+
+    def _steps_through(self, through: date) -> "tuple[_Step, ...]":
+        """Return every step the books hold through *through*, ascending by day.
+
+        What each purchase earned or a refund took back, and each recorded or
+        planned redemption (:attr:`_known`), then what the card's spending
+        past the last saved paycheck earns through *through*, each counted
+        where the books hold its day (:func:`~app.utils.books_boundary.books_hold`).
+
+        Args:
+            through: The last day to read the estimated tier to.
+
+        Returns:
+            The steps.
+        """
+        opened_on = self._walk.opening.opened_on
+        return tuple(sorted(
+            step
+            for step in chain(
+                self._known,
+                _estimated(self._tier, self.versions, self._as_of, through),
+            )
+            if books_hold(opened_on, step.on)
+        ))
+
+    @cached_property
+    def _known(self) -> "tuple[_Step, ...]":
+        """The steps the card's walk and plan take, whatever day is asked: recorded, planned."""
+        versions = self.versions
+        redemptions = _redemption_rows(self.terms.card_id, self._tier.ctx.user_id)
+        return (
+            *_recorded(self._walk, versions, redemptions),
+            *_planned(self._plan, self._calendar, versions, redemptions, self._as_of),
+        )
 
 
 def _closing(
@@ -617,4 +757,4 @@ def _redemption_rows(card_id: int, user_id: int) -> "frozenset[int]":
     return frozenset(row_id for (row_id,) in rows)
 
 
-__all__ = ["AutomaticRedemption", "CardRewards", "CashBackShort", "card_rewards"]
+__all__ = ["AutomaticRedemption", "CardRewards", "CashBackShort", "RewardsWalk"]

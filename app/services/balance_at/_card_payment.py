@@ -24,7 +24,11 @@ so checking's leg, the card's leg, the grid cell and the popover read one figure
   redemption lowers what is owed, so it is inside A dated by the close and in
   the ceiling after it, but it is no payment, and a minimum is met by a
   payment.  So $800 owed at the close, a $25.00 minimum and a $50 refund
-  after it ask $25.00; a refund that clears the card asks nothing.
+  after it ask $25.00; a refund that clears the card asks nothing.  A
+  redemption the card makes by itself is such a credit too, worked out and
+  never stored (ruling#5569, :attr:`CardPayments.redeemed`): $800 owed at the
+  close and $25.00 redeemed by itself before the due date ask $775.00 of the
+  statement balance, and still $25.00 of the minimum.
 * **B - Y is the ceiling, what is left now of what this row pays**
   (ruling#2887: "The scheduled payment always covers what the balance is now").
   **B** is what the card owes on the rule's day, or at the last true-up before
@@ -204,7 +208,6 @@ from functools import cached_property, partial
 from itertools import takewhile
 
 from app.enums import CardPaymentModeEnum
-from app.models.credit_card_params import CreditCardParams
 from app.models.transfer import Transfer
 from app.services.card_terms import due_dates_of
 from app.services.cash_ledger import CashLedgerWalk
@@ -264,10 +267,20 @@ class CardPayments:
     plan holds no worked-out row is asked only by a row outside the plan, and an
     account that is not a card never is.
 
+    **What the card holds before its worked-out rows** is the walk's opening
+    equity (the running total's seed, read off :attr:`walk` rather than held
+    twice), :attr:`steps`, and the card's automatic redemptions in the plan
+    (:attr:`redeemed`, task#5579), which the steps leave out: they are credits
+    that are no payment, so the rule reads them as it reads a refund, and the
+    fold steps them onto the running total itself.  Held apart from the steps,
+    so the payments can be priced again as if the card redeemed nothing by
+    itself (task#5809) by this value with no redemptions.
+
     Attributes:
-        card_id: The account.
-        seed: Its running total's seed, before any worked-out row.
-        steps: Its running total's steps, before any worked-out row.
+        terms: The card's terms, read only if a mode asks, and shared with its
+            cash back (:class:`~._card_payment_rule._CardTerms`).
+        steps: Its running total's steps, before any worked-out row and
+            without its automatic redemptions.
         walk: Its walk.
         plan: Its plan.
         calendar: The owner's pay calendar.
@@ -276,30 +289,19 @@ class CardPayments:
             them, the running total holding them already; the statements
             still to fall due read them for what a true-up lowered
             (:class:`~._statements_due.TrueUpDrop`).
+        redeemed: The card's automatic redemptions in the plan, each a credit
+            that is no payment, held from and dated by the day the card makes
+            it (:meth:`~._card_rewards.AutomaticRedemption.as_credit`); none
+            off a card and on a card redeemed by hand.
     """
 
-    card_id: int
-    seed: Decimal
+    terms: _CardTerms
     steps: "list[tuple[date, Decimal]]"
     walk: CashLedgerWalk
     plan: _CashPlan
     calendar: PayCalendar
     corrections: "list[CashAnchorCorrection]"
-
-    @cached_property
-    def _terms(self) -> _CardTerms:
-        """The card's terms, read only if a mode asks."""
-        return _CardTerms(self.card_id)
-
-    @property
-    def terms(self) -> "list[CreditCardParams]":
-        """The card's terms versions as stated, earliest first; none for a dormant card.
-
-        The fold's one read of them, shared by its payment's rule and its cash
-        back (:mod:`._card_rewards`), so a pass reads the card's series once
-        whichever asks first.
-        """
-        return self._terms.loaded
+    redeemed: "tuple[_Credit, ...]"
 
     @cached_property
     def _ordered_rows(self) -> "list[_WorkedOutRow]":
@@ -311,10 +313,11 @@ class CardPayments:
 
     @cached_property
     def _others(self) -> "list[_Credit]":
-        """Every credit that is not a worked-out row of the plan."""
+        """Every credit that is not a worked-out row of the plan: the automatic redemptions too."""
         return (
             _recorded_credits(self.walk, self.calendar)
             + _planned_credits(self.plan, self.calendar)
+            + list(self.redeemed)
         )
 
     @cached_property
@@ -463,6 +466,10 @@ class CardPayments:
     ) -> Decimal:
         """Return what the card owes at the end of *day*, a payment's own money out.
 
+        The running total before the worked-out rows (the class docstring),
+        its automatic redemptions held by *day* among it, then the rows
+        already priced and the money the total does not hold.
+
         Args:
             own: The payment's :attr:`_Payment.transfer_id`, whose recorded
                 money is taken back out.
@@ -474,8 +481,14 @@ class CardPayments:
         Returns:
             What is owed, negative for a card in credit.
         """
-        held = sample_cumulative(self.seed, self.steps, [day])[day] + sum(
-            (credit.amount for credit in priced if credit.held_from <= day),
+        before_the_rows = sample_cumulative(
+            self.walk.opening.opening_equity, self.steps, [day],
+        )[day]
+        held = before_the_rows + sum(
+            (
+                credit.amount for credit in (*self.redeemed, *priced)
+                if credit.held_from <= day
+            ),
             ZERO,
         ) + sum((amount for lands_on, amount in debits if lands_on <= day), ZERO)
         own_money_inside = sum(
@@ -556,14 +569,14 @@ class CardPayments:
                 no terms.
         """
         rule = _MODE_RULES[payment.mode]
-        valued_on = rule.valued_on(payment.on_paydays, payment.dated_on, self._terms)
+        valued_on = rule.valued_on(payment.on_paydays, payment.dated_on, self.terms)
         others = self._others_than(payment.transfer_id, priced)
         counted = _payments_apart(others)[0] if rule.payments_only else others
         asked = rule.figure(
             self._owed_by_date(
                 payment.transfer_id, valued_on, others, priced, debits,
             ),
-            valued_on, self._terms,
+            valued_on, self.terms,
         ) - _counted_after(counted, valued_on, payment.counts_to)
 
         before_landing = payment.lands_on - _ONE_DAY
@@ -603,7 +616,7 @@ class CardPayments:
             which has no statements, and for an owner with no saved paycheck,
             whose plan holds no row.
         """
-        schedule = due_dates_of(self._terms.loaded)
+        schedule = due_dates_of(self.terms.loaded)
         horizon = self.calendar.horizon()
         if schedule is None or horizon is None:
             return []
@@ -636,7 +649,7 @@ class CardPayments:
         Returns:
             The :class:`StatementToFallDue`.
         """
-        valued_on = _end_of_the_statement(False, due_on, self._terms)
+        valued_on = _end_of_the_statement(False, due_on, self.terms)
         lands_on = landing_day(due_on, on)
         others = self._others_than(None, priced)
         balance = self._owed_by_date(None, valued_on, others, priced, ())
@@ -646,7 +659,7 @@ class CardPayments:
             due_on=due_on,
             balance=balance,
             minimum=_MODE_RULES[CardPaymentModeEnum.MINIMUM_PAYMENT].figure(
-                balance, valued_on, self._terms,
+                balance, valued_on, self.terms,
             ),
             paid_with=PaidWith(
                 payments=_counted_after(payments, valued_on, due_on),

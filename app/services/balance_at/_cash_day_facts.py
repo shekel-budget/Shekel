@@ -83,12 +83,17 @@ class CashDayFacts:
             opening.
         planned: What still-Projected rows contribute that day, each landing at
             ``max(its attribution date, as_of + 1)`` (ruling R-G), and a card's
-            priced payments the same.  Zero for every day at or before *as_of*,
+            priced payments the same, and through the last saved paycheck a
+            card's automatic redemptions, which are no row (task#5579,
+            :meth:`~._card_rewards.RewardsWalk.in_the_plan`).  Zero for every
+            day at or before *as_of*,
             which is what lets a reader comparing PAST days against an outside
             record ignore it.
         estimated: What the recurring definitions contribute that day past
             the last saved paycheck, where no row exists (plan step
-            ``pay_calendar:C9``, :mod:`._cash_estimate`).  Zero for every
+            ``pay_calendar:C9``, :mod:`._cash_estimate`), and a card's own
+            payments and automatic redemptions there
+            (:meth:`~._cash_fold.AssembledCashFold.through`).  Zero for every
             day at or before both the last saved paycheck's end and *as_of*,
             for the reason ``planned`` is.
     """
@@ -193,6 +198,12 @@ def day_facts(
     running = folded.through(max(days))
     balances = sample_cumulative(folded.seed, running.steps, days)
     lines = dated_lines(folded.walk, folded.plan.card_items)
+    # A card's automatic redemptions in the plan are steps of the running
+    # total and never among the day nets (ruling#5802), so they are planned
+    # money read here beside them (task#5579).
+    redeemed = _day_sums(
+        [(each.on, each.amount) for each in folded.rewards.in_the_plan()],
+    )
     recorded = _day_sums(lines.recorded)
     waiting = _day_sums(lines.waiting)
     waiting_through = sample_cumulative(
@@ -219,7 +230,10 @@ def day_facts(
                 waiting=waiting.get(day, _ZERO_MONEY),
                 waiting_through=waiting_through[day],
                 asserted=asserted.get(day, _ZERO_MONEY),
-                planned=folded.day_nets.get(day, _ZERO_MONEY),
+                planned=(
+                    folded.day_nets.get(day, _ZERO_MONEY)
+                    + redeemed.get(day, _ZERO_MONEY)
+                ),
                 estimated=running.estimated.get(day, _ZERO_MONEY),
             )
             for day, balance in balances.items()

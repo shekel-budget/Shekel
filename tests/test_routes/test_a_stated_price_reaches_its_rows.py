@@ -43,6 +43,7 @@ _MAR_12 = date(2026, 3, 12)
 _MAR_13 = date(2026, 3, 13)
 _APR_1 = date(2026, 4, 1)
 _APR_15 = date(2026, 4, 15)
+_MAY_1 = date(2026, 5, 1)
 
 _EACH_KIND = pytest.mark.parametrize("kind", ["bill", "transfer"])
 
@@ -284,3 +285,25 @@ class TestAScheduledRise:
             (None, Decimal("100.00")), (_MAR_1, Decimal("130.00")),
         )
         assert _first_three(template) == [Decimal("130.00")] * 3
+
+    def test_put_off_it_is_one_rise(self, auth_client, seed_user, kind):
+        """$100.00 stated from Apr 1, then $130.00 from May 1, moves the rise a month later.
+
+        Due Mar 3, Apr 3 and May 3, so only May's row reads $130.00.  Nothing in the
+        history is removed by hand, and these two saves are what does it.
+        """
+        template = self._with_a_rise(auth_client, seed_user, kind)
+
+        _saved(
+            auth_client, template, amount="100.00", effective_from=_APR_1.isoformat(),
+        )
+        _saved(
+            auth_client, template, amount="130.00", effective_from=_MAY_1.isoformat(),
+        )
+
+        assert series_image(template) == (
+            (None, Decimal("100.00")), (_MAY_1, Decimal("130.00")),
+        )
+        assert _first_three(template) == [
+            Decimal("100.00"), Decimal("100.00"), Decimal("130.00"),
+        ]

@@ -287,7 +287,7 @@ def regenerate_or_conflict_chooser(
     while every row of it reads the loan's own figure.  The series answers
     both kinds: an edit of a definition that does not own its amount states
     no price, because both update doors refuse a typed amount for one
-    (``_amount_version_actions.refuse_a_typed_worked_out_amount``) before
+    (``_edit_form_amount.refuse_a_typed_worked_out_amount``) before
     the write door, which raises for one
     (``template_amount_service.set_amount``).  So its edit never changes the
     series and the question is never asked.

@@ -1,52 +1,22 @@
 """Amount-history route tests: the panel that shows a definition's recorded prices on its edit
-form, and the control that withdraws a mis-dated entry and refuses one that would move a price.
+form, and changes none of them.
 """
 
 import re
 from datetime import date
 from decimal import Decimal
-from html.parser import HTMLParser
 
-from app.extensions import db
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
-from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas
-from tests._definition_price import newest_price
 
 from ._helpers import (
     _salary_linked_template,
     _template_with_history,
-    _transfer_template,
 )
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
-
-
-class _FormNesting(HTMLParser):
-    """Track the deepest ``<form>`` nesting a rendered page reaches."""
-
-    def __init__(self):
-        super().__init__()
-        self.depth = 0
-        self.deepest = 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "form":
-            self.depth += 1
-            self.deepest = max(self.deepest, self.depth)
-
-    def handle_endtag(self, tag):
-        if tag == "form":
-            self.depth -= 1
-
-
-def _max_form_nesting(html: str) -> int:
-    """Return the deepest ``<form>`` nesting in *html* (1 = never nested)."""
-    parser = _FormNesting()
-    parser.feed(html)
-    return parser.deepest
 
 
 def _panel_lines(html: str) -> list[list[str]]:
@@ -91,11 +61,6 @@ class TestHistoryPanel:
             assert resp.status_code == 200
             assert "Amount history" in body
             assert "Amount effective from" in body
-            # Each Remove control is its own POST form carrying a CSRF token,
-            # and the panel sits OUTSIDE the edit form -- nested forms are not
-            # valid HTML and the browser would drop the inner one.
-            assert 'name="csrf_token"' in body
-            assert _max_form_nesting(body) == 1
             for figure in ("$178.00", "$178.32", "$165.30"):
                 assert figure in body
             assert body.index("$165.30") < body.index("$178.00")
@@ -119,6 +84,7 @@ class TestHistoryPanel:
         The panel is rendered on its own over a definition nobody saved: $100.00
         to start with and $120.00 from 2026-06-01, read on 2026-05-31, when the
         change is still ahead.  Each line is compared whole, badge to amount.
+        Nothing in the panel is pressed: a price changes in the Amount box alone.
         """
         with app.app_context():
             template = TransactionTemplate(name="Geico")
@@ -132,240 +98,10 @@ class TestHistoryPanel:
 
             panel = str(macros.amount_history(
                 tas.build_amount_history(template, date(2026, 5, 31)),
-                "templates.delete_amount_version", 1,
             ))
 
             assert _panel_lines(panel) == [
                 ["Scheduled", "Jun 1, 2026", "$120.00"],
                 ["Current", "Starting price", "$100.00"],
             ]
-
-
-# ── The withdrawal control ───────────────────────────────────────────
-
-
-class TestWithdrawAmountVersion:
-    """Removing a mis-dated entry, and the one the route refuses."""
-
-    def test_withdrawing_an_interior_entry(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """An interior entry that MOVES a price is refused through the route.
-
-        **This case asserted the removal until plan step balance:X-au-e**, on
-        the stated ground that "the newest price the series states is unchanged
-        and nothing generation writes moves". The first half is still true and
-        the second is not: generation writes no figure now, so what June's
-        window prices is read from this series live, and withdrawing the June
-        entry re-prices it.
-        """
-        with app.app_context():
-            template = _template_with_history(seed_user, [
-                (date(2020, 4, 1), "178.00"),
-                (date(2020, 6, 1), "178.32"),
-                (date(2020, 9, 1), "165.30"),
-            ])
-            tid = template.id
-            june_id = tas.amount_versions(template)[1].id
-
-            resp = auth_client.post(
-                f"/templates/{tid}/amount-versions/{june_id}/delete",
-                follow_redirects=True,
-            )
-            assert resp.status_code == 200
-            assert b"could not be removed" in resp.data
-
-            db.session.expire_all()
-            template = db.session.get(TransactionTemplate, tid)
-            assert len(tas.amount_versions(template)) == 3
-            assert tas.amount_as_of(template, date(2020, 7, 1)) == Decimal("178.32")
-
-    def test_withdrawing_a_REDUNDANT_interior_entry_still_works(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The other half of the rule at the ROUTE tier.
-
-        An entry its predecessor already states is withdrawable, because the
-        series answers identically without it.  **No write door leaves one since
-        step#5313** (``set_amount`` drops it as it states the May price), so the
-        May entry is appended by hand.
-        """
-        with app.app_context():
-            template = _template_with_history(seed_user, [
-                (date(2020, 4, 1), "178.00"),
-                (date(2020, 6, 1), "178.32"),
-                (date(2020, 9, 1), "165.30"),
-            ])
-            template.amount_versions.append(TemplateAmountVersion(
-                effective_date=date(2020, 5, 1), amount=Decimal("178.32"),
-            ))
-            db.session.commit()
-            assert len(tas.amount_versions(template)) == 4
-            tid = template.id
-            # BY DATE, not by index: an index would silently select the May
-            # entry, whose predecessor states a different amount.
-            june_id = next(
-                v.id for v in tas.amount_versions(template)
-                if v.effective_date == date(2020, 6, 1)
-            )
-
-            resp = auth_client.post(
-                f"/templates/{tid}/amount-versions/{june_id}/delete",
-                follow_redirects=True,
-            )
-            assert resp.status_code == 200
-            assert b"Amount history entry removed" in resp.data
-
-            db.session.expire_all()
-            template = db.session.get(TransactionTemplate, tid)
-            assert len(tas.amount_versions(template)) == 3
-            # Every date answers what it did before the withdrawal, which is
-            # the whole licence for allowing it.
-            assert tas.amount_as_of(template, date(2020, 7, 1)) == Decimal("178.32")
-            assert tas.amount_as_of(template, date(2020, 4, 15)) == Decimal("178.00")
-            assert newest_price(template) == Decimal("165.30")
-
-    def test_withdrawing_the_earliest_is_refused_with_the_repair(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Every date before the series is priced from it, so it stays.
-
-        The refusal names the repair -- record the amount at the date you want
-        first -- rather than only stating the rule.
-        """
-        with app.app_context():
-            template = _template_with_history(seed_user, [
-                (date(2026, 4, 1), "178.00"),
-                (date(2026, 9, 1), "165.30"),
-            ])
-            earliest_id = tas.amount_versions(template)[0].id
-
-            resp = auth_client.post(
-                f"/templates/{template.id}/amount-versions/{earliest_id}/delete",
-                follow_redirects=True,
-            )
-            assert resp.status_code == 200
-            assert b"could not be removed" in resp.data
-            assert b"record the amount at the date you want first" in resp.data
-
-            db.session.expire_all()
-            template = db.session.get(TransactionTemplate, template.id)
-            assert len(tas.amount_versions(template)) == 2
-
-    def test_a_withdrawal_that_would_move_the_price_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """This door corrects the RECORD; it never moves what is budgeted.
-
-        It runs no regeneration and offers no conflict chooser, so a withdrawal
-        that changed a price would leave the rows already generated
-        disagreeing with the definition, silently.  Refusing keeps the panel a
-        safe surface and sends a real price change to the Amount field.
-        """
-        with app.app_context():
-            template = _template_with_history(seed_user, [
-                (date(2020, 1, 1), "178.00"),
-                (date(2020, 6, 1), "165.30"),
-            ])
-            tid = template.id
-            newest_id = tas.amount_versions(template)[1].id
-
-            resp = auth_client.post(
-                f"/templates/{tid}/amount-versions/{newest_id}/delete",
-                follow_redirects=True,
-            )
-            assert resp.status_code == 200
-            assert b"could not be removed" in resp.data
-
-            db.session.expire_all()
-            template = db.session.get(TransactionTemplate, tid)
-            assert newest_price(template) == Decimal("165.30")
-            assert len(tas.amount_versions(template)) == 2
-
-    def test_another_users_template_is_404(
-        self, app, second_auth_client, seed_user, seed_second_user,
-        seed_periods_today,
-    ):
-        """The security response rule: not-yours and not-found are one answer."""
-        with app.app_context():
-            template = _template_with_history(seed_user, [
-                (date(2026, 4, 1), "178.00"),
-                (date(2026, 9, 1), "165.30"),
-            ])
-            version_id = tas.amount_versions(template)[1].id
-
-            resp = second_auth_client.post(
-                f"/templates/{template.id}/amount-versions/{version_id}/delete",
-            )
-            assert resp.status_code == 404
-
-    def test_a_version_id_from_another_template_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Your own template, someone else's entry id: the same refusal.
-
-        The service looks the id up inside THIS template's collection, so a
-        version belonging elsewhere is indistinguishable from one that does not
-        exist -- no existence oracle either way.
-        """
-        with app.app_context():
-            mine = _template_with_history(seed_user, [
-                (date(2020, 4, 1), "178.00"),
-                (date(2020, 9, 1), "165.30"),
-            ])
-            other = _template_with_history(seed_user, [
-                (date(2020, 4, 1), "18.14"),
-                (date(2020, 9, 1), "19.99"),
-            ], name="Apple Music")
-            mine_id = mine.id
-            foreign_id = tas.amount_versions(other)[1].id
-
-            resp = auth_client.post(
-                f"/templates/{mine_id}/amount-versions/{foreign_id}/delete",
-                follow_redirects=True,
-            )
-            assert resp.status_code == 200
-            assert b"could not be removed" in resp.data
-
-            db.session.expire_all()
-            assert len(tas.amount_versions(
-                db.session.get(TransactionTemplate, mine_id),
-            )) == 2
-
-    def test_a_transfer_entry_is_withdrawn_through_its_own_route(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The transfer form's control drives the same shared action."""
-        with app.app_context():
-            template = _transfer_template(seed_user, amount="500.00")
-            # The MIDDLE entry states the SAME figure its predecessor does:
-            # since plan step balance:X-au-e a withdrawal is legal only when the
-            # series answers identically without it, and this route shares that
-            # one rule with the transaction side.  Appended by hand, because no
-            # write door leaves one (step#5313).
-            for effective_date, amount in (
-                (date(2020, 5, 21), "500.00"), (date(2020, 6, 4), "300.00"),
-            ):
-                template.amount_versions.append(TemplateAmountVersion(
-                    effective_date=effective_date, amount=Decimal(amount),
-                ))
-            db.session.commit()
-            tid = template.id
-            middle_id = tas.amount_versions(template)[1].id
-
-            resp = auth_client.post(
-                f"/transfers/{tid}/amount-versions/{middle_id}/delete",
-                follow_redirects=True,
-            )
-            assert resp.status_code == 200
-            assert b"Amount history entry removed" in resp.data
-
-            db.session.expire_all()
-            template = db.session.get(TransferTemplate, tid)
-            assert [
-                (v.effective_date, v.amount) for v in tas.amount_versions(template)
-            ] == [
-                (None, Decimal("500.00")),
-                (date(2020, 6, 4), Decimal("300.00")),
-            ]
-            assert newest_price(template) == Decimal("300.00")
+            assert "<form" not in panel and "<button" not in panel

@@ -10,7 +10,7 @@ in this app carried as a bare scalar (plan step X-bp dropped it, rulings
 :class:`~app.models.template_amount_version.TemplateAmountVersion`; its
 docstring holds the supersession argument and this one holds the rules.
 
-**Four rules, and each answers a question the scalar could not.**
+**Three rules, and each answers a question the scalar could not.**
 
 1. **Which definitions have a series** (:func:`owns_its_amount`).  A version
    records an amount somebody STATED.  A salary-linked transaction template, a
@@ -44,15 +44,16 @@ docstring holds the supersession argument and this one holds the rules.
    version and a typed figure corrects the version the row's date reads,
    so the series never grows past one.
 
-4. **How a mis-dated version is withdrawn** (:func:`delete_amount_version`).  A
-   restatement writes a version at the date it NAMES, so it cannot fix one
-   recorded against the wrong date; that is what this exists for.  The EARLIEST
-   version is refused, because rule 2 answers every date before the series
-   begins from it -- withdrawing it would silently reprice all of pre-history,
-   and it also happens to be the only version of a one-version series, so an
-   empty series is unreachable by hand.  A mis-dated earliest is corrected the
-   way the model already allows: state the amount at the right date, which
-   becomes the new earliest, then withdraw the old one.
+**Nothing in a series is removed by hand** (step#5313).  A version that states
+no change is dropped as the write that made it so is saved, and removing any
+other would move a price, which is stated rather than removed.  So a change
+recorded from the wrong day is put right by stating prices: moved EARLIER, by
+stating its amount from the earlier day, which leaves the later one stating no
+change; moved LATER, by stating the old amount from the wrong day, which takes
+the change back, and then the new one from the right day.  Taking back a change
+that a later one ENDED takes the end too: $100.00, $120.00 from June, $100.00
+from September, with June's taken back, is $100.00 throughout, so moving that
+rise to July means stating September's $100.00 again.
 
 **Back-dating is allowed, and deliberately** (developer, 2026-08-11).  Stating
 that a premium rose last April moves no money that has already moved: a settled
@@ -391,7 +392,7 @@ def _refuse_a_worked_out_amount(template, amount: Decimal) -> None:
     loan's contract or the card's balance -- and the Recurring and savings pages
     read that computation live (``obligations_aggregator.todays_price``).  Both
     update doors refuse a typed amount for such a template before they reach a
-    write door (``routes/_amount_version_actions.refuse_a_typed_worked_out_amount``),
+    write door (``routes/_edit_form_amount.refuse_a_typed_worked_out_amount``),
     so a call for one is a caller's defect.
 
     Args:
@@ -571,113 +572,6 @@ def restate_in_effect(template, amount: Decimal, *, on: date) -> None:
             _series_changed(template)
 
 
-def _may_withdraw(versions, index: int) -> bool:
-    """Return whether ``versions[index]`` may be withdrawn from the series.
-
-    **THE one statement of the withdrawal rule**, so
-    :func:`delete_amount_version` and :func:`build_amount_history`'s
-    ``is_deletable`` cannot disagree -- the UI offering a Remove the service
-    then refuses is two spellings of one rule, which is what
-    :class:`AmountVersionRow`'s docstring already claimed was not happening
-    (``CLAUDE.md`` rule 14).  It was ``index > 0`` in the builder against a
-    newest-price test in the service, and after plan step balance:X-au-e the
-    two disagreed about every middle version as well as the newest.
-
-    A version may go only when the version BEFORE it states the same amount:
-    every date it answered is then answered identically without it, so no row,
-    no projection and no balance can move.  The earliest version is never
-    withdrawable -- :func:`amount_as_of` holds flat before it, so removing it
-    re-anchors the whole pre-history.
-
-    Args:
-        versions: The template's versions, ascending (:func:`amount_versions`).
-        index: The position of the version being considered.
-
-    Returns:
-        ``True`` when withdrawing it changes what the series answers on no
-        date at all.
-    """
-    if index == 0:
-        return False
-    return Decimal(str(versions[index - 1].amount)) == Decimal(
-        str(versions[index].amount),
-    )
-
-
-def delete_amount_version(template, version_id: int) -> bool:
-    """Withdraw one amount version from *template*'s series.
-
-    The correction path for a version recorded against the wrong DATE, which
-    restating the amount cannot fix (a restatement writes a version at the date
-    it names and leaves the mis-dated one standing).  Scoped to ``template``'s
-    own versions, so the caller's ownership check on the template is the whole
-    authorisation: a ``version_id`` belonging to anyone else simply is not found.
-
-    **The EARLIEST version is refused**, for the reason :func:`amount_as_of`
-    holds flat before it: that version answers every date before the series
-    begins, so withdrawing it reprices all of pre-history without saying so.
-    It is also the only version of a one-version series, which makes an EMPTY
-    series -- the gap :func:`amount_as_of` reports as ``None`` -- unreachable by
-    hand.  A mis-dated earliest is still correctable: state the amount at the
-    right date, which becomes the new earliest, then withdraw the old one.
-
-    **A withdrawal that would change the PRICE on ANY DATE is refused too**,
-    and that is what keeps this a correction of the RECORD rather than a
-    money-moving act.  Unlike every other amount-changing path in the app, this
-    one runs no regeneration and offers no conflict chooser, so a moved price
-    here moves silently.
-
-    **The predicate compared only the NEWEST price until plan step
-    balance:X-au-e, and that was a live defect the moment rows started
-    resolving.**  While generation copied ``default_amount`` onto each row, a
-    MIDDLE version's withdrawal moved no stored figure and the newest-price
-    test was sufficient.  A generated row resolves through
-    :func:`amount_as_of` on its own due date now, so withdrawing a middle
-    version re-prices every row inside that version's window.  Measured on a
-    production clone 2026-09-03: Geico's series was
-    ``[2026-04-01 $178.00, 2026-06-01 $178.32, 2026-09-01 $165.30]``, the
-    2026-06-01 entry was WITHDRAWABLE, and taking it moved one row from
-    ``$178.32`` to ``$178.00`` under a flash reading only "Amount history entry
-    removed".
-
-    **The rule that replaces it is one sentence and subsumes the old one**: a
-    version may be withdrawn only when the version BEFORE it states the same
-    amount, so the series answers identically on every date once it is gone.
-    For the newest entry that is exactly the old test -- its predecessor
-    becomes the newest -- so the special case disappears rather than being kept
-    beside the general one.
-
-    **The correction path stays complete**, because a restatement is what
-    changes a price and a withdrawal is what tidies the record afterwards.  An
-    entry dated wrongly is repaired by stating the same amount at the right date
-    -- which appends (:func:`set_amount`) and leaves the newest
-    price untouched -- and then withdrawing the old entry, which is now neither
-    earliest nor price-bearing.  Cancelling a SCHEDULED rise is a price change,
-    so it belongs in the Amount field: restating the old figure on that date
-    corrects the entry in place.
-
-    Args:
-        template: The transaction or transfer template that owns the version.
-        version_id: The
-            :class:`~app.models.template_amount_version.TemplateAmountVersion`
-            primary key to withdraw.
-
-    Returns:
-        ``True`` when the version was removed; ``False`` when no such version
-        belongs to this template, when it is the earliest one, or when
-        withdrawing it would change what the series answers on any date.
-    """
-    versions = amount_versions(template)
-    for index, version in enumerate(versions):
-        if version.id != version_id:
-            continue
-        if not _may_withdraw(versions, index):
-            return False
-        template.amount_versions.remove(version)
-        return True
-    return False
-
-
 @dataclass(frozen=True)
 class AmountVersionRow:
     """One row of a recurring definition's price-history display.
@@ -685,19 +579,15 @@ class AmountVersionRow:
     Every cell is precomputed here so the edit form renders without arithmetic
     and without comparing a status string ("templates display, never compute"),
     mirroring :class:`~app.services.escrow_calculator.EscrowVersionDisplay`.
-    ``status_key`` is a CSS-modifier token and ``status_label`` its caption;
-    ``is_deletable`` is :func:`delete_amount_version`'s own verdict for this row,
-    read off the same rule rather than restated in the template.
+    ``status_key`` is a CSS-modifier token and ``status_label`` its caption.
     ``effective_date`` is ``None`` for the first price, which the panel's line
     reads as "Starting price" (ruling#6104).
     """
 
-    id: int
     effective_date: date | None
     amount: Decimal
     status_key: str
     status_label: str
-    is_deletable: bool
 
 
 def _version_status(version, is_current: bool, is_earliest: bool,
@@ -706,9 +596,8 @@ def _version_status(version, is_current: bool, is_earliest: bool,
 
     The version in effect on ``on_date`` is ``current``; a future-dated one is
     ``scheduled`` (a price change already queued); the oldest version, when it
-    is neither, is ``earliest`` -- named because it is the one every date before
-    the series answers from, and the one :func:`delete_amount_version` refuses.
-    Anything else is a superseded ``past`` version.
+    is neither, is ``earliest`` -- named because it is the one that answers every
+    date before the first change.  Anything else is a superseded ``past`` version.
 
     Args:
         version: The :class:`~app.models.template_amount_version.TemplateAmountVersion`.
@@ -732,11 +621,11 @@ def _version_status(version, is_current: bool, is_earliest: bool,
 def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
     """Build a recurring definition's price history for display, NEWEST first.
 
-    The edit form's read-and-correct surface for the series this module writes
-    (developer, 2026-08-11).  Until plan step X-au-e prices rows from it, the
-    series is a fact the app records and nothing renders, and a fact nobody can
-    see is a fact nobody can find wrong -- a price stamped against a mistyped
-    date would surface only once it started moving money.
+    What the edit form shows of the series this module writes (developer,
+    2026-08-11).  The series prices the definition's rows, and a price nobody can
+    see is one nobody can find wrong: one stated from a mistyped day would show
+    only in the rows it priced.  The panel only shows it; the form's Amount box
+    is where a price is stated (rule 3).
 
     Newest first because the current price is what a reader came for; the
     resolution order is ascending and stays inside :func:`amount_versions`.
@@ -758,8 +647,7 @@ def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
         # as the record of what was stated then.  Rendering them would state
         # something false: an adversarial review measured the transfer edit form
         # offering "Current $531.94" from that dormant series while the app was
-        # using the $1,910.95 the loan derives, with a live Remove button beside
-        # it.  A price nothing prices from is history, not a control.
+        # using the $1,910.95 the loan derives.
         return []
     versions = amount_versions(template)
     in_effect = _version_in_effect(template, on_date)
@@ -769,12 +657,10 @@ def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
             version, version is in_effect, index == 0, on_date,
         )
         rows.append(AmountVersionRow(
-            id=version.id,
             effective_date=version.effective_date,
             amount=Decimal(str(version.amount)),
             status_key=status_key,
             status_label=status_label,
-            is_deletable=_may_withdraw(versions, index),
         ))
     rows.reverse()
     return rows
@@ -785,7 +671,6 @@ __all__ = [
     "amount_as_of",
     "amount_versions",
     "build_amount_history",
-    "delete_amount_version",
     "is_salary_linked_template",
     "open_series",
     "owns_its_amount",

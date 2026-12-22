@@ -53,9 +53,10 @@ what this series states on its own due date (amount rule 3,
 ``template_amount_service.amount_as_of``).  **Two consequences a reader needs.**
 A definition with NO version here generates rows nothing can price, which is
 why every create door calls ``open_series`` and why
-the cutover migration refuses rather than declaring such a row.  And withdrawing
-a version is a money-moving act unless its predecessor states the same amount,
-which ``template_amount_service._may_withdraw`` is the one statement of.
+the cutover migration refuses rather than declaring such a row.  And taking a
+version out of a series re-prices every row it answered, unless the version
+before it states the same amount: the write doors drop exactly those
+(``template_amount_service._keep_only_changes``), and no door removes another.
 
 A generated TRANSFER still stores its own amount; plan step X-au-f is what puts
 that half onto this table too.

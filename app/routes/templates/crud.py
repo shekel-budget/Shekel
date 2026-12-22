@@ -50,11 +50,9 @@ from app.routes._commit_helpers import (
     commit_or_handle_stale,
     handle_stale_form_conflict,
 )
-from app.routes._amount_version_actions import (
-    AmountVersionAction,
+from app.routes._edit_form_amount import (
     edit_form_amount,
     refuse_a_typed_worked_out_amount,
-    withdraw_amount_version,
 )
 from app.routes._recurrence_preview import recurrence_preview_fragment
 from app.services.recurrence import RowsComeOn, cadences_without_a_card
@@ -87,14 +85,6 @@ logger = logging.getLogger(__name__)
 
 _create_schema = TemplateCreateSchema()
 _update_schema = TemplateUpdateSchema()
-
-# Where this kind's amount-history withdrawal reports back to; the act itself is
-# shared with the transfer-template twin (plan step X-au-a).
-_AMOUNT_VERSION_ACTION = AmountVersionAction(
-    logger=logger,
-    edit_endpoint="templates.edit_template",
-    noun="recurring transaction",
-)
 
 # Query-param hint the Recurring surface's "New" picker passes so the
 # creation form pre-selects the right transaction type.  "income" selects
@@ -146,7 +136,6 @@ def new_template():
         # the shared form never references an undefined value.
         amount_history_rows=[],
         form_amount=None,
-        amount_version_delete_endpoint="templates.delete_amount_version",
     )
 
 
@@ -308,7 +297,6 @@ def edit_template(template_id):
         # a salary profile's definition, the line naming the profile with
         # today's paycheck and no box (ruling#2694).
         form_amount=edit_form_amount(template, pass_ctx, today),
-        amount_version_delete_endpoint="templates.delete_amount_version",
     )
 
 
@@ -556,36 +544,6 @@ def update_template(template_id):
     # there.
     flash(f"Recurring transaction '{template.name}' updated.", "success")
     return redirect(url_for("templates.list_templates"))
-
-
-@templates_bp.route(
-    "/templates/<int:template_id>/amount-versions/<int:version_id>/delete",
-    methods=["POST"],
-)
-@require_owner
-def delete_amount_version(template_id, version_id):
-    """Withdraw one entry from a template's amount history.
-
-    The correction path for a price stamped against the wrong DATE: restating
-    the amount writes a version at the date it names and leaves the mis-dated
-    one standing, so removing it is a separate act.  The EARLIEST entry is
-    refused by the service -- it is what every date before the series answers
-    from -- and the way to move it is to state the amount at the right date
-    first, which makes the old one no longer earliest.
-
-    Ownership is the ``get_or_404`` on the TEMPLATE: the shared action looks the
-    version up inside that template's own collection, so a ``version_id``
-    belonging to another user's template is simply not found and the refusal is
-    indistinguishable from "no such entry" (the security response rule).  The
-    act itself is shared with the transfer-template twin
-    (:func:`app.routes._amount_version_actions.withdraw_amount_version`).
-    """
-    template = get_or_404(TransactionTemplate, template_id)
-    if template is None:
-        abort(404)
-    return withdraw_amount_version(template, version_id, _AMOUNT_VERSION_ACTION)
-
-
 
 
 @templates_bp.route("/templates/<int:template_id>/archive", methods=["POST"])

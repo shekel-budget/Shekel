@@ -34,6 +34,9 @@
 #            (THE PLAN TRACKER, below), which files a card for the pull request
 #            once for each thing told, or puts what is new on the card open for
 #            it (ruling#2450, ruling#2467, ruling#2468, ruling#3619, ruling#3722).
+#            One whose own change waits for a card though its trial merge does
+#            not, as a prepared major does once a session takes it into dev, is
+#            left, told nothing, until it is closed (ruling#5556).
 #   due      every day: says a release is due (ruling#2829, ruling#2876, which
 #            deliver balance:R-BAL296's weekly release).  One issue, found by its
 #            exact title each run, mentions the developer and lists what a release

@@ -17,12 +17,19 @@ decision is here, once, so the two cannot come to differ.
 5. One whose trial merge does more than move pinned versions, none across a major, by the
    landing check's own walk over every file it changes (``unversioned_between``, through quill's
    door): left, and told, as it waits for a card (ruling#2450).
-6. One that moves pinned versions alone: put in the merge queue, at the head judged and no other,
+6. One whose own change does more, by the same walk over its head against the commit its change
+   is made on (:meth:`Host.made_on`), though its trial merge does not: what it was opened for
+   is in ``dev`` already, as when a session takes a prepared major into ``dev`` in a commit of
+   its own while the Monday update's pull request for it is open.  Left, told nothing and never
+   queued, until it is closed: the Monday publish deletes a branch of its own whose change is
+   gone (ruling#5556).  Its checks are not read, as they tell nothing of a change ``dev`` holds:
+   the head's own fail by design, the landing check refusing its change with no card.
+7. One that moves pinned versions alone: put in the merge queue, at the head judged and no other,
    once every check there passed; told where one failed; left until tomorrow otherwise.
 
 **The one wait** (:func:`_waited`, ruling#2764).  A host tries each pull request's merge for
 itself, in the background, and a run can come before it has (:meth:`Host.trying`): GitHub's try is
-the trial merge step 4 needs, and Gitea's stands between step 6 and its queue.  The run waits for
+the trial merge step 4 needs, and Gitea's stands between step 7 and its queue.  The run waits for
 every such pull request together, once it has been through the rest: each is read again in rounds,
 up to :data:`REREADS` of them :data:`REREAD_SECONDS` apart, so the run sleeps that many times at
 most however many there are, beside one read a round of each its host has not tried yet.  Then
@@ -55,7 +62,7 @@ from typing import ClassVar
 
 from tools.ci.gitcmd import GitError
 from tools.quill.door import Reason, described, unversioned_between
-from tools.update.app import mark
+from tools.update.app import INTO, mark
 from tools.update.teller import Untaken, block, capped
 
 #: How many rounds a run reads again each pull request whose merge its host is still trying, and
@@ -140,6 +147,14 @@ class Host[P: Pull](ABC):
     def trial(self, root: Path, pull: P) -> Trial | str | None:
         """``pull``'s trial merge, its commits held in the checkout at ``root``; why it has none
         to judge; or None while the host is still making it (:meth:`trying`)."""
+
+    @abstractmethod
+    def made_on(self, root: Path, pull: P, trial: Trial) -> str:
+        """The commit ``pull``'s head's own change is made on, held in the checkout at ``root``:
+        the head's merge base with ``trial``'s ``onto``.  That is the head's one parent for a
+        branch made as one commit on ``dev``, as the Monday publish makes each
+        (:mod:`tools.update.publishing`), and still the commit its change was made on where the
+        branch holds another's commit on top, as a branch of either host's may."""
 
     @abstractmethod
     def trying(self, pull: P) -> bool:
@@ -234,6 +249,16 @@ def _waiting(judge: Judge, pull: Pull, reasons: Sequence[Reason]) -> str:
     return f"left: it does more than move pinned versions: {clauses}; {said}"
 
 
+def _in_dev(reasons: Sequence[Reason]) -> str:
+    """The line of a pull request whose own change waits for a card for ``reasons`` and whose
+    trial merge waits for none: what it was opened for is in ``dev`` already, so nothing is told
+    of it and it is never queued (ruling#5556)."""
+    clauses = "; ".join(reason.clause for reason in reasons)
+    return (f"left: what it was opened for is in {INTO} already: its own change waits for a "
+            f"card ({clauses}), its merge onto {INTO} for none; nothing is told, and it waits to "
+            f"be closed, as the Monday update closes its own")
+
+
 def _red(judge: Judge, pull: Pull) -> str:
     """Tell for its head that ``pull`` moves pinned versions alone but a check failed there: its
     line's text."""
@@ -262,8 +287,8 @@ def _checked(judge: Judge, pull: Pull) -> str | None:
 
 
 def _judged(judge: Judge, pull: Pull) -> str | None:
-    """What the run does with ``pull`` by its trial merge: its line's text; None where that waits
-    for the host, still trying its merge."""
+    """What the run does with ``pull`` by its trial merge, then its own change: its line's text;
+    None where that waits for the host, still trying its merge."""
     trial = judge.host.trial(judge.root, pull)
     if trial is None:
         return None
@@ -271,6 +296,9 @@ def _judged(judge: Judge, pull: Pull) -> str | None:
         return f"left: {trial}"
     if reasons := unversioned_between(judge.root, trial.onto, trial.merge):
         return _waiting(judge, pull, reasons)
+    if own := unversioned_between(judge.root, judge.host.made_on(judge.root, pull, trial),
+                                  pull.head):
+        return _in_dev(own)
     return _checked(judge, pull)
 
 

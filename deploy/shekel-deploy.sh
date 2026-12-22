@@ -259,9 +259,13 @@ UNCHECKED_RESTORE_COMMAND="sudo shekel-restore-unchecked"
 # The file running, resolved once, its tree found from it: `usage` reads its
 # header, and the restore runs the tree's scripts/restore.sh.
 _self=$(readlink -f -- "$_invoked")
-# The account running this, the one beside root that may own what it reads.
+# The account running this, the one beside root that may own what it reads, and
+# the two as a refusal names them: root alone when root runs it, as production's.
 _runner_uid=$(id -u)
-_runner_name=$(id -un)
+_owners=root
+if [ "$_runner_uid" != 0 ]; then
+    _owners="root or $(id -un)"
+fi
 
 # The refusals of the lines below, which run before _shekel_deploy_lib.sh's
 # `die` is loaded.  `_cannot_load` names the file running, since nothing else
@@ -278,8 +282,8 @@ _untrusted() {
     if [ "$1" = "$3" ]; then
         on="$3"
     fi
-    printf '[shekel-deploy] ERROR: %s %s.\n   This deploy reads %s, so an account other than root or %s\n   could decide what it does.  Refusing to run; nothing has been changed.\n' \
-        "$on" "$2" "$3" "$_runner_name" >&2
+    printf '[shekel-deploy] ERROR: %s %s.\n   This deploy reads %s, so an account other than %s\n   could decide what it does.  Refusing to run; nothing has been changed.\n' \
+        "$on" "$2" "$3" "$_owners" >&2
     exit 1
 }
 

@@ -4,8 +4,8 @@
 step#5223, task#5297.  Root runs production's deploy, so a file it reads that another account
 can write, or a folder above one that another account can rename, lets that account decide
 what root's deploy does.  Each case here makes one such path writable by others, and the run
-must stop before docker is called once, the pin untouched.  A file owned by another account is
-the check's other arm, which a test running as one account cannot make.
+must stop before docker is called once, the pin untouched.  An entry another account owns is
+the check's other arm, which ``test_another_accounts_file`` makes, as root in a container.
 """
 
 from __future__ import annotations

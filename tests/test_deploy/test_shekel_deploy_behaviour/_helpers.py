@@ -564,8 +564,21 @@ class _Stack:
                 args.append("--dry-run")
             if not pull_latest:
                 args.append(target)
+        return self._start([str(script), *args], environment or {})
+
+    def _start(self, command: list[str],
+               environment: dict[str, str]) -> subprocess.CompletedProcess:
+        """Start *command*, the script and its arguments, as this account on this machine.
+
+        Args:
+            command: The script's path, then its arguments.
+            environment: Variables it is started with beyond this process's own.
+
+        Returns:
+            The completed process, stdout and stderr captured separately.
+        """
         return subprocess.run(
-            [str(script), *args], env={**os.environ, **(environment or {})},
+            command, env={**os.environ, **environment},
             capture_output=True, text=True, timeout=120, check=False,
         )
 

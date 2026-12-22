@@ -20,7 +20,6 @@ from ._helpers import (
     POSTGRES_DIR,
     POSTGRES_README,
     GITIGNORE,
-    _docker_available,
 )
 
 
@@ -303,14 +302,17 @@ class TestGenerateCertScript:
 
     def test_refuses_to_run_without_root(self, tmp_path: Path) -> None:
         """Running without sudo must produce a clean error rather
-        than a partial cert + chown failure.  We rely on the test
-        environment NOT being uid 0 (standard CI / dev posture).
+        than a partial cert + chown failure.  The suite runs as a
+        user that is not root, on CI and on a developer's machine, and
+        as root this refusal cannot be reached: so root fails the test
+        rather than skipping it, which would pass a run that never
+        graded the refusal.
         """
-        if os.geteuid() == 0:
-            pytest.skip(
-                "running as root; cannot exercise the non-root "
-                "refusal path"
-            )
+        assert os.geteuid() != 0, (
+            "the suite is running as root, so generate_pg_cert.sh's "
+            "refusal to run without root cannot be exercised; run the "
+            "suite as a user that is not root"
+        )
         result = subprocess.run(
             [
                 str(GENERATE_CERT_SCRIPT),
@@ -486,7 +488,8 @@ class TestMergedComposeCarriesTLS:
     logic compose uses at deploy time and catches a regression where
     the override accidentally clobbers a base field.
 
-    Skipped when Docker is not available on the test host.
+    Whether it runs is the package conftest's to say; once admitted it
+    never skips (finding#4712).
     """
 
     @pytest.fixture(scope="class")
@@ -498,10 +501,6 @@ class TestMergedComposeCarriesTLS:
         Class-scoped so the subprocess only runs once per test
         session.
         """
-        if not _docker_available():
-            pytest.skip(
-                "docker not available; cannot run docker compose config"
-            )
         return rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE)
 
     def test_merged_db_command_runs_postgres_with_ssl_on(

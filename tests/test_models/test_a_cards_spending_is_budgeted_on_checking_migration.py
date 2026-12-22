@@ -39,6 +39,16 @@ _MIGRATION = load_migration_module(
 #: before it reads the schema this revision left, and up LAST.
 _M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
 
+#: The three revisions above that hold a made transfer's record to the owner
+#: column this revision's downgrade drops, newest first (task#5267's transfer
+#: key and the two checks written over it since).  The round trip steps down
+#: through them first and back up after, as the chain does.
+_ABOVE = tuple(load_migration_module(name) for name in (
+    "e11ecf940de6_a_record_of_a_made_transfer_keeps_its_definitions_revision.py",
+    "b5e1d8c3a7f2_a_record_an_act_was_handed_says_so.py",
+    "846687c4c05e_an_act_can_record_the_transfer_it_made.py",
+))
+
 #: The four tables whose constraints the revision touches.
 _TABLES = (
     "merchant_rules", "statement_match_creations", "transactions",
@@ -114,7 +124,16 @@ class TestBothDirections:
     def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(
         self, app, db, seed_user, seed_second_user,
     ):
-        """TWO owners, so a backfill writing one constant cannot pass."""
+        """TWO owners, so a backfill writing one constant cannot pass.
+
+        **It steps down through the revisions above first and back up last**
+        (task#5267): this revision's downgrade drops the owner column, which
+        would take their transfer key and checks with it and leave this
+        upgrade unable to put them back.  ``after`` is therefore the schema
+        just above THIS revision, which is what the round trip grades.
+        Developer confirmation 2026-12-21 (rule 5), asked with that
+        migration: "Approve the step-down".
+        """
         owners = {}
         for bundle in (seed_user, seed_second_user):
             row = _an_envelope(bundle)
@@ -124,6 +143,8 @@ class TestBothDirections:
         assert len(set(owners.values())) == 2
         at_head = _constraints()
         _run(_M_ITEM.downgrade, db.session)
+        for newer in _ABOVE:
+            _run(newer.downgrade, db.session)
         after = _constraints()
 
         _run(_MIGRATION.downgrade, db.session)
@@ -175,6 +196,8 @@ class TestBothDirections:
             "   AND table_name = 'statement_match_creations'"
         )).scalar() == "NO"
 
+        for newer in reversed(_ABOVE):
+            _run(newer.upgrade, db.session)
         _run(_M_ITEM.upgrade, db.session)
 
         assert _constraints() == at_head

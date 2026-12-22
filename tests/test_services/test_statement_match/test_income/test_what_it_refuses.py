@@ -206,6 +206,7 @@ class TestWhichConsentReachesThisDoor:
         batch is constructible where it used to raise.
         """
         batch = ReviewedBatch(
+            transfers=(),
             skips=(),
             consent=Consent.STANDING, matches=(), creations=(),
             incomes=(IncomeCreation(line_id=1),),
@@ -226,6 +227,7 @@ class TestWhichConsentReachesThisDoor:
         """
         with pytest.raises(ValueError, match="cannot carry a match"):
             ReviewedBatch(
+                transfers=(),
                 skips=(),
                 consent=Consent.STANDING,
                 # The submission's CONTENT is irrelevant here: the refusal is

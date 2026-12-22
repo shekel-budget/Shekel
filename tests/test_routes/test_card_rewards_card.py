@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the card page's Cash back card (step#1038, task#5576)
 
-The cash detail page of a card with terms draws its cash back through the
+A card's own page, once it has terms, draws its cash back through the
 seam (:func:`app.services.balance_at.card_rewards`): what it has earned and not
 yet redeemed today, and the next redemption the card makes by itself, or that
 it is redeemed by hand.  A card with no terms derives none, which its terms
@@ -71,8 +71,8 @@ def _posted(seed_user, periods, card, amount, day):
 
 
 def _page(client, account):
-    """The cash detail page of *account*, entities decoded."""
-    response = client.get(f"/accounts/{account.id}/details")
+    """The card page of *account*, entities decoded."""
+    response = client.get(f"/accounts/{account.id}/card")
     assert response.status_code == 200
     return html.unescape(response.data.decode())
 
@@ -151,5 +151,9 @@ class TestNoCardWithoutCashBack:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_checking_draws_none(self, auth_client, seed_user):
-        """Checking is no card."""
-        assert _MARKER not in _page(auth_client, seed_user["account"])
+        """Checking is no card, so its own page, the cash detail page, holds none."""
+        response = auth_client.get(
+            f"/accounts/{seed_user['account'].id}/details",
+        )
+        assert response.status_code == 200
+        assert _MARKER not in response.data.decode()

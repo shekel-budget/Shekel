@@ -11,7 +11,7 @@
 #   - the units, started: the server's socket, the filler, and the daily look at how old Debian's
 #     packages are.
 #
-# Two files are made by hand first, since they say whose token reads which repository
+# Two files are made by hand first, since they say whose token reads which repositories
 # (forge/gitea/README.md, "The filler's account"): CONF/filler.env and CONF/gitea.
 #
 # Usage, as root:
@@ -96,6 +96,8 @@ cmd_inputs_apply() {
     for file in "${BY_HAND[@]}"; do
         [[ -f ${file} ]] || die "no ${file}: forge/gitea/README.md, \"The filler's account\", makes it"
     done
+    grep -q '^REPOSITORIES=.' "${CONF}/filler.env" \
+        || die "${CONF}/filler.env sets no REPOSITORIES: forge/gitea/README.md, \"The filler's account\", makes it"
 
     # The filler's sandbox (sandbox.py).  Kept as a package of its own right, or a cleanup of the
     # ones nothing needs could take it.

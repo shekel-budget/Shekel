@@ -269,3 +269,26 @@ def skip_summary(skipped) -> str:
         f"{skipped.line.posted_on}: nothing in your budget explains it, and "
         f"this closes no difference between your books and your bank."
     )
+
+
+def transfer_summary(made) -> str:
+    """Return the sentence describing what making one line a transfer did.
+
+    **It names the figure, the day and the transfer**, each the act's own:
+    the transfer's name says which two accounts and which way, ``Checking to
+    Card``, so no second account name is composed here, and it is the name
+    the grid shows the transfer under.  The DIRECTION on this account is
+    asked through :func:`~._rules.is_inflow`, for :func:`skip_summary`'s
+    reason.
+
+    Args:
+        made: The :class:`~._creations.MadeTransfer` the door returned.
+
+    Returns:
+        The sentence.
+    """
+    took_or_paid = "paid in" if is_inflow(made.amount) else "took"
+    return (
+        f"Recorded the ${abs(made.amount):,.2f} your bank {took_or_paid} on "
+        f"{made.posts_on} as a new transfer, {made.name}, settled that day."
+    )

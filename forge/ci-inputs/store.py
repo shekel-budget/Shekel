@@ -11,7 +11,8 @@ A folder, written by the filler and only ever read here:
   ``maps/debian-before.json``, the one it replaced.  A build that began on the older lists still
   finds the packages they name;
 - ``git/HOST/OWNER/NAME.git``: a bare repository, for an address a client reaches by git, each
-  commit it is wanted for under ``refs/pinned/COMMIT``;
+  commit it is wanted for under ``refs/pinned/COMMIT``, and under ``refs/tags/TAG`` too when a
+  commit pins it as the release of that tag;
 - ``passed``: an empty file whose time is when the filler's last finished pass began.  A commit
   pushed before then has had its inputs looked for;
 - ``parts/``: what the filler is still fetching, which nothing here reads.

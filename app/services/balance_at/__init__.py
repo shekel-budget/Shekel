@@ -336,6 +336,7 @@ Both classify asset-vs-liability through the one
 
 from ._assertions import BooksLine, CashAnchorCorrection, assertion_corrections
 from ._asset_contributions import PaydayContribution
+from ._card_charges import CardCharge, card_charges_in
 from ._cash_day_facts import CashDayFacts, CashDaySeries
 from ._cash_estimate import EstimatedFlow
 from ._cash_flow import (
@@ -395,14 +396,17 @@ from ._kind_correct import (
 )
 from ._statements_due import (
     NextCardPayment,
+    PaymentsThrough,
     StatementChoices,
     StatementShortfall,
     StatementToFallDue,
     TrueUpDrop,
 )
 from ._card_payment_doors import (
+    card_payments_through,
     next_card_payment,
     statement_choices,
+    statement_closed_on,
     statements_to_fall_due,
 )
 from ._resolution import is_standing_loan_payment
@@ -489,6 +493,7 @@ from ._secured_debt import (
 __all__ = [
     "AutomaticRedemption",
     "NextCardPayment",
+    "PaymentsThrough",
     "StatementChoices",
     "StatementShortfall",
     "StatementToFallDue",
@@ -498,6 +503,7 @@ __all__ = [
     "BooksLine",
     "BooksSpan",
     "CardBooks",
+    "CardCharge",
     "CardRewards",
     "CashBackShort",
     "CardRowMemo",
@@ -535,6 +541,8 @@ __all__ = [
     "build_maps",
     "card_books",
     "card_books_open_on",
+    "card_charges_in",
+    "card_payments_through",
     "card_rewards",
     "cash_anchor_history",
     "cash_balance_at",
@@ -591,6 +599,7 @@ __all__ = [
     "require_scenario",
     "secured_loan_series",
     "statement_choices",
+    "statement_closed_on",
     "statements_to_fall_due",
     "tick_day_on_a_card",
 ]

@@ -56,6 +56,7 @@ class TestARefusedItemCostsOnlyItself:
 
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     skips=(),
                     consent=Consent.STANDING,
                     incomes=(),
@@ -246,6 +247,7 @@ class TestARuleMayNotModifyAHandMadeRow:
         """
         with pytest.raises(ValueError) as refused:
             ReviewedBatch(
+                transfers=(),
                 skips=(),
                 consent=Consent.STANDING,
                 incomes=(),
@@ -267,6 +269,7 @@ class TestARuleMayNotModifyAHandMadeRow:
         case above and break every reviewed pass in the app.
         """
         batch = ReviewedBatch(
+            transfers=(),
             skips=(),
             consent=Consent.TICKED,
             incomes=(),
@@ -285,6 +288,7 @@ class TestARuleMayNotModifyAHandMadeRow:
     def test_a_rule_consented_batch_of_CREATIONS_is_legal(self):
         """...and the arm the filing door actually builds is not refused."""
         batch = ReviewedBatch(
+            transfers=(),
             skips=(),
             consent=Consent.STANDING,
             incomes=(),
@@ -322,6 +326,7 @@ class TestTheReceiptCarriesTheUndo:
 
             statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     skips=(),
                     consent=Consent.TICKED,
                     incomes=(),

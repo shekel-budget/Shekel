@@ -390,6 +390,7 @@ class TestTheReceiptNamesWhatItIsFiledUnder:
         outcome = apply_reviewed(
             ReviewedBatch(
                 skips=(), consent=Consent.TICKED, matches=(), creations=(),
+                transfers=(),
                 incomes=answered(scope, IncomeCreation(line_id=line.id)),
             ),
             scope,

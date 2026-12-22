@@ -36,8 +36,6 @@ Module map:
   (the two parallel salary line-item families, co-located).
 * :mod:`app.routes.salary.views` -- projection view + retired-breakdown
   redirect stubs into the cockpit.
-* :mod:`app.routes.salary.checkpoint` -- the analytics Taxes tab's YTD
-  tax-checkpoint upsert (update-from-stub).
 * :mod:`app.routes.salary.stubs` -- the transcribed pay stub's entry door
   (plan step salary:S11-b): the payday step, record, the stub's page, edit
   and its "Use for pricing" switch.  Since plan step salary:S11-c-2c the
@@ -62,7 +60,6 @@ from app.routes.salary import profiles  # noqa: F401, E402
 from app.routes.salary import pay_list  # noqa: F401, E402
 from app.routes.salary import items  # noqa: F401, E402
 from app.routes.salary import views  # noqa: F401, E402
-from app.routes.salary import checkpoint  # noqa: F401, E402
 from app.routes.salary import stubs  # noqa: F401, E402
 from app.routes.salary import tax_config  # noqa: F401, E402
 

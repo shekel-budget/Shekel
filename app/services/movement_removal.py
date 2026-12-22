@@ -131,10 +131,12 @@ def remove_movements(
         press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
             what the door's page named or what lets it stay silent; ``None``
             when the door named nothing.
-        rows_leaving: The rows the caller deletes in the same press, soft or
-            hard (a recurring occurrence's tombstone counts, ruling
-            **R-CC84**), when it is a row delete -- so a creation record naming
-            one is not reported as kept.  Empty when no row is deleted.
+        rows_leaving: The plan parents the caller deletes in the same press,
+            soft or hard (a recurring occurrence's tombstone counts, ruling
+            **R-CC84**), when it is a delete -- so a creation record naming
+            one is not reported as kept.  Rows for a row's delete, the
+            transfer for a transfer's (task#5267).  Empty when none is
+            deleted.
 
     Returns:
         What the match step withdrew

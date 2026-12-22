@@ -304,7 +304,7 @@ def build_pay_stub_world(owner):
     (pre-tax, every paycheck), Dental ``$35.00`` (pre-tax, 12 a year: a
     month's first paycheck), Roth IRA ``$100.00`` (post-tax) and Phone
     Allowance ``$60.00`` (taxable earning).  Both of the door's suites
-    (``test_pay_stub_service.py``, ``test_salary_stubs.py``) price their
+    (``test_pay_stub_service.py``, the ``test_salary_stubs`` package) price their
     worked example over it; the owner needs pay periods for the Dental rule.
 
     Args:
@@ -384,6 +384,60 @@ def add_test_pay_stub(profile, payday, base_pay, taxes, lines=()):
     db.session.flush()
     db.session.expire(profile, ["pay_stubs"])
     return stub
+
+
+def record_test_pay_stub_year_to_date(stub, ytd_gross, taxes):
+    """Record a seeded stub's year-to-date column, and flush (step#2637).
+
+    :func:`add_test_pay_stub` writes a stub around the entry door and
+    records no year to date, as a stub saved before migration
+    ``59ed0a8d3ea0`` holds none; the door requires all five on every save
+    (ruling#5249), and a case seeding one it would accept records them with
+    this.  The column's CHECKs see them at the flush.
+
+    Args:
+        stub: A :class:`~app.models.pay_stub.PayStub` from
+            :func:`add_test_pay_stub`.
+        ytd_gross: Its year-to-date gross, as a string.
+        taxes: ``{WithholdingKindEnum member: year-to-date string}``, each a
+            tax the stub records.
+    """
+    # Pylint: ``import-outside-toplevel`` -- as :func:`add_test_pay_stub`.
+    # pylint: disable=import-outside-toplevel
+    from app import ref_cache
+    from app.extensions import db
+
+    rows = {row.withholding_kind_id: row for row in stub.withholdings}
+    stub.ytd_gross = Decimal(ytd_gross)
+    for member, amount in taxes.items():
+        rows[ref_cache.withholding_kind_id(member)].ytd_amount = Decimal(amount)
+    db.session.flush()
+
+
+def empty_pay_stub_year_to_date(stub_id):
+    """Empty one saved stub's five year-to-date figures past the door, and commit.
+
+    A stub saved before migration ``59ed0a8d3ea0`` (step#2637) records none,
+    and the entry door refuses to save one without them (ruling#5249), so
+    this is how a case reaches that state: a stub recorded through the door,
+    then its year-to-date gross and each tax's year to date set to ``NULL``.
+
+    Args:
+        stub_id: The saved :class:`~app.models.pay_stub.PayStub`'s id.
+    """
+    # Pylint: ``import-outside-toplevel`` -- as :func:`add_test_pay_stub`.
+    # pylint: disable=import-outside-toplevel
+    from sqlalchemy import text
+
+    from app.extensions import db
+
+    db.session.execute(text(
+        "UPDATE salary.pay_stubs SET ytd_gross = NULL WHERE id = :id"
+    ), {"id": stub_id})
+    db.session.execute(text(
+        "UPDATE salary.pay_stub_withholdings SET ytd_amount = NULL WHERE pay_stub_id = :id"
+    ), {"id": stub_id})
+    db.session.commit()
 
 
 def _stub_line_amount(entry):

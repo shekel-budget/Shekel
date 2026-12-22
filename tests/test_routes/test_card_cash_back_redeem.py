@@ -2,7 +2,7 @@
 Shekel Budget App -- the card page's Redeem door (step#1038, task#5577)
 
 ruling#5568: "a Redeem button adds one by hand".  The Cash back card on a
-card's cash detail page posts an amount and the day the owner redeemed it to
+card's own page posts an amount and the day the owner redeemed it to
 ``card.redeem_cash_back``, which records an entry below zero under the card's
 Cash back item (``card_cash_back.redeem_by_hand``, ruling#5812): a credit on
 the card, on no bank day until the statement's cash-back line is matched to
@@ -112,7 +112,7 @@ def _cash_back(card):
 def _refused(client, card, response, sentence):
     """Assert *response* refused in *sentence* alone and the card holds no redemption."""
     assert response.status_code == 302
-    assert response.headers["Location"].endswith(f"/accounts/{card.id}/details")
+    assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
     assert _flashes(client) == [sentence]
     assert _redemptions(card) == []
 
@@ -138,7 +138,7 @@ class TestARedemptionIsRecorded:
         resp = _redeem(auth_client, card, "10.00")
 
         assert resp.status_code == 302
-        assert resp.headers["Location"].endswith(f"/accounts/{card.id}/details")
+        assert resp.headers["Location"].endswith(f"/accounts/{card.id}/card")
         assert _flashes(auth_client) == [
             f"Recorded a $10.00 cash back redemption on Visa for {_words(today)}.  "
             f"It lowers what the card owes from that day.  When you import the "

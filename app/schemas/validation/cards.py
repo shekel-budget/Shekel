@@ -1,6 +1,6 @@
 """The credit card's forms: its terms (plan step credit_card:CC-2) and its APR (CC-3).
 
-**The terms.**  ONE schema for ONE door: the "Card terms" form on the cash detail page
+**The terms.**  ONE schema for ONE door: the "Card terms" form on the card's own page
 renders every control every time, so a submit IS a whole version of the terms
 (developer ruling **R-CC24**, 2026-09-18: one door, one schema), stated FOR the
 date its ``effective_date`` names -- the door creates that version or corrects

@@ -20,13 +20,12 @@ the ceiling on its own.
 a purchase into a container the owner picks between, or records an income row
 against no container at all -- two doors, two controls -- so
 :class:`AddTab` names WHICH, and no template asks a bank line's sign.  MATCH
-offers rows, so :class:`MatchTab` carries them.  TRANSFER has no door in this
-build at all (:data:`~._verbs.TRANSFER_WAITS`) and SKIP has one that takes no
-ARGUMENT (plan step ``bank_import:X-gj-4b``), so neither carries a value here
--- and the two absences are different facts.  A shut TRANSFER renders the
-explanation its :class:`~._verbs.VerbOffer` carries; an OPEN SKIP renders what
-the act does and what it does not do, because there is nothing for the owner
-to choose between.
+offers rows, which its pane asks for itself (:class:`MatchCandidates`).
+TRANSFER offers the accounts the money may have moved to or from
+(:class:`~._transfer_ends.TransferTab`, task#5274 of step#5047).  SKIP has a
+door that takes no ARGUMENT (plan step ``bank_import:X-gj-4b``), so it carries
+no value here: an OPEN SKIP renders what the act does and what it does not do,
+because there is nothing for the owner to choose between.
 
 **The MATCH tab opens on the line's own pay period and the SEARCH reaches
 further** (developer, 2026-08-30, on the measurement below).  Both halves are
@@ -86,6 +85,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._scope import ReviewScope
     from ._subjects import CandidateRow
     from ._submission import ReviewedRow
+    from ._transfer_ends import TransferTab
 
 
 class AddAct(enum.Enum):
@@ -391,6 +391,8 @@ class VerbPanel:
             wrapper went too -- what MATCH offers that is a fact about the
             LINE is exactly this one thing, and the rest is a fact about the
             PASS that the pane reads directly.
+        transfer: What TRANSFER offers (:class:`~._transfer_ends.TransferTab`),
+            or ``None`` where the verb is shut for this line.
     """
 
     offers: "tuple[VerbOffer, ...]"
@@ -398,6 +400,7 @@ class VerbPanel:
     answer_door: "str | None"
     add: "AddTab | None"
     proposal: "MatchProposal | None"
+    transfer: "TransferTab | None"
 
     def offer_for(self, verb: Verb) -> VerbOffer:
         """Return this line's offer for one verb.

@@ -8,11 +8,10 @@ per-concern module imports it from there and registers its routes against it
 -- the ``app/routes/loan/`` package's shape.  Born at plan step
 **credit_card:CC-2** with one door, the card's terms; CC-3 added the two APR
 doors (set by date, remove); step#2331 the terms' remove door; CC-6 the
-payment door; CC-11 adds the card cockpit.
-
-The card's PAGE is not here yet: until CC-11 a card renders on the shared cash
-detail page (``accounts.cash_detail``), which hosts the terms form this
-package's door receives (developer ruling **R-CC25**, 2026-09-18).
+payment door; CC-11 (step#1035) the card's own page, which hosts every form
+this package's doors receive: until then a card rendered on the shared cash
+detail page (developer ruling **R-CC25**, 2026-09-18), which now sends a card
+here.
 
 Module map:
 
@@ -34,13 +33,15 @@ Module map:
   site showed it, a check beside the walk's figure (task#5578).
 * :mod:`app.routes.card._payments_follow` -- the unpaid payments follow a
   change of their dates, the terms doors' and the payment door's.
-* :mod:`app.routes.card._page` -- what the card's page shows of it.
+* :mod:`app.routes.card._page` -- what the card's page shows of its terms,
+  payment and short statements.
+* :mod:`app.routes.card.dashboard` -- the card's own page, its band's refresh
+  and the hero the anchor editor reverts to.
 """
 
 # Re-export ``card_bp`` from the leaf declaration module so ``app/__init__.py``
 # resolves ``app.routes.card.card_bp`` at factory time.
 from app.routes.card._bp import card_bp
-from app.routes.card._page import card_page_context
 
 # Import sub-modules for the side effect of registering their route decorators
 # against ``card_bp``.  The ``noqa`` markers suppress the unused-import /
@@ -49,10 +50,11 @@ from app.routes.card._page import card_page_context
 from app.routes.card import (  # noqa: F401, E402
     apr,
     cash_back,
+    dashboard,
     payment,
     statement_payment,
     terms,
 )
 
 
-__all__ = ["card_bp", "card_page_context"]
+__all__ = ["card_bp"]

@@ -1,10 +1,9 @@
 {% from "_money_macros.html" import money %}
 {# The card's cash back (step#1038, task#5576; rulings 5566, 5567, 5569 and
    5571): what it has earned and not yet redeemed on the page's day, and the
-   next redemption the card makes by itself.  Beside the Card terms and
-   Payment cards on the cash detail page (developer ruling R-CC25: the page
-   that hosts every card form until CC-11's cockpit), in the row and columns
-   cash_detail.html draws, so this box carries no width or margin of its own.
+   next redemption the card makes by itself.  Between the Payment and Card
+   terms cards on the card's own page (card/dashboard.html, step#1035), which
+   draws the column, so this box carries no width or margin of its own.
 
    Every figure is the seam's (app.services.balance_at.card_rewards): each
    purchase earns its own rounded figure at its purchase day's rate, on the

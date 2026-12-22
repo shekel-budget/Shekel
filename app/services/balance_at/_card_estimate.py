@@ -485,7 +485,7 @@ def _the_rest(
     plan's: a payment when a transfer brings it, a refund or a credit when a
     transaction does (ruling#4258).  Money out of the card is owed from
     the day it lands.  Each lands where the tier lands it
-    (:meth:`~._cash_estimate.EstimatedCashTier.day_nets_through`).
+    (:meth:`~._cash_estimate.EstimatedFlow.lands_on`).
 
     Args:
         flows: The card's estimated flows, its own payments left out.
@@ -498,7 +498,7 @@ def _the_rest(
     money_in: "list[_Credit]" = []
     debits: "list[tuple[date, Decimal]]" = []
     for flow in flows:
-        lands_on = landing_day(flow.attributed_on, as_of)
+        lands_on = flow.lands_on(as_of)
         if flow.signed > ZERO:
             money_in.append(_Credit(
                 dated_on=flow.priced.unwritten.due_date,

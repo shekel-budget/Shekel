@@ -1,9 +1,11 @@
 """What a screen says about a statement that was just recorded, and how firmly it is held.
 
 The wording of the import's receipt, and of the badge both the statements page and the
-comparison page wear for the same fact.  It reads what the services answer and says it; it
-asks nothing, writes nothing and logs nothing, so the doors in
-:mod:`app.routes.accounts.statements` keep every act.
+comparison page wear for the same fact, and the clauses the two removal receipts share (an
+import's delete and one line's Remove, step#1241).  It reads what the services answer and
+says it; it asks nothing, writes nothing and logs nothing, so the doors in
+:mod:`app.routes.accounts.statements` and :mod:`app.routes.accounts.statement_lines` keep
+every act.
 
 Split out of that module as it neared pylint's 1,000-line ceiling (ruling#3544).
 """
@@ -590,3 +592,40 @@ def filing_sentence(filing) -> str:
             f"{_counted([item.reason for item in filing.outcome.refused])}."
         )
     return "".join(parts)
+
+
+#: What a withdrawn placement leaves the account with, said once for both
+#: removal receipts: an import's delete releases the balances other imports
+#: had placed on its lines, and one line's Remove those worked out over its
+#: day, and both leave the same state behind.
+NO_CHECKED_BALANCE_LEFT = (
+    "the account holds no checked balance from them; a later import can "
+    "place one again."
+)
+
+
+def forgotten_merchants_sentence(count: int) -> str:
+    """Return the receipt's clause for the merchants a removal forgot.
+
+    **Merchants nothing has a reason to remember** (plan step
+    ``bank_import:X-gd-1``): named by no surviving line and carrying no
+    standing answer, so keeping them would be the table with no ceiling.  A
+    merchant the owner HAS answered for stays, answer and all, which is why
+    the count is of the unanswered ones alone.  Said once for both removal
+    receipts, an import's delete and one line's Remove, since both forget by
+    the one rule (``statement_import._reads._orphan_merchants_by``).
+
+    Args:
+        count: How many merchants the removal forgot.
+
+    Returns:
+        The clause with its two leading spaces, or ``""`` when it forgot
+        none: rendered unconditionally the receipt would read "0
+        merchant(s)" on every removal.
+    """
+    if count == 0:
+        return ""
+    return (
+        f"  {count} merchant(s) were forgotten: nothing else named them and "
+        f"you had stated no rule for them."
+    )

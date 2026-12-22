@@ -580,6 +580,20 @@ EVT_STATEMENT_IMPORT_DELETED = _register(
     "on those lines and was released with them.",
 )
 
+EVT_STATEMENT_LINE_REMOVED = _register(
+    "statement_line_removed", BUSINESS,
+    "An owner removed ONE recorded bank line on its own (step#1241), the "
+    "repair a reworded line owes: every import that showed it lost its "
+    "sighting and still stands, the match naming it was released whole, and "
+    "every placed balance worked out over its day was withdrawn.  It MOVES "
+    "MONEY where the review had CREATED a row from that match (ruling R-GG): "
+    "rows_removed and cash_removed say how many and how much.  A settle day "
+    "the match wrote is the app's own record and stays.  Its own event beside "
+    "statement_import_deleted because the two acts destroy different things: "
+    "one line every import had shown, against one import and only the lines "
+    "no other import showed.",
+)
+
 EVT_STATEMENT_LINE_RECORDED = _register(
     "statement_line_recorded", BUSINESS,
     "A bank line the app had no row for became a purchase against a budget "
@@ -618,6 +632,16 @@ EVT_CASH_BACK_READ = _register(
     "card's page sets beside the figure this app works out for that day.  It "
     "MOVES NO MONEY and changes no figure: the cash back is derived, and a "
     "reading is only ever a check of it.",
+)
+
+EVT_STATEMENT_TRANSFER_MADE = _register(
+    "statement_transfer_made", BUSINESS,
+    "A bank line of money moving between two of the owner's own accounts, "
+    "which no transfer in the app explained, became a one-time transfer "
+    "settled on the bank's day and matched to the line (step#5047).  It "
+    "MOVES MONEY on BOTH accounts: the line's side takes the bank's day and "
+    "the other side borrows it, so its own event beside the purchase and "
+    "income ones, which each move one account.",
 )
 
 EVT_STATEMENT_RESIDUAL_RECORDED = _register(

@@ -1,0 +1,29 @@
+# Shekel Budget App -- what the suite needs on a runner beside the lock
+#
+# tests/test_forge pushes into throwaway repositories holding the forge's
+# secret check, which runs gitleaks (task#4444), and fails rather than skips
+# without one on PATH.  So every job that runs the suite takes the build the
+# forge runs, pinned by sha256 in forge/ci-inputs/tools.txt, from here: ci.yml's
+# test job and the calendar sweep's, whichever shard draws those tests.  The
+# sweep once ran the suite without, and every date failed on those tests
+# (finding#5643).  tools/ci/test_ci_workflow.py
+# holds every job that runs the suite to calling this action first.
+
+name: The suite's tools
+description: The binaries the test suite runs beside the lock's packages, on PATH.
+
+runs:
+  using: composite
+  steps:
+    # The PATH line is the one zizmor's github-env check flags, as on
+    # .github/actions/install-lock's, for the same reason and ignored the same
+    # way (ruling#2376): a PATH write is dangerous only under
+    # ``pull_request_target`` or ``workflow_run``, which
+    # tools/ci/test_ci_workflow.py refuses for any workflow calling either
+    # action.  The directory written is the runner's own, no input's value.
+    - name: Install the forge's gitleaks
+      shell: bash
+      run: | # zizmor: ignore[github-env]
+        set -euo pipefail
+        forge/ci-inputs/install-tools.sh "${HOME}/.local/bin" gitleaks
+        echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"

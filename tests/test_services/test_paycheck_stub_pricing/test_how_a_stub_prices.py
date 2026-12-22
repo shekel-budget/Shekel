@@ -18,13 +18,9 @@ from app.services.pay_calendar import PayCalendar
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm
 from app.services.payroll_basis import PayrollBasis
 from app.services.salary_paydays import paycheck_on
-from app.services.tax_config_service import (
-    configs_by_year,
-    profile_tax_series,
-)
 from app.tax_law import TaxLaw
 from tests._made_up_federal import made_up_credits, made_up_federal
-from tests._tax_configs import hand_built_law, tax_configs_for
+from tests._tax_configs import hand_built_law, payroll_on, tax_configs_for
 from tests._test_helpers import (
     add_test_pay_stub,
     made_up_fica,
@@ -319,7 +315,13 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
         assert breakdown.taxes.state == Decimal("76.00")
 
     def test_one_years_law_refuses_a_stub_of_another_year(self, owner, db):
-        """Handed 2027's law alone, a 2026 stub pricing a 2027 paycheck is refused."""
+        """Handed 2027's law alone, a 2026 stub pricing a 2027 paycheck is refused.
+
+        The engine's one-set mode, which lives in the tests' one law
+        (``tests/_tax_configs.payroll_on``) since ruling#5356: a stub of a
+        year no set was handed for is refused, naming R-SAL77, as
+        ``Law.for_stub`` refused a stub of a year other than the paycheck's.
+        """
         _same_lines_stub(
             owner, date(2026, 12, 18), "3000.00",
             _taxes("250.00", "143.00", "189.72", "44.37"),
@@ -330,39 +332,12 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
         period = paycheck_on(ctx.calendar(), date(2027, 1, 1))
         with pytest.raises(ValueError, match="R-SAL77"):
             paycheck_calculator.project_salary(
-                PayrollBasis(profile, ctx.calendar()), [period],
-                tax_configs_for(profile, 2027),
+                payroll_on(
+                    PayrollBasis(profile, ctx.calendar()),
+                    {2027: tax_configs_for(profile, 2027)},
+                ),
+                [period],
             )
-
-    def test_a_per_year_law_missing_the_stubs_year_is_refused(self, owner, db):
-        """A per-year mapping built without the stub's year names the year it lacks."""
-        _same_lines_stub(
-            owner, date(2026, 12, 18), "3000.00",
-            _taxes("250.00", "143.00", "189.72", "44.37"),
-        )
-        db.session.commit()
-        profile = owner["profile"]
-        ctx = BalanceContext.build(profile.user_id)
-        period = paycheck_on(ctx.calendar(), date(2027, 1, 1))
-        with pytest.raises(ValueError, match="no tax law was resolved for 2026"):
-            paycheck_calculator.project_salary(
-                PayrollBasis(profile, ctx.calendar()), [period],
-                configs_by_year=configs_by_year(profile_tax_series(profile), [2027]),
-            )
-
-    def test_the_year_set_holds_every_stubs_year(self, owner, db):
-        """``tax_years_for``: the periods' years and every stub's, switched on or off."""
-        _same_lines_stub(
-            owner, date(2026, 12, 18), "3000.00",
-            _taxes("250.00", "143.00", "189.72", "44.37"),
-        ).use_for_pricing = False
-        db.session.commit()
-        profile = owner["profile"]
-        ctx = BalanceContext.build(profile.user_id)
-        period = paycheck_on(ctx.calendar(), date(2027, 1, 1))
-        assert paycheck_calculator.tax_years_for(
-            PayrollBasis(profile, ctx.calendar()), [period],
-        ) == {2026, 2027}
 
 
 class TestAStubMissingATaxIsRefused:
@@ -383,7 +358,7 @@ class TestAStubMissingATaxIsRefused:
 class TestTheStubSideTakesTheRhythmOnItsOwnPayday:
     """A stub paid under another rhythm is priced at ITS rhythm (review L3, plan step S11-c-2c).
 
-    ``_stubs._formulas`` reads the paychecks-a-year in force on the payday it
+    ``_stubs._income_taxes_of`` reads the paychecks-a-year in force on the payday it
     is handed, so the stub's side runs at the rhythm of the STUB's payday and
     the paycheck's side at the paycheck's.  Every case above has one rhythm,
     where the two agree; this one crosses an era, in memory: monthly paydays
@@ -435,13 +410,14 @@ class TestTheStubSideTakesTheRhythmOnItsOwnPayday:
         profile = FakeProfile(
             pay=Decimal("4800.00"), pay_from=date(2026, 1, 1), created_at=date(2026, 1, 1),
         )
+        # A stub saved before the year-to-date column (step#2637): none recorded.
         profile.pay_stubs = [SimpleNamespace(
             payday=date(2026, 6, 1), base_pay=Decimal("4800.00"), use_for_pricing=True,
-            line_amounts=[], one_offs=[],
+            line_amounts=[], one_offs=[], ytd_gross=None,
             withholdings=[
                 SimpleNamespace(
                     withholding_kind_id=ref_cache.withholding_kind_id(kind),
-                    amount=Decimal(amount),
+                    amount=Decimal(amount), ytd_amount=None,
                 )
                 for kind, amount in (
                     (_FEDERAL, "0.00"), (_STATE, "180.00"),
@@ -462,7 +438,8 @@ class TestTheStubSideTakesTheRhythmOnItsOwnPayday:
         period = next(p for p in calendar.periods if p.start_date == date(2026, 7, 2))
 
         paycheck = paycheck_calculator.calculate_paycheck(
-            PayrollBasis(profile, calendar), period, configs,
+            payroll_on(PayrollBasis(profile, calendar), {2026: configs}),
+            period,
         )
 
         assert paycheck.earnings.gross_biweekly == Decimal("2215.38")

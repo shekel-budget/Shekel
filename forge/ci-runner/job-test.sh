@@ -47,23 +47,8 @@ readonly DOOR_ANSWERS=(
 use_gitea ci-runner-job-test
 
 # -- the machine ---------------------------------------------------------------
-# runner_declares: Gitea's answer to the machine's runner, and its HTTP status
-# on a line of its own, asked what the runner itself asks as it starts: to take
-# its version and labels.
-runner_declares() {
-    local version
-    version="$("${RUNNER}" --version | awk '{ print $NF }')"
-    jq -r '"x-runner-uuid: \(.uuid)\nx-runner-token: \(.token)"' "${work}/.runner" \
-        | curl -sS -m 10 -w '\n%{http_code}' -X POST -H @- -H 'Content-Type: application/json' \
-            --data "{\"version\": \"${version}\", \"labels\": [\"${RUNNER_LABELS%%:*}\"]}" \
-            "${GITEA_URL}/api/actions/runner.v1.RunnerService/Declare"
-}
-
 start_machine
-# The unit is active only once register has run: the machine's credential is in
-# its jail.
-tar -x -f "${jail}/root/runner.tar" -C "${work}" --no-same-owner .runner
-declared_before="$(runner_declares)"
+standing_before="$(runner_standing "${work}/.runner")"
 
 # -- the workflow --------------------------------------------------------------
 add_targets "${SLOT}"
@@ -116,7 +101,7 @@ push_job <<<"${workflow}"
 # -- the job -------------------------------------------------------------------
 await_job "${JOB_SECONDS}"
 after="$(flows dropped4)"
-declared_after="$(runner_declares)"
+standing_after="$(runner_standing "${work}/.runner")"
 
 # -- verdicts ------------------------------------------------------------------
 read_results host <"${work}/host.out"
@@ -142,10 +127,8 @@ for answer in "${DOOR_ANSWERS[@]}"; do
 done
 
 echo "the machine's runner credential:"
-check "before the job, Gitea's answer" "${declared_before##*$'\n'}" 200
-ok=false
-[[ ${declared_after##*$'\n'} != 200 && ${declared_after} == *'unregistered runner'* ]] && ok=true
-verdict "${ok}" "after the job, Gitea refuses it: ${declared_after//$'\n'/ HTTP }"
+check "before the job, Gitea takes it" "${standing_before}" stands
+check "after the job, Gitea refuses it" "${standing_after}" gone
 
 echo "what the job reached, each first tried by this host:"
 address="$(machine_addr "${SLOT}")"

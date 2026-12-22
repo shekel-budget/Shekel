@@ -17,10 +17,11 @@ module makes about itself:
    of its keys (2026-09-22 and 2026-11-13), so it is not the implementation
    grading itself.
 
-A further class holds ``ci.yml`` to the wiring the claims depend on: each shard
-job is handed ITS OWN index (a constant would run one sixth of the suite six
-times, every job green), the container tests still run there, and no workflow
-brings back a second cluster configuration (ruling ``bank_import:R-BI40``).
+A further class holds ``ci.yml`` and the calendar sweep to the wiring the claims
+depend on: each shard job is handed ITS OWN index (a constant would run one sixth
+of the suite six times, every job green), every index of its count (ruling#5708),
+the container tests still run in ``ci.yml``, and no workflow brings back a second
+cluster configuration (ruling ``bank_import:R-BI40``).
 
 The live suite's own partition was proven on the hosted runner: a prototype of
 this module ran six shards of 15,166 items, exactly the runner's collection of
@@ -228,7 +229,7 @@ def _spares_the_suite(arguments):
 
 
 class TestCIHandsEveryShardItsOwnShare:
-    """The wiring in ``ci.yml`` the partition claims depend on."""
+    """The wiring in ``ci.yml`` and ``calendar-sweep.yml`` the partition claims depend on."""
 
     def test_each_shard_job_is_given_its_own_index_of_the_total(self):
         """``SHEKEL_TEST_SHARD`` is the job's index of the matrix's size.
@@ -245,6 +246,26 @@ class TestCIHandsEveryShardItsOwnShare:
         }
         assert job["strategy"]["fail-fast"] is False
         assert len(job["strategy"]["matrix"]["shard"]) == 6
+
+    def test_each_date_of_the_sweep_runs_every_shard_once(self):
+        """Each sweep job runs its own shard of its date, and each date every shard.
+
+        The sweep runs each date as shards (ruling#5708), in a matrix of dates and
+        shards whose ``strategy.job-index`` counts every job, so its suite step
+        names its shard from the matrix, of the count after the slash.  A list
+        shorter than that count leaves a share of every date unrun, each job
+        green; a constant runs one share at every index.  ``fail-fast`` is off so
+        one red date or shard cannot cancel the rest.
+        """
+        job = _workflow("calendar-sweep.yml")["jobs"]["sweep"]
+        suite = [step for step in job["steps"]
+                 if step.get("run", "").startswith("./scripts/test.sh ")]
+        assert len(suite) == 1
+        index, slash, total = suite[0]["env"][SHARD_ENV].partition("/")
+        assert (index, slash) == ("${{ matrix.shard }}", "/")
+        assert job["strategy"]["matrix"]["shard"] == list(range(int(total)))
+        assert SHARD_ENV not in job.get("env", {})
+        assert job["strategy"]["fail-fast"] is False
 
     def test_the_container_tests_run_in_ci(self):
         """``-m ""`` overrides the wrapper's local ``not docker`` default.

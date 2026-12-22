@@ -208,7 +208,7 @@ class TestTheMigrationRoundTrips:
                 "back a card held when its books opened "
                 f"(id={row_id} account_id={account_id} opening_rewards=6.37)",
             )
-            assert "revision a7c4e9b2d6f1" in message
+            assert f"revision {_MIGRATION.down_revision}" in message
             db.session.rollback()
             assert _column() == (True, None)
             assert _has_check() is True

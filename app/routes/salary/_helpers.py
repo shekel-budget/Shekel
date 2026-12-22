@@ -59,7 +59,6 @@ from app.schemas.validation import (
     RaiseUpdateSchema,
     SalaryProfileCreateSchema,
     SalaryProfileUpdateSchema,
-    YtdTaxCheckpointSchema,
 )
 
 # Field allowlists for the update routes: which submitted form fields may
@@ -102,7 +101,6 @@ _raise_schema = RaiseCreateSchema()
 _raise_update_schema = RaiseUpdateSchema()
 _line_schema = PaycheckLineCreateSchema()
 _line_update_schema = PaycheckLineUpdateSchema()
-_ytd_checkpoint_schema = YtdTaxCheckpointSchema()
 
 
 def _get_owned_profile_and_period(profile_id, period_id, calendar):
@@ -464,7 +462,7 @@ def _line_cadence_context(
     step salary:R15-c, ruling **R-SAL31**), and since plan step salary:R18-b
     (ruling **R-SAL38**) the kind vocabulary rides with it:
 
-    * ``kind_options`` -- the five kinds as ``(id, label)`` in waterfall
+    * ``kind_options`` -- every kind as ``(id, label)`` in waterfall
       order, the form's select; ``kind_labels`` -- ``{id: label}``, the row
       chip's words; ``pre_tax_kind_ids`` -- the ids of the two pre-tax
       kinds, which the row chip marks (plan step salary:S11-e).  All three

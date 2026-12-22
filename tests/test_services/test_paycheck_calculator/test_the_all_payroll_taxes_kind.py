@@ -21,11 +21,12 @@ from datetime import date
 from decimal import Decimal
 
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
-from ._helpers import FakeDeduction, FakeFicaRules, FakeProfile, _period, _timing_id
+from ._helpers import (
+    FakeDeduction, FakeFicaRules, FakeProfile, _period, _timing_id, wages_before,
+)
 
 
 def _owner(*lines, pay_from=date(2026, 1, 16)):
@@ -70,7 +71,8 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(
-            payroll_basis(_owner(_health()), [period]), period, simple_tax_configs,
+            payroll_on(payroll_basis(_owner(_health()), [period]), {2026: simple_tax_configs}),
+            period,
         )
         assert breakdown.earnings.taxable_income == Decimal("2107.69")
         assert breakdown.taxes.federal == Decimal("153.08")
@@ -103,14 +105,14 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(
-            payroll_basis(
+            payroll_on(payroll_basis(
                 _owner(
                     FakeDeduction(name="401k", amount="100"),
                     _health(),
                 ),
                 [period],
-            ),
-            period, simple_tax_configs,
+            ), {2026: simple_tax_configs}),
+            period,
         )
         assert breakdown.earnings.taxable_income == Decimal("2007.69")
         assert breakdown.taxes.federal == Decimal("143.08")
@@ -135,16 +137,19 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
             SS          0.00 x 6.2%  = 0.00
             Medicare    0.00 x 1.45% = 0.00
 
-        ``waterfall_fica_wages`` floors at $0.00, as ``waterfall_taxable``
-        does.  Without the floor the wages would be -192.31: Social Security
-        would still read 0.00, held by its own wage-base clamp
-        (``tax_calculator.capped_social_security``), but Medicare would be
-        ``-192.31 x 1.45% = -2.788495 -> -2.79`` and RAISE the net (measured
-        with the floor removed).
+        ``PayTotals.fica_wages`` floors at $0.00, as
+        ``PayTotals.taxable_wages`` does.  Without the floor the wages would
+        be -192.31: Social Security would still read 0.00, held by its own
+        wage-base clamp (``tax_calculator.capped_social_security``), but
+        Medicare would be ``-192.31 x 1.45% = -2.788495 -> -2.79`` and RAISE
+        the net (measured with the floor removed).
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(
-            payroll_basis(_owner(_health("2500")), [period]), period, simple_tax_configs,
+            payroll_on(
+                payroll_basis(_owner(_health("2500")), [period]), {2026: simple_tax_configs},
+            ),
+            period,
         )
         assert breakdown.deductions.total_pre_fica == Decimal("2500")
         assert breakdown.earnings.taxable_income == Decimal("0.00")
@@ -167,19 +172,25 @@ class TestTheYearToDateCountsSocialSecurityWages:
             _period(start_date=date(2026, 1, 30), period_id=3),
         ]
         basis = payroll_basis(_owner(_health(), pay_from=date(2026, 1, 2)), periods)
-        assert _get_cumulative_wages(basis, date(2026, 1, 30)) == Decimal("4215.38")
+        assert wages_before(basis, date(2026, 1, 30)) == Decimal("4215.38")
 
     def test_the_wage_base_is_reached_by_social_security_wages(
         self, simple_bracket_set, nc_state_config,
     ):
-        """On a made-up $5,000.00 base the third paycheck is charged on what is left of it.
+        """On a made-up $5,000.00 base the third paycheck is charged what is left of the limit.
 
-        Hand calculation (FICA wages 2,107.69 a paycheck)::
+        Hand calculation (FICA wages 2,107.69 a paycheck; the limit is
+        5,000.00 x 6.2% = 310.00 of tax)::
 
-            01-02  year-to-date      0.00  SS 2,107.69 x 6.2%           = 130.68
-            01-16  year-to-date  2,107.69  SS 2,107.69 x 6.2%           = 130.68
-            01-30  year-to-date  4,215.38  SS (5,000.00 - 4,215.38) x 6.2%
-                                              = 784.62 x 6.2% = 48.64644 ->  48.65
+            01-02  withheld before    0.00  SS 2,107.69 x 6.2%          = 130.68
+            01-16  withheld before  130.68  SS 2,107.69 x 6.2%          = 130.68
+            01-30  withheld before  261.36  SS min(130.68, 310.00 - 261.36)
+                                                                         =  48.64
+
+        The year ends at exactly 310.00 (ruling#5255, plan step step#2637).
+        Until then the third was charged on the WAGES left,
+        ``(5,000.00 - 4,215.38) x 6.2% = 48.64644 -> 48.65``, a year of
+        310.01.
 
         Medicare has no base: 30.56 on each.  Counting the gross, as the
         total did until S11-e, the third paycheck would have been charged
@@ -197,10 +208,13 @@ class TestTheYearToDateCountsSocialSecurityWages:
             fica_config=FakeFicaRules(ss_wage_base="5000"),
         )
         breakdowns = project_salary(
-            payroll_basis(_owner(_health(), pay_from=date(2026, 1, 2)), periods),
-            periods, configs,
+            payroll_on(
+                payroll_basis(_owner(_health(), pay_from=date(2026, 1, 2)), periods),
+                {2026: configs},
+            ),
+            periods,
         )
         assert [bd.taxes.social_security for bd in breakdowns] == [
-            Decimal("130.68"), Decimal("130.68"), Decimal("48.65"),
+            Decimal("130.68"), Decimal("130.68"), Decimal("48.64"),
         ]
         assert [bd.taxes.medicare for bd in breakdowns] == [Decimal("30.56")] * 3

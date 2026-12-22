@@ -8,61 +8,43 @@ year, so the refund producer (T-P3) can form ``refund = withheld -
 liability``.
 
 The audit's rule (analytics_audit.md, "Tax refund estimate"):
-**withholding-to-date = measured checkpoint + calibrated projection for
-the remainder.**  A user reads the five year-to-date figures (gross plus
-federal / state / Social Security / Medicare withholding) off a real pay
-stub and saves a :class:`~app.models.ytd_tax_checkpoint.YtdTaxCheckpoint`;
-the periods that stub already covers are MEASURED (taken verbatim from the
-checkpoint), and only the periods after the stub date are MODELED, through
-the same ``paycheck_calculator.project_salary`` path the paycheck engine
-uses (so the profile's pay stubs price each modeled paycheck's taxes, as they
-price every paycheck's since plan step salary:S11-c-2c).  With no checkpoint
+**withholding-to-date = measured year to date + modeled remainder.**  The
+MEASURED side is the year-to-date column a real pay stub prints -- the Gross
+Pay and the federal / state / Social Security / Medicare withholding through
+that stub's paycheck -- read off the latest switched-on stub of the year that
+records it; only the paydays after that stub are MODELED, through the same
+pricer the paycheck engine prices every paycheck with.  With no such stub
 the whole year is modeled.
 
-This module owns the checkpoint CRUD (:func:`latest_checkpoint`,
-:func:`save_checkpoint`) and the producer (:func:`compute_withholding_to_date`).
-It performs no tax arithmetic of its own -- the projection is delegated to
-``paycheck_calculator`` in full -- and never imports Flask (the pay periods
-for the year are PASSED IN by the caller, mirroring
-``tax_liability_service`` and the year-end summary).
+**The stub is the one home of its year-to-date column since step#2637**
+(ruling#5247, "A stub's year-to-date figures live on the pay stub alone; the
+checkpoint form goes").  Until then the measured side was a YTD tax
+checkpoint, the same five figures typed a second time on the Taxes tab into
+a table of their own, which the paycheck engine never read: the tab measured
+from one record and modeled the remainder from a count of the year that
+began at another.  The stub the tab measures from is now one of
+:func:`app.services.paycheck_calculator.year_to_date_stubs`, the stubs the
+engine's count of the year starts again from, so the modeled remainder's
+Social Security limit and Medicare surtax threshold are reached from the
+figures the tab shows as measured.
+
+This module owns the producer (:func:`compute_withholding_to_date`) and the
+year's payday rule (:func:`year_paydays`).  It performs no tax arithmetic of
+its own -- the projection is delegated to the read pass's paycheck pricer in
+full -- and never imports Flask (the read pass is PASSED IN by the caller,
+mirroring ``tax_liability_service`` and the year-end summary).
 
 Period-partition rule (the load-bearing edge behaviour):
 
 * A period's ``start_date`` IS its payday.  A period is "already measured"
-  -- covered by the checkpoint and excluded from the modeled remainder --
-  when its payday is ON OR BEFORE the checkpoint date.  The remainder is
-  therefore the periods with ``start_date > checkpoint.as_of_date``
-  (strict), so:
-  - a checkpoint dated exactly ON a payday INCLUDES that payday's paycheck
-    in the measured figures (that period is NOT re-modeled), and
-  - a checkpoint dated mid-period, after a payday that already happened,
-    does NOT double-count that paycheck (the passed payday is in the stub).
+  -- covered by the stub's year to date and excluded from the modeled
+  remainder -- when its payday is ON OR BEFORE the stub's payday.  The
+  remainder is therefore the periods with ``start_date > stub.payday``
+  (strict), so the stub's own paycheck, which its year to date includes, is
+  never modeled a second time.
 * An empty period list -> an all-zero modeled remainder.
-* A checkpoint whose ``as_of_date`` falls in a DIFFERENT year is ignored
-  (``latest_checkpoint`` scopes to the requested year).
-
-Year-cumulative engine context (how the remainder is computed):
-
-The partition above decides WHICH paydays are modeled, and since plan step
-**balance:X-bh-1** the projection prices exactly those.  It ran
-``project_salary`` over the ENTIRE year's period list and filtered the
-remainder's breakdowns back out, because the engine derived its
-year-cumulative state from the period list it was handed: cumulative wages
-drive the Social Security wage-base cap and the Medicare surtax threshold,
-and the month grouping drives 3rd-paycheck detection and monthly-capped
-deductions (which feed pre-tax and therefore federal withholding).
-Projecting over only the remainder would have restarted all of that at zero
-mid-year -- a high earner who already crossed the SS cap in the measured half
-would have been re-charged SS across the remainder.  **That state now comes
-off the owner's pay CALENDAR**, which no caller can narrow, so the same
-figures come out of a projection that prices only what it sums.
-
-Residual approximation, stated honestly: the remainder's cumulative
-context comes from the MODELED elapsed paychecks (the engine replays the
-year from the profile), not from the checkpoint's measured ``ytd_gross``.
-When the stub's actual gross differs from the modeled gross, the
-cap-crossing paycheck can shift by that difference.  Exact when the two
-coincide, and strictly better than restarting the year at zero.
+* A stub dated in a DIFFERENT year is not a candidate: its year to date is
+  that year's.
 """
 
 from dataclasses import dataclass
@@ -70,10 +52,11 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from app.extensions import db
-from app.models.ytd_tax_checkpoint import YtdTaxCheckpoint
+from app.enums import WithholdingKindEnum
+from app.services.paycheck_calculator import printed_year_to_date, year_to_date_stubs
 
 if TYPE_CHECKING:
+    from app.models.pay_stub import PayStub
     from app.services.balance_at import BalanceContext
     from app.services.income_service import ProfilePaychecks
 
@@ -82,14 +65,24 @@ ZERO = Decimal("0")
 
 @dataclass(frozen=True)
 class WithholdingComponents:
-    """The five year-to-date figures: gross plus the four withholding lines.
+    """The five year-to-date figures: the wages plus the four withholding lines.
 
-    The same five-field shape carried by both the MEASURED checkpoint and
+    The same five-field shape carried by both the MEASURED year to date and
     the MODELED remainder, so the T-P4 card renders either side (and their
     sum) without knowing which is which.
+
+    ``wages`` is what the taxes were charged on before any pre-tax line left
+    it, so it holds every amount taxed and never paid to you (step#2638,
+    task#5279): on the measured side the year-to-date Gross Pay the stub
+    prints (step#2637), which counts such an amount, and on the modeled side
+    each paycheck's
+    :attr:`~app.services.paycheck_calculator.Earnings.taxed_gross`.  It was
+    ``gross`` until then and summed the modeled paychecks' gross, the money
+    paid (ruling#5262), so W-2 boxes 1, 3, 5 and 16 and the liability left
+    the modeled part of such an amount out.
     """
 
-    gross: Decimal
+    wages: Decimal
     federal: Decimal
     state: Decimal
     social_security: Decimal
@@ -102,43 +95,20 @@ _ZERO_COMPONENTS = WithholdingComponents(ZERO, ZERO, ZERO, ZERO, ZERO)
 
 
 @dataclass(frozen=True)
-class CheckpointFigures:
-    """The user-entered figures for one YTD tax checkpoint (upsert payload).
-
-    Bundles the six writable columns of
-    :class:`~app.models.ytd_tax_checkpoint.YtdTaxCheckpoint` so
-    :func:`save_checkpoint` takes a single cohesive value rather than a
-    long positional argument list.  The non-negativity and
-    ``component <= gross`` invariants are enforced upstream (the
-    Marshmallow schema) and at the storage tier (the table's CHECK
-    constraints); this dataclass carries already-validated Decimals.
-    """
-
-    as_of_date: date
-    ytd_gross: Decimal
-    ytd_federal: Decimal
-    ytd_state: Decimal
-    ytd_social_security: Decimal
-    ytd_medicare: Decimal
-    notes: str | None = None
-
-
-@dataclass(frozen=True)
 class WithholdingToDate:
     """Withholding-to-date for one profile and tax year.
 
     All three sides carry the same five-figure shape.  ``total`` is the
-    figure the refund producer subtracts liability from (measured
-    checkpoint + modeled remainder); ``measured`` and ``projected`` are
-    those two sources kept apart so the T-P4 card shows the
-    measured-vs-projected breakdown with no arithmetic of its own
-    (``total.<line> == measured.<line> + projected.<line>`` by
-    construction, for each of the five figures).
+    figure the refund producer subtracts liability from (measured year to
+    date + modeled remainder); ``measured`` and ``projected`` are those two
+    sources kept apart so the T-P4 card shows the measured-vs-projected
+    breakdown with no arithmetic of its own (``total.<line> ==
+    measured.<line> + projected.<line>`` by construction, for each of the
+    five figures).
 
-    ``measured_through`` is the checkpoint's ``as_of_date`` (the date the
-    measured figures run through) or ``None`` when the year is fully
-    modeled; ``checkpoint`` is the source row (or ``None``) for the card's
-    "as of <date>" caption and the deferred estimate-convergence history.
+    ``measured_from`` is the pay stub whose year-to-date column the measured
+    side is (step#2637), or ``None`` when the year is fully modeled: the
+    Taxes tab links to it, and its payday is :attr:`measured_through`.
 
     ``priced_from`` names what priced each MODELED paycheck's taxes, one
     entry per paycheck of the remainder in payday order: the payday of the
@@ -153,91 +123,17 @@ class WithholdingToDate:
     total: WithholdingComponents
     measured: WithholdingComponents
     projected: WithholdingComponents
-    measured_through: date | None
-    checkpoint: YtdTaxCheckpoint | None
+    measured_from: "PayStub | None"
     priced_from: tuple[date | None, ...]
 
+    @property
+    def measured_through(self) -> date | None:
+        """The payday the measured figures run through, or ``None`` when fully modeled.
 
-def latest_checkpoint(profile_id: int, year: int) -> YtdTaxCheckpoint | None:
-    """Return the profile's latest YTD checkpoint dated within *year*.
-
-    "Latest" is the maximum ``as_of_date`` among the profile's checkpoints
-    whose ``as_of_date`` falls in the calendar *year*; the
-    ``(salary_profile_id, as_of_date)`` unique constraint guarantees no tie
-    on that date.  A checkpoint dated in a different year is not a candidate
-    -- last year's stub says nothing about this year's withholding.
-
-    Args:
-        profile_id: The owning salary profile's id.  The caller is
-            responsible for having verified the profile belongs to the
-            requesting user (this is a plain data read, no Flask context).
-        year: The calendar/tax year to scope the checkpoint search to.
-
-    Returns:
-        The latest in-year :class:`YtdTaxCheckpoint`, or ``None`` when the
-        profile has no checkpoint dated within *year*.
-    """
-    year_start = date(year, 1, 1)
-    year_end = date(year, 12, 31)
-    return (
-        db.session.query(YtdTaxCheckpoint)
-        .filter(
-            YtdTaxCheckpoint.salary_profile_id == profile_id,
-            YtdTaxCheckpoint.as_of_date >= year_start,
-            YtdTaxCheckpoint.as_of_date <= year_end,
-        )
-        .order_by(YtdTaxCheckpoint.as_of_date.desc())
-        .first()
-    )
-
-
-def save_checkpoint(
-    profile_id: int, figures: CheckpointFigures,
-) -> YtdTaxCheckpoint:
-    """Upsert a YTD checkpoint on ``(profile_id, as_of_date)``.
-
-    Re-entering a stub for a date that already has a checkpoint REPLACES
-    that row's figures (an in-place update -- the same stub corrected);
-    a new date INSERTS a new row (the history the estimate-convergence
-    chart needs).  ``(salary_profile_id, as_of_date)`` is unique, so the
-    lookup below finds at most one existing row.
-
-    The row is flushed (so a subsequent read in the same request sees it
-    and the DB CHECK constraints fire here rather than at commit), but NOT
-    committed -- the calling route owns the transaction boundary.
-
-    Args:
-        profile_id: The owning salary profile's id (ownership verified by
-            the caller).
-        figures: The validated :class:`CheckpointFigures` to persist.
-
-    Returns:
-        The inserted or updated :class:`YtdTaxCheckpoint` (flushed).
-    """
-    checkpoint = (
-        db.session.query(YtdTaxCheckpoint)
-        .filter_by(
-            salary_profile_id=profile_id,
-            as_of_date=figures.as_of_date,
-        )
-        .first()
-    )
-    if checkpoint is None:
-        checkpoint = YtdTaxCheckpoint(
-            salary_profile_id=profile_id,
-            as_of_date=figures.as_of_date,
-        )
-        db.session.add(checkpoint)
-
-    checkpoint.ytd_gross = figures.ytd_gross
-    checkpoint.ytd_federal = figures.ytd_federal
-    checkpoint.ytd_state = figures.ytd_state
-    checkpoint.ytd_social_security = figures.ytd_social_security
-    checkpoint.ytd_medicare = figures.ytd_medicare
-    checkpoint.notes = figures.notes
-
-    db.session.flush()
-    return checkpoint
+        The payday of :attr:`measured_from`, derived rather than stored beside
+        it, so the date the tab prints is always the stub's it links to.
+        """
+        return None if self.measured_from is None else self.measured_from.payday
 
 
 def year_paydays(calendar, year: int) -> tuple:
@@ -277,14 +173,15 @@ def year_paydays(calendar, year: int) -> tuple:
 def compute_withholding_to_date(
     profile, year: int, ctx: "BalanceContext",
 ) -> WithholdingToDate:
-    """Compute withholding-to-date = measured checkpoint + modeled remainder.
+    """Compute withholding-to-date = measured year to date + modeled remainder.
 
-    Anchors on the profile's latest in-year checkpoint (its five YTD
-    figures are the MEASURED side) and models only the periods the stub
-    does not cover (``start_date > checkpoint.as_of_date``) through the read
-    pass's paycheck pricer, which prices each paycheck's taxes from the
-    profile's pay stubs (plan step salary:S11-c-2c).  With no checkpoint the
-    measured side is zero and the whole year is modeled.
+    Measures from the profile's latest pay stub of *year* the year's count
+    starts from (:func:`~app.services.paycheck_calculator.year_to_date_stubs`:
+    switched on, and recording its year-to-date column; step#2637), whose
+    five year-to-date figures are the MEASURED side, and models only the
+    periods that stub does not cover (``start_date > stub.payday``) through
+    the read pass's paycheck pricer.  With no such stub the measured side is
+    zero and the whole year is modeled.
 
     **The pass's pricer since plan step salary:S11-c-2c**, where it called
     ``project_salary`` with ONE year's tax configs: a pay stub is priced on
@@ -301,7 +198,8 @@ def compute_withholding_to_date(
     Args:
         profile: The :class:`~app.models.salary_profile.SalaryProfile`, with
             its ``raises``, ``lines``, ``pay_entries`` and ``pay_stubs``
-            relationships available (read by ``project_salary``).
+            relationships available (read by the pricer, and its
+            ``pay_stubs`` here for the measured side).
         year: The tax year.  The paydays it covers are derived here from
             the pass's calendar through :func:`year_paydays`, rather than
             passed in beside it -- see that function for what the third
@@ -325,12 +223,18 @@ def compute_withholding_to_date(
 
     Returns:
         The populated :class:`WithholdingToDate` (totals + measured /
-        projected split + the source checkpoint + what priced each modeled
+        projected split + the stub measured from + what priced each modeled
         paycheck).
+
+    Raises:
+        ValueError: The stub measured from lacks one of its four taxes
+            (:func:`~app.services.paycheck_calculator.printed_year_to_date`),
+            which the entry door refuses.
     """
-    checkpoint = latest_checkpoint(profile.id, year)
-    measured = _measured_components(checkpoint)
-    remainder = _remainder_periods(year_paydays(ctx.calendar(), year), checkpoint)
+    starts = year_to_date_stubs(profile.pay_stubs, year)
+    stub = starts[max(starts)] if starts else None
+    measured = _measured_components(stub)
+    remainder = _remainder_periods(year_paydays(ctx.calendar(), year), stub)
     projected, priced_from = (
         _project_remainder(ctx.paychecks().for_profile(profile), remainder)
         if remainder
@@ -338,7 +242,7 @@ def compute_withholding_to_date(
     )
 
     total = WithholdingComponents(
-        gross=measured.gross + projected.gross,
+        wages=measured.wages + projected.wages,
         federal=measured.federal + projected.federal,
         state=measured.state + projected.state,
         social_security=measured.social_security + projected.social_security,
@@ -348,49 +252,51 @@ def compute_withholding_to_date(
         total=total,
         measured=measured,
         projected=projected,
-        measured_through=checkpoint.as_of_date if checkpoint is not None else None,
-        checkpoint=checkpoint,
+        measured_from=stub,
         priced_from=priced_from,
     )
 
 
-def _measured_components(
-    checkpoint: YtdTaxCheckpoint | None,
-) -> WithholdingComponents:
-    """Return the measured components from *checkpoint*, or all zeros.
+def _measured_components(stub: "PayStub | None") -> WithholdingComponents:
+    """Return the year to date *stub* prints, as the measured components, or all zeros.
 
-    The five ``ytd_*`` columns are ``Numeric(12, 2)`` and load as
+    The wages are the stub's ``ytd_gross``, and each tax the year to date
+    printed beside it
+    (:func:`~app.services.paycheck_calculator.printed_year_to_date`).  The
+    year-to-date Gross Pay counts every amount taxed and never paid to you,
+    as the Gross Pay the stub prints does (step#2638; the stub door checks
+    the year to date against that gross), and so as the modeled side's
+    taxed gross does.  The columns are ``Numeric(12, 2)`` and load as
     ``Decimal``, so they feed the component sums directly.
 
     Args:
-        checkpoint: The measured checkpoint, or ``None`` (fully-modeled
-            year).
+        stub: The stub measured from, one recording its year to date, or
+            ``None`` (fully-modeled year).
 
     Returns:
-        The checkpoint's five figures as a :class:`WithholdingComponents`,
-        or :data:`_ZERO_COMPONENTS` when there is no checkpoint.
+        Its five figures as a :class:`WithholdingComponents`, or
+        :data:`_ZERO_COMPONENTS` when there is no stub.
     """
-    if checkpoint is None:
+    if stub is None:
         return _ZERO_COMPONENTS
+    taxes = printed_year_to_date(stub)
     return WithholdingComponents(
-        gross=checkpoint.ytd_gross,
-        federal=checkpoint.ytd_federal,
-        state=checkpoint.ytd_state,
-        social_security=checkpoint.ytd_social_security,
-        medicare=checkpoint.ytd_medicare,
+        wages=stub.ytd_gross,
+        federal=taxes[WithholdingKindEnum.FEDERAL_INCOME],
+        state=taxes[WithholdingKindEnum.STATE_INCOME],
+        social_security=taxes[WithholdingKindEnum.SOCIAL_SECURITY],
+        medicare=taxes[WithholdingKindEnum.MEDICARE],
     )
 
 
-def _remainder_periods(
-    periods: list, checkpoint: YtdTaxCheckpoint | None,
-) -> tuple:
-    """Return the periods a checkpoint does NOT cover.
+def _remainder_periods(periods: tuple, stub: "PayStub | None") -> tuple:
+    """Return the periods the stub's year to date does NOT cover.
 
     The module's partition rule, and its own function since plan step
     **R-F16**: a period is MODELLED when its payday ``start_date`` is STRICTLY
-    after the checkpoint date, and every period is modelled when there is no
-    checkpoint.  Split out of :func:`_project_remainder` so the caller can ask
-    "is there anything to project?" before doing any of the work.
+    after the stub's payday, and every period is modelled when there is no
+    stub.  Split out of :func:`_project_remainder` so the caller can ask "is
+    there anything to project?" before doing any of the work.
 
     **It returns the PERIODS rather than their ids** since plan step
     **balance:X-bh-1**.  The ids existed to filter breakdowns back out of a
@@ -400,15 +306,15 @@ def _remainder_periods(
 
     Args:
         periods: The tax year's pay periods (may be empty).
-        checkpoint: The measured checkpoint, or ``None``.
+        stub: The stub measured from, or ``None``.
 
     Returns:
-        The periods to model, in the order given.  Empty when the checkpoint
+        The periods to model, in the order given.  Empty when the stub
         covers the whole list, and when the list itself is empty.
     """
     return tuple(
         p for p in periods
-        if checkpoint is None or p.start_date > checkpoint.as_of_date
+        if stub is None or p.start_date > stub.payday
     )
 
 
@@ -418,18 +324,14 @@ def _project_remainder(
 ) -> tuple[WithholdingComponents, tuple[date | None, ...]]:
     """Price the remainder's paychecks and sum their withholding.
 
-    **It projects ONLY the remainder since plan step balance:X-bh-1**, and the
-    reason it used to project the whole year is gone rather than waived.  The
-    engine derived its year-cumulative state from the period list it was
-    handed -- cumulative wages for the SS wage-base cap and the Medicare surtax
-    threshold, and month grouping for 3rd-paycheck detection and
-    monthly-capped deductions -- so pricing only the remainder would have
-    restarted all of it at zero mid-year, and a high earner who had already
-    crossed the SS cap in the measured half would have been re-charged SS
-    across the remainder.  That state now comes off the basis's calendar,
-    which the measured half does not narrow, so the full-year projection and
-    its filter-back-out bought nothing but the work.  The figures are
-    unchanged: every breakdown the filter kept is the breakdown this prices.
+    **It projects ONLY the remainder since plan step balance:X-bh-1**: the
+    engine's year-cumulative state -- the Social Security withheld and the
+    Medicare wages each paycheck is measured against, and the month grouping
+    3rd-paycheck detection and monthly-capped deductions read -- comes off the
+    basis's calendar and the profile's stubs, never off the list it is
+    handed, so pricing the remainder alone restarts none of it.  Since
+    step#2637 that count starts from the same stub the measured side is read
+    from (:func:`compute_withholding_to_date`).
 
     **The caller decides whether to call this at all**, on
     :func:`_remainder_periods`: an empty remainder means nothing to model, and
@@ -445,13 +347,14 @@ def _project_remainder(
 
     Returns:
         The summed modeled remainder as a :class:`WithholdingComponents`,
-        and, off the same breakdowns, what priced each paycheck's taxes
+        its wages each paycheck's taxed gross (step#2638), and, off the same
+        breakdowns, what priced each paycheck's taxes
         (``taxes.stub_payday``: a stub's payday, or ``None`` for the tax
         formulas), in payday order -- :attr:`WithholdingToDate.priced_from`.
     """
     breakdowns = pricer.over(remainder)
     components = WithholdingComponents(
-        gross=sum((bd.earnings.gross_biweekly for bd in breakdowns), ZERO),
+        wages=sum((bd.earnings.taxed_gross for bd in breakdowns), ZERO),
         federal=sum((bd.taxes.federal for bd in breakdowns), ZERO),
         state=sum((bd.taxes.state for bd in breakdowns), ZERO),
         social_security=sum(

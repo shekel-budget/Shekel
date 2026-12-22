@@ -10,11 +10,12 @@
    detail-endpoint mapping and cannot drift apart
    (docs/design/account_detail_audit.md, rebuild decisions 1-2).
 
-   ``detail_endpoint`` emits the endpoint NAME for url_for; every cash
-   account (checking, interest-bearing, and plain Savings / Credit Card /
-   custom types) now resolves to ``accounts.cash_detail`` -- the audit's
-   Surface 6 coverage gap is closed, so there is no empty fall-through
-   branch left. #}
+   ``detail_endpoint`` emits the endpoint NAME for url_for; a credit card
+   resolves to its own page, ``card.dashboard`` (step#1035; the type's
+   ``has_revolving_credit`` flag, the one card predicate's), and every
+   other cash account (checking, interest-bearing, and plain Savings /
+   custom types) to ``accounts.cash_detail`` -- the audit's Surface 6
+   coverage gap is closed, so there is no empty fall-through branch left. #}
 
 {%- macro acct_glyph(account) -%}
 {%- if account.account_type and account.account_type_id == ACCT_TYPE_CHECKING -%}bi-bank
@@ -32,6 +33,7 @@
 {%- if account.account_type and account.account_type.has_amortization -%}loan.dashboard
 {%- elif account.account_type and account.account_type.has_appreciation -%}accounts.property_detail
 {%- elif account.account_type and account.account_type.category_id in (ACCT_CAT_RETIREMENT, ACCT_CAT_INVESTMENT) -%}investment.dashboard
+{%- elif account.account_type and account.account_type.has_revolving_credit -%}card.dashboard
 {%- elif account.account_type -%}accounts.cash_detail
 {%- endif -%}
 {%- endmacro -%}

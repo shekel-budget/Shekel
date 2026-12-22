@@ -42,6 +42,7 @@ second spelling of ``try``.
 
 import logging
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import Callable
 
 from flask import Response, flash, redirect, request
@@ -52,6 +53,7 @@ from app.extensions import db
 from app.exceptions import ValidationError
 from app.routes._commit_helpers import DbErrorContext, handle_db_error
 from app.schemas.validation import form_payload
+from app.utils.dates import display_today
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_BATCH_APPLIED,
@@ -70,6 +72,7 @@ from app.services.statement_match import (
     ReviewedBatch,
     ReviewScope,
     SkipRequest,
+    TransferCreation,
 )
 
 
@@ -88,9 +91,28 @@ class StatementDoorContext:
         flash_message: What to tell the user when the database refused.  It
             ends with "Nothing was changed" for the reason the module docstring
             gives.
-        target: Where to send the user afterwards, whatever happened.  ONE
-            destination for all three outcomes, because a door that redirected
-            somewhere else on failure would lose the flash it just set.
+        target: Where to send the user afterwards: the page the door was
+            pressed on, for every outcome but those :attr:`lands` sends
+            elsewhere.  The flash shows on whichever page that is
+            (``base.html`` renders it on every full page), so a destination
+            is chosen for what the owner needs to see next.  *Until step#1241
+            this said a door redirecting elsewhere on failure would lose the
+            flash it set, which that template makes false.*
+        lands: ``refusal -> URL``: where to send the user once the act has
+            FINISHED, worked out then from how it finished, or ``None`` for
+            :attr:`target`.  Called with the designed refusal that stopped
+            the act, or with ``None`` once the act has COMMITTED.  A database
+            error is meant to keep :attr:`target`, since it rolls back to the
+            state that was worked out from; today it answers 500 instead,
+            because its arm hands ``DbErrorContext`` this URL where a
+            ``RedirectTarget`` belongs (step#5329).  For a door whose outcome
+            is seen on another page (step#1241): deleting the only import on
+            the last page of imports takes that page with it, so the delete
+            lands on the last page there is; and an import a recorded line
+            stands in the way of is repaired on the page of that line's day,
+            so the refusal lands there.  ONE function per door rather than
+            one per outcome, because the question is one: where this
+            request's answer is read.
     """
 
     logger: logging.Logger
@@ -99,6 +121,7 @@ class StatementDoorContext:
     log_args: tuple
     flash_message: str
     target: str
+    lands: "Callable[[Exception | None], str] | None" = None
 
 
 def run_statement_door(
@@ -118,7 +141,10 @@ def run_statement_door(
             something that has actually happened.
 
     Returns:
-        A redirect to ``ctx.target``, with exactly one flash set.
+        A redirect to ``ctx.target`` -- or, where the door names
+        :attr:`~StatementDoorContext.lands`, to ``ctx.lands(refusal)`` once
+        the act is refused and ``ctx.lands(None)`` once it has committed --
+        with exactly one flash set.
     """
     try:
         result = act()
@@ -127,7 +153,7 @@ def run_statement_door(
         db.session.rollback()
         log_refusal(ctx.logger, exc)
         flash(str(exc), "danger")
-        return redirect(ctx.target)
+        return redirect(ctx.target if ctx.lands is None else ctx.lands(exc))
     except SQLAlchemyError:
         return handle_db_error(DbErrorContext(
             logger=ctx.logger,
@@ -138,7 +164,7 @@ def run_statement_door(
         ))
     message, category = on_success(result)
     flash(message, category)
-    return redirect(ctx.target)
+    return redirect(ctx.target if ctx.lands is None else ctx.lands(None))
 
 
 def log_refusal(logger: logging.Logger, exc: Exception) -> None:
@@ -215,9 +241,9 @@ def run_one_id_door(
             constructed at the caller's import like every sibling's.
         field: Which key to read off the loaded payload.
         ctx: What this door needs in order to fail well
-            (:class:`StatementDoorContext`), whose ``target`` is where every
-            outcome redirects -- including the schema refusal below, which is
-            why the caller builds it before validating.
+            (:class:`StatementDoorContext`), whose ``target`` is where the
+            schema refusal below redirects, which is why the caller builds it
+            before validating.
         act_for: ``row_id -> result``.  The service call, applied to the graded
             id -- THIS function wraps it in the zero-argument callable
             :func:`run_statement_door` takes, so *act_for* is not itself a
@@ -230,16 +256,16 @@ def run_one_id_door(
         on_success: ``result -> (message, category)``, called AFTER the commit.
 
     Returns:
-        A redirect to ``ctx.target``, with exactly one flash set -- the
-        schema's refusal, the door's, or the receipt.
+        A redirect to where :func:`run_statement_door` sends each outcome, or
+        to ``ctx.target`` for the schema's refusal, with exactly one flash
+        set -- the schema's refusal, the door's, or the receipt.
     """
     payload = form_payload(request.form, schema)
     errors = schema.validate(payload)
     if errors:
-        # **A schema refusal redirects to the SAME target as every other
-        # outcome**, which is :class:`StatementDoorContext`'s own rule stated
-        # one tier up: a door that redirected elsewhere on failure would lose
-        # the flash it just set.
+        # **A schema refusal comes back to the page the door was pressed
+        # on**, :class:`StatementDoorContext`'s ``target``: a form refused
+        # before its act is repaired where it was filled in.
         flash(refusal_sentence(errors), "warning")
         return redirect(ctx.target)
     return run_statement_door(
@@ -479,13 +505,14 @@ def submitted_match(submitted) -> MatchSubmission:
 def submitted_item_count(submitted) -> int:
     """Return how many ACTS one loaded pass carries.
 
-    **Every kind, counted once** (ruling **bank_import:R-GW**).  A count that
-    named three of the four would make the audit trail disagree with
-    ``applied_count`` for any pass holding a skip, and it was written a kind
-    short once already -- for the deposit, which is why the sentence names the
-    failure rather than the arm.  Stated here because both surfaces that apply a pass log it, and
-    pylint's cross-file ``duplicate-code`` reported the second copy the moment
-    the Reconcile page became one.
+    **Every kind, counted once** (ruling **bank_import:R-GW**): the five a
+    pass carries, matches, purchases, deposits, transfers and skips.  A count
+    that left one out would make the audit trail disagree with
+    ``applied_count`` for any pass holding that kind, and it was written a
+    kind short once already -- for the deposit, which is why the sentence
+    names the failure rather than the arm.  Stated here because both surfaces
+    that apply a pass log it, and pylint's cross-file ``duplicate-code``
+    reported the second copy the moment the Reconcile page became one.
 
     Args:
         submitted: What
@@ -500,6 +527,7 @@ def submitted_item_count(submitted) -> int:
         + len(submitted["creations"])
         + len(submitted["incomes"])
         + len(submitted["skips"])
+        + len(submitted["transfers"])
     )
 
 
@@ -580,10 +608,44 @@ def submitted_batch(submitted) -> ReviewedBatch:
             IncomeCreation(line_id=item["line_id"], **_what_add_was_shown(item))
             for item in submitted["incomes"]
         ),
+        # The Transfer pane's lines (step#5047), each pressed on the owner's
+        # civil day, read once here off the app's clock: the doors below read
+        # none, and the wire never carries one.
+        transfers=_transfer_creations(submitted["transfers"], display_today()),
         skips=tuple(
             SkipRequest(line_id=item["line_id"])
             for item in submitted["skips"]
         ),
+    )
+
+
+def _transfer_creations(
+    items: "list[dict]", made_on: date,
+) -> "tuple[TransferCreation, ...]":
+    """Return the TRANSFER items of one loaded pass as the door takes them.
+
+    Args:
+        items: What
+            :class:`~app.schemas.validation.statements.StatementTransferSchema`
+            loaded, one per card.
+        made_on: The owner's civil day of the press
+            (:attr:`~app.services.statement_match.TransferCreation.made_on`).
+
+    Returns:
+        One :class:`~app.services.statement_match.TransferCreation` each, in
+        the order submitted.  The rows answered for and the loan month are
+        carried only where the body stated them, so the value's own defaults
+        speak for an absence.
+    """
+    return tuple(
+        TransferCreation(
+            line_id=item["line_id"],
+            other_account_id=item["other_account_id"],
+            made_on=made_on,
+            separate_from=frozenset(item.get("separate_from", ())),
+            loan_month=item.get("loan_month"),
+        )
+        for item in items
     )
 
 
@@ -654,10 +716,11 @@ def outcome_counts(outcome) -> dict:
     adversarial financial review 2026-08-23.
 
     **Every count, including the ones a given door cannot produce.**  A
-    hand-built match carries no creation, no income and no skip, so
-    ``recorded_count``, ``refunded_count``, ``envelopes_created``,
+    hand-built match carries no creation, no income, no transfer and no skip,
+    so ``recorded_count``, ``refunded_count``, ``envelopes_created``,
     ``deposited_count``, ``uncategorized_count``, ``redeemed_count``,
-    ``skipped_count`` and ``already_skipped_count`` are structurally zero there
+    ``transferred_count``, ``skipped_count`` and ``already_skipped_count`` are
+    structurally zero there
     -- and they are still emitted, because an audit trail whose FIELDS depend
     on which door wrote the row cannot be queried across the two.
 
@@ -709,6 +772,9 @@ def outcome_counts(outcome) -> dict:
         # the reader is how "one" survived three passes.
         "skipped_count": outcome.skipped_count,
         "already_skipped_count": outcome.already_skipped_count,
+        # Added with the transfer door (step#5047), for this function's own
+        # stated reason: every count, whichever door can produce it.
+        "transferred_count": outcome.transferred_count,
     }
 
 

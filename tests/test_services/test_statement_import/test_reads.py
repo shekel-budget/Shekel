@@ -103,8 +103,8 @@ def _span(account_id):
 
 
 def _history(owner_id, account_id):
-    """The imports the statements page lists for *account_id*."""
-    return import_history(owner_id, account_id, bank_record(account_id))
+    """The imports the statements page lists first for *account_id*: its newest page."""
+    return import_history(owner_id, account_id, bank_record(account_id)).records
 
 
 @pytest.fixture()

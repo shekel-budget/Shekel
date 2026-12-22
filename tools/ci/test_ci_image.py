@@ -7,7 +7,9 @@ job builds the image on every pull request, queue group and push to ``main`` by 
 own recipe (:mod:`tools.ci.test_build_image_action`), never pushes it, and checks that it runs
 psycopg's C implementation, holds exactly the lock's runtime set and its ``server`` group,
 holds no pip and no uv, and runs its process clock in the app's zone, then deploys it three
-ways (:mod:`tools.ci.deploy_runs`); ``lint-and-test`` grades it (:mod:`tools.ci.ci_verdict`).
+ways (:mod:`tools.ci.deploy_runs`), one an upgrade from main's release, which it builds from
+main's commit by the same recipe (ruling#5132); ``lint-and-test`` grades it
+(:mod:`tools.ci.ci_verdict`).
 """
 from __future__ import annotations
 
@@ -20,9 +22,10 @@ from pathlib import Path
 import yaml
 
 from app.utils.dates import DISPLAY_TIMEZONE
-from tools.ci import arcs
+from tools.ci import arcs, scratch
 from tools.ci.test_build_image_action import USES as BUILD_IMAGE
-from tools.ci.test_ci_workflow import INSTALL_STEP, _jobs, _run_step, _steps, _workflows
+from tools.ci.test_ci_workflow import (
+    CHECKOUT, CHECKOUT_STEP, INSTALL_STEP, _jobs, _run_step, _steps, _workflows)
 from tools.ci.test_dockerfile_uv_action import USES as DOCKERFILE_UV
 
 
@@ -31,8 +34,9 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
     queue group and push to ``main``, never pushed, and what it holds checked
     (task#2366).
 
-    Its four ``run`` steps in the image are RUN here with a stand-in ``docker``, its deploys'
-    step with a stand-in ``python``, and its uv is the one recipe's
+    Its four ``run`` steps in the image are RUN here with a stand-in ``docker``, the step
+    naming main's commit in a repository of the test's, its deploys' step with a stand-in
+    ``python``, and its uv is the one recipe's
     (:mod:`tools.ci.test_dockerfile_uv_action`); that each check refuses
     a wrong image is measured against real images, each measurement dated in ``ci.yml``'s
     comments on the job, and is graded on every run by the job itself.
@@ -46,9 +50,11 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
     INSTALLERS = "The image holds no pip and no uv"
     OWNERS = "The image's user writes only its two mount points"
     CLOCK = "The image's clock runs the app's zone"
+    MAIN_COMMIT = "Main's commit, beside the checkout"
+    MAIN_BUILD = "Build main's release"
     DEPLOYS = "The image deploys from scratch, over main's release, and by a restore"
-    #: The local name the image is loaded under.
-    IMAGE = "shekel:ci"
+    #: The local names the image and main's release are loaded under.
+    IMAGE, MAIN_IMAGE = "shekel:ci", "shekel:main"
 
     #: A stand-in ``docker``: it writes its arguments to ``LOG`` as JSON, runs the code a
     #: ``-c`` hands it with the ``--entrypoint`` it names (this Python for ``python``), and
@@ -94,23 +100,29 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         """The image built by the release's own recipe, ``.github/actions/build-image`` by the
         ``$/`` form (ruling#2752; :mod:`tools.ci.test_build_image_action` holds the
         action and the release's call), loaded into the runner's docker under :attr:`IMAGE`
-        and never pushed.  The job holds no secret and widens no permission, and its steps run
-        in this order; neither it nor the release's build job uses
+        and never pushed; so is main's release, from the folder the step before its build
+        names.  The job holds no secret and widens no permission, and its steps run in this
+        order; neither it nor the release's build job uses
         ``docker/setup-buildx-action``, whose builder pulls a BuildKit image
         (ruling#2742).  Another way of setting up a builder is not read here: review holds that
         line."""
         job = _jobs()["image"]
         assert set(job) == {"runs-on", "timeout-minutes", "env", "steps"}
-        assert job["env"] == {"IMAGE": self.IMAGE}
+        assert job["env"] == {"IMAGE": self.IMAGE, "MAIN_IMAGE": self.MAIN_IMAGE}
         assert [step["name"] for step in job["steps"]] == [
-            "Checkout code", INSTALL_STEP, self.BUILD, self.DIGEST, self.UV, self.IMPL,
-            self.PACKAGES, self.INSTALLERS, self.OWNERS, self.CLOCK, self.DEPLOYS,
+            CHECKOUT_STEP, INSTALL_STEP, self.BUILD, self.DIGEST, self.UV, self.IMPL,
+            self.PACKAGES, self.INSTALLERS, self.OWNERS, self.CLOCK, self.MAIN_COMMIT,
+            self.MAIN_BUILD, self.DEPLOYS,
         ]
         steps = _steps("image")
-        assert steps["Checkout code"]["with"] == {"persist-credentials": False}
+        assert steps[CHECKOUT_STEP] == {"name": CHECKOUT_STEP, "uses": CHECKOUT}
         assert steps[self.BUILD] == {"name": self.BUILD, "id": "build", "uses": BUILD_IMAGE,
                                      "with": {"push": False, "load": True,
                                               "tags": "${{ env.IMAGE }}"}}
+        assert steps[self.MAIN_BUILD] == {
+            "name": self.MAIN_BUILD, "uses": BUILD_IMAGE,
+            "with": {"context": "${{ steps.main.outputs.folder }}", "push": False,
+                     "load": True, "tags": "${{ env.MAIN_IMAGE }}"}}
         publish = _workflows()["docker-publish.yml"]["jobs"]["build-and-push"]
         actions = [step["uses"].split("@")[0] for step in publish["steps"] if "uses" in step]
         assert "docker/setup-buildx-action" not in actions
@@ -301,16 +313,76 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         assert unimportable.returncode == 1
         assert "ModuleNotFoundError: No module named 'app'" in unimportable.stderr
 
-    def test_the_deploys_are_of_the_image_the_job_built(self, tmp_path):
+    def test_main_s_commit_is_checked_out_beside_the_checkout_and_named_once(self, tmp_path):
+        """The step before main's build, RUN in a repository of the test's whose history names
+        an older commit main's, further back than the checkout's parent, as a pull request into
+        dev has it: that commit's tree in a folder of the job's temporary one, outside the
+        checkout, which stays where it was, and the commit and the folder handed on as the
+        step's outputs, which the build and the deploys read.  A history that names no main
+        fails it, making nothing."""
+        step = _steps("image")[self.MAIN_COMMIT]
+        assert set(step) == {"name", "id", "shell", "run"}
+        assert (step["id"], step["shell"]) == ("main", "bash")
+        repo = scratch.repository(tmp_path)
+        main = scratch.commit_files(repo, scratch.commit(repo, "base"), "main",
+                                    {"Dockerfile": "main's\n"})
+        dev = scratch.commit_files(repo, main, "dev", {"Dockerfile": "dev's\n"})
+        head = scratch.commit_files(repo, dev, "head", {"Dockerfile": "the head's\n"})
+        temp, output = tmp_path / "temp", tmp_path / "github_output"
+        temp.mkdir()
+        env = {"HOME": str(tmp_path), "RUNNER_TEMP": str(temp), "GITHUB_OUTPUT": str(output)}
+        unnamed = _run_step(step["run"], env, cwd=repo)
+        assert unnamed.returncode != 0
+        assert not (temp / "main").exists()
+        assert not output.exists()
+        scratch.point_main(repo, main)
+        ran = _run_step(step["run"], env, cwd=repo)
+        assert ran.returncode == 0, ran.stderr
+        assert ran.stdout == f"Main's release is built from {main}.\n"
+        assert output.read_text(encoding="utf-8") == f"commit={main}\nfolder={temp / 'main'}\n"
+        assert (temp / "main" / "Dockerfile").read_text(encoding="utf-8") == "main's\n"
+        assert scratch.run(temp / "main", "rev-parse", "HEAD") == main
+        assert scratch.run(repo, "rev-parse", "HEAD") == head
+        assert (repo / "Dockerfile").read_text(encoding="utf-8") == "the head's\n"
+
+    def test_a_commit_main_holds_is_upgraded_from_the_release_before_it(self, tmp_path):
+        """The same step on a push to main, RUN where the commit under test is a release merged
+        into main: the release built is that merge's first parent, what main was before it,
+        whether main is still at the commit or has moved on since, as when a run is made
+        again."""
+        step = _steps("image")[self.MAIN_COMMIT]
+        repo = scratch.repository(tmp_path)
+        before = scratch.commit(repo, "the release before")
+        released = scratch.commit(repo, "the release", parents=(
+            before, scratch.commit(repo, "dev's cut", parents=(before,))))
+        after = scratch.commit(repo, "the release after", parents=(released,))
+        scratch.run(repo, "checkout", "--quiet", "--detach", released)
+        for name, main in (("still there", released), ("moved on", after)):
+            temp, output = tmp_path / name, tmp_path / f"{name} output"
+            temp.mkdir()
+            scratch.point_main(repo, main)
+            ran = _run_step(step["run"], {"HOME": str(tmp_path), "RUNNER_TEMP": str(temp),
+                                          "GITHUB_OUTPUT": str(output)}, cwd=repo)
+            assert ran.returncode == 0, ran.stderr
+            assert output.read_text(encoding="utf-8") == (
+                f"commit={before}\nfolder={temp / 'main'}\n")
+            assert scratch.run(temp / "main", "rev-parse", "HEAD") == before
+
+    def test_the_deploys_are_of_the_images_the_job_built(self, tmp_path):
         """The deploys' step, RUN: the tool, by the job's own Python, on the image the build
-        loaded, with the port the README's install takes; and the tool's refusal fails the
-        step.  What the tool refuses is :mod:`tools.ci.test_deploy_runs`'s."""
-        run = _steps("image")[self.DEPLOYS]["run"]
+        loaded and main's release, named with the commit the step before its build named; and
+        the tool's refusal fails the step.  What the tool refuses is
+        :mod:`tools.ci.test_deploy_runs`'s."""
+        step = _steps("image")[self.DEPLOYS]
+        assert step["env"] == {"MAIN_COMMIT": "${{ steps.main.outputs.commit }}"}
         python = tmp_path / "python"
         python.write_text('#!/bin/sh\necho "$@"\nexit "${STATUS}"\n', encoding="utf-8")
         python.chmod(0o755)
+        commit = "c" * 40
         for status in ("0", "1"):
-            ran = _run_step(run, {"PATH": f"{tmp_path}:/usr/bin:/bin", "IMAGE": self.IMAGE,
-                                  "STATUS": status})
+            ran = _run_step(step["run"], {
+                "PATH": f"{tmp_path}:/usr/bin:/bin", "IMAGE": self.IMAGE,
+                "MAIN_IMAGE": self.MAIN_IMAGE, "MAIN_COMMIT": commit, "STATUS": status})
             assert ran.returncode == int(status), ran.stderr
-            assert ran.stdout == f"-m tools.ci.deploy_runs --image {self.IMAGE}\n"
+            assert ran.stdout == (f"-m tools.ci.deploy_runs --image {self.IMAGE} --released "
+                                  f"{self.MAIN_IMAGE} --released-revision {commit}\n")

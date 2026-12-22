@@ -53,8 +53,12 @@ def _site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
     server.RequestHandlerClass = Publishers
     thread = threading.Thread(target=server.serve_forever, args=[0.01])
     thread.start()
-    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{listening.getsockname()[1]}")
-    monkeypatch.delenv("NO_PROXY", raising=False)
+    # A job machine names its own proxy in both spellings, and urllib and git take the lower-case
+    # one first, so the stand-in is named in both.
+    for spelled in ("HTTPS_PROXY", "https_proxy"):
+        monkeypatch.setenv(spelled, f"http://127.0.0.1:{listening.getsockname()[1]}")
+    for spelled in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(spelled, raising=False)
     monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "site.crt"))
     monkeypatch.setenv("GIT_SSL_CAINFO", str(tmp_path / "site.crt"))
     bwrap = tmp_path / "bin" / "bwrap"

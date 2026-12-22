@@ -168,7 +168,7 @@ def _reject_transfer_out_of_loan(from_account: Account) -> None:
     MOVES one -- rather than silently corrupting the loan's balance.  Refusing
     at only the first would have left the second a way straight past it.
     Since plan step ``credit_card:CC-10`` neither door names this function:
-    both call :func:`_reject_unmodeled_source`, the ONE set of source
+    both call :func:`reject_unmodeled_source`, the ONE set of source
     refusals, which asks this and its card sibling
     :func:`_reject_transfer_out_of_revolving` together.
 
@@ -194,9 +194,9 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
     3.8, plan step ``credit_card:CC-10``).  The card's whole model rests on
     money leaving it ONLY as a purchase -- a movement on the card (3.2) -- and
     a transfer touching it only as its PAYMENT, into it (3.5): the statement's
-    grace test is graded on the credits INTO the card
-    (:func:`app.services.card_statement.grace_kept`), and its finance charge
-    prices one APR per date (``budget.rate_history`` through
+    grace test is graded on the money INTO the card
+    (:attr:`app.services.balance_at.StatementToFallDue.grace_kept`), and its
+    finance charge prices one APR per date (``budget.rate_history`` through
     :func:`app.services.card_apr.apr_in_effect`) over the balance path (3.6).
     A cash advance carries its own APR, a fee and no grace, which one APR row
     per date and one grace rule cannot express, so admitting it would price
@@ -208,7 +208,7 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
     and :func:`._endpoints._resolve_endpoints`, where an update MOVES a
     source.  Refusing at only the first would leave the second a way straight
     past it -- and neither door names this function.  Both call
-    :func:`_reject_unmodeled_source`, the ONE set of source refusals, so a
+    :func:`reject_unmodeled_source`, the ONE set of source refusals, so a
     door cannot hold the loan's refusal and miss the card's.
 
     **It lives beside the loan refusal, in this module**, whose
@@ -244,7 +244,7 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
         )
 
 
-def _reject_unmodeled_source(from_account: Account) -> None:
+def reject_unmodeled_source(from_account: Account) -> None:
     """Refuse a SOURCE no engine models a transfer out of: a loan or a card.
 
     **The ONE set of source refusals, and the only name either door calls.**
@@ -261,6 +261,13 @@ def _reject_unmodeled_source(from_account: Account) -> None:
     directly at either door still is one -- which is why neither door names
     an arm of this set, and why the arms have no other caller.
 
+    **Public, for a door that must refuse BEFORE it writes** (task#5268 of
+    step#5047): the Transfer button on a bank line writes a transfer's
+    definition before ``create_transfer`` runs, and refuses everything it
+    owes before its first write, so it asks this set first and the create
+    asks it again.  One set, asked twice, rather than a second spelling of
+    which sources a transfer may not leave.
+
     The order is immaterial: ``ck_account_types_revolving_is_plain`` makes a
     type that is both amortizing and revolving unrepresentable, so at most one
     arm can fire for any real row.
@@ -276,6 +283,31 @@ def _reject_unmodeled_source(from_account: Account) -> None:
     """
     _reject_transfer_out_of_loan(from_account)
     _reject_transfer_out_of_revolving(from_account)
+
+
+def unmodeled_source_refusal(from_account: Account) -> str | None:
+    """Return what :func:`reject_unmodeled_source` would say of *from_account*, or ``None``.
+
+    For a screen that must not OFFER what the door refuses (task#5274 of
+    step#5047): the Transfer pane on a bank line leaves a card and a loan out
+    of the accounts the money may have come from, and says why it cannot
+    record a line of money leaving one.  **It asks the one set and spells
+    none of it**, so a refusal joining :func:`reject_unmodeled_source` is
+    left off the screen's choices with no second edit, and the screen
+    prints the door's own sentence.
+
+    Args:
+        from_account: The account a transfer would leave, with its
+            ``account_type`` loaded.
+
+    Returns:
+        The refusal's sentence, or ``None`` where a transfer may leave it.
+    """
+    try:
+        reject_unmodeled_source(from_account)
+    except ValidationError as refused:
+        return str(refused)
+    return None
 
 
 def _reject_payment_before_origination(

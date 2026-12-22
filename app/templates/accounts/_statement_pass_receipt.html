@@ -124,6 +124,13 @@
       {% if outcome.redeemed_count %}
       <li>{{ outcome.redeemed_count }} bank line(s) recorded as the card's cash back, under its {{ outcome.cash_back_item }} item.</li>
       {% endif %}
+      {# THE TRANSFER LINE (step#5047). Its own line for the deposit's
+         reason: the money moved between two of the owner's accounts, so a
+         caption about a purchase or about money arriving is false of it.
+         ONE LINE in the source, for the reason its siblings give. #}
+      {% if outcome.transferred_count %}
+      <li>{{ outcome.transferred_count }} bank line(s) recorded as a transfer between two of your accounts that your records did not hold, settled on the bank's day.</li>
+      {% endif %}
       {# THE SKIP LINE (ruling bank_import:R-JG, plan step
          bank_import:X-gj-4b). Its own line beside every count above it, and
          it reports no money movement at all, as does the repeat below it;

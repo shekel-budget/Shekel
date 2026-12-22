@@ -8,7 +8,7 @@ compression, tiered retention, optional NAS replication, and optional GPG encryp
 
 ### Script Inventory
 
-| Script | Purpose | Schedule |
+| Script | Purpose | Schedule, where a host schedules it (3.1) |
 |--------|---------|----------|
 | `scripts/backup.sh` | Create compressed database backup | Daily, 2:00 AM |
 | `scripts/backup_retention.sh` | Prune old backups per retention policy | Daily, 2:30 AM |
@@ -16,13 +16,19 @@ compression, tiered retention, optional NAS replication, and optional GPG encryp
 | `scripts/verify_backup.sh` | Verify backup integrity via temp database | Weekly, Sunday 3:00 AM |
 | `scripts/integrity_check.py` | Validate database referential and logical integrity | Weekly, Sunday 3:30 AM |
 
+**The production host schedules none of these.** It has no cron, its nightly dump is its own, and
+nothing there runs `verify_backup.sh` or `integrity_check.py` (step#5284 gets both running).
+`docs/runbook.md` 1, Schedule, lists what it does run.
+
 ### Backup Strategy
 
-- **Daily automated backups** at 2:00 AM via cron
+What these scripts give a host that schedules them as 3.1 says:
+
+- **Daily backups** at 2:00 AM
 - **Tiered retention**: daily (7 days), weekly/Sunday (4 weeks), monthly/1st (6 months)
 - **Local + NAS storage**: backups copied to both `/var/backups/shekel/` and the NAS mount
 - **Optional encryption**: AES-256 via GPG symmetric encryption
-- **Weekly verification**: automated restore to a temp database with sanity and integrity checks
+- **Weekly verification**: a restore to a temp database with sanity and integrity checks
 
 ---
 
@@ -40,9 +46,10 @@ compression, tiered retention, optional NAS replication, and optional GPG encryp
 
 ## 3. Automated Backup Setup
 
-### 3.1 Cron Configuration
+### 3.1 Scheduling the Scripts
 
-Add these entries to the host's crontab (`crontab -e`):
+The production host runs none of these lines (1). On a host with cron, add these entries to its
+crontab (`crontab -e`):
 
 ```cron
 # ── Shekel Backups ───────────────────────────────────────────────
@@ -50,8 +57,8 @@ Add these entries to the host's crontab (`crontab -e`):
 # Daily backup at 2:00 AM.
 0 2 * * * /path/to/shekel/scripts/backup.sh >> /var/log/shekel_backup.log 2>&1
 
-# Daily retention cleanup at 2:30 AM.
-30 2 * * * /path/to/shekel/scripts/backup_retention.sh >> /var/log/shekel_backup.log 2>&1
+# Daily retention cleanup at 2:30 AM.  Without --force it only previews.
+30 2 * * * /path/to/shekel/scripts/backup_retention.sh --force >> /var/log/shekel_backup.log 2>&1
 
 # Weekly backup verification (Sunday 3:00 AM).
 0 3 * * 0 /path/to/shekel/scripts/verify_backup.sh $(ls -t /var/backups/shekel/shekel_backup_*.sql.gz* | head -1) >> /var/log/shekel_backup.log 2>&1
@@ -63,9 +70,9 @@ Add these entries to the host's crontab (`crontab -e`):
 
 Replace `/path/to/shekel/` with the actual path to the Shekel project directory on the host.
 
-The audit log's retention cleanup is not a crontab line: it is the systemd timer
-`shekel-audit-cleanup.timer`, daily at 03:30, after this window, and it runs in the migrate service,
-as the database owner (`docs/runbook.md` 1, Cron Schedule).
+The audit log's retention cleanup is not one of these: it is the production host's systemd timer
+`shekel-audit-cleanup.timer`, daily at 03:30, and it runs in the migrate service, as the database
+owner (`docs/runbook.md` 1, Schedule).
 
 ### 3.2 NAS Mount Configuration
 
@@ -167,8 +174,8 @@ the 1st) is always retained by the highest applicable tier.
 # Preview what would be deleted.
 ./scripts/backup_retention.sh --dry-run
 
-# Run retention cleanup.
-./scripts/backup_retention.sh
+# Run retention cleanup: without --force it only previews.
+./scripts/backup_retention.sh --force
 
 # Adjust retention periods via environment variables.
 RETENTION_DAILY_DAYS=14 RETENTION_WEEKLY_WEEKS=8 ./scripts/backup_retention.sh

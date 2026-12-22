@@ -251,6 +251,13 @@ def _a_creation(db, match, **overrides):
         "transaction_entry_id": None,
         "created_version_id": 1,
     }
+    # A record of a transfer keeps its definition's revision too
+    # (task#5699, ``ck_statement_match_creations_transfer_definition_version``),
+    # stated as the transfer's is.  Developer confirmation 2026-12-22 (rule
+    # 5), asked whether to commit this setup change with every assertion
+    # unchanged: "Yes, setup only (Recommended)".
+    if overrides.get("transfer_id") is not None:
+        fields["created_definition_version_id"] = 1
     fields.update(overrides)
     creation = StatementMatchCreation(**fields)
     db.session.add(creation)

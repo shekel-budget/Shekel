@@ -31,7 +31,7 @@ reused as they are:
   :func:`re_place_and_grade_the_day` has written by then).
 * **The transfer records its own due date as the occurrence it answers**
   (ruling **R-BAL94**, the twin of **R-BAL25**): ``occurs_on = due_date``,
-  written at birth (``routes/transfers/_instances``) and by
+  written at birth (``one_time_transfer.place_one_time_transfer``) and by
   :func:`~._update._apply_remaining_fields`' one due-date arm whenever the
   date MOVES, so a date moved since this leaf leaves the two columns equal.
   A placed transfer can hold them apart until an edit next moves its date:

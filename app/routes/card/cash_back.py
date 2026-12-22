@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Card route package: the card's cash back, redeemed and read.
 
-Two doors, each a POST from the Cash back card on the cash detail page
+Two doors, each a POST from the Cash back card on the card's own page
 (``accounts/_card_rewards.html``):
 
 * **Redeem** (step#1038, task#5577; ruling#5568: "The card owns one 'Cash
@@ -18,8 +18,8 @@ Two doors, each a POST from the Cash back card on the cash detail page
   :func:`app.services.card_cash_back_reading.record_reading`'s; it moves no
   figure.
 
-Redirect-style POST handlers, flashing and returning to the cash detail page
-that hosts the card (developer ruling **R-CC25**), as the card's other doors
+Redirect-style POST handlers, flashing and returning to the card's own page
+(:func:`~app.routes.card._helpers.back_to_card`), as the card's other doors
 do.  Gated by :func:`~app.routes.card._helpers.load_configured_card_or_404`:
 only a card with terms derives cash back, and only its page draws the forms.
 """

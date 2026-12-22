@@ -463,7 +463,14 @@
   {% if page.sections %}
   {# WHAT UNDO DOES AND DOES NOT DO, said once under the list rather than on
      every card.  Only where there IS a list: on an empty tab it would be a
-     paragraph about a control nothing renders. #}
+     paragraph about a control nothing renders.
+
+     A TRANSFER THE TRANSFER BUTTON MADE is named apart from the rest
+     (step#5047), because it is the one removal that moves a second account's
+     balance, and the one an undo sometimes keeps: while the other account's
+     line is matched to it (ruling#5259) or once the owner has edited it
+     (ruling#5423), which is what ``_made_transfers`` decides and the undo's
+     own receipt says of each one kept. #}
   {% if show_all %}
   <p class="rec-more small text-body-secondary">
     Every act on this tab is listed.
@@ -474,7 +481,10 @@
     It does not put the dates back -- your bank is still the best record of
     when that money moved. It DOES remove rows the act itself created: a
     purchase recorded from a bank line, a recorded difference, and the budget
-    line created to hold a purchase where nothing else is filed under it.
+    line created to hold a purchase where nothing else is filed under it. It
+    also removes a transfer the Transfer button made, which changes your other
+    account's balance too; that transfer stays while the other account's
+    statement line is matched to it, or once you have edited it.
   </p>
   {% endif %}
   {% endif %}

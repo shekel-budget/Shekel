@@ -72,6 +72,7 @@ def _record_ticked(seed_user, *lines):
     scope = a_scope(seed_user)
     return apply_reviewed(
         ReviewedBatch(
+            transfers=(),
             skips=(), consent=Consent.TICKED, matches=(), creations=(),
             incomes=answered(
                 scope, *(IncomeCreation(line_id=line.id) for line in lines),

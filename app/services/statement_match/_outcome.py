@@ -165,8 +165,10 @@ class RefusedItem:
 class BatchOutcome:  # pylint: disable=too-many-instance-attributes
     """What a whole reviewed pass did.
 
-    Pylint: too-many-instance-attributes (15/7) -- **fifteen because a pass
-    receipt has fifteen things to say.**  ``skipped_count`` and
+    Pylint: too-many-instance-attributes (16/7) -- **sixteen because a pass
+    receipt has sixteen things to say.**  ``transferred_count`` is the newest
+    (step#5047): a transfer made from a line is neither a purchase, a deposit
+    nor a residual, so each of those captions is false of it.  ``skipped_count`` and
     ``already_skipped_count`` are the newest
     (ruling **bank_import:R-JG**, plan step ``bank_import:X-gj-4b``) and it is
     here for the reason every count below it is: a skip records a decision and
@@ -299,6 +301,11 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
             PRESS can produce one: ``reconcile_payload`` dedupes on
             ``set(form.getlist("ok"))``, so one body yields one item a line.  Named by
             adversarial review 2026-09-04.
+        transferred_count: How many bank lines became a TRANSFER the app did
+            not have, made and settled on the bank's day (step#5047).  Its
+            own count for :attr:`deposited_count`'s reason: the money moved
+            between two of the owner's accounts, so a caption about spending
+            or income is false of it.
     """
 
     applied: "tuple[AppliedItem, ...]"
@@ -316,6 +323,7 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
     residual_total: Decimal
     skipped_count: int
     already_skipped_count: int
+    transferred_count: int
 
     @classmethod
     def nothing(cls) -> "BatchOutcome":
@@ -336,6 +344,7 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
             deposited_count=0, uncategorized_count=0,
             residual_count=0, residual_total=Decimal("0.00"),
             skipped_count=0, already_skipped_count=0,
+            transferred_count=0,
         )
 
     @property
@@ -444,6 +453,11 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
             # its own count beside ``deposited_count``, so this test names it
             # for that one's reason.
             or self.redeemed_count
+            # **Making a transfer MOVES MONEY on two accounts** (step#5047),
+            # for the deposit's reason above: a pass whose only act was one
+            # would otherwise render *"Nothing moved."* over a transfer it
+            # had just made and settled.
+            or self.transferred_count
             # **A skip changes a RECORD, which is what this predicate asks**
             # -- and it is not a money effect (plan step
             # ``bank_import:X-gj-4b``).  ``budget.statement_line_skips`` holds
@@ -496,3 +510,4 @@ class Tally:  # pylint: disable=too-many-instance-attributes
     residual_total: Decimal = Decimal("0.00")
     skipped: int = 0
     already_skipped: int = 0
+    transferred: int = 0

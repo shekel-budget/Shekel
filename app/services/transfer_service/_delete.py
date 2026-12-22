@@ -128,6 +128,10 @@ def delete_transfer(transfer_id, user_id, soft=False, *, press=None):
     )
     movement_removal.remove_movements(
         held, user_id, because=match_withdrawal.LEFT_THE_BOOKS, press=press,
+        # The transfer goes on either arm, a tombstone counting as gone
+        # (ruling **R-CC84**'s rule for a row), so an act's record that it
+        # made this transfer (task#5267) is not reported as kept.
+        rows_leaving=[xfer],
     )
     db.session.flush()
 

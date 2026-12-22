@@ -2,8 +2,8 @@
 Shekel Budget App -- the card page's cash back reading (step#1038, task#5578)
 
 ruling#5570: "a rewards balance read off the issuer's site is stored as a check
-beside the walk's figure, never a reset".  The Cash back card on a card's cash
-detail page posts the figure the card company's site showed and its day to
+beside the walk's figure, never a reset".  The Cash back card on a card's own
+page posts the figure the card company's site showed and its day to
 ``card.record_cash_back_reading``, which stores a reading
 (``card_cash_back_reading.record_reading``); the card then sets the newest
 reading beside the figure the walk works out for its day, with their
@@ -100,7 +100,7 @@ def _check(client, card):
 def _refused(client, card, response, sentence):
     """Assert *response* refused in *sentence* alone and *card* holds no reading."""
     assert response.status_code == 302
-    assert response.headers["Location"].endswith(f"/accounts/{card.id}/details")
+    assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
     assert _flashes(client) == [sentence]
     assert _readings(card) == []
 
@@ -122,7 +122,7 @@ class TestAReadingIsSetBesideTheWalk:
         resp = _read(auth_client, card, "20.00")
 
         assert resp.status_code == 302
-        assert resp.headers["Location"].endswith(f"/accounts/{card.id}/details")
+        assert resp.headers["Location"].endswith(f"/accounts/{card.id}/card")
         assert _flashes(auth_client) == [
             f"Recorded $20.00 as Visa's cash back on {_words(today)}, as the "
             f"card company's site showed it.  The Cash back card sets it "

@@ -7,7 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from app.services.paycheck_calculator import calculate_paycheck
 from app.services.paycheck_calculator._lines import _inflation_years, _LineContext, _priced_lines
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -32,8 +32,8 @@ class TestDeductionCalculation:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(base_profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(base_profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         assert len(result.deductions.pre_tax) == 1
         assert result.deductions.pre_tax[0].name == "401k"
@@ -47,8 +47,8 @@ class TestDeductionCalculation:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(base_profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(base_profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         assert len(result.deductions.post_tax) == 1
         assert result.deductions.post_tax[0].amount == Decimal("150.00")
@@ -62,8 +62,8 @@ class TestDeductionCalculation:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(base_profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(base_profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         gross = Decimal("60000") / 26
         expected = (gross * Decimal("0.06")).quantize(TWO_PLACES,
@@ -78,8 +78,8 @@ class TestDeductionCalculation:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(base_profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(base_profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         assert len(result.deductions.pre_tax) == 0
 
@@ -92,8 +92,8 @@ class TestDeductionCalculation:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(base_profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(base_profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         pre_names = [d.name for d in result.deductions.pre_tax]
         post_names = [d.name for d in result.deductions.post_tax]
@@ -426,12 +426,8 @@ class TestDeductionAnnualCap:
         configs = hand_built_law(
             2026, bracket_set=None, state_config=None, fica_config=None,
         )
-        nets = [
-            calculate_paycheck(
-            payroll_basis(profile, periods), p,
-            configs).earnings.net_pay
-            for p in periods
-        ]
+        payroll = payroll_on(payroll_basis(profile, periods), {2026: configs})
+        nets = [calculate_paycheck(payroll, p).earnings.net_pay for p in periods]
         # Post-tax deduction reduces net directly.  P1 takes 600, P2 takes the
         # capped 400, P3 takes 0 -> net rises as the deduction shrinks.
         assert nets[1] - nets[0] == Decimal("200.00")  # 600 - 400 deducted

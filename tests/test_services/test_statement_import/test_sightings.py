@@ -173,7 +173,7 @@ class TestThePairingWithinASource:
         ).held == [(0, 0)]
         stale = _pair_group([_incoming("OLD WORDING")], recorded, secu, {})
         assert stale.fresh == [0]
-        assert stale.restated == "NEW WORDING"
+        assert stale.restated == ("NEW WORDING",)
 
     def test_a_line_only_ANOTHER_source_showed_pairs_by_COUNT(
         self, app, db, seed_user,
@@ -240,7 +240,7 @@ class TestThePairingWithinASource:
         )
 
         assert pairing.fresh == [0]
-        assert pairing.restated == "COFFEE"
+        assert pairing.restated == ("COFFEE",)
 
     def test_a_member_ANOTHER_source_holds_is_never_a_restatement(
         self, app, db, seed_user,

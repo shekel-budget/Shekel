@@ -20,7 +20,10 @@ from app.services.statement_import import delete_import
 from app.services.statement_match._release import planned_removals
 from app.services.statement_match._subjects import RowKind
 from app.services.statement_match._removals import ReleasedMatch
+from app.services.template_amount_service import amount_versions
 from app.routes.accounts._statement_release import _release_report
+
+from tests._form_controls import enabled_form_controls
 
 from .._builders import a_bank_line, a_scope, a_submission, an_import
 from ._helpers import (
@@ -103,6 +106,31 @@ def _rename(seed_user, transfer):
         transfer.id, seed_user["user"].id, name="Rainy day savings",
     )
     db.session.commit()
+
+
+def _saved_on_the_page(auth_client, transfer, **typed):
+    """The owner saves the transfer's DEFINITION on the Transfers page, as a browser posts it.
+
+    Every control the edit form renders, as rendered, with *typed* over
+    it, through the page's own POST (task#5699).  The category select
+    renders no empty option, so a browser posts its first category over
+    the none the button left: any save there gives the definition one.
+
+    Args:
+        auth_client: The signed-in owner's client.
+        transfer: The transfer the button made.
+        **typed: Each control the owner changes, by name, as text.
+    """
+    action = f"/transfers/{transfer.transfer_template_id}"
+    page = auth_client.get(f"{action}/edit").get_data(as_text=True)
+    posted = enabled_form_controls(page, action)
+    posted.update({name: [value] for name, value in typed.items()})
+
+    response = auth_client.post(action, data=posted)
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/transfers")
+    db.session.expire_all()
 
 
 class TestWithNoOtherLineItGoes:
@@ -247,6 +275,24 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         assert transfer.version_id != pressed_at
         assert _record().created_version_id == transfer.version_id
 
+    def test_the_match_never_writes_the_DEFINITION(self, app, db, seed_user):
+        """task#5699: its revision stands, so the record's needs no restamp.
+
+        The premise ``MadeTransfers.restamp`` rests on;
+        ``test_the_paying_day`` pins it for the match that moves the
+        transfer.
+        """
+        savings, _, _ = _pressed(seed_user)
+        (definition,) = definitions_of(seed_user)
+        pressed_at = definition.version_id
+        assert _record().created_definition_version_id == pressed_at
+
+        _matched_on_savings(seed_user, savings)
+
+        db.session.expire_all()
+        assert definition.version_id == pressed_at
+        assert _record().created_definition_version_id == pressed_at
+
     def test_an_edit_made_BEFORE_the_match_is_not_restamped(
         self, app, db, seed_user,
     ):
@@ -323,6 +369,111 @@ class TestAnEditedTransferIsTheOwners:
 
         assert (planned.rows, planned.kept_transfers) == ((), 1)
         db.session.rollback()
+
+
+class TestAnEditOnTheTransfersPageIsTheOwners:
+    """task#5699, ruling#5423: the page edits the DEFINITION, which makes the transfer theirs.
+
+    A save there reaches only a Projected transfer
+    (``routes/transfers/_instances.non_repeating_live_transfers``), so it
+    writes nothing of the transfer the button settled, whose revision
+    stands.  The record keeps the definition's revision beside it, and the
+    undo reads both.  Each case drives the page's own POST, every control as
+    the form renders it, the owner's change typed over it.
+    """
+
+    def _undone_and_kept(self, seed_user, savings, made, transfer):
+        """Undo the press, and assert the line alone came free.
+
+        Returns:
+            The kept definition.
+        """
+        before = _balances(seed_user, savings)
+
+        released = _undo(seed_user, seed_user["account"], made.match_id)
+
+        assert [kept.id for kept in transfers_of(seed_user)] == [transfer.id]
+        (definition,) = definitions_of(seed_user)
+        assert matches_of(seed_user) == []
+        assert _record() is None
+        assert (released.removed_rows, released.kept_transfers) == (0, 1)
+        # Nothing left the books: Checking still -$500.00, Savings +$500.00.
+        assert _balances(seed_user, savings) == before
+        return definition
+
+    def test_a_RENAME_there_keeps_the_transfer(
+        self, app, db, seed_user, auth_client,
+    ):
+        """The settled transfer's revision stands; the definition's moved, which the undo reads."""
+        savings, _, made = _pressed(seed_user)
+        (transfer,) = transfers_of(seed_user)
+        pressed_at = transfer.version_id
+
+        _saved_on_the_page(auth_client, transfer, name="Rainy day savings")
+
+        assert transfer.version_id == pressed_at
+        self._undone_and_kept(seed_user, savings, made, transfer)
+        assert [kept.name for kept in definitions_of(seed_user)] == [
+            "Rainy day savings",
+        ]
+
+    def test_a_CATEGORY_there_keeps_the_transfer(
+        self, app, db, seed_user, auth_client,
+    ):
+        """The button gave it none; the owner files it under Groceries."""
+        savings, _, made = _pressed(seed_user)
+        (transfer,) = transfers_of(seed_user)
+        groceries = seed_user["categories"]["Groceries"].id
+
+        _saved_on_the_page(auth_client, transfer, category_id=str(groceries))
+
+        definition = self._undone_and_kept(seed_user, savings, made, transfer)
+        assert definition.category_id == groceries
+
+    def test_a_PRICE_there_keeps_the_transfer(
+        self, app, db, seed_user, auth_client,
+    ):
+        """$450.00 stated on the definition; the books keep the bank's $500.00 on both sides.
+
+        The browser posts the category select's first option too, over the
+        none the button left, so this save gives the definition a category
+        as well: no save on the page can do otherwise.  That a price alone
+        moves the definition's revision is
+        ``test_a_price_edit_bumps_the_definitions_counter``'s.
+        """
+        savings, _, made = _pressed(seed_user)
+        (transfer,) = transfers_of(seed_user)
+        pressed = _balances(seed_user, savings)
+
+        _saved_on_the_page(auth_client, transfer, amount="450.00")
+
+        # Each settled side keeps its recorded $500.00: Checking 1,000.00 -
+        # 500.00 = 500.00, Savings 1,000.00 + 500.00 = 1,500.00.
+        assert pressed == _balances(seed_user, savings) == (
+            Decimal("500.00"), Decimal("1500.00"),
+        )
+        definition = self._undone_and_kept(seed_user, savings, made, transfer)
+        assert amount_versions(definition)[-1].amount == Decimal("450.00")
+
+    def test_one_made_BEFORE_the_other_sides_match_survives_it(
+        self, app, db, seed_user, auth_client,
+    ):
+        """Renamed there, then Savings matched, both undone: the last undo keeps it."""
+        savings, _, made = _pressed(seed_user)
+        (transfer,) = transfers_of(seed_user)
+        pressed_at = _record().created_definition_version_id
+        _saved_on_the_page(auth_client, transfer, name="Rainy day savings")
+
+        accepted, _ = _matched_on_savings(seed_user, savings)
+
+        assert _record().created_definition_version_id == pressed_at
+        _undo(seed_user, seed_user["account"], made.match_id)
+        released = _undo(seed_user, savings, accepted.match_id)
+        assert [kept.id for kept in transfers_of(seed_user)] == [transfer.id]
+        assert [kept.name for kept in definitions_of(seed_user)] == [
+            "Rainy day savings",
+        ]
+        assert (released.removed_rows, released.kept_transfers) == (0, 1)
 
 
 class TestDeletingTheImportsInEitherOrder:

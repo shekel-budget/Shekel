@@ -16,6 +16,7 @@ from app import ref_cache
 from app.enums import AmountSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.statement_match import StatementMatchCreation
 from app.services import pay_calendar, statement_match, transfer_service
 from app.services.amount_ownership import derived_ownership
 from app.services.one_time_transfer import (
@@ -124,6 +125,31 @@ class TestMatchingThePayingLineMovesIt:
         # 01-29 is the last day of the paycheck starting 01-16.
         assert seed_periods[1].start_date == date(2026, 1, 16)
         assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
+
+    def test_the_move_writes_the_transfer_ALONE_never_its_definition(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """task#5699: the definition's revision stands across the move, and the record's with it.
+
+        The premise ``MadeTransfers.restamp`` rests on, restamping the
+        transfer's revision alone while the undo reads both
+        (``_made_transfers._unedited``): the move is the one match that
+        writes the transfer's paycheck and due day.
+        """
+        _, transfer = _pressed_on_the_cards_line(seed_user)
+        moved_from = transfer.version_id
+        definition_at = transfer.template.version_id
+        (record,) = db.session.query(StatementMatchCreation).all()
+        assert record.created_definition_version_id == definition_at
+
+        _match_checking_line(seed_user, transfer)
+
+        assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
+        assert transfer.version_id != moved_from
+        assert transfer.template.version_id == definition_at
+        assert (
+            record.created_version_id, record.created_definition_version_id,
+        ) == (transfer.version_id, definition_at)
 
     @pytest.mark.usefixtures("seed_periods")
     def test_each_side_keeps_its_own_banks_day(self, app, db, seed_user):

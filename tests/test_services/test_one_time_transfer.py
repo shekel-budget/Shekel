@@ -22,7 +22,9 @@ states:
   written, another owner's is not, and :func:`free_name` numbers a taken one
   so two equal payments in one paycheck are two definitions;
 * a refusal from ``transfer_service`` (a transfer out of a card) propagates
-  to the caller, who rolls the flushed definition back.
+  to the caller, who rolls the flushed definition back;
+* its REMOVAL takes the definition with the transfer only when that was the
+  definition's last transfer and it has no rule.
 
 Every case builds through the producer and reads back through the app's own
 readers (``transfer_amount`` asks the amount model), never through a
@@ -37,19 +39,23 @@ from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
 from app.exceptions import ConflictError, ValidationError as ShekelValidationError
 from app.extensions import db
+from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from app.services import transfer_service
 from app.services.amount_ownership import derived_ownership
 from app.services.one_time_transfer import (
     OneTimeTransferToPlace,
     free_name,
     place_one_time_transfer,
+    remove_one_time_transfer,
 )
 from app.services.pay_calendar import calendar_for
 from app.services.template_amount_service import amount_versions, set_amount
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
+    make_every_period_rule,
     transfer_amount,
 )
 
@@ -474,3 +480,99 @@ class TestARefusalOfTheTransfer:
             db.session.rollback()
             assert _owned(TransferTemplate, seed_user) == 0
             assert _owned(Transfer, seed_user) == 0
+
+
+class TestTheRemoval:
+    """``remove_one_time_transfer``: the transfer goes, and its definition only with its LAST.
+
+    ``_is_last_transfer_of_its_definition``, the transfer twin of ruling
+    **R-BAL23** (a definition with no rule and no transfer defines nothing):
+    the definition goes when the transfer was its only one, and stays while
+    it holds another transfer or carries a rule.  The undo of the Transfer
+    button's act (step#5047) is its one caller, and the button's definition
+    only ever holds its one transfer, so each case below but the first
+    builds a shape the undo never meets, to grade the predicate itself
+    (task#5699: its mutation to ``True`` failed no test).
+    """
+
+    def test_its_LAST_transfer_takes_the_definition_and_its_price(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """Placed alone: transfer, definition and price version all go."""
+        with app.app_context():
+            xfer = _place(
+                seed_user, _spec(seed_user, _savings(seed_user)),
+                _period(seed_user, seed_periods_today, 5),
+            )
+            db.session.commit()
+
+            remove_one_time_transfer(xfer, seed_user["user"].id)
+            db.session.commit()
+
+            assert _owned(Transfer, seed_user) == 0
+            assert _owned(TransferTemplate, seed_user) == 0
+            assert db.session.query(TemplateAmountVersion).filter(
+                TemplateAmountVersion.transfer_template_id.isnot(None),
+            ).count() == 0
+
+    def test_a_definition_holding_ANOTHER_transfer_stays(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """A second transfer of the same rule-less definition, a paycheck later, keeps it."""
+        with app.app_context():
+            first = _place(
+                seed_user, _spec(seed_user, _savings(seed_user)),
+                _period(seed_user, seed_periods_today, 5),
+            )
+            definition_id = first.transfer_template_id
+            later = _period(seed_user, seed_periods_today, 6)
+            other = transfer_service.create_transfer(
+                transfer_service.TransferSpec(
+                    user_id=seed_user["user"].id,
+                    from_account_id=first.from_account_id,
+                    to_account_id=first.to_account_id,
+                    pay_period_id=later.period_id,
+                    scenario_id=seed_user["scenario"].id,
+                    amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
+                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+                    category_id=first.category_id,
+                    name=first.name,
+                    transfer_template_id=definition_id,
+                    due_date=later.start_date,
+                    occurs_on=later.start_date,
+                ),
+            )
+            db.session.commit()
+
+            remove_one_time_transfer(first, seed_user["user"].id)
+            db.session.commit()
+
+            assert db.session.get(TransferTemplate, definition_id) is not None
+            assert [
+                (xfer.id, xfer.transfer_template_id)
+                for xfer in db.session.query(Transfer).filter_by(
+                    user_id=seed_user["user"].id,
+                )
+            ] == [(other.id, definition_id)]
+
+    def test_a_definition_with_a_RULE_stays(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """Given a cadence, the transfer is one occurrence of its rule, which outlives it."""
+        with app.app_context():
+            xfer = _place(
+                seed_user, _spec(seed_user, _savings(seed_user)),
+                _period(seed_user, seed_periods_today, 5),
+            )
+            definition_id = xfer.transfer_template_id
+            make_every_period_rule(db.session, xfer.template)
+            db.session.commit()
+            assert xfer.is_placed is False
+
+            remove_one_time_transfer(xfer, seed_user["user"].id)
+            db.session.commit()
+
+            assert _owned(Transfer, seed_user) == 0
+            definition = db.session.get(TransferTemplate, definition_id)
+            assert definition is not None
+            assert definition.recurs is True

@@ -2,7 +2,8 @@
 
 step#5047.  The button's act records the transfer it made
 (``budget.statement_match_creations``, task#5267) at the revision the act
-left it, and two later acts read that record.
+left it, and its one-time definition's revision beside it (task#5699), and
+two later acts read that record.
 
 **Matching the transfer's OTHER side** (the other account's line, item 3 of
 the card) writes the transfer: it dates that side on the bank's day, and
@@ -11,11 +12,12 @@ line's paycheck (ruling#5260, :mod:`._paying_day`).  Both are the code's
 own writes, and the first moves the transfer's ``version_id`` whenever the
 day differs from the one that side borrowed (``status_seam._side``: a
 side's record moving forces the transfer into the flush).  So the match
-RESTAMPS the revision the record holds (:meth:`MadeTransfers.restamp`),
-or the undo would read the match as an edit of the owner's.  **Only a
-record still current before the match wrote is restamped**: one the owner
-had already edited keeps its stale revision, so the match never launders
-an edit.
+RESTAMPS the transfer's revision the record holds
+(:meth:`MadeTransfers.restamp`; no match writes the definition, whose
+revision it holds too), or the undo would read the match as an edit of the
+owner's.  **Only a record still current before the match wrote is
+restamped**: one the owner had already edited, the transfer or its
+definition, keeps its stale revision, so the match never launders an edit.
 
 **Undoing the act that holds the record** (:mod:`._release`) asks two
 questions of it, each answered here:
@@ -71,8 +73,9 @@ class MadeTransfers:
         records: Each record naming a transfer one of the rows is a side of,
             its transfer loaded.  Empty for every match but one of a side of
             a transfer the button made.
-        current: The ids of the records whose revision was their transfer's
-            own when read, before the match wrote anything.
+        current: The ids of the records whose two revisions were their
+            transfer's and its definition's own when read, before the match
+            wrote anything (:func:`_unedited`).
     """
 
     records: "tuple[StatementMatchCreation, ...]"
@@ -106,8 +109,7 @@ class MadeTransfers:
         return cls(
             records=records,
             current=frozenset(
-                record.id for record in records
-                if record.created_version_id == record.transfer.version_id
+                record.id for record in records if _unedited(record)
             ),
         )
 
@@ -119,6 +121,15 @@ class MadeTransfers:
         recorded.  **Flushed first**: the transfer's ``version_id`` moves at
         its flush, so a revision read before one would be the one the match
         found.
+
+        **The definition's revision is not restamped, because no match
+        writes the definition** (task#5699): it settles the transfer's side
+        and moves the transfer's paycheck and day
+        (:meth:`~._paying_day.PayingDay.fields`), each a write of the
+        transfer alone, and the definition's revision standing across both
+        is measured (``test_the_undo``).  A match that came to write it would
+        leave the record reading the owner's edit, so the undo would keep the
+        transfer: the side that loses no money.
         """
         if not self.current:
             return
@@ -126,6 +137,34 @@ class MadeTransfers:
         for record in self.records:
             if record.id in self.current:
                 record.created_version_id = record.transfer.version_id
+
+
+def _unedited(creation: StatementMatchCreation) -> bool:
+    """Whether the transfer *creation* records, and its definition, stand as the record has them.
+
+    The one statement of "no write since the act" (or since the last match
+    restamped it, :meth:`MadeTransfers.restamp`), read by both the match and
+    the undo.  Two revisions, because the owner edits a one-time transfer in
+    two places (task#5699): the grid's card writes the transfer, and the
+    Transfers page writes its DEFINITION, which a settled transfer never
+    follows (``routes/transfers/_instances.non_repeating_live_transfers``
+    takes Projected ones).  The definition's moves on each edit there, a
+    rename, a category, the accounts, and a price, the series bumping it
+    (``template_amount_service._series_changed``).
+
+    Args:
+        creation: The record of a transfer the button made, its transfer
+            standing.
+
+    Returns:
+        ``True`` when both revisions are the record's.
+    """
+    transfer = creation.transfer
+    return (
+        transfer.version_id == creation.created_version_id
+        and transfer.template.version_id
+        == creation.created_definition_version_id
+    )
 
 
 def _other_side_act(creation: StatementMatchCreation) -> StatementMatch | None:
@@ -159,19 +198,23 @@ def _other_side_act(creation: StatementMatchCreation) -> StatementMatch | None:
 def _is_theirs(creation: StatementMatchCreation) -> bool:
     """Whether the owner has made the transfer *creation* records their own.
 
-    Two edits make it theirs (ruling#5423).  A write to the transfer since
-    the act left it, read by its revision: a rename, a category, a figure, a
-    move to another paycheck or account, a revert to Projected.  Matching
-    its other side is not one (:meth:`MadeTransfers.restamp`).  Or a cadence
-    given to its definition, which makes the transfer a recurring
-    definition's occurrence rather than the one-time transfer the act made
-    (``Transfer.is_placed``), whether or not that moved its revision.
+    Two edits make it theirs (ruling#5423).  A write since the act left it
+    to the transfer or to its definition, read by their revisions
+    (:func:`_unedited`): a rename, a category, a figure, a move to another
+    paycheck or account, a revert to Projected, whether made on the grid's
+    card or on the Transfers page.  Matching its other side is not one
+    (:meth:`MadeTransfers.restamp`).  Or a cadence given to its definition,
+    which makes the transfer a recurring definition's occurrence rather than
+    the one-time transfer the act made (``Transfer.is_placed``).
 
-    **Its miss, stated**: an edit of the DEFINITION alone that writes nothing
-    of the transfer (its price, which a settled transfer's stored figure no
-    longer reads) is not read, so the undo removes the definition with the
-    transfer, as the row twin removes a one-off's definition with its last
-    row whatever the definition holds (``definition_delete``).
+    **The cadence is its own arm because it moves neither revision**
+    (measured 2026-12-22, task#5699): the rule row holds the key to its
+    definition, so ``recurrence.author_rule``, the one writer a cadence
+    given on the Transfers page goes through, writes no column of the
+    definition, and its ``version_id`` stands while ``recurs`` turns
+    ``True``.  A save there that gives a cadence gives the button's
+    definition a category too, the select having no empty option, but a
+    crafted request need not.
 
     Args:
         creation: The record of a transfer the button made, its transfer
@@ -180,11 +223,7 @@ def _is_theirs(creation: StatementMatchCreation) -> bool:
     Returns:
         ``True`` when the undo keeps the transfer.
     """
-    transfer = creation.transfer
-    return (
-        transfer.version_id != creation.created_version_id
-        or not transfer.is_placed
-    )
+    return not _unedited(creation) or not creation.transfer.is_placed
 
 
 def _removal(creation: StatementMatchCreation, account_id: int) -> PlannedRemoval:

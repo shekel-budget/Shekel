@@ -10,8 +10,9 @@ the wrong kind:
   money (``account_service.list_active_accounts``, the list every account
   picker reads);
 * for money ARRIVING here, never an account no transfer may leave: a card or
-  a loan (item 13 of the card, :func:`~app.services.transfer_service
-  .unmodeled_source_refusal`, which asks the one set the door asks).
+  a loan (the card's closing paragraph, "Never out of a card or a loan";
+  :func:`~app.services.transfer_service.unmodeled_source_refusal`, which
+  asks the one set the door asks).
 
 **And TRANSFER is shut for money LEAVING an account no transfer may leave**:
 on a card's statement a line of money going out is a purchase on the card,

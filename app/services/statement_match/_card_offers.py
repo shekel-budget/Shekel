@@ -114,9 +114,12 @@ def card_offers(
     cannot do it, and why a line naming no merchant is never shut, are stated
     once on :attr:`~._reads.ReviewSet.answers`, which is where the
     fact is published.  **It stays open for a payment to THIS card**
-    (task#5052): what shuts it for the other is that the app proposes no match
-    for such a line (finding#1292), and it proposes one for this -- so a payment
-    the owner has no transfer for, and wants none for, has an act.
+    (task#5052), so a payment the owner has no transfer for, and wants none
+    for, has an act.  What keeps it shut for a payment to ANOTHER account the
+    owner holds is ruling#5257: since task#5273 that line is proposed its
+    transfer as this card's payment is, and the ruling kept ADD and SKIP shut
+    on it, leaving question#2424 untouched.  *Until task#5273 the reason
+    given was that the app proposed no match for such a line (finding#1292).*
 
     Args:
         review: The pass, which owns the pool of unexplained app rows and the

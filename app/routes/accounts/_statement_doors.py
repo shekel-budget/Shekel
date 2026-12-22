@@ -505,13 +505,14 @@ def submitted_match(submitted) -> MatchSubmission:
 def submitted_item_count(submitted) -> int:
     """Return how many ACTS one loaded pass carries.
 
-    **Every kind, counted once** (ruling **bank_import:R-GW**).  A count that
-    named three of the four would make the audit trail disagree with
-    ``applied_count`` for any pass holding a skip, and it was written a kind
-    short once already -- for the deposit, which is why the sentence names the
-    failure rather than the arm.  Stated here because both surfaces that apply a pass log it, and
-    pylint's cross-file ``duplicate-code`` reported the second copy the moment
-    the Reconcile page became one.
+    **Every kind, counted once** (ruling **bank_import:R-GW**): the five a
+    pass carries, matches, purchases, deposits, transfers and skips.  A count
+    that left one out would make the audit trail disagree with
+    ``applied_count`` for any pass holding that kind, and it was written a
+    kind short once already -- for the deposit, which is why the sentence
+    names the failure rather than the arm.  Stated here because both surfaces
+    that apply a pass log it, and pylint's cross-file ``duplicate-code``
+    reported the second copy the moment the Reconcile page became one.
 
     Args:
         submitted: What

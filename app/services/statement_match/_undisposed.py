@@ -278,8 +278,10 @@ class InboxPartition:
             before any other line.  Empty where no line is held.
         parked: The payment lines with no transfer side to be suggested
             (:meth:`HoldingTest.holds`) -- money a source says moved between
-            two accounts the owner holds, which the app holds no transfer for
-            yet.  Rendered on the Transfers tab, and still reachable by a
+            two accounts the owner holds, which the proposer pairs with none
+            of this account's transfer sides: the app may hold no transfer
+            for it, or hold one the proposer does not pair it with.
+            Rendered on the Transfers tab, and still reachable by a
             hand-built group match (ruling **R-GJ** leaves that arm open);
             not counted as outstanding work.
         before_calendar: The lines older than the owner's first payday, which

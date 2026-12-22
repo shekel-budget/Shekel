@@ -365,11 +365,12 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
 
         A side is one half of its transfer and moves the transfer's one
         figure, and here Savings' statement has already shown the other half
-        at $100.00 (ruling#5258, ruling#5460): the two statements disagree
-        about the transfer, and recording the gap beside it as an
-        uncategorized row would book money the transfer already accounts
-        for.  A first version of this step asked this only of a LONE row, so
-        ticking one extra turned the refusal into a residual.  The transfer
+        at $100.00 (ruling#5258, ruling#5460), which fixes this half at
+        $100.00 too: the two statements disagree about the transfer and
+        nothing here can say which is wrong, so the door refuses rather than
+        record the gap beside it as an uncategorized row.  A first version
+        of this step asked this only of a LONE row, so ticking one extra
+        turned the refusal into a residual.  The transfer
         was reached through its checking shadow until plan step
         ``balance:X-bi-6-4d-2``, and the case was named for that shadow.
         """

@@ -782,13 +782,16 @@ def is_a_holding_state(
     what that cost.
 
     **Money the SOURCE says moved between two accounts the owner holds is a
-    transfer.**  Where the app holds the transfer it could be, the walk
-    suggests that transfer's side on this account and the line is work the
-    owner finishes with MATCH (task#5273, ruling#5257).  Where it holds none
-    the line is a STATE, not a task: it sits on the Transfers tab, where the
-    owner makes its transfer (step#5047), and is not counted as outstanding
-    work, because the account it paid may not exist in the app yet (ruling#5257
-    kept the owner's 17 card payments out of the inbox for that reason).
+    transfer.**  The walk proposes such a line against this account's
+    transfer sides alone, and where the proposer pairs it with one, the walk
+    suggests that side and the line is work the owner finishes with MATCH
+    (task#5273, ruling#5257).  Where the proposer pairs it with none, because
+    the app holds no transfer it could be or holds one the proposer does not
+    pair it with, the line is a STATE, not a task: it sits on the Transfers
+    tab, where the owner matches it by hand or makes its transfer
+    (step#5047), and is not counted as outstanding work, because the account
+    it paid may not exist in the app yet (ruling#5257 kept the owner's 17
+    card payments out of the inbox for that reason).
     *Until task#5273 every such line was a state, while TRANSFER had no
     door.*
 

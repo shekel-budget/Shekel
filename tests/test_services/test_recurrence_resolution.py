@@ -58,6 +58,7 @@ from tests.oracles.recurrence_baseline import (
     ANNUAL,
 )
 from app.services.recurrence import (
+    FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
     Closing,
     RecurrenceResolutionError,
@@ -722,6 +723,7 @@ class TestTheMonthCeilingPair:
                 interval_n=1,
                 unit=RecurrenceUnitEnum.MONTH,
                 starts_on=date(2026, 4, 15),
+                starts_at_place=FIRST_PLACE_IN_LINE,
                 placement=PeriodPlacementEnum.CONTAINING_DATE,
                 shift=BusinessDayShiftEnum.NONE,
                 closing=Closing(authored=NEVER_ENDS),

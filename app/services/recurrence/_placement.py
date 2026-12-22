@@ -44,18 +44,27 @@ from app.utils.books_boundary import books_hold
 class OccurrencePlacement:
     """One occurrence of a rule, and the pay period it lands in.
 
-    **Two fields, because there is one fact to state.**  This carried a third
-    until plan step C2-b2 -- a ``PlacementOutcome`` naming WHICH of two "no
-    period" answers a ``None`` was, with a ``__post_init__`` refusing a value
-    whose two fields disagreed.  The derived calendar tiles its covered span,
-    so the SCHEDULE GAP half of that distinction stopped being constructible
-    and the remaining member said only what :attr:`period` already said.  A
-    fact stated twice needs a reconciler; a fact stated once does not, so the
-    check went with the field rather than being kept passing.
+    **No field says why a period is absent, because there is one fact to
+    state.**  This carried a ``PlacementOutcome`` until plan step C2-b2,
+    naming WHICH of two "no period" answers a ``None`` was, with a
+    ``__post_init__`` refusing a value whose two fields disagreed.  The
+    derived calendar tiles its covered span, so the SCHEDULE GAP half of that
+    distinction stopped being constructible and the remaining member said
+    only what :attr:`period` already said.  A fact stated twice needs a
+    reconciler; a fact stated once does not, so the check went with the field
+    rather than being kept passing.
+
+    **The occurrence's place in its schedule's line rides beside its date
+    since step#5216** (ruling#5682): the walk's
+    :class:`~._occurrence.Occurrence` laid flat, because a placement's
+    readers read the date, and the place is the occurrence's identity, what
+    the owner's acts on it belong to.
 
     Attributes:
         occurrence: The date the cadence names.  For the ``PERIOD`` unit this
             is the paycheck's own payday; see the module docstring.
+        place_in_line: Its place in the schedule's line, 1st, 2nd, 3rd...
+            (:attr:`~._occurrence.Occurrence.place_in_line`).
         period: The pay period the row lives in, or ``None`` when the SAVED
             schedule does not reach this occurrence.  ``None`` is a real
             answer, not an error, and it is ORDINARY -- see the module
@@ -63,6 +72,7 @@ class OccurrencePlacement:
     """
 
     occurrence: date
+    place_in_line: int
     period: DerivedPeriod | None
 
 
@@ -297,7 +307,7 @@ def _walk(
 
     Returns:
         One :class:`OccurrencePlacement` per named occurrence, ascending by
-        date; empty for a schedule with no periods.
+        date and by place; empty for a schedule with no periods.
     """
     _require_generable(resolved)
     horizon = calendar.horizon()
@@ -305,7 +315,11 @@ def _walk(
         return ()
     window_end = horizon if through is None else through
     return tuple(
-        OccurrencePlacement(occurrence=occurrence, period=search(occurrence))
+        OccurrencePlacement(
+            occurrence=occurrence.day,
+            place_in_line=occurrence.place_in_line,
+            period=search(occurrence.day),
+        )
         for occurrence in occurrences(resolved, calendar, through=window_end)
     )
 

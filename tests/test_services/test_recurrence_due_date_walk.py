@@ -144,9 +144,9 @@ class TestTheWalk:
 
     def test_it_yields_each_due_date_on_or_after_the_start(self):
         """From Dec 4: Dec 15, Jan 15, Feb 15, Mar 15 through Mar 31."""
-        assert list(occurrences(
+        assert [occurrence.day for occurrence in occurrences(
             _resolved_with_dates(), _CALENDAR, through=date(2027, 3, 31),
-        )) == [
+        )] == [
             date(2026, 12, 15), date(2027, 1, 15), date(2027, 2, 15),
             date(2027, 3, 15),
         ]
@@ -156,14 +156,14 @@ class TestTheWalk:
         assert next(occurrences(
             _resolved_with_dates(starts_on=date(2026, 12, 16)), _CALENDAR,
             through=date(2027, 3, 31),
-        )) == date(2027, 1, 15)
+        )).day == date(2027, 1, 15)
 
     def test_an_authored_end_date_stops_it(self):
         """Ends Feb 1: Dec 15 and Jan 15 only."""
-        assert list(occurrences(
+        assert [occurrence.day for occurrence in occurrences(
             _resolved_with_dates(end_bound=EndsOnDate(date(2027, 2, 1))),
             _CALENDAR, through=date(2027, 6, 30),
-        )) == [date(2026, 12, 15), date(2027, 1, 15)]
+        )] == [date(2026, 12, 15), date(2027, 1, 15)]
 
     def test_a_count_counts_due_dates(self):
         """Three occurrences: Dec 15, Jan 15, Feb 15."""
@@ -173,9 +173,9 @@ class TestTheWalk:
             "closing": Closing(authored=EndsAfterOccurrences(3)),
         })
 
-        assert list(occurrences(
+        assert [occurrence.day for occurrence in occurrences(
             resolved, _CALENDAR, through=date(2027, 6, 30),
-        )) == [date(2026, 12, 15), date(2027, 1, 15), date(2027, 2, 15)]
+        )] == [date(2026, 12, 15), date(2027, 1, 15), date(2027, 2, 15)]
 
     def test_each_is_placed_in_the_paycheck_covering_it_and_due_on_it(self):
         """Dec 15 is in the Dec 4 paycheck; Jan 15 is the Jan 15 payday's own.

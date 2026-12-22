@@ -450,7 +450,10 @@ def _fires_on(
     if resolved is None:
         return lambda _day: False
     calendar = ctx.calendar()
-    return lambda day: day in occurrences(resolved, calendar, through=day)
+    return lambda day: day in (
+        occurrence.day
+        for occurrence in occurrences(resolved, calendar, through=day)
+    )
 
 
 def follow_the_switch_or_ask(

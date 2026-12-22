@@ -462,7 +462,7 @@ class Closing:
     authored: EndBound
     derived: DerivedStop | None = None
 
-    def admits(self, *, emitted: int, occurrence: date) -> bool:
+    def admits(self, *, place_in_line: int, occurrence: date) -> bool:
         """Return whether an occurrence walk may still emit *occurrence*.
 
         BOTH must allow it.  The signature is
@@ -471,15 +471,18 @@ class Closing:
         call site learns a new shape.
 
         Args:
-            emitted: How many occurrences the walk has already yielded -- what
-                a count bound is measured against.  A derived stop never reads
-                it: nothing outside the rule counts the rule's own firings.
+            place_in_line: The occurrence's place in its schedule's line
+                (step#5216) -- what a count bound stops at.  A derived stop
+                never reads it: nothing outside the rule counts the rule's
+                own firings.
             occurrence: The date being considered.
 
         Returns:
             ``True`` while every stop this holds is still open.
         """
-        if not self.authored.admits(emitted=emitted, occurrence=occurrence):
+        if not self.authored.admits(
+            place_in_line=place_in_line, occurrence=occurrence,
+        ):
             return False
         return self.derived is None or self.derived.admits(occurrence)
 

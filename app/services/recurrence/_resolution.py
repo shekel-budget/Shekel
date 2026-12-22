@@ -148,6 +148,13 @@ from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 #: deleted; "no ceiling" is ``NULL`` and nothing else.
 _MAX_PER_MONTH_MIN = 1
 
+#: The place in its schedule's line that a line's first occurrence holds
+#: (ruling#5682): the line is counted 1st, 2nd, 3rd... from it, and a count
+#: bound of N holds places ``FIRST_PLACE_IN_LINE`` through N.  Every rule's
+#: current dates start here until a re-dating keeps earlier places where they
+#: were (ruling#5685), which the starting place on the rule will record.
+FIRST_PLACE_IN_LINE = 1
+
 #: The window ``ck_recurrence_rules_starts_on_range`` bounds its column to, and
 #: the one both template schemas bound their ``starts_on`` field with.  Read
 #: from the application's own calendar vocabulary rather than restated, so the
@@ -168,7 +175,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     the pay-period normalisation and the cycle phase, both stated in the module
     docstring.
 
-    Pylint: ``too-many-instance-attributes`` (14/7) -- the first ten are what
+    Pylint: ``too-many-instance-attributes`` (15/7) -- the first ten are what
     one recurrence means, read as a flat unit by a single consumer, and the
     plan's END-state table (section 3) carries all but ``offset_periods``; the
     ninth, ``max_per_month``, joined at plan step salary:R15-a as the
@@ -185,7 +192,11 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     about the definition's DESTINATION the read pass attaches the same way
     (plan step credit_card:CC-6), read by the walk alone; the fourteenth,
     ``card_days``, is a fact about its ROWS attached beside it
-    (task#4849), read by :meth:`row_date` alone.  Pairing
+    (task#4849), read by :meth:`row_date` alone.  The fifteenth,
+    ``starts_at_place`` (step#5216), is the place in the line ``starts_on``'s
+    occurrence holds, flat beside it because the walk is its one reader and
+    reads it as a number, while every other reader of ``starts_on`` reads the
+    date alone.  Pairing
     ``starts_on`` with ``nominal_day`` was weighed and rejected: it would make
     every consumer unwrap a two-field object to ask for a date, and since this
     step the pair cannot disagree, so there is nothing for a wrapper to police.
@@ -221,6 +232,19 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             occurrence is the first due date on or after it, which the card's
             terms decide and can move, so it is worked out on every walk
             rather than stored.  Nothing is generated before it there either.
+        starts_at_place: The place in the schedule's line that the walk's
+            first occurrence holds (step#5216, ruling#5682): the line is the
+            schedule's occurrences in order, 1st, 2nd, 3rd..., and the walk
+            numbers each date it names from this place on, so that what the
+            owner did to an occurrence can belong to its place rather than
+            its date.
+            A re-dating keeps every earlier place where it was and starts the
+            new dates at a later place (ruling#5685), and a count bound stops
+            at a place on the same numbering, so "after 12 times" re-dated
+            from the 6th place walks 7 more.  At least
+            :data:`FIRST_PLACE_IN_LINE`.
+            :func:`resolve` answers :data:`FIRST_PLACE_IN_LINE` for every
+            rule until the rule stores it.
         placement: How an occurrence DATE maps onto the pay period a row lives
             in.  The axis today's Monthly and Monthly First patterns differ on.
         shift: Weekend / holiday adjustment for the occurrence date.  Always
@@ -345,6 +369,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     interval_n: int
     unit: RecurrenceUnitEnum
     starts_on: date
+    starts_at_place: int
     placement: PeriodPlacementEnum
     shift: BusinessDayShiftEnum
     closing: Closing
@@ -379,12 +404,24 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         the due-date unit is constructible, because :func:`resolve` is pure
         and the read pass attaches them; the walk refuses it.
 
+        **And a starting place below the line's first** (step#5216): the
+        walk would number occurrences 0 or below, places no line holds, and
+        a count bound would admit occurrences past its count.
+
         Raises:
             RecurrenceResolutionError: See :func:`_require_nominal_day_pair`,
                 :func:`~._month_coordinate._require_weekday_reading_pair` and
                 :func:`_require_month_ceiling_pair`; or *due_dates* beside a
-                unit other than the card's due dates.
+                unit other than the card's due dates; or *starts_at_place*
+                below :data:`FIRST_PLACE_IN_LINE`.
         """
+        if self.starts_at_place < FIRST_PLACE_IN_LINE:
+            raise RecurrenceResolutionError(
+                f"a resolved recurrence starting {self.starts_on} cannot start "
+                f"at place {self.starts_at_place} in its line: a line is "
+                f"counted from place {FIRST_PLACE_IN_LINE}, so the walk would "
+                f"number occurrences no line holds."
+            )
         _require_nominal_day_pair(
             self.unit, self.starts_on, self.nominal_day,
             where="a resolved recurrence",
@@ -851,6 +888,11 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
         interval_n=cadence.interval_n,
         unit=cadence.unit,
         starts_on=starts_on,
+        # Every rule's dates start at its line's first place until the rule
+        # stores where a re-dating started them (ruling#5685, the migration
+        # task of step#5216), so a rule with no re-dating numbers its
+        # occurrences from 1.
+        starts_at_place=FIRST_PLACE_IN_LINE,
         placement=spec.placement,
         shift=BusinessDayShiftEnum.NONE,
         # The AUTHORED half only: this function is pure, and deciding whether

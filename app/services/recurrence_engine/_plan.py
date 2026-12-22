@@ -71,10 +71,16 @@ class PlannedOccurrence(NamedTuple):
     have had to walk the cadence a second time, which is the redundant-producer
     shape this arc removes everywhere else.
 
+    **The occurrence's place in its schedule's line rides beside its date
+    since step#5216** (ruling#5682), the walk's own
+    (:attr:`~app.services.recurrence.OccurrencePlacement.place_in_line`),
+    carried rather than re-derived for the reason the date is.
+
     Attributes:
         occurrence: The date the rule's cadence names.  For the ``PERIOD``
             unit this is the paycheck's own payday; see
             :mod:`app.services.recurrence._occurrence`.
+        place_in_line: Its place in the schedule's line, 1st, 2nd, 3rd...
         period: The :class:`~app.services.pay_calendar.DerivedPeriod` the
             generated record lives in.  Always inside the pass's write window,
             always materialised (so its ``period_id`` is a real
@@ -87,6 +93,7 @@ class PlannedOccurrence(NamedTuple):
     """
 
     occurrence: date
+    place_in_line: int
     period: DerivedPeriod
 
 
@@ -361,7 +368,11 @@ def resolve_generation_plan(
             continue
         if not schedule.writes_into(period, effective_from):
             continue
-        placements.append(PlannedOccurrence(placement.occurrence, period))
+        placements.append(PlannedOccurrence(
+            occurrence=placement.occurrence,
+            place_in_line=placement.place_in_line,
+            period=period,
+        ))
     return GenerationPlan(
         placements=tuple(placements),
         out_of_reach=_named_out_of_reach(reading, schedule, effective_from),

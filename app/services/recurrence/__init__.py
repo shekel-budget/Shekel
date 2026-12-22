@@ -132,8 +132,10 @@ What lives where
   resolves against is :class:`~app.services.pay_calendar.PayCalendar`, loaded
   through that package's one door -- this package held a second calendar type
   and a second loader until plan step **C2-b2** deleted both.
-* ``_occurrence`` -- the forward occurrence engine: walk the cadence, place
-  each occurrence on a pay period.  Consumes :class:`ResolvedRecurrence`.  It
+* ``_occurrence`` -- the forward occurrence engine: walk the cadence and name
+  each date's place in the schedule's line (:class:`Occurrence`, step#5216),
+  which ``_placement`` then places on a pay period.  Consumes
+  :class:`ResolvedRecurrence`.  It
   held ``first_occurrence`` until plan step R7c-b -- the walk's first element
   stated as a direct search, so the value seeding the stored column could not
   differ from the value generating the rows.  ``resolve`` normalises the date
@@ -275,6 +277,7 @@ from app.services.recurrence._describe import (
     describe,
 )
 from app.services.recurrence._occurrence import (
+    Occurrence,
     RecurrenceGenerationError,
     occurrences,
 )
@@ -303,6 +306,7 @@ from app.services.recurrence._reading import (
     stored_cadence,
 )
 from app.services.recurrence._resolution import (
+    FIRST_PLACE_IN_LINE,
     ResolvedRecurrence,
     resolve,
 )
@@ -340,6 +344,7 @@ __all__ = [
     "DERIVED_STOP_KINDS",
     "EMPTY",
     "END_BOUND_KINDS",
+    "FIRST_PLACE_IN_LINE",
     "INDEFINITE",
     "NEVER_ENDS",
     "UNREADABLE_CADENCE_MESSAGE",
@@ -368,6 +373,7 @@ __all__ = [
     "MonthReading",
     "NeverEnds",
     "NthWeekday",
+    "Occurrence",
     "OccurrencePlacement",
     "PickerModel",
     "RecurrenceDescription",

@@ -268,12 +268,49 @@ the one containing the occurrence, so rent due 1 August is paid from the 17
 July paycheck rather than the 31 July one.  D20 closed on the measurement and
 that capability carries its own ledger row.
 
+Each occurrence's PLACE in its line (step#5216, ruling#5682)
+------------------------------------------------------------
+
+A schedule's line is its occurrences in order, 1st, 2nd, 3rd..., and the walk
+names each date's place in it (:class:`Occurrence`), counted from the place
+the schedule's current dates start at
+(:attr:`~._resolution.ResolvedRecurrence.starts_at_place`, ruling#5685).
+ruling#5682 is what the numbering is for: what the owner did to an
+occurrence -- paid it, deleted it, gave it its own price or date -- belongs
+to its place, so that a change of when bills fall due re-dates the same bills
+rather than owing one twice or losing one.  This walk names the places; the
+readers that match a row to its occurrence are what ask by them.
+
+**One numbering for every unit, applied once**, between the per-month ceiling
+and the bounds (:func:`_numbered`): an occurrence the ceiling drops is one the
+rule does not name, so it takes no place, and a count bound stops at a place
+(:meth:`~._bounds.EndsAfterOccurrences.admits`).  What the walk alone keeps,
+unit by unit:
+
+* ``MONTH`` / ``YEAR`` / ``WEEK`` -- the cadence's own dates, counted from
+  ``starts_on``.
+* ``PERIOD`` -- the owner's paychecks (``paychecks_from``) counted from
+  ``starts_on``, so a payday a rebuild moves, with the paydays before it
+  kept, keeps its place: the paycheck in the same position holds it.
+* ``DUE_DATE`` -- the card's due dates (``DueDateSchedule.on_or_after``)
+  counted from ``starts_on``, so a corrected closing or due day keeps each
+  due date's place while it moves no due date across ``starts_on``.  One that
+  does shifts every later place by one: due the 1st rather than the 15th, a
+  statement's Dec 1 falls before a repeat starting Dec 4, and the next
+  statement's Jan 1 takes the place its Dec 15 held.
+
+What a re-dating does beyond that -- which place its new dates start at, a
+due date moved across ``starts_on``, and what a rebuild that drops paydays
+before ``starts_on`` does to the count -- is the edit's to state on the
+starting place, not this walk's to infer.
+
 No Flask, no ORM, no clock, and no database read: what a unit's reference row
 states comes from the reference cache, loaded once per process
 (ruling#2748).
 """
 from collections.abc import Iterator
 from datetime import date
+from typing import NamedTuple
 
 from app.enums import (
     BusinessDayShiftEnum,
@@ -311,6 +348,26 @@ class RecurrenceGenerationError(ShekelError):
     said it does not fall on, and a zero interval would spin forever emitting
     the same date.
     """
+
+
+class Occurrence(NamedTuple):
+    """One occurrence a rule names: its place in the schedule's line, and its date.
+
+    What :func:`occurrences` yields (step#5216, ruling#5682).  The place is
+    the occurrence's identity -- the 1st, 2nd, 3rd... -- and the date is when
+    it falls due under the schedule's current dates, so a change of dates
+    moves the date and keeps the place.
+
+    Attributes:
+        place_in_line: Its place in the line, counted from
+            :attr:`~._resolution.ResolvedRecurrence.starts_at_place` over
+            every date the walk names.
+        day: The date the cadence names.  For the ``PERIOD`` unit the
+            paycheck's own payday; see the module docstring.
+    """
+
+    place_in_line: int
+    day: date
 
 
 def _week_walk(anchor: date, interval_n: int) -> Iterator[date]:
@@ -569,12 +626,13 @@ def _ceilinged(
     either drop: the value is refused at construction rather than ignored
     here.
 
-    **Before :func:`_bounded`, and the order is the semantics.**  A count
-    bound counts occurrences the cadence NAMES (ruling R-R6), and an
-    occurrence the ceiling drops is one the rule does not name -- so "at most
-    2 a month, for 12 occurrences" runs six months, not five and a third.
-    Composing them the other way would spend the count on paychecks the rule
-    skips.
+    **Before :func:`_numbered` and :func:`_bounded`, and the order is the
+    semantics.**  A count bound counts occurrences the cadence NAMES (ruling
+    R-R6), and an occurrence the ceiling drops is one the rule does not name
+    -- so it takes no place in the line (step#5216), and "at most 2 a month,
+    for 12 occurrences" runs six months, not five and a third.  Composing
+    them the other way would spend places, and the count, on paychecks the
+    rule skips.
 
     Why a ceiling rather than a new unit or placement: the cadence a payroll
     benefit is taken on -- a month's first two paychecks, the third skipped --
@@ -617,10 +675,35 @@ def _ceilinged(
         yield occurrence
 
 
+def _numbered(
+    admitted: Iterator[date], resolved: ResolvedRecurrence,
+) -> Iterator[Occurrence]:
+    """Yield each of *admitted* with its place in the schedule's line.
+
+    **The one place a place is given** (step#5216), for every unit alike:
+    the first date the walk names holds
+    :attr:`~._resolution.ResolvedRecurrence.starts_at_place` and each after
+    it the next place.  After :func:`_ceilinged`, so an occurrence the
+    per-month ceiling drops takes no place, as it takes none of a count;
+    before :func:`_bounded`, so a count bound stops at a place.
+
+    Args:
+        admitted: The rule's occurrence dates after the ceiling, ascending.
+        resolved: The recurrence, carrying its starting place.
+
+    Yields:
+        One :class:`Occurrence` per date, places consecutive and ascending.
+    """
+    for place_in_line, day in enumerate(
+        admitted, start=resolved.starts_at_place,
+    ):
+        yield Occurrence(place_in_line=place_in_line, day=day)
+
+
 def _bounded(
-    raw: Iterator[date], resolved: ResolvedRecurrence, through: date,
-) -> Iterator[date]:
-    """Yield from *raw* until the first occurrence past any stopping bound.
+    numbered: Iterator[Occurrence], resolved: ResolvedRecurrence, through: date,
+) -> Iterator[Occurrence]:
+    """Yield from *numbered* until the first occurrence past any stopping bound.
 
     The ONE place a bound is applied, so the four walks cannot come to
     disagree about what a closing bound means.  Every walk is ascending, so the
@@ -646,23 +729,27 @@ def _bounded(
     keyword away from a plausible answer that admits occurrences the loan does
     not, with nothing to raise on.  A value cannot be forgotten.
 
+    **A count bound stops at a place since step#5216**, and it counted the
+    occurrences this loop had yielded until then.  The two agree while the
+    walk starts at the line's first place; a line whose current dates start
+    later has spent the places before it, so "after 12 times" re-dated from
+    the 6th place walks seven more, not twelve.
+
     Args:
-        raw: The rule's unbounded occurrence sequence, ascending.
+        numbered: The rule's occurrences, placed in their line, ascending.
         resolved: The recurrence's two-axis meaning, carrying the closing.
         through: The last day the caller asked about.
 
     Yields:
-        The bounded occurrence dates, ascending.
+        The bounded occurrences, ascending.
     """
-    emitted = 0
-    for occurrence in raw:
-        if occurrence > through:
+    for occurrence in numbered:
+        if occurrence.day > through:
             return
         if not resolved.closing.admits(
-            emitted=emitted, occurrence=occurrence,
+            place_in_line=occurrence.place_in_line, occurrence=occurrence.day,
         ):
             return
-        emitted += 1
         yield occurrence
 
 
@@ -718,15 +805,18 @@ def occurrences(
     calendar: PayCalendar,
     *,
     through: date,
-) -> Iterator[date]:
-    """Return the dates this recurrence fires on, ascending, through *through*.
+) -> Iterator[Occurrence]:
+    """Return the occurrences this recurrence names, ascending, through *through*.
 
     The forward half of the redesign's generation model.  Walks the rule's own
     cadence from :attr:`ResolvedRecurrence.starts_on`, applying the value's
-    per-month ceiling (:func:`_ceilinged`, plan step salary:R15-a), then its
-    whole :attr:`~ResolvedRecurrence.closing` -- the bound its owner authored
-    AND any stop derived from its destination -- and the caller's window.  See
-    the module docstring for what an occurrence IS under each unit.
+    per-month ceiling (:func:`_ceilinged`, plan step salary:R15-a), numbering
+    each date with its place in the schedule's line (:func:`_numbered`,
+    step#5216), then applying its whole
+    :attr:`~ResolvedRecurrence.closing` -- the bound its owner authored AND any
+    stop derived from its destination -- and the caller's window.  See the
+    module docstring for what an occurrence IS under each unit, and for what
+    its place keeps.
 
     **"Nothing before ``starts_on``" holds for EVERY unit, since plan step
     R7c-b.**  It held for the calendar units only while the ``PERIOD`` unit
@@ -766,7 +856,9 @@ def occurrences(
             does not terminate.
 
     Returns:
-        An ascending iterator of occurrence dates.  Empty when *through*
+        An ascending iterator of :class:`Occurrence` values, each date with
+        its place in the line, the places consecutive from
+        :attr:`ResolvedRecurrence.starts_at_place`.  Empty when *through*
         precedes the anchor, when the value's closing admits none of
         them, or -- for the ``PERIOD`` unit -- when the owner has no payday at
         all.  **It is COMPLETE through *through* since plan step R16-b-1**, up to
@@ -784,12 +876,16 @@ def occurrences(
     """
     _require_generable(resolved)
     return _bounded(
-        _ceilinged(_unbounded(resolved, calendar), resolved, calendar),
+        _numbered(
+            _ceilinged(_unbounded(resolved, calendar), resolved, calendar),
+            resolved,
+        ),
         resolved, through,
     )
 
 
 __all__ = [
+    "Occurrence",
     "RecurrenceGenerationError",
     "occurrences",
 ]

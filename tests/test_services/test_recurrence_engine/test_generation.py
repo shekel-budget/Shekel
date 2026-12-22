@@ -542,6 +542,38 @@ class TestGenerateForTemplate:
                 )
                 assert period.start_date >= effective_from
 
+    def test_the_plan_carries_each_occurrences_place_in_its_line(
+        self, app, db, seed_user, seed_periods
+    ):
+        """Narrowed to the 4th paycheck on, the plan's first occurrence is still the 4th.
+
+        step#5216: every occurrence a pass may write carries the place the
+        walk gave its date, never one counted over the pass's own window.
+        Paid every 14 days from Jan 2 (Jan 2, Jan 16, Jan 30, Feb 13, ...,
+        May 8), an every-paycheck rule names each payday from the 1st; a pass
+        bounded at Feb 13 writes from the Feb 13 paycheck, the 4th, through
+        the May 8 one, the 10th.
+        """
+        with app.app_context():
+            template = self._make_template_with_rule(
+                seed_user, EVERY_PERIOD
+            )
+            plan = recurrence_engine.resolve_generation_plan(
+                template,
+                GenerationSchedule.for_pass(BalanceContext.build(template.user_id)),
+                seed_user["scenario"].id,
+                seed_periods[3].start_date,
+                block_message="test",
+            )
+
+            assert [
+                (placement.occurrence, placement.place_in_line)
+                for placement in plan.placements
+            ] == [
+                (period.start_date, place)
+                for place, period in enumerate(seed_periods[3:], start=4)
+            ]
+
     def test_skips_deleted_entries(self, app, db, seed_user, seed_periods):
         """Soft-deleted entries are not duplicated on re-generation."""
         with app.app_context():

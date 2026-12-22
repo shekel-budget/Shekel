@@ -154,10 +154,36 @@ class BoundReading:
         horizon: The last day the owner's schedule reaches, or ``None`` when
             they have no pay periods.  ``None`` means nothing can be said about
             what the rule still owes, which every shape reads as "still owes".
+        starts_at_place: The place in the schedule's line the first of
+            *occurrences* holds, the resolved value's own
+            (:attr:`~._resolution.ResolvedRecurrence.starts_at_place`,
+            step#5216): the walk names one place per occurrence from it on,
+            and every place before it belongs to the line's earlier dates.
+            Held beside the dates rather than on each of them because it is
+            the one fact :attr:`last_place` needs that an empty walk still
+            has.
     """
 
     occurrences: tuple[date, ...]
     horizon: date | None
+    starts_at_place: int
+
+    @property
+    def last_place(self) -> int:
+        """Return the last place in the line this reading reaches.
+
+        The places before :attr:`starts_at_place` and one per occurrence
+        from it on, so a count bound asks this whether the line has named
+        its last place (step#5216).  The count bound asked how MANY
+        occurrences the walk named until then, the same answer only while the walk
+        starts at the line's first place: "after 12 times" re-dated from
+        the 6th place walks seven, and seven is not twelve.
+
+        Returns:
+            ``starts_at_place - 1 + len(occurrences)``: ``0`` for an empty
+            walk of a line starting at its first place.
+        """
+        return self.starts_at_place - 1 + len(self.occurrences)
 
     def owes_from(self, day: date) -> bool:
         """Return whether any occurrence falls on or after *day*.
@@ -329,7 +355,7 @@ class EndBound(ABC):
         return self.columns().max_occurrences
 
     @abstractmethod
-    def admits(self, *, emitted: int, occurrence: date) -> bool:
+    def admits(self, *, place_in_line: int, occurrence: date) -> bool:
         """Return whether an occurrence walk may still emit *occurrence*.
 
         **Every occurrence walk in this package is ASCENDING, so the first
@@ -340,10 +366,14 @@ class EndBound(ABC):
         a property of any one of them.
 
         Args:
-            emitted: How many occurrences the walk has already yielded.  The
-                count a count-bounded rule is measured against -- occurrences
+            place_in_line: The occurrence's place in its schedule's line
+                (step#5216): 1st, 2nd, 3rd..., counted over every occurrence
                 the CADENCE names, including any the schedule never places
-                (ruling R-R6).
+                (ruling R-R6), and over the places before a re-dating started
+                the current dates.  What a count-bounded rule stops at.  It
+                was the number of occurrences the walk had already yielded
+                until step#5216, which is the place less one only while a
+                walk starts at the line's first place.
             occurrence: The date being considered.
 
         Returns:
@@ -442,11 +472,11 @@ class NeverEnds(EndBound):
         """
         return EndBoundColumns(end_date=None, max_occurrences=None)
 
-    def admits(self, *, emitted: int, occurrence: date) -> bool:
+    def admits(self, *, place_in_line: int, occurrence: date) -> bool:
         """Admit every occurrence.
 
         Args:
-            emitted: Unread -- an unbounded rule counts nothing.
+            place_in_line: Unread -- an unbounded rule counts nothing.
             occurrence: Unread.
 
         Returns:
@@ -513,11 +543,11 @@ class EndsOnDate(EndBound):
         """
         return EndBoundColumns(end_date=self.on, max_occurrences=None)
 
-    def admits(self, *, emitted: int, occurrence: date) -> bool:
+    def admits(self, *, place_in_line: int, occurrence: date) -> bool:
         """Admit occurrences up to and including :attr:`on`.
 
         Args:
-            emitted: Unread -- a date bound counts nothing.
+            place_in_line: Unread -- a date bound counts nothing.
             occurrence: The date being considered.
 
         Returns:
@@ -579,7 +609,10 @@ class EndsAfterOccurrences(EndBound):
     **The count is of occurrences the CADENCE names**, including any the saved
     schedule does not reach and never places (ruling R-R6): "stop after twelve"
     is a property of the rule, not of how many rows the schedule happened to
-    host.
+    host.  **It is the line's last place** (step#5216): the line is numbered
+    from its first occurrence over every date it has held, so a re-dating
+    that starts the current dates at a later place spends none of the count
+    again.
 
     Attributes:
         count: How many occurrences the rule fires.  At least 1 --
@@ -622,17 +655,22 @@ class EndsAfterOccurrences(EndBound):
         """
         return EndBoundColumns(end_date=None, max_occurrences=self.count)
 
-    def admits(self, *, emitted: int, occurrence: date) -> bool:
-        """Admit occurrences until :attr:`count` have been emitted.
+    def admits(self, *, place_in_line: int, occurrence: date) -> bool:
+        """Admit the line's places up to and including :attr:`count`.
+
+        The line holds places 1 through :attr:`count` (step#5216), so a
+        walk whose current dates start at a later place than the first
+        stops after the places left: "after 12 times" re-dated from the 6th
+        place admits the 6th through the 12th.
 
         Args:
-            emitted: How many the walk has already yielded.
+            place_in_line: The occurrence's place in its schedule's line.
             occurrence: Unread -- a count bound names no date.
 
         Returns:
-            ``True`` while fewer than :attr:`count` have been emitted.
+            ``True`` while *place_in_line* is at most :attr:`count`.
         """
-        return emitted < self.count
+        return place_in_line <= self.count
 
     def has_closed(
         self, *, on: date, reading: "Callable[[], BoundReading]",
@@ -643,25 +681,30 @@ class EndsAfterOccurrences(EndBound):
         a paycheck-space rule those ARE the owner's paydays -- so this shape
         always reads the schedule.
 
-        A schedule that reaches fewer than :attr:`count` occurrences answers
-        ``False``: the remaining ones have not happened yet, so the commitment
-        is still live.  That is the same guard :meth:`EndsOnDate.has_closed`
-        states in its own terms, and it is what stops an un-extended pay
-        schedule from silently dropping a live obligation out of two money
-        totals.
+        A schedule that reaches short of the line's place :attr:`count`
+        answers ``False``: the remaining occurrences have not happened yet, so
+        the commitment is still live.  That is the same guard
+        :meth:`EndsOnDate.has_closed` states in its own terms, and it is what
+        stops an un-extended pay schedule from silently dropping a live
+        obligation out of two money totals.
+
+        **The count is a place in the line, as in** :meth:`admits`
+        (step#5216): the walk reaches it when
+        :attr:`BoundReading.last_place` does, the places before a re-dating
+        started the current dates included.
 
         Args:
             on: The day being asked about.
             reading: Called once for this rule's occurrences and horizon.
 
         Returns:
-            ``True`` when the walk holds the full count and none of it falls on
-            or after *on*.
+            ``True`` when the walk reaches the line's place :attr:`count` and
+            none of its occurrences falls on or after *on*.
         """
         walked = reading()
         if walked.owes_from(on):
             return False
-        return len(walked.occurrences) >= self.count
+        return walked.last_place >= self.count
 
     @classmethod
     def from_payload(

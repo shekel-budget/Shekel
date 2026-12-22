@@ -98,6 +98,7 @@ from app.services.recurrence._month_coordinate import (
 )
 from app.services.recurrence._nominal_day import is_offerable_nominal_day
 from app.services.recurrence._resolution import (
+    FIRST_PLACE_IN_LINE,
     ResolvedRecurrence,
     resolve,
 )
@@ -196,13 +197,16 @@ class RuleReading:
         **Every occurrence the rule names, the ones its books drop included**
         (ruling **R-PC94**): the books decide which occurrences become rows,
         never when the rule ends, so an "after N times" rule whose first
-        occurrence falls inside the opening still finishes on its Nth.
+        occurrence falls inside the opening still finishes on its Nth.  With
+        the place the walk's first holds (step#5216), so that Nth is a place
+        in the line rather than the Nth date this walk names.
 
         Returns:
             The :class:`~app.services.recurrence.BoundReading` -- empty
-            occurrences and a ``None`` horizon for a reading of an owner with
-            no pay periods, which every bounded shape reads as "still owes"
-            (see :class:`~app.services.recurrence.BoundReading`).
+            occurrences, a ``None`` horizon and the line's first place for a
+            reading of an owner with no pay periods, which every bounded shape
+            reads as "still owes" (see
+            :class:`~app.services.recurrence.BoundReading`).
         """
         return BoundReading(
             occurrences=tuple(sorted(
@@ -210,6 +214,10 @@ class RuleReading:
                 for placement in (*self.placements, *self.below_the_books)
             )),
             horizon=self.horizon,
+            starts_at_place=(
+                FIRST_PLACE_IN_LINE if self.resolved is None
+                else self.resolved.starts_at_place
+            ),
         )
 
 

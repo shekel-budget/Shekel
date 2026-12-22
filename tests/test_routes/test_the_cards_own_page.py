@@ -142,11 +142,14 @@ class TestThePage:
     def test_its_regions_in_order_each_redrawn_on_balance_changed(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Warnings, band, terms and payment, then the three anchored-cash cards.
+        """Warnings, band, purchases, payment and terms, then the three anchored-cash cards.
 
+        The picked direction's order (ruling#5671): this cycle's purchases
+        beside the Payment and Card terms summaries (ruling#5674), then
+        Outstanding purchases, Outstanding difference and Balance history.
         Each region whose figures move with the card's balance names its own
         fragment and redraws on ``balanceChanged`` (the reconcile panel's sits
-        on its card body); the terms and payment row is never swapped.
+        on its card body); the summaries are never swapped.
         """
         card, _template = _paid_by_payoff(seed_user, seed_periods)
 
@@ -156,6 +159,7 @@ class TestThePage:
         refreshed = [
             ('id="card-statements-due"', f"/accounts/{card.id}/card/statements-due"),
             ('id="card-band-region"', f"/accounts/{card.id}/card/band"),
+            ('id="card-purchases-region"', f"/accounts/{card.id}/card/purchases"),
             ("Outstanding purchases", f"/accounts/{card.id}/reconcile"),
             (f'id="outstanding-difference-{card.id}"',
              f"/accounts/{card.id}/outstanding-difference"),
@@ -168,13 +172,16 @@ class TestThePage:
             assert 'hx-trigger="balanceChanged from:body"' in after, marker
         order = [
             'id="card-statements-due"', 'id="card-band-region"',
-            '<div class="card" id="card-terms">', '<div class="card" id="card-payment">',
+            'id="card-purchases-region"',
+            '<div class="card" id="card-payment">', '<div class="card" id="card-terms">',
             "Outstanding purchases", f'id="outstanding-difference-{card.id}"',
             f'id="balance-history-{card.id}"',
         ]
         positions = [page.index(marker) for marker in order]
         assert positions == sorted(positions)
-        for script in ("chart_theme.js", "card_page.js", "card_statement_warning.js"):
+        for script in (
+            "chart_theme.js", "card_page.js", "card_terms.js", "card_statement_warning.js",
+        ):
             assert f"/static/js/{script}" in page, script
 
     def test_it_is_not_the_cash_page(self, auth_client, seed_user, seed_periods):
@@ -546,7 +553,9 @@ class TestTheBandFragment:
 class TestTheGates:
     """404 for not-found, not-yours and not-a-card alike; each paired with a card that routes."""
 
-    @pytest.mark.parametrize("path", ["card", "card/band", "card/balance-hero"])
+    @pytest.mark.parametrize(
+        "path", ["card", "card/band", "card/purchases", "card/balance-hero"],
+    )
     def test_another_owners_card(
         self, auth_client, seed_user, seed_periods, second_user, path,
     ):
@@ -561,7 +570,9 @@ class TestTheGates:
         assert refused.status_code == 404
         assert served.status_code == 200
 
-    @pytest.mark.parametrize("path", ["card", "card/band", "card/balance-hero"])
+    @pytest.mark.parametrize(
+        "path", ["card", "card/band", "card/purchases", "card/balance-hero"],
+    )
     def test_a_checking_account(self, auth_client, seed_user, seed_periods, path):
         """Checking has no card page: 404, where a card's is 200."""
         card = _card(seed_user)

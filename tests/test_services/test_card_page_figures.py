@@ -34,6 +34,7 @@ from app.services.balance_at import (
 )
 from app.services.card_figures import CardNextPayment, CreditUsed
 from app.services.card_page import card_page_figures
+from app.services.card_statement import CycleWindow
 from app.services.card_terms import set_terms
 from app.services.settle_day import SettleDay
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template, typed
@@ -227,7 +228,7 @@ class TestTheLatestStatement:
             dated_on=date(2026, 1, 29), amount=Decimal("200.00"),
         )
         assert latest.lowered_by_true_ups is None
-        assert figures.statement.next_close == date(2026, 2, 5)
+        assert figures.statement.cycle == CycleWindow(_JAN_5, date(2026, 2, 5))
 
     def test_a_true_up_since_the_close_is_named(self, seed_user, seed_periods):
         """Trued up to $300 owed Jan 20, read Jan 30: the Jan 5 statement names $500.00 lowered.
@@ -275,7 +276,7 @@ class TestTheLatestStatement:
             _CARD: Decimal("900.00"),
         }
         assert latest.grace_kept is False
-        assert statement.next_close == date(2026, 2, 20)
+        assert statement.cycle == CycleWindow(date(2026, 1, 20), date(2026, 2, 20))
 
     def test_a_later_statement_due_the_same_day_holds_it(
         self, seed_user, seed_periods,
@@ -311,7 +312,7 @@ class TestTheLatestStatement:
             (listed.closes, listed.due_on)
             for listed in statements_to_fall_due(card, ctx)
         ][0] == (date(2026, 3, 5), date(2026, 3, 15))
-        assert statement.next_close == date(2026, 3, 5)
+        assert statement.cycle == CycleWindow(date(2026, 2, 20), date(2026, 3, 5))
 
     @pytest.mark.usefixtures("seed_periods")
     def test_an_account_that_is_not_a_card_is_refused(self, seed_user):
@@ -632,7 +633,7 @@ class TestThisCyclesPurchases:
 
         statement = _figures(card, _JAN_12).statement
 
-        assert statement.next_close == date(2026, 1, 20)
+        assert statement.cycle == CycleWindow(_JAN_5, date(2026, 1, 20))
         assert statement.this_cycle == (
             CardCharge(
                 on=_JAN_12, name="Groceries", owed=Decimal("100.00"),

@@ -1,10 +1,16 @@
 {# The card's payment (plan step credit_card:CC-6, task#2679;
    ruling#2888 and ruling#2889): the one payment every card is made with, and the
-   one door that switches it.  Beside the Card terms card on the card's own
-   page (card/dashboard.html, step#1035; developer ruling R-CC25 put it on the
-   cash detail page until then), below it on a phone (ruling#4641 the layout,
-   whose row and columns card/dashboard.html draws, so this box carries no
-   width or margin of its own).
+   one door that switches it.  On the card's own page (card/dashboard.html,
+   step#1035; developer ruling R-CC25 put it on the cash detail page until
+   then) it sits beside this cycle's purchases, above the Card terms, and
+   below the purchases on a phone; the page draws the row and the column, so
+   this box carries no width or margin of its own.
+
+   A summary whose Change button opens the form (ruling#5674): the payment is
+   changed rarely, so the box states which payment the card has and from
+   where, and the form stays folded (a Bootstrap collapse, the house idiom)
+   until the owner asks for it.  An archived card and a card with no payment
+   draw no button, as neither has a form.
 
    Every card is made with payoff rows: each payday, a payment from the
    owner's primary account covering everything on the card.  The owner opts
@@ -28,15 +34,28 @@
    Context: account, card_terms (None while dormant), card_payment
    (routes/card/_page.PaymentOnPage, or None for a card with no payment, which
    no door makes). #}
+{% set changeable = card_payment is not none and account.is_active %}
+{# The form starts open for a payment whose dates were set on its own form,
+   which the summary's sentence asks the owner to choose for; otherwise it is
+   folded until Change opens it. #}
+{% set choose_now = changeable and card_payment.choice is none %}
 <div class="card" id="card-payment">
-  <div class="card-header">
-    <h6 class="mb-0"><i class="bi bi-calendar-check"></i> Payment</h6>
+  <div class="card-header d-flex justify-content-between align-items-center gap-2">
+    <h6 class="mb-0"><i class="bi bi-calendar-check" aria-hidden="true"></i> Payment</h6>
+    {% if changeable %}
+    <button type="button" class="btn btn-sm btn-outline-secondary"
+            data-bs-toggle="collapse" data-bs-target="#card-payment-change"
+            aria-expanded="{{ 'true' if choose_now else 'false' }}"
+            aria-controls="card-payment-change">
+      Change
+    </button>
+    {% endif %}
   </div>
   <div class="card-body">
     {% if card_payment is none %}
     <p class="text-muted small mb-0">This card has no payment of its own.</p>
     {% else %}
-    <p class="small mb-2" id="card-payment-now">
+    <p class="small mb-0" id="card-payment-now">
       <span class="fw-semibold">{{ card_payment.name }}</span>, from {{ card_payment.payer }}:
       {% if card_payment.choice == 'payoff' %}
       everything on the card, each payday.
@@ -50,53 +69,55 @@
       its dates were set on its own form. Choose how it is paid below.
       {% endif %}
     </p>
-    {% if not account.is_active %}
-    <p class="text-muted small mb-0">This card is archived, and its payment with it.</p>
+    {% if not changeable %}
+    <p class="text-muted small mt-2 mb-0">This card is archived, and its payment with it.</p>
     {% else %}
-    <form method="POST" action="{{ url_for('card.save_payment', account_id=account.id) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <fieldset class="mb-3">
-        <legend class="form-label fs-6">How is this card paid?</legend>
-        <div class="form-check">
-          <input class="form-check-input" type="radio" name="payment" id="card-payment-payoff"
-                 value="payoff" aria-describedby="card-payment-payoff-help"
-                 {% if card_payment.choice == 'payoff' %}checked{% endif %}>
-          <label class="form-check-label" for="card-payment-payoff">Pay it off each payday</label>
-          <div class="form-text" id="card-payment-payoff-help">
-            Each payday, a payment from {{ card_payment.payer }} covers everything on the card.
-            Type over one to pay part of it, and the next payday covers the rest.
-          </div>
-        </div>
-        <p class="small mt-3 mb-1" id="card-payment-scheduled-help">
-          Or a payment you scheduled with the card company, on each statement's due date.
-          Choose one of these only if you set it up there: it takes the place of the payments each payday.
-        </p>
-        {% if card_terms is none %}
-        <p class="text-muted small mb-1" id="card-payment-needs-terms">
-          Save the card's terms first: a scheduled payment falls on each statement's due date, which the terms decide.
-        </p>
-        {% endif %}
-        {% for token, label in [('statement', 'The statement balance'),
-                                ('minimum', 'The minimum payment'),
-                                ('everything', 'Everything on the card')] %}
-        <div class="form-check">
-          <input class="form-check-input" type="radio" name="payment" id="card-payment-{{ token }}"
-                 value="{{ token }}"
-                 aria-describedby="card-payment-scheduled-help{% if card_terms is none %} card-payment-needs-terms{% endif %}"
-                 {% if card_payment.choice == token %}checked{% endif %}
-                 {% if card_terms is none %}disabled{% endif %}>
-          <label class="form-check-label" for="card-payment-{{ token }}">{{ label }}, on each due date</label>
-        </div>
-        {% endfor %}
-      </fieldset>
-      <button type="submit" class="btn btn-primary btn-sm">
-        <i class="bi bi-check-lg"></i> Save payment
-      </button>
-    </form>
-    <p class="text-muted small mt-3 mb-0" id="card-payment-extras">
+    <p class="text-muted small mt-2 mb-0" id="card-payment-extras">
       Any other money you send this card, a one-time payment or a recurring transfer,
       is an extra payment: this payment works out what is left after it, so nothing is paid twice.
     </p>
+    <div class="collapse{% if choose_now %} show{% endif %}" id="card-payment-change">
+      <form class="mt-3" method="POST" action="{{ url_for('card.save_payment', account_id=account.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">How is this card paid?</legend>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="payment" id="card-payment-payoff"
+                   value="payoff" aria-describedby="card-payment-payoff-help"
+                   {% if card_payment.choice == 'payoff' %}checked{% endif %}>
+            <label class="form-check-label" for="card-payment-payoff">Pay it off each payday</label>
+            <div class="form-text" id="card-payment-payoff-help">
+              Each payday, a payment from {{ card_payment.payer }} covers everything on the card.
+              Type over one to pay part of it, and the next payday covers the rest.
+            </div>
+          </div>
+          <p class="small mt-3 mb-1" id="card-payment-scheduled-help">
+            Or a payment you scheduled with the card company, on each statement's due date.
+            Choose one of these only if you set it up there: it takes the place of the payments each payday.
+          </p>
+          {% if card_terms is none %}
+          <p class="text-muted small mb-1" id="card-payment-needs-terms">
+            Save the card's terms first: a scheduled payment falls on each statement's due date, which the terms decide.
+          </p>
+          {% endif %}
+          {% for token, label in [('statement', 'The statement balance'),
+                                  ('minimum', 'The minimum payment'),
+                                  ('everything', 'Everything on the card')] %}
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="payment" id="card-payment-{{ token }}"
+                   value="{{ token }}"
+                   aria-describedby="card-payment-scheduled-help{% if card_terms is none %} card-payment-needs-terms{% endif %}"
+                   {% if card_payment.choice == token %}checked{% endif %}
+                   {% if card_terms is none %}disabled{% endif %}>
+            <label class="form-check-label" for="card-payment-{{ token }}">{{ label }}, on each due date</label>
+          </div>
+          {% endfor %}
+        </fieldset>
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="bi bi-check-lg"></i> Save payment
+        </button>
+      </form>
+    </div>
     {% endif %}
     {% endif %}
   </div>

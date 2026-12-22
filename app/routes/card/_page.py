@@ -3,9 +3,10 @@ Shekel Budget App -- Card route package: what the card's page shows of it.
 
 The context of the two cards a card's own page shows below its band
 (``card.dashboard``, step#1035; developer ruling **R-CC25** put them on the
-cash detail page until then): the Card terms card with the APR (plan steps
-credit_card:CC-2 and CC-3) and the Payment card (task#2679).  The page's
-route composes it (:func:`card_page_context`), and the partials render it:
+cash detail page until then), each a summary whose button opens its form
+(ruling#5674): the Card terms card with the APR (plan steps credit_card:CC-2
+and CC-3) and the Payment card (task#2679).  The page's route composes it
+(:func:`card_page_context`), and the partials render it:
 ``accounts/_card_terms.html`` and ``accounts/_card_payment.html``.
 
 **And the warnings above the band** (task#4119): each statement the plan
@@ -282,7 +283,9 @@ def card_page_context(account: Account, ctx: BalanceContext) -> dict:
     partial offers payoff rows alone, a scheduled payment's dates being the
     terms'.  A configured card carries the terms and APR in force on the
     pass's own day (``ctx.as_of``), both dated series newest first (step#2331,
-    **ruling#2333**), and its payment.
+    **ruling#2333**), and its payment.  The APR in effect is its row
+    (:class:`~app.services.card_apr.CardApr`), so the summary states the day
+    it took effect beside the rate.
 
     A card with no terms is the opposite disposition to the interest-bearing
     account's params, and deliberately so (plan step credit_card:CC-2, design

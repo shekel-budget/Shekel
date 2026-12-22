@@ -3,14 +3,15 @@
 {% from "_nav_macros.html" import back_link %}
 {% block title %}{{ account.name }} -- Credit Card -- Shekel{% endblock title %}
 
-{# A credit card's own page (step#1035; rulings #5541, #5542, #5543 and
-   #5671): the short-statement warnings above everything, the band (what the
-   card owes and the payment that pays it, the latest statement's chips, the
-   day path), then the card's terms and payment, and the anchored-cash cards
-   a card shares with checking: Outstanding purchases, Outstanding
-   difference and Balance history.  Every region whose figures move with the
-   card's balance is redrawn on balanceChanged, each from its own fragment,
-   which the cash detail page's regions use too.
+{# A credit card's own page (step#1035; rulings #5541, #5542, #5543, #5671
+   and #5674): the short-statement warnings above everything, the band (what
+   the card owes and the payment that pays it, the latest statement's chips,
+   the day path), then this cycle's purchases beside the Payment and Card
+   terms summaries, and full width the anchored-cash cards a card shares with
+   checking: Outstanding purchases, Outstanding difference and Balance
+   history.  Every region whose figures move with the card's balance is
+   redrawn on balanceChanged, each from its own fragment, which the cash
+   detail page's regions use too.
 
    Context (card.dashboard): card_band_context's keys (account, figures,
    hero, owed_today, statement, chart_json); card_page_context's (card_terms,
@@ -56,17 +57,37 @@
   {% include "card/_band.html" %}
 </div>
 
-{# ── The card's terms and its payment, side by side on a wide screen and
-   stacked on a phone (ruling#4641).  Neither moves with the balance, and the
-   terms box holds the one partial swap (an Edit's form), so the row is never
-   swapped. #}
+{# ── This cycle's purchases beside the Payment and Card terms summaries
+   (ruling#5671's picked direction; ruling#5674), stacked on a phone.  The
+   purchases are their own region, redrawn on balanceChanged; the summaries do
+   not move with the balance, and the terms box holds the one partial swap (an
+   Edit's form), so the row itself is never swapped.
+
+   A dormant card has no cycle, so no purchases: its wide column holds the
+   Card terms, whose form is open because saving it is the one thing to do,
+   and the Payment sits beside it. #}
 <div class="row g-3 align-items-start mb-3">
-  <div class="col-12 col-lg-6">
+  {% if figures.statement is not none %}
+  <div class="col-12 col-lg-7">
+    <div id="card-purchases-region"
+         hx-get="{{ url_for('card.purchases', account_id=account.id) }}"
+         hx-trigger="balanceChanged from:body"
+         hx-swap="innerHTML">
+      {% include "card/_purchases.html" %}
+    </div>
+  </div>
+  <div class="col-12 col-lg-5 d-flex flex-column gap-3">
+    {% include "accounts/_card_payment.html" %}
     {% include "accounts/_card_terms.html" %}
   </div>
-  <div class="col-12 col-lg-6">
+  {% else %}
+  <div class="col-12 col-lg-7">
+    {% include "accounts/_card_terms.html" %}
+  </div>
+  <div class="col-12 col-lg-5">
     {% include "accounts/_card_payment.html" %}
   </div>
+  {% endif %}
 </div>
 
 {# ── Outstanding purchases: the reconcile step's permanent home (plan step
@@ -110,5 +131,6 @@
 <script src="{{ url_for('static', filename='vendor/chart-js/chart.umd.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chart_theme.js') }}"></script>
 <script src="{{ url_for('static', filename='js/card_page.js') }}"></script>
+<script src="{{ url_for('static', filename='js/card_terms.js') }}"></script>
 <script src="{{ url_for('static', filename='js/card_statement_warning.js') }}"></script>
 {% endblock scripts %}

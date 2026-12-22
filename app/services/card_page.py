@@ -24,7 +24,8 @@ cannot disagree:
   listing names it under its own due date the two are one figure; after that
   date the money in since its close says what is left and whether grace was
   kept.
-* **The next close** is the end of the cycle holding the pass's day
+* **The open cycle** is the one holding the pass's day, from the latest
+  statement's close to the next close
   (:func:`app.services.card_statement.cycle_containing`).
 * **This cycle's purchases** are the charges the card's balance takes in
   during that cycle (:func:`app.services.balance_at.card_charges_in`), each on
@@ -73,7 +74,11 @@ from app.services.card_figures import (
     credit_used,
     next_payment,
 )
-from app.services.card_statement import cycle_containing, statement_sequence
+from app.services.card_statement import (
+    CycleWindow,
+    cycle_containing,
+    statement_sequence,
+)
 from app.services.card_terms import due_dates_of, load_card_term_versions
 from app.services.liability_sign import owed
 from app.services.savings_dashboard_service import tile_reading_on
@@ -124,19 +129,21 @@ class CardStatementFigures:
             date.  Its minimum's and grace's answers are then what was paid by
             that date; until then they are the plan's
             (:attr:`~StatementToFallDue.grace_kept`), which the page says.
-        next_close: The close date of the cycle holding the pass's day.
+        cycle: The cycle holding the pass's day, closed-open: it opens on
+            :attr:`latest`'s close and ends the day before the next close
+            (:attr:`~app.services.card_statement.CycleWindow.valuation_date`).
         credit_used: What is owed against the credit limit, ``None`` for terms
             that state no limit.
         day_path: The :class:`DayPath`.
-        this_cycle: The purchases of the cycle holding the pass's day (design
-            3.9): every charge the card's balance takes in from its opening
-            through the day before :attr:`next_close`, recorded, planned and
-            estimated, by day (:func:`app.services.balance_at.card_charges_in`).
+        this_cycle: The purchases of :attr:`cycle` (design 3.9): every charge
+            the card's balance takes in from its opening through its last day,
+            recorded, planned and estimated, by day
+            (:func:`app.services.balance_at.card_charges_in`).
     """
 
     latest: StatementToFallDue
     due_date_passed: bool
-    next_close: date
+    cycle: CycleWindow
     credit_used: CreditUsed | None
     day_path: DayPath
     this_cycle: "tuple[CardCharge, ...]"
@@ -233,7 +240,7 @@ def card_page_figures(card: Account, ctx: BalanceContext) -> CardPageFigures:
         statement = CardStatementFigures(
             latest=latest,
             due_date_passed=ctx.as_of > latest.due_on,
-            next_close=cycle.closes,
+            cycle=cycle,
             credit_used=credit_used(versions, owed_now, reading.on),
             day_path=_day_path(card, ctx, versions, latest),
             this_cycle=tuple(card_charges_in(card, ctx, cycle)),

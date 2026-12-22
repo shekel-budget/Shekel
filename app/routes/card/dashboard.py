@@ -5,14 +5,14 @@ A credit card's page (step#1035; rulings #5541, #5542, #5543 and #5671): what
 it owes and the payday that pays it, beside its latest statement's figures,
 over a day-by-day path from that statement to its due date
 (:func:`app.services.card_page.card_page_figures`, one value off one read
-pass).  Below the band it hosts every card the cash detail page showed a card:
-the short-statement warnings above everything, the Card terms and Payment
-cards, and the anchored-cash surfaces a card shares with checking (the
+pass).  Below the band: this cycle's purchases beside the Payment and Card
+terms summaries (ruling#5674); the short-statement warnings above
+everything; and the anchored-cash surfaces a card shares with checking (the
 reconcile panel, the Outstanding difference and the Balance history), each
 from its own module's builder, so the two pages cannot come to disagree about
 any of them.  The loan dashboard's shape (``app/routes/loan/dashboard.py``):
-the page, a refresh fragment for its band, and the hero the anchor editor
-reverts to.
+the page, a refresh fragment each for its band and its purchases, and the
+hero the anchor editor reverts to.
 
 ``accounts.cash_detail`` sends a card here (a bookmark of its old address
 still lands), and ``_acct_macros.detail_endpoint`` links a card here.
@@ -225,6 +225,27 @@ def band(account_id):
     return render_template(
         "card/_band.html",
         **card_band_context(account, BalanceContext.build(current_user.id)),
+    )
+
+
+@card_bp.route("/accounts/<int:account_id>/card/purchases")
+@require_owner
+def purchases(account_id):
+    """HTMX partial: redraw this cycle's purchases on ``balanceChanged``.
+
+    A purchase marked posted, or a true-up, moves what the cycle lists and in
+    which ink, so the list is redrawn from the producer the page reads
+    (:func:`~app.services.card_page.card_page_figures`): the page draws it
+    from the band's figures, off its one read pass, and this from a pass of
+    its own.  A dormant card has no cycle, so its page draws no list and this
+    draws nothing.  Non-HTMX requests go to the page itself.
+    """
+    if not request.headers.get("HX-Request"):
+        return redirect(url_for("card.dashboard", account_id=account_id))
+    account = load_card_or_404(account_id)
+    return render_template(
+        "card/_purchases.html",
+        figures=card_page_figures(account, BalanceContext.build(current_user.id)),
     )
 
 

@@ -123,6 +123,22 @@ def _first(pattern, page):
     return None if match is None else match.group(0)
 
 
+def _whole_div(opening, page):
+    """The ``div`` that *opening* starts on *page*, through its own closing tag.
+
+    *opening* occurs once on *page*.  The element ends where its ``div`` tags
+    balance, so a region is read whole wherever the page's layout puts it.
+    """
+    assert page.count(opening) == 1, opening
+    start = page.index(opening)
+    depth = 0
+    for tag in re.finditer(r"<div\b|</div>", page[start:]):
+        depth += 1 if tag.group(0) == "<div" else -1
+        if depth == 0:
+            return page[start:start + tag.end()]
+    raise AssertionError(f"{opening} is never closed")
+
+
 def _post(client, account_id, **overrides):
     """POST the form with *overrides* applied (``None`` drops a key)."""
     form = {**_FORM, **overrides}
@@ -462,15 +478,17 @@ class TestThePageShowsTheCard:
         """Dormancy pinned: a terms row moves no balance on the card's page.
 
         Rendered twice -- before and after a save -- the page is byte-identical
-        (CSRF tokens blanked) but in two places: the Card terms card, which
-        the save fills, and the band's statement figures, which the terms
-        decide (ruling#5543, step#1035): a dormant card has no statement, so
-        its band says where the terms are saved, and a configured one draws
-        its latest statement's chips and day path.  So the row moves no figure
-        in the header and warnings, the hero, its caption and payment line,
-        the Payment card, the reconcile panel, the difference card or the
-        history.  What this does NOT grade is the page BEFORE CC-2 against the
-        page after it; that is the full suite's.
+        (CSRF tokens blanked) but in three places, each the terms': the Card
+        terms card, which the save fills; the band's statement figures
+        (ruling#5543, step#1035): a dormant card has no statement, so its band
+        says where the terms are saved, and a configured one draws its latest
+        statement's chips and day path; and this cycle's purchases, which a
+        dormant card has no cycle for, so the row they sit in holds the Card
+        terms and the Payment card instead (card/dashboard.html).  So the row
+        moves no figure in the header and warnings, the hero, its caption and
+        payment line, the Payment card, the reconcile panel, the difference
+        card or the history.  What this does NOT grade is the page BEFORE CC-2
+        against the page after it; that is the full suite's.
         """
         account = _card(seed_user)
 
@@ -495,23 +513,28 @@ class TestThePageShowsTheCard:
             r'<div class="cardp-pays".*?</div>',
         ):
             assert _first(region, dormant) == _first(region, saved), region
-        # The Payment card and everything below it: Outstanding purchases,
-        # the difference, the history and the scripts.
+        # The Payment card, whole: the row it sits in is laid out by the
+        # terms (beside the Card terms on a dormant card, above them beside
+        # the purchases on a configured one), the card itself is not.
         payment = '<div class="card" id="card-payment">'
-        assert dormant.count(payment) == 1
-        assert saved.count(payment) == 1
-        assert dormant.split(payment)[1] == saved.split(payment)[1]
+        assert _whole_div(payment, dormant) == _whole_div(payment, saved)
+        # Outstanding purchases and everything below it: the difference, the
+        # history and the scripts.
+        reconcile = '<i class="bi bi-list-check" aria-hidden="true"></i> Outstanding purchases'
+        assert dormant.count(reconcile) == 1
+        assert saved.count(reconcile) == 1
+        assert dormant.split(reconcile)[1] == saved.split(reconcile)[1]
         # The band's statement figures are the terms' (ruling#5543).
         assert 'id="card-no-statement"' in dormant
         assert 'id="card-chip-statement"' not in dormant
         assert 'id="card-no-statement"' not in saved
         assert 'id="card-chip-statement"' in saved
+        # So is this cycle's purchases: a dormant card has no cycle.
+        assert 'id="card-purchases-region"' not in dormant
+        assert 'id="card-purchases-region"' in saved
         # The Card terms card DOES differ, or the comparison graded nothing.
         terms = '<div class="card" id="card-terms">'
-        assert (
-            dormant.split(terms)[1].split(payment)[0]
-            != saved.split(terms)[1].split(payment)[0]
-        )
+        assert _whole_div(terms, dormant) != _whole_div(terms, saved)
 
 
 def _remove(client, account_id, row_id, **kwargs):

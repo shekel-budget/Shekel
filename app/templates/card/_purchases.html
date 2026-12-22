@@ -1,0 +1,67 @@
+{% from "_money_macros.html" import money %}
+{# This cycle's purchases (step#1035, design 3.9; ruling#5671, the picked
+   direction): every charge the card's balance takes in during the cycle
+   holding the page's day, recorded, planned and estimated past the last saved
+   paycheck, each on the day the statement closing the cycle dates it
+   (app.services.balance_at.card_charges_in, through
+   app.services.card_page.CardStatementFigures.this_cycle).  One table of Day,
+   Purchase and Owed, as the statement it becomes is one list.
+
+   The header names the cycle: its first day, its last, and the close that
+   ends it.  A recorded charge is in primary ink with a check, and says
+   "posted" to a screen reader; the rest, planned or bought and not posted
+   yet, are in secondary ink, so the ink is never the only signal (the key
+   under the table says what the check means).
+
+   The page wraps this partial in #card-purchases-region, redrawn on
+   balanceChanged (card.purchases): a purchase marked posted or a true-up moves
+   what is listed.  A dormant card has no cycle, so the page draws no region
+   and the fragment draws nothing.
+
+   Every figure is the producer's; this only draws them.  Each charge's figure
+   is what it adds to what the card owes, never negative.
+
+   Context: figures (app.services.card_page.CardPageFigures). #}
+{% set statement = figures.statement %}
+{% if statement is not none %}
+{% set cycle = statement.cycle %}
+<div class="card" id="card-purchases">
+  <div class="card-header d-flex justify-content-between align-items-baseline flex-wrap gap-2">
+    <h6 class="mb-0"><i class="bi bi-cart3" aria-hidden="true"></i> This cycle's purchases</h6>
+    <span class="small text-body-secondary" id="card-purchases-cycle">
+      {{- cycle.opens.strftime('%b %-d') }} - {{ cycle.valuation_date.strftime('%b %-d') }}, closes {{ cycle.closes.strftime('%b %-d') -}}
+    </span>
+  </div>
+  <div class="card-body py-2">
+    {% if statement.this_cycle %}
+    <table class="table table-sm table-token mb-0" id="card-purchases-table">
+      <thead>
+        <tr>
+          <th scope="col">Day</th>
+          <th scope="col">Purchase</th>
+          <th scope="col" class="text-end">Owed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for charge in statement.this_cycle %}
+        {% set ink = '' if charge.recorded else ' text-body-secondary' %}
+        <tr>
+          <td class="text-nowrap{{ ink }}">{{ charge.on.strftime('%a, %b %-d') }}</td>
+          <td{% if not charge.recorded %} class="text-body-secondary"{% endif %}>
+            {{- charge.name }}
+            {%- if charge.recorded %} <i class="bi bi-check2" aria-hidden="true"></i><span class="visually-hidden">, posted</span>{% endif -%}
+          </td>
+          <td class="text-end font-mono{{ ink }}">{{ money(charge.owed) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="small text-body-secondary mt-2 mb-1">
+      <i class="bi bi-check2" aria-hidden="true"></i> posted. The rest are planned, or bought and not posted yet.
+    </p>
+    {% else %}
+    <p class="small text-body-secondary my-2">Nothing bought or planned on the card this cycle yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}

@@ -115,6 +115,7 @@ ACCOUNT_ROUTES = [
     "/accounts/{}/details/balance-hero",
     "/accounts/{}/card",
     "/accounts/{}/card/band",
+    "/accounts/{}/card/purchases",
     "/accounts/{}/card/balance-hero",
     "/accounts/{}/checking",
     "/accounts/{}/interest",

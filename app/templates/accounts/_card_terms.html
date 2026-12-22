@@ -1,48 +1,66 @@
 {% from "_money_macros.html" import money %}
 {# The card's terms (plan step credit_card:CC-2; developer ruling R-CC25,
-   2026-09-18): the parameters card a card's own page (card/dashboard.html,
-   step#1035) shows below its band, as the cash detail page showed it until
-   then, where an interest-bearing account shows its APY card.  Blank until
-   the owner saves the card's terms, filled after from the version in force
-   on the page's day; until then the card is a DORMANT plain liability
+   2026-09-18) and its APR (plan step credit_card:CC-3; rulings R-CC27 and
+   R-CC28): the parameters box of a card's own page (card/dashboard.html,
+   step#1035), where an interest-bearing account shows its APY card.  Until
+   the owner saves the card's terms the card is a DORMANT plain liability
    (design 3.4: no auto-create) and no card feature is offered.
+
+   Two states:
+
+   * **Dormant**: the box says so, and the terms form is open, blank: saving
+     it is the one thing to do here, and the band's empty state points at
+     this box.  No APR section: every card feature gates on the card having
+     terms (design 3.4), and the doors refuse the same way.
+   * **Configured**: a summary whose Edit button opens the form (ruling#5674):
+     the terms in force on the page's day (the statement's close and due
+     days, the minimum, the credit limit, the cash back and how it is
+     redeemed) and the APR in effect with the day it took effect.  The forms
+     and the two dated series are folded (a Bootstrap collapse, the house
+     idiom) until the owner asks: Edit opens the terms form and the APR's,
+     and "Terms history (N)" and "APR history (N)" open their lists.  No APR
+     history link when the card has no APR row, which the summary says.
 
    The terms are a DATED SERIES (step#2331, developer ruling#2333,
    2026-11-02).  The form is accounts/_card_terms_form.html, here starting
    from the version in force today with its date left blank; that partial
    says why, and what each submit writes.
 
-   Below the form, once terms exist: the versions newest first, the one in
-   force today marked.  The earliest also governs every day before it
-   (app.services.card_statement.terms_in_effect), and the card says so.  Each
+   The terms history lists the versions newest first, the one in force today
+   marked.  The earliest also governs every day before it
+   (app.services.card_statement.terms_in_effect), and the list says so.  Each
    version has an Edit button, which swaps in the form filled from THAT
    version and its date (card.edit_terms, step#2331's review): correcting an
-   older version from today's terms would write them over its own.  Each
-   has a Remove button while the card holds more than one (developer
-   ruling#2587: the fix for a mistyped date); the only version has none, so a
-   card never loses its terms by a click, and the door (card.remove_terms)
-   refuses it from a stale page too.
+   older version from today's terms would write them over its own.  The swap
+   replaces #card-terms-form inside the folded edit panel, and card_terms.js
+   opens the panel when the form arrives.  Each version has a Remove button
+   while the card holds more than one (developer ruling#2587: the fix for a
+   mistyped date); the only version has none, so a card never loses its terms
+   by a click, and the door (card.remove_terms) refuses it from a stale page
+   too.
 
-   Below the terms, once they exist: the card's APR (plan step
-   credit_card:CC-3; developer rulings R-CC27 and R-CC28, 2026-09-18) -- the
-   rate in effect today, the dated series newest first with a remove button
-   per row, and a two-control form that SETS the APR for a date (a date
-   already listed is rewritten, so a same-date resubmit is the correction).
-   Nothing renders here while the card is dormant: every card feature gates
-   on the card having terms (design 3.4).
+   The APR history lists the dated series newest first with a Remove per row;
+   its form SETS the APR for a date (a date already listed is rewritten, so a
+   same-date resubmit is the correction).
 
    Context: account, card_terms (the CreditCardParams version in force on
    the page's day, or None), card_term_versions (CreditCardParams rows,
    newest first; empty for a dormant card), card_aprs (CardApr rows, newest
-   first; empty for a dormant card),
-   card_apr_today (the fraction in effect on the page's day, or None).
+   first; empty for a dormant card), card_apr_today (the CardApr in effect on
+   the page's day, or None).
 
-   Its width is the column card/dashboard.html draws it in, beside the
-   Payment card on a wide screen and full width on a phone (ruling#4641), so it
-   carries none of its own; its fields and the APR's sit two across. #}
+   Its width is the column card/dashboard.html draws it in, so it carries
+   none of its own; the form's fields sit two across. #}
 <div class="card" id="card-terms">
-  <div class="card-header">
-    <h6 class="mb-0"><i class="bi bi-credit-card"></i> Card terms</h6>
+  <div class="card-header d-flex justify-content-between align-items-center gap-2">
+    <h6 class="mb-0"><i class="bi bi-credit-card" aria-hidden="true"></i> Card terms</h6>
+    {% if card_terms is not none %}
+    <button type="button" class="btn btn-sm btn-outline-secondary"
+            data-bs-toggle="collapse" data-bs-target="#card-terms-edit"
+            aria-expanded="false" aria-controls="card-terms-edit">
+      Edit
+    </button>
+    {% endif %}
   </div>
   <div class="card-body">
     {% if card_terms is none %}
@@ -50,104 +68,148 @@
       No terms recorded yet. Until they are, this card is tracked as a plain
       balance: no statement cycle, minimum payment or rewards are derived.
     </p>
-    {% endif %}
     {% with form_terms=card_terms, editing=false %}{% include "accounts/_card_terms_form.html" %}{% endwith %}
-    {% if card_terms is not none %}
-    <hr>
-    <h6 class="mb-2"><i class="bi bi-clock-history"></i> Terms history</h6>
-    <p class="text-muted small mb-2">
-      Each set of terms applies from its date until the next one. The earliest
-      also applies to every day before it.
-    </p>
-    <ul class="list-group list-group-flush mb-3" id="card-terms-history">
-      {% for version in card_term_versions %}
-      <li class="list-group-item px-0 py-1">
-        <div class="d-flex justify-content-between align-items-center">
-          <span>{{ version.effective_date.strftime('%b %-d, %Y') }}</span>
-          {% if version.id == card_terms.id %}
-          <span class="badge text-bg-secondary">In effect today</span>
-          {% endif %}
-          <div class="d-flex gap-3">
-            <button type="button" class="btn btn-link btn-sm p-0"
-                    hx-get="{{ url_for('card.edit_terms', account_id=account.id, row_id=version.id) }}"
-                    hx-target="#card-terms-form" hx-swap="outerHTML"
-                    aria-label="Edit the terms effective {{ version.effective_date.strftime('%b %-d, %Y') }}">
-              Edit
-            </button>
-            {% if card_term_versions|length > 1 %}
-            <form method="POST"
-                  action="{{ url_for('card.remove_terms', account_id=account.id, row_id=version.id) }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button type="submit" class="btn btn-link btn-sm text-danger p-0"
-                      aria-label="Remove the terms effective {{ version.effective_date.strftime('%b %-d, %Y') }}">
-                Remove
-              </button>
-            </form>
-            {% endif %}
+    {% else %}
+    <dl class="small mb-2" id="card-terms-summary">
+      <div class="d-flex justify-content-between gap-3 py-1">
+        <dt class="fw-normal text-body-secondary">Statement</dt>
+        <dd class="mb-0 text-end">closes the {{ card_terms.statement_close_day|ordinal }}, due the {{ card_terms.payment_due_day|ordinal }}</dd>
+      </div>
+      <div class="d-flex justify-content-between gap-3 py-1">
+        <dt class="fw-normal text-body-secondary">Minimum</dt>
+        <dd class="mb-0 text-end"><span class="font-mono">{{ "%.2f"|format(card_terms.min_payment_percent|to_percent) }}%</span>, at least <span class="font-mono">{{ money(card_terms.min_payment_floor) }}</span></dd>
+      </div>
+      <div class="d-flex justify-content-between gap-3 py-1">
+        <dt class="fw-normal text-body-secondary">Credit limit</dt>
+        <dd class="mb-0 text-end">
+          {%- if card_terms.credit_limit is not none %}<span class="font-mono">{{ money(card_terms.credit_limit) }}</span>
+          {%- else %}not tracked{% endif -%}
+        </dd>
+      </div>
+      <div class="d-flex justify-content-between gap-3 py-1">
+        <dt class="fw-normal text-body-secondary">APR</dt>
+        <dd class="mb-0 text-end" id="card-apr-today">
+          {%- if card_apr_today is not none %}<span class="font-mono">{{ "%.3f"|format(card_apr_today.apr|to_percent) }}%</span> since {{ card_apr_today.effective_date.strftime('%b %-d, %Y') }}
+          {%- elif card_aprs %}none in effect today
+          {%- else %}none recorded{% endif -%}
+        </dd>
+      </div>
+      <div class="d-flex justify-content-between gap-3 py-1">
+        <dt class="fw-normal text-body-secondary">Cash back</dt>
+        <dd class="mb-0 text-end"><span class="font-mono">{{ "%.2f"|format(card_terms.cashback_rate|to_percent) }}%</span>,
+          {% if card_terms.auto_redeem_threshold is not none %}redeemed automatically at <span class="font-mono">{{ money(card_terms.auto_redeem_threshold) }}</span>{% else %}redeemed by hand{% endif %}</dd>
+      </div>
+    </dl>
+    <div class="small">
+      <a href="#card-terms-history-panel" data-bs-toggle="collapse" role="button"
+         aria-expanded="false" aria-controls="card-terms-history-panel">Terms history ({{ card_term_versions|length }})</a>
+      {% if card_aprs %}
+      &middot;
+      <a href="#card-apr-history-panel" data-bs-toggle="collapse" role="button"
+         aria-expanded="false" aria-controls="card-apr-history-panel">APR history ({{ card_aprs|length }})</a>
+      {% endif %}
+    </div>
+
+    {# ── The forms: the terms from today's version, then the APR's. #}
+    <div class="collapse" id="card-terms-edit">
+      <hr>
+      {% with form_terms=card_terms, editing=false %}{% include "accounts/_card_terms_form.html" %}{% endwith %}
+      <hr>
+      <h6 class="mb-2"><i class="bi bi-percent" aria-hidden="true"></i> APR</h6>
+      <form method="POST" action="{{ url_for('card.save_apr', account_id=account.id) }}"
+            class="row g-3 align-items-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-sm-6">
+          <label for="apr_effective_date" class="form-label">Effective date</label>
+          <input type="date" class="form-control" id="apr_effective_date" name="effective_date" required>
+          <div class="form-text">A date already listed is rewritten.</div>
+        </div>
+        <div class="col-sm-6">
+          <label for="apr_interest_rate" class="form-label">APR</label>
+          <div class="input-group">
+            <input type="number" class="form-control" id="apr_interest_rate" name="interest_rate"
+                   step="0.001" min="0" max="100" required>
+            <span class="input-group-text">%</span>
           </div>
         </div>
-        <div class="small text-muted">
-          Closes on the {{ version.statement_close_day|ordinal }}, due on the {{ version.payment_due_day|ordinal }};
-          minimum {{ "%.2f"|format(version.min_payment_percent|to_percent) }}%, at least {{ money(version.min_payment_floor) }};
-          cash back {{ "%.2f"|format(version.cashback_rate|to_percent) }}%;
-          {% if version.auto_redeem_threshold is not none %}auto-redeem at {{ money(version.auto_redeem_threshold) }}{% else %}redeem by hand{% endif %};
-          {% if version.credit_limit is not none %}limit {{ money(version.credit_limit) }}{% else %}no limit tracked{% endif %}
-        </div>
-      </li>
-      {% endfor %}
-    </ul>
-    <hr>
-    <h6 class="mb-2"><i class="bi bi-percent"></i> APR</h6>
-    <p class="small mb-2" id="card-apr-today">
-      {% if card_apr_today is not none %}
-      In effect today:
-      <span class="font-mono fw-semibold">{{ "%.3f"|format(card_apr_today|to_percent) }}%</span>
-      {% else %}
-      <span class="text-muted">No APR in effect today.</span>
-      {% endif %}
-    </p>
-    {% if card_aprs %}
-    <ul class="list-group list-group-flush mb-3" id="card-apr-history">
-      {% for apr in card_aprs %}
-      <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-1">
-        <span>{{ apr.effective_date.strftime('%b %-d, %Y') }}</span>
-        <span class="font-mono">{{ "%.3f"|format(apr.apr|to_percent) }}%</span>
-        <form method="POST"
-              action="{{ url_for('card.remove_apr', account_id=account.id, row_id=apr.row_id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-link btn-sm text-danger p-0"
-                  aria-label="Remove the APR effective {{ apr.effective_date.strftime('%b %-d, %Y') }}">
-            Remove
+        <div class="col-12">
+          <button type="submit" class="btn btn-primary btn-sm">
+            <i class="bi bi-check-lg"></i> Save APR
           </button>
-        </form>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p class="text-muted small" id="card-apr-history">No APR recorded.</p>
-    {% endif %}
-    <form method="POST" action="{{ url_for('card.save_apr', account_id=account.id) }}"
-          class="row g-3 align-items-end">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="col-sm-6">
-        <label for="apr_effective_date" class="form-label">Effective date</label>
-        <input type="date" class="form-control" id="apr_effective_date" name="effective_date" required>
-        <div class="form-text">A date already listed is rewritten.</div>
-      </div>
-      <div class="col-sm-6">
-        <label for="apr_interest_rate" class="form-label">APR</label>
-        <div class="input-group">
-          <input type="number" class="form-control" id="apr_interest_rate" name="interest_rate"
-                 step="0.001" min="0" max="100" required>
-          <span class="input-group-text">%</span>
         </div>
-      </div>
-      <div class="col-12">
-        <button type="submit" class="btn btn-primary btn-sm">
-          <i class="bi bi-check-lg"></i> Save APR
-        </button>
-      </div>
-    </form>
+      </form>
+    </div>
+
+    {# ── The terms history. #}
+    <div class="collapse" id="card-terms-history-panel">
+      <hr>
+      <h6 class="mb-2"><i class="bi bi-clock-history" aria-hidden="true"></i> Terms history</h6>
+      <p class="text-muted small mb-2">
+        Each set of terms applies from its date until the next one. The earliest
+        also applies to every day before it.
+      </p>
+      <ul class="list-group list-group-flush mb-0" id="card-terms-history">
+        {% for version in card_term_versions %}
+        <li class="list-group-item px-0 py-1">
+          <div class="d-flex justify-content-between align-items-center">
+            <span>{{ version.effective_date.strftime('%b %-d, %Y') }}</span>
+            {% if version.id == card_terms.id %}
+            <span class="badge text-bg-secondary">In effect today</span>
+            {% endif %}
+            <div class="d-flex gap-3">
+              <button type="button" class="btn btn-link btn-sm p-0"
+                      hx-get="{{ url_for('card.edit_terms', account_id=account.id, row_id=version.id) }}"
+                      hx-target="#card-terms-form" hx-swap="outerHTML"
+                      aria-label="Edit the terms effective {{ version.effective_date.strftime('%b %-d, %Y') }}">
+                Edit
+              </button>
+              {% if card_term_versions|length > 1 %}
+              <form method="POST"
+                    action="{{ url_for('card.remove_terms', account_id=account.id, row_id=version.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-link btn-sm text-danger p-0"
+                        aria-label="Remove the terms effective {{ version.effective_date.strftime('%b %-d, %Y') }}">
+                  Remove
+                </button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          <div class="small text-muted">
+            Closes on the {{ version.statement_close_day|ordinal }}, due on the {{ version.payment_due_day|ordinal }};
+            minimum {{ "%.2f"|format(version.min_payment_percent|to_percent) }}%, at least {{ money(version.min_payment_floor) }};
+            cash back {{ "%.2f"|format(version.cashback_rate|to_percent) }}%;
+            {% if version.auto_redeem_threshold is not none %}auto-redeem at {{ money(version.auto_redeem_threshold) }}{% else %}redeem by hand{% endif %};
+            {% if version.credit_limit is not none %}limit {{ money(version.credit_limit) }}{% else %}no limit tracked{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    {# ── The APR history, drawn only when the card holds an APR row. #}
+    {% if card_aprs %}
+    <div class="collapse" id="card-apr-history-panel">
+      <hr>
+      <h6 class="mb-2"><i class="bi bi-percent" aria-hidden="true"></i> APR history</h6>
+      <ul class="list-group list-group-flush mb-0" id="card-apr-history">
+        {% for apr in card_aprs %}
+        <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-1">
+          <span>{{ apr.effective_date.strftime('%b %-d, %Y') }}</span>
+          <span class="font-mono">{{ "%.3f"|format(apr.apr|to_percent) }}%</span>
+          <form method="POST"
+                action="{{ url_for('card.remove_apr', account_id=account.id, row_id=apr.row_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-link btn-sm text-danger p-0"
+                    aria-label="Remove the APR effective {{ apr.effective_date.strftime('%b %-d, %Y') }}">
+              Remove
+            </button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
     {% endif %}
   </div>
 </div>

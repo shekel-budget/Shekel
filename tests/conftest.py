@@ -175,9 +175,11 @@ def pytest_make_collect_report():
     message says where each kind of state belongs instead.
 
     **A collection error, not a usage error** (ruling#3814).  A failed
-    collection report is what xdist forwards from a worker by design, so this
-    wrapper's error prints under ``-n 0`` and ``-n 2`` and in shards 0/6 and
-    3/6, since collection comes before the shard narrows anything: measured
+    collection report is how pytest itself refuses a bad test definition, and
+    xdist forwards one from a worker by design, so the choice stands on an xdist
+    that carries a usage error back too (3.9.0, below).  This wrapper's error
+    prints under ``-n 0`` and ``-n 2`` and in shards 0/6 and 3/6, since
+    collection comes before the shard narrows anything: measured
     2026-11-13 on pytest-xdist 3.8.0 and 2026-12-21 on 3.9.0.  Under xdist the
     other files' tests still run and the run ends red (exit 1), as for any file
     that fails to collect; without it the run stops (exit 2).  A

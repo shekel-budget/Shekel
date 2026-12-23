@@ -218,6 +218,9 @@ class BaseConfig:
     # config) does not require multiple re-auths in a row, short
     # enough that a session-hijack attacker who lacks the password
     # cannot ride a stolen cookie into a destructive operation.
+    # Adding a passkey is begun only with three of these minutes left
+    # (``app/routes/auth/security_passkeys.py``), so at 3 or fewer none
+    # can be added.
     FRESH_LOGIN_MAX_AGE_MINUTES = int(
         os.getenv("FRESH_LOGIN_MAX_AGE_MINUTES", "5")
     )

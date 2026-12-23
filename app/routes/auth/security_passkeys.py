@@ -36,6 +36,16 @@ sheet only when asked inside it, and so must the sign-in's, so the second
 Face ID has a tap of its own.  A keeping that succeeds answers where the page
 goes next, the Security page, with the passkey's flash.
 
+**An add is begun only with the time to finish it.**  Each request asks the
+re-confirm for itself, so a passkey is added only while the person's last
+proof of who they are stands, and one that lapsed between two of them would
+leave the device holding a passkey Shekel never kept.  So the page and the
+options, which begin the add, ask it unless :data:`_ADD_TIME` of it is left,
+and no options outlive it (:func:`_options_within_the_re_confirm`): the first
+ask ends with :data:`_SIGN_IN_TIME` kept back for the second.  The browser
+may not heed the time it is given, and a session can end for other reasons,
+so ``passkey.js`` still says what became of a passkey whose add was cut off.
+
 **What a refusal answers** (:func:`_refused`): the service's sentence, with
 422, and two things ``passkey.js`` does next.  ``retry``: the sign-in was by
 another of the device's passkeys (``NOT_THE_NEW_PASSKEY`` says how to tell
@@ -66,7 +76,8 @@ add the page begins replaces both the state and the row.
 """
 
 import logging
-from datetime import datetime, timezone
+from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 
 from flask import (
     Response,
@@ -88,7 +99,7 @@ from app.routes._passkeys import remove_passkey_or_404
 from app.routes.auth._bp import auth_bp
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
-from app.utils.auth_helpers import fresh_login_required
+from app.utils.auth_helpers import fresh_login_left, fresh_login_required
 from app.utils.browser_label import system_label
 from app.utils.log_events import (
     AUTH,
@@ -115,10 +126,48 @@ _NAME_FIELD = "name"
 #: The status of every refusal the add's requests answer.
 _REFUSED = 422
 
+#: How much of the re-confirm is kept back from the add's first ask for its
+#: second, the sign-in by the new passkey.
+_SIGN_IN_TIME = timedelta(minutes=1)
+
+#: How much of the re-confirm must be left to begin an add: the second ask's
+#: time, the trips' (:data:`~app.services.passkey_service.ANSWER_MARGIN`), and
+#: a minute and a half at least to name the passkey and make it.
+_ADD_TIME = timedelta(minutes=3)
+
 #: The refusals after which the page asks the device again with the options
 #: it holds: the add is still in flight, and the answer it wants is the new
 #: passkey's.
 _RETRIED = frozenset({PasskeyRefusal.NOT_THE_NEW_PASSKEY})
+
+
+def _options_within_the_re_confirm(
+    options: Mapping[str, Mapping[str, object]],
+    *, keeping_back: timedelta = timedelta(0),
+) -> Response:
+    """Answer *options*, telling the browser to give up before the re-confirm ends.
+
+    Their ``timeout`` is the service's, by the challenge's life, or what is
+    left of the re-confirm less *keeping_back* and the answer's trip,
+    whichever is sooner: past the re-confirm the answer would be refused
+    whatever the challenge has left.
+
+    Args:
+        options: The add's options or its sign-in's, as the service returned
+            them.
+        keeping_back: How much of the re-confirm a later ask needs.
+
+    Returns:
+        The options as WebAuthn's JSON.
+    """
+    public_key = options["publicKey"]
+    # Never None here: each caller is behind the re-confirm.
+    time_left = (
+        fresh_login_left() - keeping_back - passkey_service.ANSWER_MARGIN
+    ) // timedelta(milliseconds=1)
+    return jsonify(publicKey={
+        **public_key, "timeout": max(0, min(public_key["timeout"], time_left)),
+    })
 
 
 def _refused(
@@ -163,7 +212,7 @@ def _log_refusal(step: str, refused: PasskeyRefused) -> None:
 
 
 @auth_bp.route("/security/passkeys/add", methods=["GET"])
-@fresh_login_required()
+@fresh_login_required(leaving=_ADD_TIME)
 def passkey_add_form() -> str:
     """Render the page that adds a passkey to the signed-in account.
 
@@ -184,14 +233,15 @@ def passkey_add_form() -> str:
 
 
 @auth_bp.route("/security/passkeys/add/options", methods=["POST"])
-@fresh_login_required()
+@fresh_login_required(leaving=_ADD_TIME)
 def passkey_add_options() -> Response | tuple[Response, int]:
     """Begin an add: keep its state in the session, answer its options.
 
     Returns:
         The options for ``navigator.credentials.create()``, as WebAuthn's
-        JSON, or the refusal of an account holding the most passkeys it may
-        (``TOO_MANY``, ruling#3472) in the service's words.
+        JSON (:func:`_options_within_the_re_confirm`), or the refusal of an
+        account holding the most passkeys it may (``TOO_MANY``, ruling#3472)
+        in the service's words.
     """
     try:
         options, state = passkey_service.registration_options(
@@ -202,7 +252,7 @@ def passkey_add_options() -> Response | tuple[Response, int]:
         return _refused(str(refused), refusal=refused.refusal, answer=None)
     db.session.commit()
     flask_session[_ADD_STATE_KEY] = state
-    return jsonify(options)
+    return _options_within_the_re_confirm(options, keeping_back=_SIGN_IN_TIME)
 
 
 @auth_bp.route("/security/passkeys/add/registration", methods=["POST"])
@@ -211,8 +261,9 @@ def passkey_add_registration() -> Response | tuple[Response, int]:
     """Check the passkey the device made, and its name; answer a sign-in by it.
 
     Returns:
-        The options for ``navigator.credentials.get()``, as WebAuthn's JSON,
-        or a refusal (:func:`_refused`).
+        The options for ``navigator.credentials.get()``, as WebAuthn's JSON
+        (:func:`_options_within_the_re_confirm`), or a refusal
+        (:func:`_refused`).
     """
     answer = request.form.get(_CREDENTIAL_FIELD, "")
     try:
@@ -228,7 +279,7 @@ def passkey_add_registration() -> Response | tuple[Response, int]:
         return _refused(str(refused), refusal=refused.refusal, answer=answer)
     db.session.commit()
     flask_session[_ADD_STATE_KEY] = state
-    return jsonify(options)
+    return _options_within_the_re_confirm(options)
 
 
 @auth_bp.route("/security/passkeys/add", methods=["POST"])

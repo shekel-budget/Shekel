@@ -13,9 +13,9 @@ posts the new passkey and the name the form holds to its
 
 A refusal answers the service's sentence with 422 and two things the page does
 next: ``retry`` (the same options ask again) and ``forget`` (no account keeps
-the passkey the answer names, so the page says to delete it).  The cases grade each against what the database holds: ``forget``
-is never true for a passkey an account keeps, nor for an answer naming no
-passkey that can be read.
+the passkey the answer names, so the page says to delete it).  The cases grade
+each against what the database holds: ``forget`` is never true for a passkey
+an account keeps, nor for an answer naming no passkey that can be read.
 """
 
 import json
@@ -24,6 +24,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 import pytest
+import time_machine
 from sqlalchemy import select
 
 from app.extensions import db
@@ -175,10 +176,15 @@ def _refusal(response):
     return response.get_json()
 
 
+def _re_confirmed(client, ago):
+    """Make the browser's last re-confirm *ago* old."""
+    with client.session_transaction() as session:
+        session[FRESH_LOGIN_AT_KEY] = (datetime.now(timezone.utc) - ago).isoformat()
+
+
 def _make_stale(client):
     """Age the browser's fresh-login stamp past the window, so a step-up asks again."""
-    with client.session_transaction() as session:
-        session[FRESH_LOGIN_AT_KEY] = (datetime.now(timezone.utc) - _STALE).isoformat()
+    _re_confirmed(client, _STALE)
 
 
 def _sent_to_re_confirm(response):
@@ -400,7 +406,7 @@ class TestAdding:
 
 
 class TestEveryStepAsksTheReConfirm:
-    """The options, the registration and the keeping each sit behind ``@fresh_login_required()``."""
+    """The options, the registration and the keeping each sit behind the re-confirm."""
 
     def test_the_options(self, auth_client):
         """A stale session's options are refused, and no add is begun."""
@@ -434,6 +440,99 @@ class TestEveryStepAsksTheReConfirm:
             auth_client, page, form, authenticator.get(registered.get_json()),
         ))
         assert _passkeys_of(seed_user["user"].id) == []
+
+
+class TestAnAddIsBegunOnlyWithTheTimeToFinishIt:
+    """An add is begun, and each ask of it lasts, only within what the re-confirm has left.
+
+    The window is five minutes.  Three of them must be left to begin; the
+    first ask keeps one back for the second; and each ends thirty seconds
+    before what it was given does.  The clock stands still, so each age is
+    exact.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _the_clock_stands_still(self):
+        """Freeze this process's clock at the present, which the sign-in was stamped by."""
+        with time_machine.travel(datetime.now(timezone.utc), tick=False):
+            yield
+
+    def test_the_page_opens_with_three_minutes_left(self, auth_client):
+        """Two minutes after the re-confirm, the add may begin."""
+        _re_confirmed(auth_client, timedelta(minutes=2))
+
+        _page(auth_client)
+
+    def test_the_page_asks_the_re_confirm_with_less(self, auth_client):
+        """One millisecond more and the page asks it first, though it still stands."""
+        _re_confirmed(auth_client, timedelta(minutes=2, milliseconds=1))
+
+        _sent_to_re_confirm(auth_client.get(_ADD_PAGE))
+
+    def test_the_options_ask_the_re_confirm_with_less(self, auth_client):
+        """A page left open past that begins no add: nothing is written."""
+        page, form = _page(auth_client)
+        _re_confirmed(auth_client, timedelta(minutes=2, milliseconds=1))
+
+        _sent_to_re_confirm(_ask_refused(auth_client, page, form))
+        assert _adds() == []
+
+    @pytest.mark.parametrize("ago, milliseconds", [
+        # 5:00 less the age, less 1:00 for the second ask, less 0:30.
+        (timedelta(0), 210_000),
+        (timedelta(seconds=110), 100_000),
+        (timedelta(minutes=2), 90_000),
+    ])
+    def test_the_first_ask_keeps_time_back_for_the_second(
+        self, auth_client, ago, milliseconds,
+    ):
+        """The device is asked for the passkey until a minute and a half before the end."""
+        page, form = _page(auth_client)
+        _re_confirmed(auth_client, ago)
+
+        options = ask_options(auth_client, page, form)
+
+        assert options["publicKey"]["timeout"] == milliseconds
+
+    @pytest.mark.parametrize("ago, milliseconds", [
+        # 5:00 less the age, less 0:30: the challenge's own 4:30 at the most.
+        (timedelta(0), 270_000),
+        (timedelta(seconds=100), 170_000),
+        (timedelta(minutes=3, seconds=30), 60_000),
+        # A browser that did not heed the first ask's end: the page finds the
+        # second lapsed at once, and says what became of the passkey.
+        (timedelta(minutes=4, seconds=45), 0),
+    ])
+    def test_the_second_ask_ends_before_the_re_confirm(self, auth_client, ago, milliseconds):
+        """The device is asked to sign in until half a minute before the end."""
+        authenticator = SoftwareAuthenticator()
+        page, form = _page(auth_client)
+        options = ask_options(auth_client, page, form)
+        _re_confirmed(auth_client, ago)
+
+        registered = post_answer(
+            auth_client, page, form, authenticator.create(options),
+            action=form.registration_url, typed={"name": "iPhone"},
+        )
+
+        assert registered.get_json()["publicKey"]["timeout"] == milliseconds
+
+    def test_a_longer_window_leaves_each_ask_its_challenges_life(
+        self, app, auth_client, monkeypatch,
+    ):
+        """Where the re-confirm outlasts the challenge, the challenge's 4:30 is the end."""
+        monkeypatch.setitem(app.config, "FRESH_LOGIN_MAX_AGE_MINUTES", 30)
+        authenticator = SoftwareAuthenticator()
+        page, form = _page(auth_client)
+
+        options = ask_options(auth_client, page, form)
+        registered = post_answer(
+            auth_client, page, form, authenticator.create(options),
+            action=form.registration_url, typed={"name": "iPhone"},
+        )
+
+        assert options["publicKey"]["timeout"] == 270_000
+        assert registered.get_json()["publicKey"]["timeout"] == 270_000
 
 
 class TestRefusals:

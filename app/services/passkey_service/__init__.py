@@ -121,7 +121,11 @@ from app.services.passkey_service._adding import (
     may_be_kept,
     registration_options,
 )
-from app.services.passkey_service._ceremony import CHALLENGE_LIFETIME, Ceremony
+from app.services.passkey_service._ceremony import (
+    ANSWER_MARGIN,
+    CHALLENGE_LIFETIME,
+    Ceremony,
+)
 from app.services.passkey_service._refusals import (
     MAX_PASSKEYS,
     PasskeyRefusal,
@@ -130,6 +134,7 @@ from app.services.passkey_service._refusals import (
 from app.services.passkey_service._responses import read_assertion, read_credential
 
 __all__ = [
+    "ANSWER_MARGIN",
     "CHALLENGE_LIFETIME",
     "MAX_PASSKEYS",
     "PasskeyRefusal",

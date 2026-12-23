@@ -43,12 +43,17 @@ from app.utils.passkey_origin import relying_party_id
 #: How long a challenge may be answered, from the moment it is issued.
 CHALLENGE_LIFETIME = timedelta(minutes=5)
 
+#: How much sooner the browser is told to give up than its answer would be
+#: refused: the options' trip to the browser and the answer's trip back, so a
+#: device that answers at the last moment the browser allows still arrives in
+#: time.  A late add would leave the device holding a passkey Shekel refused.
+ANSWER_MARGIN = timedelta(seconds=30)
+
 #: How long the browser is told to wait for the device (the options'
-#: ``timeout``): the lifetime less a margin for the options' trip to the
-#: browser and the answer's trip back, so a device that answers at the last
-#: moment the browser allows still arrives in time.  A late add would leave
-#: the device holding a passkey Shekel refused.
-_BROWSER_TIMEOUT = CHALLENGE_LIFETIME - timedelta(seconds=30)
+#: ``timeout``), by the challenge's own life.  A route whose answer something
+#: else would refuse sooner shortens it (an add's, by the re-confirm:
+#: ``app/routes/auth/security_passkeys.py``).
+_BROWSER_TIMEOUT = CHALLENGE_LIFETIME - ANSWER_MARGIN
 
 #: The name the device shows for the site beside its passkey.
 _RELYING_PARTY_NAME = "Shekel"

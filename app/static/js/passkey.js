@@ -38,10 +38,12 @@
  * The page's form token lives an hour, so once a refresh is refused for it
  * (a 400, which only the form token's check answers there) the page reloads,
  * which brings a new token and new options.  So a sign-in page left open
- * still signs in at the first try.  What a refresh cannot help is a passkey
- * that signed in on another device since these options were fetched: a
- * challenge older than its last use is refused, once, and the retry has new
- * options.
+ * still signs in at the first try, but in two cases.  A passkey that signed
+ * in on another device since these options were fetched is refused, once,
+ * because the challenge is older than its last use; the retry has new
+ * options.  And a refresh stops the email box's ceremony even while the
+ * person is answering it, since the browser does not say that someone is, so
+ * they choose the passkey again.
  *
  * The re-confirm page never fetches on a timer: it is signed in, so each
  * request it sent would be the session's activity, and a page left open and
@@ -64,11 +66,17 @@
  * because the first spent the person's gesture and a request lies between
  * them.  A refusal says the server's sentence; one that leaves the add in
  * flight (another passkey chose) asks again, and any other begins a new add.
+ *
  * A passkey the device made and Shekel did not keep stays in the password
  * manager, so an add that ends without keeping it says to delete it there
- * (ADD_MESSAGES.notKept), once the server finds no account keeping it; the
- * second step says it too, for an add that is left.  One whose keeping went
- * unanswered may have been kept, so nothing says to delete it.
+ * (ADD_MESSAGES.notKept), unless an account may be keeping it; the second
+ * step says it too, for an add that is left.  That holds for a step the
+ * server redirected before its route ran (the re-confirm lapsed, or the
+ * session ended) as for one it refused, and the sentence stays until the next
+ * tap: the new add's request, begun behind it, neither reloads the page nor
+ * says anything over it.  One whose keeping went unanswered may have been
+ * kept, so the page says where to look, and to delete the passkey only if it
+ * is not there.
  *
  * WebAuthn wants bytes where its JSON carries unpadded base64url text, both
  * ways.  This module converts them itself rather than through
@@ -112,12 +120,20 @@
     makeCancelled: "Making the passkey did not finish. You can try again.",
     signInCancelled: "Signing in with the new passkey did not finish. " +
       "You can try again.",
-    failed: "Your device could not be asked just then. Please try again.",
+    notReady: "This page was not ready to make a passkey. Please try again.",
+    makeFailed: "Your device could not make the passkey just then. " +
+      "Please try again.",
+    signInFailed: "Your device could not sign in with the passkey just then. " +
+      "Please try again.",
+    addFailed: "Shekel could not add the passkey just then. Please try again.",
+    stopped: "Adding the passkey did not finish. Please try again: Shekel may " +
+      "first ask you to confirm it is you.",
     lapsed: "That took too long. Please make the passkey again.",
     notKept: "Shekel did not keep the passkey you just made: delete it from " +
       "your password manager.",
-    unknown: "Shekel could not be reached to finish adding the passkey. " +
-      "Your Security page shows whether it was added."
+    unknown: "This page could not tell whether Shekel kept the passkey. " +
+      "Your Security page shows whether it was added: if it is not listed " +
+      "there, delete it from your password manager."
   };
 
   /**
@@ -311,8 +327,9 @@
    * session has ended, or the re-confirm once the add's has lapsed.  A 400 is
    * the form token's check, so once *renewable* (options have arrived on
    * this page, so its token was good) it is the token lapsing, and a reload
-   * brings a new one.  Either way the promise is rejected with an error whose
-   * reload is true, and the caller reloads.
+   * brings a new one.  Either way the route never ran, and the promise is
+   * rejected with an error whose reload is true, for the caller to reload once
+   * the person has nothing left to read.
    *
    * @param {string} url  Where to post.
    * @param {string} token  The page's form token.
@@ -584,6 +601,10 @@
     var signIn = null;
     // Whether the device is being asked, or a step's answer posted.
     var asking = false;
+    // Whether the message on screen says what became of a passkey the device
+    // made: only the person's next tap takes it away, never an answer to a
+    // request of the page's own.
+    var ended = false;
     // Set once the passkey is kept, or its keeping's outcome is unknown:
     // nothing begins after it.
     var finished = false;
@@ -624,18 +645,21 @@
           makeButton.disabled = false;
           if (result.refusal) {
             // An account holding the most passkeys it may, in the server's
-            // words.
-            say(result.refusal.message);
+            // words; while ended, the next tap asks again and says it.
+            if (!ended) {
+              say(result.refusal.message);
+            }
             return;
           }
           arrived = true;
           ready = { options: result.answer, asked: asked };
         }, function (error) {
-          if (error && error.reload) {
+          if (error && error.reload && !ended) {
             window.location.reload();
             return;
           }
-          // The button is left on: a tap says so and asks again.
+          // The button is left on: a tap says so and asks again, and reloads
+          // then if that is what the server wants.
           fetching = null;
           makeButton.disabled = false;
         });
@@ -644,6 +668,7 @@
     function startOver(text, forget) {
       // The add has ended after the device made its passkey: forget is
       // whether no account keeps it, so that it is right to delete it.
+      ended = true;
       signIn = null;
       showSignIn(false);
       say(forget ? text + " " + ADD_MESSAGES.notKept : text);
@@ -665,15 +690,12 @@
         showSignIn(true);
       }, function (error) {
         asking = false;
-        if (error && error.reload) {
-          // Refused before the route ran (the re-confirm lapsed, the session
-          // ended, the form token lapsed): nothing was kept.
-          window.location.reload();
-          return;
-        }
         // Whatever the server did, nothing is kept until the sign-in, and
         // the new add replaces this one.
-        startOver(ADD_MESSAGES.failed, true);
+        startOver(
+          error && error.reload ? ADD_MESSAGES.stopped : ADD_MESSAGES.addFailed,
+          true
+        );
       });
     }
 
@@ -698,13 +720,14 @@
       }, function (error) {
         asking = false;
         if (error && error.reload) {
-          // Refused before the route ran: nothing was kept.
-          window.location.reload();
+          // The route never ran: nothing was kept.
+          startOver(ADD_MESSAGES.stopped, true);
           return;
         }
-        // The server may have kept the passkey: nothing says to delete it,
-        // and the Security page says whether it is listed.
+        // The server may have kept the passkey, so the second step goes: its
+        // text says to delete it.
         finished = true;
+        signInStep.hidden = true;
         say(ADD_MESSAGES.unknown);
       });
     }
@@ -717,7 +740,7 @@
         return ADD_MESSAGES.alreadyHere;
       }
       return error && error.name === "NotAllowedError"
-        ? ADD_MESSAGES.makeCancelled : ADD_MESSAGES.failed;
+        ? ADD_MESSAGES.makeCancelled : ADD_MESSAGES.makeFailed;
     }
 
     // The form is never the browser's to submit: Enter in the name does not
@@ -728,6 +751,7 @@
 
     makeButton.addEventListener("click", function () {
       message.hidden = true;
+      ended = false;
       if (!supported()) {
         say(ADD_MESSAGES.unsupported);
         return;
@@ -740,7 +764,7 @@
         return;
       }
       if (ready === null || lapsed(ready)) {
-        say(ADD_MESSAGES.failed);
+        say(ADD_MESSAGES.notReady);
         prepare();
         return;
       }
@@ -801,7 +825,7 @@
           asking = false;
           signInButton.disabled = false;
           say(error && error.name === "NotAllowedError"
-            ? ADD_MESSAGES.signInCancelled : ADD_MESSAGES.failed);
+            ? ADD_MESSAGES.signInCancelled : ADD_MESSAGES.signInFailed);
         });
     });
 

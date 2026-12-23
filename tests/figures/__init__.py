@@ -1,0 +1,35 @@
+"""The figure reader: every figure one version of the app gives, each under a name.
+
+A step that changes where money is stored, or which function answers for it, has to show that
+no figure moved but the ones it means to move, on a copy of production's data (step#6228).
+This package is one version's half of that: it reads the database it is pointed at with the
+``app`` of its own tree and writes one file of names and values.  The runner in
+``tools/rehearsal/`` (task#6260) runs each version's own reader on a copy of one dump and
+compares the two files by name.
+
+**A name is the contract between two versions**, so it is built only from what outlives a
+change of tables: an account, a plan (a row of ``budget.transactions`` or
+``budget.transfers``), a civil day, a payday and a fixed word (:func:`.names.figure_name`).
+Never a movement's id, which such a change renumbers.  A name on one side only is a
+difference, so a reader that loses a day or an account shows it.
+
+**A value is exact.**  An amount is written with every digit it has and no other, so two texts
+are equal exactly where two amounts are (:func:`.names.figure_text`).
+
+**It stops rather than write less.**  A producer that raises ends the run, and so does a family
+that finds nothing, before the file is written (:mod:`.families`): two broken runs would
+otherwise read as equal.  Nothing here catches an error to record it as a value.
+
+**The families**, one module each, listed once in :data:`.families.FAMILIES`:
+
+* ``balance``: every account's balance on every civil day (:mod:`.balances`);
+* ``paycheck``: every figure of the grid's totals, by account and payday (:mod:`.paychecks`);
+* ``cell``: what every cell of the grid says, by plan (:mod:`.grid_cells`).
+
+``owner/<user id>/scenario`` says of each user whether they hold a scenario.  One who does not
+has no figures to read: the balance seam refuses them by design.
+
+**It runs under production's own packages**, which hold no ``pytest``, so nothing here imports
+it, nor :mod:`tests._test_helpers`, which does.  ``tests/test_figures/`` runs every family on
+seeded data in the suite, so a step that breaks the reader fails there first.
+"""

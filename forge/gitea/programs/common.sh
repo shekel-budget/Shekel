@@ -19,6 +19,9 @@
 #   sets/HASH/       a frozen set
 #   sets/current     a link to the set Gitea last came up whole from
 #   lock             the forge's own lock
+# The homelab's nightly snapshots save it all but data/, data.*, rehearsal/ and what is named
+# .partial*: a new folder that is no backup takes a line in both its lists (the homelab repository's
+# packages/homelab-backup, local.toml and offsite.toml).
 set -euo pipefail
 shopt -s inherit_errexit
 

@@ -99,7 +99,8 @@ services:
       # not the legacy ``/var/lib/postgresql/data`` path used under
       # PG 16, as docker-compose.yml mounts production's: that file says
       # why, and why the path survives a major move and the data does
-      # not, so a move to another major carries each database across.
+      # not, so a move to another major carries each database across:
+      # tools/release/move_dev_database.sh, which /release runs.
       - pgdata:/var/lib/postgresql
       # The logins' provisioning script, as the image's first-boot hook,
       # mounted as docker-compose.yml mounts it (that file says why each

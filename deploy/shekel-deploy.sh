@@ -547,6 +547,9 @@ BACKUP_DIR="${SHEKEL_BACKUP_DIR:-/var/lib/shekel/dumps}"
 NEXT_DATABASE="${DB_CONTAINER}-next"
 # shellcheck disable=SC2034 ## as above.
 DB_START_TIMEOUT_S="${SHEKEL_DB_START_TIMEOUT_S:-120}"
+# And docker as the developer types it, in a command that move prints.
+# shellcheck disable=SC2034 ## as above.
+DOCKER_AS_TYPED="sudo docker"
 
 # Path to the migrations directory INSIDE the image, used by the pre-flight.
 IMAGE_MIGRATIONS_DIR="${SHEKEL_IMAGE_MIGRATIONS_DIR:-migrations/versions}"

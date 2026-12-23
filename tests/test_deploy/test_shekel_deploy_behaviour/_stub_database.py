@@ -3,14 +3,17 @@ and what each cluster in them holds, so a move to another PostgreSQL major is gr
 left in the volume and running, not by the commands alone.
 
 A volume is a folder under the stack's ``volumes/``, and a cluster is ``<major>/docker`` in it, as
-the postgres image lays one out, holding ``PG_VERSION`` and ``contents``, what a read of it
-prints.  A command the deploy runs in the volume is run for real on that folder.  A container is a
-file under ``databases/``: its image's major, whether it runs, and the cluster it runs on.
+the postgres image lays one out, holding ``PG_VERSION``, ``contents``, what a read of its database
+``shekel`` prints, a ``contents.<name>`` for each other database, and ``auto.conf``, the settings
+``ALTER SYSTEM`` has left it.  A command the deploy runs in the volume is run for real on that
+folder.  A container is a file under ``databases/``: its image's major, whether it runs, and the
+cluster it runs on.
 
 The image's own rule at a start is kept (measured 2026-12-22 on the 18 and 19 pins): a cluster in
 its own place is started; where there is none and another major's is in the volume it refuses,
 exit 1; and only on a volume holding neither does it make an empty one.  So a deploy that did not
-move the data fails its ``up`` here, as production's would.
+move the data fails its ``up`` here, as production's would.  Each start is a line of
+:data:`STARTS`, which says whether a client on the network could reach that server.
 """
 
 from __future__ import annotations
@@ -25,6 +28,10 @@ FAKE_DATABASE = "fake_database.sh"
 #: The database's volume in the stub, and the container that runs on it.
 VOLUME = "probe-pgdata"
 DATABASE = "probe-db"
+
+#: The file each start adds a line to: the container, its major, and ``open``, or ``closed`` when
+#: its cluster is set to listen inside its own container alone.
+STARTS = "starts.log"
 
 #: What the stub's cluster holds beside its stamp, a line of ``cluster_contents`` each.
 ROWS = "table budget.transactions 3 rows aaaa\nsequence budget.transactions_id_seq 3 true\n"
@@ -47,6 +54,16 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
         is_database() {{ [ -f "$databases/$1" ]; }}
         # A database container's file: its major, running or exited, its cluster.
         database() {{ read -r major state cluster <"$databases/$1"; }}
+        # The databases of the cluster just read, and the file one's rows are in.
+        held_databases() {{
+            printf 'shekel\\n'
+            find "$cluster" -name 'contents.*' | sed 's|.*/contents\\.||' | LC_ALL=C sort
+        }}
+        rows_of() {{
+            local other=".$1"
+            [ "$1" != shekel ] || other=""
+            printf '%s\\n' "$cluster/contents$other"
+        }}
         put_database() {{ printf '%s %s %s\\n' "$2" "$3" "$4" >"$databases/$1"; }}
 
         # boot <name> <major> <volume's folder> [<cluster>]: the image's start.
@@ -68,6 +85,9 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
                 : >"$cluster/contents"
             fi
             put_database "$1" "$2" running "$cluster"
+            local reached=open
+            grep -qs '^listen_addresses ' "$cluster/auto.conf" && reached=closed
+            printf '%s %s %s\\n' "$1" "$2" "$reached" >>"{root}/{STARTS}"
         }}
 
         # The `up`'s own work on the database: its container made again on the
@@ -232,10 +252,26 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             *" psql "*--tuples-only*)
                 sql=$(cat)
                 case "$sql" in
-                *'\\gexec'*) [ -n "$FAKE_READS_NOTHING" ] || cat "$cluster/contents" ;;
-                "SELECT datname "*) printf 'shekel\\n' ;;
+                *'\\gexec'*)
+                    while [ "$1" != -d ]; do shift; done
+                    [ -n "$FAKE_READS_NOTHING" ] || cat "$(rows_of "$2")"
+                    ;;
+                "SELECT datname "*) held_databases ;;
+                "ALTER SYSTEM "*)
+                    # The setting's line, taken out, and put back by a SET.
+                    read -r _ _ verb setting _ value <<<"${{sql%%$'\\n'*}}"
+                    setting="${{setting%;}}"
+                    touch "$cluster/auto.conf"
+                    sed -i "/^$setting /d" "$cluster/auto.conf"
+                    [ "$verb" != SET ] \\
+                        || printf '%s %s\\n' "$setting" "$value" >>"$cluster/auto.conf"
+                    ;;
+                "SHOW default_transaction_read_only"*)
+                    grep -q '^default_transaction_read_only on' "$cluster/auto.conf" \\
+                        && echo on || echo off
+                    ;;
                 *"FROM pg_roles"*)
-                    printf 'database shekel\\n'
+                    held_databases | sed 's/^/database /'
                     if [ "$major" = "$FAKE_SERVER_MAJOR" ]; then
                         printf '%s' "$FAKE_ROLES"
                     else

@@ -22,7 +22,7 @@ from ._helpers import (
     _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS, _OLD, _as_read, _commit, _said,
     _STEP_3_ROLLED_BACK,
 )
-from ._stub_database import DATABASE, ROWS, VOLUME
+from ._stub_database import DATABASE, ROWS, STARTS, VOLUME
 from .test_the_emergency_command import _alerts, _titles
 from .test_the_restore import _changed_nothing, _dump, _restore
 
@@ -176,6 +176,14 @@ class TestTheDeployMovesTheDatabase:
         ):
             at = _first(calls, part, said, at)
 
+    def test_no_client_reaches_the_copy_while_it_is_checked(self, stack):
+        """18's address is free from its stop, and docker gives it to the next start: the copy's,
+        which so listens inside its container alone.  In its place 19 listens as 18 did."""
+        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert (stack.root / STARTS).read_text(encoding="utf-8").splitlines() == [
+            f"{_NEXT} 19 open", f"{_NEXT} 19 closed", f"{DATABASE} 19 open"], said
+
     def test_an_app_already_down_does_not_stop_the_move(self, stack):
         """It is not stopped, the data moves, and the release starts it."""
         result = stack.run(health="healthy", found_health="unhealthy",
@@ -251,18 +259,21 @@ class TestAFailureBringsTheOldDatabaseBack:
         {"FAKE_LOADED": ""},
         {"FAKE_ROLES": "role made_by_hand\nrole shekel_app\n"},
         {"FAKE_WRITTEN_DURING_THE_LOAD": "table budget.accounts 1 rows cccc"},
+        {"FAKE_FAILS": f"exec -i {_NEXT} psql", "FAKE_FAILS_ON": "5"},
         {"FAKE_FAILS": f"stop -t 60 {DATABASE}", "FAKE_FAILS_ON": "2"},
         {"FAKE_FAILS": "cp -a"},
         {"FAKE_FAILS": "compose run --detach", "FAKE_FAILS_ON": "2"},
         {"FAKE_FAILS": f"exec -i {_NEXT} psql", "FAKE_FAILS_ON": "6"},
+        {"FAKE_FAILS": f"exec -i {_NEXT} psql", "FAKE_FAILS_ON": "9"},
         {"FAKE_FAILS": "mv /var/lib"},
     ], ids=[
         "the-app-does-not-stop", "no-dump", "no-volume", "19-does-not-start",
         "19-stops-as-it-starts", "19-never-answers", "the-load", "the-logins",
         "18-cannot-be-read", "two-reads-that-found-nothing", "a-row-differs", "a-sequence-differs",
         "a-table-is-missing", "a-role-is-missing", "written-during-the-load",
-        "18-does-not-stop", "the-copy", "19-does-not-start-in-the-volume",
-        "19-cannot-be-read-in-the-volume", "the-rename",
+        "19-cannot-be-closed-to-clients", "18-does-not-stop", "the-copy",
+        "19-does-not-start-in-the-volume",
+        "19-cannot-be-read-in-the-volume", "19-cannot-be-opened-again", "the-rename",
     ])
     def test_18_and_the_app_run_as_they_did(self, stack, answers):
         """Nothing is lost, whichever step it was, and a second deploy then moves it."""

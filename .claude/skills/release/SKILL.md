@@ -608,6 +608,33 @@ Where a card this release carries names another sync in `docs/runbook/2_deployme
 one runs in its place. Production reads nothing in this venv, so a failure holds nothing of the
 deploy: name it in the record (step 13) with uv's own words.
 
+Then dev's databases, at every release: their container is brought up from this checkout alone, and
+where the release pins another PostgreSQL major, its next `up` would meet the old one's files and
+refuse. The script moves every database, the dev copy and each lane's, or says `nothing to move`:
+
+```bash
+. ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
+: "${R:?}"
+~/projects/Shekel/tools/release/move_dev_database.sh > "$R/dev_database.txt" 2>&1; echo "exit=$?"
+```
+
+While it moves them (about 40 s, measured 2026-12-23) no session can write to dev's databases, and it ends
+their open connections. Nothing of the deploy waits on it, so go on whatever it says, and read the
+file for what is left to do:
+
+- `is in use`: a peer's statement or transaction is running, and nothing was changed. Run it again
+  later in this release, and end no peer's work for it.
+- `could not tell the PostgreSQL major`: nothing was changed, and the error above it says why. For a
+  container that is not running, `docker start shekel-dev-db`, never an `up`, then run it again.
+- `is back, and nothing is lost`: the move failed and the old major runs as before. Fix what the
+  file names, or file a card for it.
+- `is NOT back` or `its server is not up`: run the command printed under it, now: every lane's dev
+  database is down until then.
+
+Until it has moved them no one brings that container up with compose, so a release that ends with
+it not done says so to Josh and in the record (step 13), which also names the folder of dumps it
+printed: they are what is kept of the old major.
+
 Then `dev`. No one can push to `dev` (ruleset `dev-queue`, whose bypass list is empty, R-BAL322),
 so `main` reaches it as a pull request from `main` through `dev`'s merge queue, the resync
 CLAUDE.md's Multi-session operation names (measured on a throwaway repository 10-18: it lands, and
@@ -762,7 +789,7 @@ a run that ended early says where and why, and names what it left open. Beside i
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`
 and `build_failed_<run>_attempt<n>.txt` (a build re-run), `install.txt`, `install_back.txt` (when
 step 10 wrote it), `dryrun.txt`, `deploy_since.txt`,
-`deploy.txt`, `verify.txt`, `main_ci_<run>.txt`, `cleanup.txt`.
+`deploy.txt`, `verify.txt`, `main_ci_<run>.txt`, `cleanup.txt`, `dev_database.txt`.
 
 The last act of every run, however it ended, moves `current.sh` into the record, so no later block
 reads this run's values: each sources a file that is gone and stops (`exit 1`). A resumed run

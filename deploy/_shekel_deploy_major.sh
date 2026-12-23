@@ -1,13 +1,25 @@
 #!/usr/bin/env bash
-# _shekel_deploy_major.sh -- the database's move to another PostgreSQL major,
-# which deploy/shekel-deploy.sh makes by itself when the compose files in place
-# pin another major than the one running (ruling#5624).
+# _shekel_deploy_major.sh -- a database cluster's move to another PostgreSQL
+# major, which deploy/shekel-deploy.sh makes by itself when the compose files in
+# place pin another major than the one running (ruling#5624), and which
+# tools/release/move_dev_database.sh makes of dev's at a release (ruling#5621).
 # SOURCE this file; do not execute it.
 #
 # deploy/shekel-deploy.sh loads it from beside itself, as it loads
-# _shekel_deploy_lib.sh, and refuses to start without it.  Its functions read
-# the settings and the run's state from the script's globals, and call the
-# library's helpers, so they mean nothing sourced anywhere else.
+# _shekel_deploy_lib.sh, and refuses to start without it.  The move itself,
+# `move_cluster`, and its undoing, `undo_cluster_move`, know of no app and no
+# dump: they, and what they call, read these globals of the script that sources
+# this file, and call its `log`, `die` and `stack_compose`:
+#   SHEKEL_DIR            the folder of the compose files
+#   DB_SERVICE            the database's service in them
+#   DB_CONTAINER, DB_USER, DB_NAME
+#                         its container, superuser and first database
+#   NEXT_DATABASE         the container and the volume the new major loads in
+#   DB_START_TIMEOUT_S    how long a server started here may take to answer
+#   DOCKER_AS_TYPED       `docker` as a person types it in a printed command
+#   MOVE_STAGE            how far the move has gone, for the script's exit trap
+# The last part, `load_dump`, `move_database` and `undo_move`, is the deploy's
+# alone: its dump, the app it stops and starts, and its alerts.
 #
 # Why the deploy.  A database's files are its major's own, and an image cannot
 # open another's: the `up` that starts a release would make the database's
@@ -17,18 +29,20 @@
 #
 # The order (step#5603's Decision of 2026-12-22).  Nothing of the old major is
 # deleted until the new one has been checked in the volume it will run from:
-#   1. the app is stopped, so nothing writes, and the dump is taken;
+#   1. the caller sees that nothing writes, the deploy by stopping the app, and
+#      takes its dump, or one of each database;
 #   2. the new major starts on a volume of its own, holding no other database,
-#      while the old one still runs; the dump is loaded into it, and it must
-#      hold what the old one holds (`cluster_contents`);
+#      while the old one still runs; the caller's dumps are loaded into it, and
+#      it must hold what the old one holds (`cluster_contents`);
 #   3. the old major is stopped, the new one's folder is copied into the
 #      database's volume under a name no image starts from (STAGED), and the
 #      new major, started on that copy, must hold the same again;
 #   4. the copy is renamed into the new major's own place, and only then are
 #      the old major's files deleted: the volume is the same one (ruling#5620)
 #      and the pre-move dump is what is kept of the old major (ruling#5626).
-# Then the deploy goes on to its usual `up`.  Until 4 the way back is the old
-# container, started again on files nothing has written to (`undo_move`).
+# Then the caller goes on to its usual `up`.  Until 4 the way back is the old
+# container, started again on files nothing has written to
+# (`undo_cluster_move`).
 # While they are there, any other start on the new major is still refused by
 # its image, since the copy is not where it looks.
 #
@@ -84,8 +98,9 @@ cluster_contents() {
     # connections, each table with its row count and a hash of its rows, and
     # each sequence with its position.  Two clusters holding the same print the
     # same, whichever major each is.  All of those, not the app's tables alone,
-    # since the dump is of one database and carries no role and no setting: one
-    # the new cluster lacks would go with the old major's files.
+    # since a dump is of one database and carries no role, and the deploy's is
+    # loaded without the settings made on it: one the new cluster lacks would
+    # go with the old major's files.
     #
     # A role is its name alone: what a login may do, and any setting of its
     # own, is provision_roles.sh's to state, the one place a login is made.
@@ -207,6 +222,15 @@ start_next_database() {
     fi
 }
 
+next_listens() {
+    # next_listens <change>: `ALTER SYSTEM` where NEXT_DATABASE's server listens,
+    # from its next start: no reload is asked for, so the one running goes on as
+    # it was, and there is no moment between the two.
+    # shellcheck disable=SC2310 ## one program, whose status is the branch.
+    cluster_sql "$NEXT_DATABASE" "$DB_NAME" <<<"ALTER SYSTEM ${1}" \
+        || die "could not set where PostgreSQL ${PINNED_PG_MAJOR} listens (above)."
+}
+
 stop_container() {
     # stop_container <container>: stop it, or refuse.  A minute, not docker's
     # ten seconds, so a server writes its last checkpoint and exits by itself.
@@ -248,17 +272,119 @@ clear_next_database() {
         && docker volume rm --force "$NEXT_DATABASE" >/dev/null
 }
 
+move_cluster() {
+    # move_cluster <load> <start>: move the cluster to the major the compose
+    # files pin, steps 2 to 4 of this file's header's order, once nothing can
+    # write to it and its dumps are taken.  <load> is the caller's function that
+    # loads them into the server NEXT_DATABASE runs, or dies; <start> the
+    # command that starts what ran before, printed for a run cut off part way.
+    # Every failure exits by `die`, and the script's exit trap then puts the
+    # cluster back (`undo_cluster_move`), which MOVE_STAGE tells it how to do.
+    local load="$1" start="$2" old="$RUNNING_PG_MAJOR" new="$PINNED_PG_MAJOR"
+
+    # ── 2. The new major, on a volume of its own ───────────────────────
+    # shellcheck disable=SC2310 ## two programs, whose status is the branch.
+    if ! clear_next_database || ! docker volume create "$NEXT_DATABASE" >/dev/null; then
+        die "could not make an empty volume, ${NEXT_DATABASE}, to load the dump on (above)."
+    fi
+    log "loading the dump into PostgreSQL ${new} on a volume of its own; ${old} still runs ..."
+    start_next_database --volume "${NEXT_DATABASE}:${PG_FOLDER}"
+    "$load"
+    # The old major is read last, just before it is stopped, so a row anything
+    # wrote during the load is a difference, and stops the move here.
+    # shellcheck disable=SC2310,SC2311 ## it returns explicit codes.
+    OLD_CONTENTS=$(cluster_contents "$DB_CONTAINER") \
+        || die "could not read what PostgreSQL ${old} holds (the error is above)."
+    # Two reads that found nothing would agree: the stamp's table is there in
+    # every database of Shekel's.
+    case "$OLD_CONTENTS" in
+        *"${DB_NAME}: table public.alembic_version "*) : ;;
+        *) die "reading what PostgreSQL ${old} holds did not find public.alembic_version,
+   so it cannot be compared." ;;
+    esac
+    require_same_contents "loaded from the dump"
+    # Its next start is once the old major is stopped, whose address docker then
+    # gives to whatever starts first.  A client still trying that address would
+    # reach the copy, and what it wrote there would be lost if the move were
+    # undone (measured 2026-12-23, Docker 29.10: 17 acknowledged rows, and none
+    # with this).  So the copy listens inside its own container alone.
+    next_listens "SET listen_addresses TO '127.0.0.1'"
+    stop_next_database
+
+    # ── 3. A copy of it in the database's volume ───────────────────────
+    log "stopping PostgreSQL ${old}.  Its files stay as they are until ${new} is checked beside"
+    log "  them: if this run is cut off before it says they are deleted, start it again:"
+    log "    ${start}"
+    MOVE_STAGE="database-stopped"
+    stop_container "$DB_CONTAINER"
+    # shellcheck disable=SC2310 ## one program, whose status is the branch.
+    in_the_volume "rm -rf ${STAGED:?} ${PG_FOLDER:?}/${new:?} && cp -a /next/${new} ${STAGED} && sync" \
+        --volume "${NEXT_DATABASE}:/next:ro" \
+        || die "PostgreSQL ${new}'s files could not be copied into the database's volume (above)."
+    start_next_database --env "PGDATA=${STAGED}/docker"
+    require_same_contents "in the volume it will run from"
+    next_listens "RESET listen_addresses"
+    stop_next_database
+
+    # ── 4. Its place, and the old major's files deleted ────────────────
+    # shellcheck disable=SC2310 ## as above.
+    in_the_volume "mv ${STAGED} ${PG_FOLDER}/${new} && sync" \
+        || die "PostgreSQL ${new}'s files could not be put in their place (above)."
+    MOVE_STAGE=moved
+    log "PostgreSQL ${new} is in place; deleting ${old}'s files.  The dump is what is kept of them."
+    log "  From here the database stays on ${new}, whatever fails."
+    # What cannot be removed now changes nothing that runs.
+    # shellcheck disable=SC2310 ## the WARN is the handling.
+    if ! in_the_volume "rm -rf ${PG_FOLDER:?}/${old:?}"; then
+        log "WARN: ${old}'s files could not all be deleted (above).  Nothing reads them; to delete them,"
+        log "      once this run is done: ${DOCKER_AS_TYPED} exec ${DB_CONTAINER} rm -rf ${PG_FOLDER}/${old}"
+    fi
+    # shellcheck disable=SC2310 ## the WARN is the handling.
+    if ! clear_next_database; then
+        log "WARN: the volume ${NEXT_DATABASE}, a copy no longer needed, could not be removed (above)."
+    fi
+}
+
+undo_cluster_move() {
+    # undo_cluster_move <stage>: put the cluster back as it was before a move
+    # that stopped with MOVE_STAGE at <stage>, before the new major took its
+    # place: 0 once the old major answers, or when it was never stopped.  It
+    # runs in an exit trap, where the shell still stops on an error, so every
+    # step's failure is a branch.
+    # shellcheck disable=SC2310 ## one program, whose status is the branch.
+    clear_next_database \
+        || log "WARN: ${NEXT_DATABASE}'s container or volume, a copy, could not be removed."
+    [ "$1" = database-stopped ] || return 0
+    # Before the old major runs again: a copy left in the new one's place would
+    # be started by the next `up`, with none of the rows written after this.
+    # shellcheck disable=SC2310 ## as above.
+    in_the_volume "rm -rf ${STAGED:?} ${PG_FOLDER:?}/${PINNED_PG_MAJOR:?}" \
+        || log "WARN: the copy in the database's volume could not be deleted; the next move does."
+    # shellcheck disable=SC2310 ## as above.
+    start_again "$DB_CONTAINER" && database_answers "$DB_CONTAINER"
+}
+
+load_dump() {
+    # Load the deploy's dump into the new major, `move_cluster`'s <load>.  One
+    # transaction, so it loads whole or not at all.  The hand-over after it is
+    # the restore's (scripts/restore.sh), and ANALYZE gives the planner the
+    # statistics a dump does not carry.
+    docker exec -i "$NEXT_DATABASE" pg_restore -U "$DB_USER" -d "$DB_NAME" \
+        --single-transaction <"$DUMP_PATH" \
+        || die "PostgreSQL ${PINNED_PG_MAJOR}'s pg_restore did not load the dump (above)."
+    docker exec --env "POSTGRES_DB=${DB_NAME}" "$NEXT_DATABASE" "$PROVISION_ROLES" \
+        || die "the logins could not be set in PostgreSQL ${PINNED_PG_MAJOR} (above)."
+    cluster_sql "$NEXT_DATABASE" "$DB_NAME" <<<"ANALYZE" \
+        || die "PostgreSQL ${PINNED_PG_MAJOR} could not ANALYZE the loaded database (above)."
+}
+
 # shellcheck disable=SC2154 ## new_short is the run's, set by
 # _shekel_deploy_run.sh before it calls this.
 move_database() {
-    # Take the pre-deploy dump and move the database's data to the major the
-    # compose files pin, in this file's header's order.  Every failure exits
-    # by `die`, and the script's exit trap then brings back what ran before
-    # (`undo_move`), which MOVE_STAGE tells it how far to undo.
-    local old="$RUNNING_PG_MAJOR" new="$PINNED_PG_MAJOR"
-    log "moving the database from PostgreSQL ${old} to ${new}: the app is stopped until it is done."
-
-    # ── 1. Nothing writes, and the dump ────────────────────────────────
+    # Stop the app, take the pre-deploy dump and move the database's data to the
+    # major the compose files pin.  Every failure exits by `die`, and the
+    # script's exit trap then brings back what ran before (`undo_move`).
+    log "moving the database from PostgreSQL ${RUNNING_PG_MAJOR} to ${PINNED_PG_MAJOR}: the app is stopped until it is done."
     # The migrate container too, though none should be running a deploy: the
     # launcher's lock lets one run at a time.
     # shellcheck disable=SC2310 ## boolean predicates; a status is the branch.
@@ -274,70 +400,7 @@ move_database() {
         fi
     done
     take_dump "predeploy_${new_short}"
-
-    # ── 2. The new major, on a volume of its own ───────────────────────
-    # shellcheck disable=SC2310 ## two programs, whose status is the branch.
-    if ! clear_next_database || ! docker volume create "$NEXT_DATABASE" >/dev/null; then
-        die "could not make an empty volume, ${NEXT_DATABASE}, to load the dump on (above)."
-    fi
-    log "loading the dump into PostgreSQL ${new} on a volume of its own; ${old} still runs ..."
-    start_next_database --volume "${NEXT_DATABASE}:${PG_FOLDER}"
-    # One transaction, so it loads whole or not at all.  The hand-over after
-    # it is the restore's (scripts/restore.sh), and ANALYZE gives the planner
-    # the statistics a dump does not carry.
-    docker exec -i "$NEXT_DATABASE" pg_restore -U "$DB_USER" -d "$DB_NAME" \
-        --single-transaction <"$DUMP_PATH" \
-        || die "PostgreSQL ${new}'s pg_restore did not load the dump (above)."
-    docker exec --env "POSTGRES_DB=${DB_NAME}" "$NEXT_DATABASE" "$PROVISION_ROLES" \
-        || die "the logins could not be set in PostgreSQL ${new} (above)."
-    cluster_sql "$NEXT_DATABASE" "$DB_NAME" <<<"ANALYZE" \
-        || die "PostgreSQL ${new} could not ANALYZE the loaded database (above)."
-    # The old major is read last, just before it is stopped, so a row anything
-    # wrote during the load is a difference, and stops the move here.
-    # shellcheck disable=SC2310,SC2311 ## it returns explicit codes.
-    OLD_CONTENTS=$(cluster_contents "$DB_CONTAINER") \
-        || die "could not read what PostgreSQL ${old} holds (the error is above)."
-    # Two reads that found nothing would agree: the stamp's table is there,
-    # the pre-flight having read it.
-    case "$OLD_CONTENTS" in
-        *"${DB_NAME}: table public.alembic_version "*) : ;;
-        *) die "reading what PostgreSQL ${old} holds did not find public.alembic_version,
-   so it cannot be compared." ;;
-    esac
-    require_same_contents "loaded from the dump"
-    stop_next_database
-
-    # ── 3. A copy of it in the database's volume ───────────────────────
-    log "stopping PostgreSQL ${old}.  Its files stay as they are until ${new} is checked beside"
-    log "  them: if this run is cut off before it says they are deleted, start it again:"
-    log "    sudo docker start ${DB_CONTAINER} ${CONTAINER_NAME}"
-    MOVE_STAGE="database-stopped"
-    stop_container "$DB_CONTAINER"
-    # shellcheck disable=SC2310 ## one program, whose status is the branch.
-    in_the_volume "rm -rf ${STAGED:?} ${PG_FOLDER:?}/${new:?} && cp -a /next/${new} ${STAGED} && sync" \
-        --volume "${NEXT_DATABASE}:/next:ro" \
-        || die "PostgreSQL ${new}'s files could not be copied into the database's volume (above)."
-    start_next_database --env "PGDATA=${STAGED}/docker"
-    require_same_contents "in the volume it will run from"
-    stop_next_database
-
-    # ── 4. Its place, and the old major's files deleted ────────────────
-    # shellcheck disable=SC2310 ## as above.
-    in_the_volume "mv ${STAGED} ${PG_FOLDER}/${new} && sync" \
-        || die "PostgreSQL ${new}'s files could not be put in their place (above)."
-    MOVE_STAGE=moved
-    log "PostgreSQL ${new} is in place; deleting ${old}'s files.  The dump is what is kept of them."
-    log "  A failure from here returns the app alone, and the database stays on ${new}."
-    # What cannot be removed now changes nothing that runs.
-    # shellcheck disable=SC2310 ## the WARN is the handling.
-    if ! in_the_volume "rm -rf ${PG_FOLDER:?}/${old:?}"; then
-        log "WARN: ${old}'s files could not all be deleted (above).  Nothing reads them; to delete them,"
-        log "      once this deploy is done: sudo docker exec ${DB_CONTAINER} rm -rf ${PG_FOLDER}/${old}"
-    fi
-    # shellcheck disable=SC2310 ## the WARN is the handling.
-    if ! clear_next_database; then
-        log "WARN: the volume ${NEXT_DATABASE}, a copy no longer needed, could not be removed (above)."
-    fi
+    move_cluster load_dump "${DOCKER_AS_TYPED} start ${DB_CONTAINER} ${CONTAINER_NAME}"
 }
 
 # shellcheck disable=SC2154 ## old_ref is the run's, set by
@@ -349,32 +412,19 @@ undo_move() {
     # the app's.  Once it is in place the database is moved and checked, so
     # only the app is started, on it.  Every step's failure is a branch: the
     # shell still stops on an error in an exit trap, and what is left is said.
-    local stage="$MOVE_STAGE" back=true start="docker start ${DB_CONTAINER} ${CONTAINER_NAME}"
+    local stage="$MOVE_STAGE" back=true start="${DOCKER_AS_TYPED} start ${DB_CONTAINER} ${CONTAINER_NAME}"
     local runs="PostgreSQL ${RUNNING_PG_MAJOR}"
     MOVE_STAGE=""
     if [ "$stage" = moved ]; then
         runs="PostgreSQL ${PINNED_PG_MAJOR}, which holds the same data,"
-        start="docker compose --project-directory ${SHEKEL_DIR} up -d ${COMPOSE_SERVICE}"
+        start="${DOCKER_AS_TYPED} compose --project-directory ${SHEKEL_DIR} up -d ${COMPOSE_SERVICE}"
         log "this run stopped with the database moved; starting the app on it ..."
         # shellcheck disable=SC2310 ## one program, whose status is the branch.
         compose_up || back=false
     else
         log "the move to PostgreSQL ${PINNED_PG_MAJOR} did not finish; bringing ${runs} back ..."
-        # shellcheck disable=SC2310 ## as above.
-        clear_next_database \
-            || log "WARN: ${NEXT_DATABASE}'s container or volume, a copy, could not be removed."
-        if [ "$stage" = database-stopped ]; then
-            # Before the old major runs again: a copy left in the new one's
-            # place would be started by the next `up`, with none of the rows
-            # written after this.
-            # shellcheck disable=SC2310 ## as above.
-            in_the_volume "rm -rf ${STAGED:?} ${PG_FOLDER:?}/${PINNED_PG_MAJOR:?}" \
-                || log "WARN: the copy in the database's volume could not be deleted; the next deploy does."
-            # shellcheck disable=SC2310 ## as above.
-            if ! start_again "$DB_CONTAINER" || ! database_answers "$DB_CONTAINER"; then
-                back=false
-            fi
-        fi
+        # shellcheck disable=SC2310 ## it returns explicit codes.
+        undo_cluster_move "$stage" || back=false
         # shellcheck disable=SC2310 ## as above.
         if $back && $APP_WAS_RUNNING; then
             start_again "$CONTAINER_NAME" || back=false
@@ -389,9 +439,9 @@ undo_move() {
         log "NOT everything came back (above).  Nothing is lost: the data is in the database's"
         log "  volume, and in the dump: ${DUMP_PATH:-none was taken}"
         log "  To start it:"
-        log "    sudo ${start}"
+        log "    ${start}"
         ntfy_notify 5 "Shekel deploy FAILED, Shekel is DOWN" \
-            "The move to PostgreSQL ${PINNED_PG_MAJOR} stopped, and not everything came back. Nothing is lost. To start it: sudo ${start}. Why: journalctl -u shekel-deploy"
+            "The move to PostgreSQL ${PINNED_PG_MAJOR} stopped, and not everything came back. Nothing is lost. To start it: ${start}. Why: journalctl -u shekel-deploy"
     fi
     if [ "$stage" != moved ]; then
         # The files in place still pin the other major, so nothing but a

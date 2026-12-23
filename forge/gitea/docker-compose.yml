@@ -1,11 +1,14 @@
 # Shekel's forge: Gitea and its PostgreSQL (step#4377; runbook: forge/gitea/README.md).
 #
-# The host runs this file from a clone of Shekel's repository of its own, following dev
-# (ruling#4435), at /opt/docker/gitea/shekel; Gitea's data and secrets sit beside that
-# clone, outside it, under /opt/docker/gitea. Reachable from this host alone: Gitea is
-# published on 127.0.0.1, and the database has no network at all.
+# This file, config/ and secret-check/ are the forge's approved set, which the package
+# homelab-forge installs. Gitea runs from a frozen copy of it that root makes,
+# /var/lib/homelab-forge/sets/HASH (programs/bring-up.sh), so each path starting ./ below is that
+# copy's, and a change to these files reaches Gitea only when the forge is next brought up. Gitea's
+# data and secrets are beside the sets, in /var/lib/homelab-forge. Reachable from this host alone:
+# Gitea is published on 127.0.0.1, and the database has no network at all.
 #
-# Upgrades are a pull request moving a pin below, never update-stack.sh (the runbook).
+# A pin below moves by a pull request and then the upgrade command, never by bringing the forge up,
+# which refuses a pin that is not the running container's, nor by update-stack.sh (the runbook).
 
 name: gitea
 
@@ -71,6 +74,9 @@ services:
     # (step#4360 then takes sessions out of the docker group). The image has no account for
     # it, so Gitea reads its name from USER, which app.ini's RUN_USER must equal.
     user: "1100:1100"
+    # Whoever stops Gitea, compose making it again among them, gives it a minute to end cleanly
+    # before Docker kills it, not Docker's 10 seconds.
+    stop_grace_period: 1m
     environment:
       USER: git
     ports:
@@ -79,13 +85,10 @@ services:
       - gitea
     volumes:
       - ./config:/etc/gitea:ro
-      # The secret check (README.md) runs from this clone, with its rules (gitleaks.toml) and its
-      # list, and with the pinned gitleaks install-tools.sh put on the host. Folders, never a
-      # file: a checkout or an install replaces a file with a new one, which a file's mount
-      # would not see until Gitea was made again.
-      - ../..:/srv/shekel:ro
-      - /opt/docker/gitea/gitleaks:/srv/gitleaks:ro
-      - /opt/docker/gitea/data:/var/lib/gitea
+      # The secret check (README.md), with its rules (gitleaks.toml), its list and the pinned
+      # gitleaks, which the package puts beside it.
+      - ./secret-check:/srv/secret-check:ro
+      - /var/lib/homelab-forge/data:/var/lib/gitea
       - gitea-pgsocket:/var/run/postgresql
     secrets:
       - gitea_secret_key
@@ -139,8 +142,8 @@ volumes:
 secrets:
   # 0400 files of uid 1100 in a 0700 folder of uid 1100 (the runbook makes them).
   gitea_secret_key:
-    file: /opt/docker/gitea/secrets/secret_key
+    file: /var/lib/homelab-forge/secrets/secret_key
   gitea_internal_token:
-    file: /opt/docker/gitea/secrets/internal_token
+    file: /var/lib/homelab-forge/secrets/internal_token
   gitea_jwt_secret:
-    file: /opt/docker/gitea/secrets/jwt_secret
+    file: /var/lib/homelab-forge/secrets/jwt_secret

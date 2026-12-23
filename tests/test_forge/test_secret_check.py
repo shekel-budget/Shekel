@@ -6,18 +6,18 @@ names or push options hold one (task#4628), and any push no account made, a CI j
 Each test pushes into a throwaway bare repository that gets the check as Gitea's repositories get
 it: by ``[git.config]`` of the forge's own ``app.ini``, written into the git configuration the
 push's git reads, as Gitea writes it into its own. The repository holds no file of the check, only
-Gitea's ``hooks/pre-receive``, word for word, which reads each push's lines too. The check runs from
-a copy of what the server's clone of Shekel holds of it, ``forge/gitea/secret-check/`` and Shekel's
-``.gitleaks.toml`` at the root, which the check must never read (ruling#4620), so a test can write
-the list of known findings without touching this tree. What can only be measured on the running
-Gitea (a push over HTTP, a commit made through its API, a fork, a CI job's push) is the runbook's,
-in ``forge/gitea/README.md``.
+Gitea's ``hooks/pre-receive``, word for word, which reads each push's lines too. The check runs
+from a copy of ``forge/gitea/secret-check/``, as Gitea runs it from a frozen copy of the approved
+set, so a test can write the list of known findings without touching this tree. What can only be
+measured on the running Gitea (a push over HTTP, a commit made through its API, a fork, a CI job's
+push) is the runbook's, in ``forge/gitea/README.md``.
 
 git runs a hook its settings name from version 2.54 on. An older one fails these tests, never skips
 them: the settings would leave every push unread there.
 
-gitleaks is the one on ``PATH``: every CI job that runs the suite installs the pinned build
-with ``.github/actions/suite-tools``, and a run without one fails here rather than skipping.
+gitleaks is the one on ``PATH``, where the forge's package puts the pinned build beside the check:
+every CI job that runs the suite installs that build with ``.github/actions/suite-tools``, and a
+run without one fails here rather than skipping.
 
 Every secret is made at run time from a seed, so no string shaped like one sits in this file
 for the tree's own gitleaks scan to find.
@@ -41,8 +41,8 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHECK = ROOT / "forge/gitea/secret-check"
 COMPOSE = ROOT / "forge/gitea/docker-compose.yml"
-#: Where the compose file mounts the server's clone of Shekel in Gitea's container.
-_MOUNTED = "/srv/shekel"
+#: Where the compose file mounts the check's folder in Gitea's container.
+_MOUNTED = "/srv/secret-check"
 #: A committer for the working clone. Each ``-c`` reaches every git the push starts, the server's
 #: receive-pack and its hooks included (``GIT_CONFIG_PARAMETERS``), so none names a hook.
 _ISOLATED = ("-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@example.com")
@@ -132,21 +132,16 @@ def _commit(work: pathlib.Path, files: dict[str, str], message: str) -> str:
 
 
 class Forge:
-    """A server clone's secret check, a bare repository, the git configuration that has the check
-    run in it, and a working clone."""
+    """The secret check's folder, a bare repository, the git configuration that has the check run
+    in it, and a working clone."""
 
     def __init__(self, root: pathlib.Path):
-        """Lay out the clone's files under ``root/clone``, Shekel's ``.gitleaks.toml`` among them
-        as the server's clone holds it, though the check never reads it; make the server
-        repository with Gitea's pre-receive and an empty pre-receive.d, and a working clone whose
-        first commit it already holds. No setting names the check yet: ``install`` writes them."""
-        self.clone = root / "clone"
-        check = self.clone / "forge/gitea/secret-check"
-        check.mkdir(parents=True)
-        shutil.copy2(ROOT / ".gitleaks.toml", self.clone / ".gitleaks.toml")
-        for name in ("pre-receive.sh", "known-findings", "gitleaks.toml"):
-            shutil.copy2(CHECK / name, check / name)
-        self.known = check / "known-findings"
+        """Copy the check's folder to ``root/secret-check``; make the server repository with
+        Gitea's pre-receive and an empty pre-receive.d, and a working clone whose first commit it
+        already holds. No setting names the check yet: ``install`` writes them."""
+        self.check = root / "secret-check"
+        shutil.copytree(CHECK, self.check)
+        self.known = self.check / "known-findings"
         self.settings = root / "home/.gitconfig"
         self.settings.parent.mkdir()
         self.settings.touch()
@@ -166,11 +161,11 @@ class Forge:
 
     def install(self) -> None:
         """Write ``app.ini``'s ``[git.config]`` into the server's git configuration, as Gitea does
-        when it starts, with this forge's clone where the container has its own; and require git to
-        list the check among the server's pre-receive hooks."""
+        when it starts, with this forge's folder where the container has its own; and require git
+        to list the check among the server's pre-receive hooks."""
         for name, value in _settings().items():
             _git(self.server, "config", "--file", str(self.settings), name,
-                 value.replace(_MOUNTED, str(self.clone)))
+                 value.replace(_MOUNTED, str(self.check)))
         listed = subprocess.run(("git", "-C", str(self.server), "hook", "list", "pre-receive"),
                                 capture_output=True, text=True, check=False,
                                 env=_environment(GIT_CONFIG_GLOBAL=str(self.settings)))
@@ -198,7 +193,7 @@ class Forge:
     def run_check(self, lines: str, **extra: str) -> subprocess.CompletedProcess:
         """Run the check itself in the server repository on the push lines ``lines``, as git
         does, with ``extra`` beside the environment."""
-        check = self.clone / "forge/gitea/secret-check/pre-receive.sh"
+        check = self.check / "pre-receive.sh"
         return subprocess.run(("bash", str(check)), input=lines, cwd=str(self.server),
                               capture_output=True, text=True, check=False,
                               env=_environment(**extra))
@@ -401,8 +396,7 @@ _ONCE_EXEMPT = ("deploy/.env", "tests/test_routes/test_errors.py", "docs/report.
 @pytest.mark.parametrize("path", _ONCE_EXEMPT)
 def test_a_secret_is_refused_at_a_path_once_exempt(forge, path):
     """A key is refused at each path Shekel's .gitleaks.toml or gitleaks's built-in list
-    exempted, naming the path: the check's own rules exempt none (ruling#4620), and the
-    server clone's .gitleaks.toml beside them is never read."""
+    exempted, naming the path: the check's own rules exempt none (ruling#4620)."""
     before = forge.tip()
     _commit(forge.work, {path: f"aws_access_key_id = {_key(15)}\n"}, "a key")
     done = forge.push("main")
@@ -757,6 +751,19 @@ def test_a_gitleaks_that_reads_nothing_refuses(forge, tmp_path, exit_code, said)
                            PATH=f"{stand_in}{os.pathsep}{os.environ['PATH']}")
     assert done.returncode == 1
     assert said in done.stderr
+
+
+def test_the_check_runs_the_gitleaks_beside_it(forge):
+    """The gitleaks the package puts beside the check is the one it runs, before any other on
+    ``PATH``: one there that exits 2 refuses a clean push, which the pinned one on ``PATH``
+    passes."""
+    (forge.check / "gitleaks").write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+    (forge.check / "gitleaks").chmod(0o755)
+    before = forge.tip()
+    _commit(forge.work, {"notes.txt": "nothing secret here\n"}, "clean")
+    done = forge.push("main")
+    _refused(done, forge, before)
+    assert "secret check: gitleaks exited 2, so the push is refused." in done.stderr
 
 
 def test_every_entry_in_the_committed_list_names_its_object():

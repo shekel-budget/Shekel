@@ -43,7 +43,7 @@
 # What it reads them by: its own rules (gitleaks.toml, beside this file: gitleaks's rules with no
 # path exempt, ruling#4620; never Shekel's .gitleaks.toml, the working-tree scan's) and the
 # reviewed list of the findings already in Shekel's history (known-findings, beside this file),
-# both as the server's clone of Shekel holds them and never as the push carries them, so a push
+# both as the forge's approved set holds them and never as the push carries them, so a push
 # cannot loosen its own check. For the same reason the inline `gitleaks:allow` comment, an
 # exemption a commit carries, counts for nothing (--ignore-gitleaks-allow). Each scan takes only
 # its own entries from the list: gitleaks's git mode reads an entry of three fields as
@@ -66,9 +66,8 @@ self=$(readlink -f "$0")
 here=${self%/*}
 rules=$here/gitleaks.toml
 known=$here/known-findings
-# Gitea's container mounts the pinned build here (docker-compose.yml), which
-# forge/ci-inputs/install-tools.sh installed on the host.
-PATH=/srv/gitleaks:$PATH
+# The package homelab-forge puts the pinned gitleaks beside this file.
+PATH=$here:$PATH
 
 refuse() {
     printf 'secret check: %s\n' "$@" >&2

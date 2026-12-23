@@ -11,9 +11,9 @@ Two daily services, installed together:
   with a GitHub token of Josh's (ruling#5504). What they find is told to the plan tracker the same
   way.
 
-For a failed run, the plan files a High priority card the first time and nothing more while that
-card is open. A sweep or watch run cancelled tells nothing (ruling#5417): by hand, at a job's own
-time limit, or by Gitea where no runner took a job for a day.
+For a failed run, the plan files a card the first time, which goes ahead of every goal's work, and
+nothing more while that card is open. A sweep or watch run cancelled tells nothing (ruling#5417): by
+hand, at a job's own time limit, or by Gitea where no runner took a job for a day.
 
 The alerts' key never enters Gitea, which hands every repository secret to every job of every branch
 (measured 2026-12-21, task#5144), so neither workflow has an alert job. GitHub emails its own runs'

@@ -35,8 +35,8 @@ exists at all:
   (:func:`app.services.one_off.place_one_off`; the grid's two create doors
   call it too, and the envelope minter joins at the family's third leaf).
   The definition carries the
-  name, the type and the figure -- as ONE version of its price series, dated
-  on the row's due date -- and the row is priced by it through amount rule 3;
+  name, the type and the figure -- as its first price, which has no date
+  (step#5313) -- and the row is priced by it through amount rule 3;
   the row states no figure of its own.  It was a link-less row owning its
   amount until that step, which was a third meaning of ``template_id IS
   NULL`` beside the transfer shadow and the CC payback.  The definition's

@@ -128,15 +128,16 @@ naming the setting that service lacks (`DATABASE_URL`, `TOTP_ENCRYPTION_KEY`).
 
 ### Schedule
 
-The times were measured on the host 2026-12-21, and the folders are those production moved to since
-(step#5223, 2.6). It has no cron: each scheduled job is a systemd timer, whose log is
-`journalctl -u <its name>.service`. Times are the host's, Eastern, and each timer starts at random
-up to the delay shown after its time. `systemctl list-timers` says when each last ran and runs next.
+The times were measured on the host 2026-12-21, but the backups', which are their package's from its
+cutover on (step#5884), and the folders are those production moved to (step#5223, 2.6). It has no
+cron: each scheduled job is a systemd timer, whose log is `journalctl -u <its name>.service`, and
+the backups' are under the names of the three jobs it starts. Times are the host's, Eastern, and
+each timer starts at random up to the delay shown after its time. `systemctl list-timers` says when
+each last ran and runs next.
 
 | Daily at | Timer | What it does for Shekel |
 |----------|-------|-------------------------|
-| 02:00, up to 15 min late | `restic-snapshot.timer` | Dumps the production database (`pg_dump -Fc`) to `/var/lib/shekel/dumps/shekel-<stamp>.dump`, keeping the newest three, then takes the host's local snapshot, which holds `/etc` and `/var/lib/shekel`: production's files, its secrets and its dumps |
-| 02:45, up to 10 min late | `restic-offsite.timer` | Takes the host's offsite snapshot, which holds the same two folders |
+| 02:00 | `homelab-backup.timer` | Starts three jobs, each once the one before has ended, whether or not it passed. `homelab-dumps` dumps the production database (`pg_dump -Fc`) to `/var/lib/shekel/dumps/shekel-<stamp>.dump`, keeping the newest three. `restic-snapshot` takes the host's local snapshot, and `restic-offsite` its offsite one, each of which holds `/etc` and `/var/lib/shekel`: production's files, its secrets and its dumps |
 | 03:30, up to 5 min late | `shekel-audit-cleanup.timer` | Deletes audit-log rows older than `AUDIT_RETENTION_DAYS` (365), below |
 | 05:00, up to 5 min late | `shekel-image-scan.timer` | Scans the production image for known vulnerabilities |
 
@@ -147,12 +148,13 @@ the nightly dump. Nothing here runs `scripts/backup.sh` or `scripts/backup_reten
 nightly dump is the host's own, and `docs/backup_runbook.md` 3.1 says how to schedule those scripts
 on a host that uses them.
 
-The first two are the homelab's own scripts. The audit cleanup's units are production's package's,
+The backups are the homelab's own package's, `homelab-backup`, whose `README.md` in the homelab
+repository says what each job does. The audit cleanup's units are production's package's,
 `shekel-audit-cleanup.service` and `shekel-audit-cleanup.timer` in `/usr/lib/systemd/system/`. Its
-03:30 is after the night's dump and both snapshots, which ended by 03:00 every night of the week to
-2026-12-21, so a row it deletes is in that night's backup; only the clock orders them, no unit. The
-timer reads `static` in `systemctl list-unit-files`, since the package enables it with a link of its
-own. The service runs as root, from `/etc/shekel`:
+03:30 is after the night's dump and both snapshots, which took about 10 minutes in all on
+2026-12-22, as jobs of their own then, so a row it deletes is in that night's backup; only the clock
+orders them, no unit. The timer reads `static` in `systemctl list-unit-files`, since the package
+enables it with a link of its own. The service runs as root, from `/etc/shekel`:
 
 ```bash
 /usr/bin/docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py

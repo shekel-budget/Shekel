@@ -239,8 +239,8 @@ def plan_statement_payment(
 ) -> Transfer:
     """Plan *amount* from the card payment's account into the card, due *due_on*.
 
-    A one-time definition (the module docstring), priced at *amount* from the
-    pass's day, and its one row dated *due_on* in the paycheck holding it.
+    A one-time definition (the module docstring), priced at *amount*, and its
+    one row dated *due_on* in the paycheck holding it.
 
     Args:
         settings: The card's payment settings; its definition names the
@@ -287,6 +287,5 @@ def plan_statement_payment(
         ),
         period,
         scenario_id=ctx.scenario_id,
-        today=ctx.as_of,
         due_date=due_on,
     )

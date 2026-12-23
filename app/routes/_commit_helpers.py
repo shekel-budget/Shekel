@@ -178,12 +178,12 @@ def handle_stale_form_conflict(
 
     **It lived in ``_recurrence_form_helpers`` until plan step R7c-b**, and
     moving it here is a correction rather than a size fix.  It is not about
-    recurrence: its two callers outside the template routes are the savings
-    goal form and the amount-version actions, which imported
-    :data:`STALE_EDITING_MESSAGE` across a module boundary that had nothing to
-    say about them.  Its own siblings -- :func:`handle_stale_conflict`,
-    :func:`commit_or_handle_stale` -- made the same move for the same reason
-    when the salary / savings / account routes needed them.
+    recurrence: the savings goal form calls it too, as the salary pay-list and
+    stub routes have since, and imported :data:`STALE_EDITING_MESSAGE` across a
+    module boundary that had nothing to say about it.  Its own siblings --
+    :func:`handle_stale_conflict`, :func:`commit_or_handle_stale` -- made the
+    same move for the same reason when the salary / savings / account routes
+    needed them.
 
     Args:
         ctx: The :class:`StaleConflictContext` shared with the commit-time

@@ -16,3 +16,12 @@ packages = ["homelab-apply"]
 [shekel.branches.main]
 rule = "reachable from branch"
 packages = ["homelab-shekel"]
+
+# The homelab's private repository, which root reads and moves with a key of its own (README.md,
+# "Root's key for the homelab"; ruling#5885).
+[homelab]
+url = "ssh://git@github.com/SaltyReformed/homelab.git"
+
+[homelab.branches.main]
+rule = "descends from installed"
+packages = ["homelab-notify", "homelab-backup"]

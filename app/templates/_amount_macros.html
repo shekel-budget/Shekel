@@ -14,16 +14,15 @@
    as a version of the amount, and still bounds the same sweep, so the date a
    price starts and the entries this edit rebuilds are one value.
 
-   ``amount_history`` renders that stored series.  It carries its own per-row
-   POST forms, so it MUST be placed OUTSIDE the enclosing edit <form> -- nested
-   forms are not valid HTML and the inner one would be dropped.  Every cell is
+   ``amount_history`` shows that stored series and changes nothing in it: an
+   amount is stated in the Amount box alone (step#5313).  Every cell is
    precomputed by ``template_amount_service.build_amount_history``; the status
    key is interpolated into a class rather than compared here.  #}
 
 {% from "_money_macros.html" import money %}
 
 {% macro amount_field(template, amount, min_amount="") %}
-{# ``amount`` is the route's ``EditFormAmount`` (``routes/_amount_version_actions``),
+{# ``amount`` is the route's ``EditFormAmount`` (``routes/_edit_form_amount``),
    ``none`` on a create form.  A definition whose amount is WORKED OUT -- a
    salary profile's paycheck, a loan payment that follows its loan -- shows one
    line naming where its figure comes from, with no box and no date
@@ -62,15 +61,15 @@
   <input type="date" id="effective_from" name="effective_from" class="form-control"
          aria-describedby="effective-from-help">
   <div id="effective-from-help" class="form-text">
-    The date this amount takes effect. It is kept in the amount history below,
-    and upcoming entries from that date are rebuilt. Leave blank for today.
+    The date this amount takes effect. Upcoming entries from that date are
+    rebuilt. Leave blank for today.
   </div>
 </div>
 {% endif %}
 {% endif %}
 {% endmacro %}
 
-{% macro amount_history(rows, delete_endpoint, template_id) %}
+{% macro amount_history(rows) %}
 {% if rows %}
 <div class="form-section">
   <h6 class="form-section__title">Amount history</h6>
@@ -79,36 +78,29 @@
       <span>Status</span>
       <span>Effective from</span>
       <span class="text-end">Amount</span>
-      <span class="visually-hidden">Actions</span>
     </div>
     {% for row in rows %}
     <div class="amount-ver amount-ver--{{ row.status_key }}">
       <span><span class="badge amount-ver__badge">{{ row.status_label }}</span></span>
-      <span>{{ row.effective_date.strftime('%b %-d, %Y') }}</span>
-      <span class="text-end font-mono">{{ money(row.amount) }}</span>
-      <span class="text-end">
-        {% if row.is_deletable %}
-        <form method="POST" class="amount-ver__del"
-              action="{{ url_for(delete_endpoint, template_id=template_id, version_id=row.id) }}"
-              onsubmit="return confirm('Remove this amount history entry?');">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-sm btn-outline-danger"
-                  title="Remove this amount history entry"
-                  aria-label="Remove the {{ row.effective_date.strftime('%b %-d, %Y') }} amount">
-            <i class="bi bi-trash"></i>
-          </button>
-        </form>
-        {% endif %}
+      {# The first price has no date: it was the price until the first change
+         (ruling#6104). #}
+      <span>
+        {%- if row.effective_date is none -%}
+        Starting price
+        {%- else -%}
+        {{ row.effective_date.strftime('%b %-d, %Y') }}
+        {%- endif -%}
       </span>
+      <span class="text-end font-mono">{{ money(row.amount) }}</span>
     </div>
     {% endfor %}
   </div>
   <div class="form-text">
-    What this definition cost, and from when. Dates before the earliest entry
-    are priced from that entry, which is why it cannot be removed -- record the
-    amount at the date you want first, then remove the one you replaced. An
-    entry that would change the current amount is changed from the Amount field
-    above, so removing one here never moves what you are budgeting.
+    The starting price holds until the first change. To change the amount, enter
+    the new one in the Amount box above, with the day it starts. To take a change
+    back, enter the amount from before it, with the day that change started. An
+    entry that repeats the amount before it is not kept, so a later one can go
+    with it.
   </div>
 </div>
 {% endif %}

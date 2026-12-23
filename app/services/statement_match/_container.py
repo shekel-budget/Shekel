@@ -417,7 +417,7 @@ def _create_envelope(
     **Through the ONE producer of a one-off** (``one_off.place_one_off``,
     plan step ``balance:X-bi-7b`` leaf 7b-3, ruling **R-BAL24**): a
     rule-less DEFINITION carrying the answer's name, category and the
-    envelope flag, its series opened at ``$0.00`` on the row's due date, and
+    envelope flag, its first price ``$0.00`` with no date (step#5313), and
     ONE row placed in the line's period -- dated at that paycheck's start,
     answering it, priced by the definition.  It wrote a bare link-less
     ``Transaction`` until this leaf, so the container a merchant answer files

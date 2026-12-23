@@ -9,11 +9,11 @@
 # test requires a restored copy to equal (check-copy.sh).
 #
 # Each night's copy is a folder /opt/docker/backups/gitea/STAMP, STAMP its time in UTC, holding
-# gitea.dump (pg_dump's custom format, uncompressed so restic dedups it from night to night, as
-# /opt/docker/scripts/dump-databases.sh does), data/ and refs. It is made as .partial-STAMP and
-# renamed only once whole. The newest three are kept; restic takes them at 02:00 (local) and
-# 02:45 (off-site). The live data folder carries .nobackup, which both restic jobs honour, so the
-# copy's is removed: a copy holding one would be skipped too.
+# gitea.dump (pg_dump's custom format, uncompressed so restic dedups it from night to night),
+# data/ and refs. It is made as .partial-STAMP and renamed only once whole. The newest three are
+# kept; the night's two restic snapshots, from 02:00, take them. The live data folder carries
+# .nobackup, which both restic jobs honour, so the copy's is removed: a copy holding one would be
+# skipped too.
 #
 #   backup.sh                  the nightly copy: Gitea is started again once its files are copied
 #   backup.sh --leave-stopped  the copy before an upgrade: Gitea is left stopped once the copy is

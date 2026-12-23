@@ -814,13 +814,16 @@ Total: ~5.6G limit / ~1.5G reservation — well within your 60G headroom.
 
 ## Backups
 
-Add to your existing `/opt/docker/backup.sh`:
+The host's two nightly restic snapshots take `/opt/docker` whole, and with it the two pieces worth
+backing up:
 
-- `/opt/docker/monitoring/grafana/data/grafana.db` (SQLite — only piece worth backing up; dashboards
-  are provisioned from disk and self-restore)
+- `/opt/docker/monitoring/grafana/data/grafana.db` (SQLite; dashboards are provisioned from disk and
+  self-restore)
 - `/opt/docker/monitoring/secrets/` (chmod 700)
 
-Prometheus and Loki data are time-bounded and re-creatable; skip them.
+Prometheus and Loki data are time-bounded and re-creatable, and the snapshots skip them. What is
+saved and skipped is the homelab repository's `packages/homelab-backup`, `local.toml` and
+`offsite.toml`.
 
 ---
 

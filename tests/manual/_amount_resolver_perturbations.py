@@ -230,9 +230,10 @@ def _apply_newest_transaction_version(_records):
     supersession.
 
     Moving the newest version ALONE splits the population on a stored date: a
-    row whose own ``due_date`` is on or after that version's ``effective_date``
-    resolves to it and must move; a row below it resolves to an earlier version
-    and must hold to the cent.  Both sides of that partition are columns
+    row whose own ``due_date`` is on or after that version's ``effective_date``,
+    or any row where that version is the undated first price, resolves to it and
+    must move; a row below it resolves to an earlier version and must hold to the
+    cent.  Both sides of that partition are columns
     (``template_amount_versions.effective_date``, ``transactions.due_date``),
     read in pass 1 by ``verify_amount_resolver.py``'s :func:`_superseded` -- so the
     expectation is a single date comparison rather than a second implementation of
@@ -245,11 +246,10 @@ def _apply_newest_transaction_version(_records):
     Returns:
         The one version per template this mutated.
     """
-    # ``amount_versions`` is the ONE spelling of a template's version ORDER,
-    # and it is the one ``verify_amount_resolver.py``'s
-    # :func:`_resolves_to_newest_version` reads too -- a
-    # second max() here would be two orderings held in step by hand, in the
-    # file whose whole subject is that shape (CLAUDE.md rule 14).
+    # ``amount_versions`` is the ONE spelling of a template's version ORDER --
+    # a second max() here would be two orderings held in step by hand, in the
+    # file whose whole subject is that shape (CLAUDE.md rule 14), and it would
+    # have to know that the undated first price sorts before every date.
     latest = list({
         version.transaction_template_id:
             template_amount_service.amount_versions(
@@ -485,13 +485,11 @@ def _expect_newest_transaction_version(rec, before):
     A TEMPLATE row follows it exactly when the latest version is the one in
     effect on the row's own due date; a row pricing from an EARLIER version
     must hold to the cent, which is the half that grades supersession.  The
-    partition is ``verify_amount_resolver.py``'s :func:`_resolves_to_newest_version`,
-    which is deliberately not the negation of :func:`_superseded` -- see
-    there.
+    partition is ``verify_amount_resolver.py``'s :func:`_superseded`.
     """
     if (
         rec["rule"] == AmountRule.TEMPLATE.value
-        and rec["resolves_to_newest_version"]
+        and not rec["prices_from_a_superseded_version"]
     ):
         return before + _NUDGE * rec["template_id"]
     return before

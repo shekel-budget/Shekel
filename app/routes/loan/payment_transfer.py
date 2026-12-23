@@ -55,7 +55,6 @@ from app.services.recurring_transfer_query import (
     tracking_definition,
 )
 from app.utils.auth_helpers import require_owner
-from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
 
@@ -204,7 +203,7 @@ def create_payment_transfer(account_id):
         derive_from_loan=derive_from_loan, extra_principal=extra_principal,
     )
 
-    # Open the amount's dated series for a MANUAL payment, the one whose base
+    # State the first price of a MANUAL payment, the one whose base
     # the operator typed (plan step X-au-a), AFTER the settings row is
     # attached, because the write door reads the mode off it.  A DERIVE-mode
     # payment states no price: its base is the loan's P&I + escrow, which
@@ -214,9 +213,7 @@ def create_payment_transfer(account_id):
     # ``default_amount`` copy a second time, beside the builder's, until the
     # same step dropped the column).
     if not derive_from_loan:
-        template_amount_service.set_amount(
-            template, transfer_amount, effective_on=display_today(),
-        )
+        template_amount_service.open_series(template, transfer_amount)
 
     namedup_redirect = flush_template_or_namedup_redirect(
         redirect=RedirectTarget("loan.dashboard", {"account_id": account_id}),

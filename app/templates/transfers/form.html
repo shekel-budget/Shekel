@@ -224,10 +224,7 @@
         <a href="{{ url_for('templates.list_templates') }}" class="btn btn-outline-secondary">Cancel</a>
       </div>
     </form>
-    {# OUTSIDE the edit form: each entry carries its own POST form and nested
-       forms are not valid HTML. #}
-    {{ amount_history(amount_history_rows, amount_version_delete_endpoint,
-                      template.id if template else none) }}
+    {{ amount_history(amount_history_rows) }}
     {% endcall %}
   </div>
 </div>

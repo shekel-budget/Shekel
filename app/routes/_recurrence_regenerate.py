@@ -13,6 +13,11 @@ own :class:`~app.routes._recurrence_conflict_chooser.RecurrenceConflictKind`):
   edit, which the update route captures so that decision can ask what this
   edit CHANGED.
 
+And beside it the same pass for a definition nobody is editing:
+
+* :func:`regenerate_unedited` -- an unarchive's rows, or a loan payment's whose
+  start its loan moved, brought into line with the definition as it stands.
+
 The chooser itself -- the page, and reading and acting on its per-row price
 and account answers -- is :mod:`app.routes._recurrence_conflict_chooser`'s;
 this module asks it and acts on what it reads.  Split out of that module when
@@ -54,6 +59,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import DefinitionDay, stated_prices
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import RowsComeOn, definition_recurs
+from app.utils.dates import display_today
 
 
 # The Recurring surface is the single list both kinds cancel back to.
@@ -82,9 +88,8 @@ class PreEditTemplateState:
     what an edit changes when a later one is already scheduled: a price
     stated under it reprices every row between the two dates and leaves the
     newest where it was, so the chooser stayed shut over hand-edited rows
-    the edit had just repriced.  The doors that capture an image AFTER their
-    write (the standing payment's sync, the unarchive) state no price, so
-    their image is the series as it stands and the chooser never asks there.
+    the edit had just repriced.  A door that edits no definition captures none
+    and asks nothing (:func:`regenerate_unedited`).
 
     Attributes:
         series: The template's price history before the edit, as values
@@ -106,16 +111,15 @@ class PreEditTemplateState:
             transfer definition names two accounts, and task#3237 asks
             no account question of one.
         comes_on: What the save says of the rows it adds to a card
-            (:func:`~app.services.recurring_definition.rows_an_edit_adds`), or
-            ``None`` from a door that edits no definition, an unarchive or a
-            loan's sync.  Taken here because the save overwrites the stored start
-            and the occurrences it is read against.
+            (:func:`~app.services.recurring_definition.rows_an_edit_adds`).  Taken
+            here because the save overwrites the stored start and the occurrences
+            it is read against.
     """
 
     series: tuple[tuple[date, Decimal], ...]
     had_recurrence_rule: bool
     account_id: int | None
-    comes_on: RowsComeOn | None
+    comes_on: RowsComeOn
 
 
 def _schedule_to_regenerate(
@@ -225,7 +229,7 @@ def regenerate_or_conflict_chooser(
     effective_from: date,
     kind: RecurrenceConflictKind,
     *,
-    refuse: Callable[[], Response | None] | None,
+    refuse: Callable[[], Response | None],
 ) -> Response | None:
     """Regenerate a template's future rows, diverting to the conflict chooser.
 
@@ -357,8 +361,7 @@ def regenerate_or_conflict_chooser(
             (``_recurrence_form_refusals.refuse_stranding_save``), asked once the
             answers are in and before the regeneration.  It answers ``None`` to
             let the save through, or the response to short-circuit to, the
-            session rolled back.  ``None`` from a door that edits no definition,
-            an unarchive or a loan's sync.
+            session rolled back.
 
     Returns:
         The chooser response or the refusal to short-circuit to, or ``None`` to
@@ -373,7 +376,7 @@ def regenerate_or_conflict_chooser(
         stays_deleted = _apply_the_answers(
             template, before, effective_from, kind, decisions,
         )
-    refused = None if refuse is None else refuse()
+    refused = refuse()
     if refused is not None:
         return refused
     schedule = _schedule_to_regenerate(template, before)
@@ -448,7 +451,46 @@ def regenerate_or_conflict_chooser(
     return None
 
 
+def regenerate_unedited(template: Any, kind: RecurrenceConflictKind) -> None:
+    """Bring *template*'s rows into line from today, where no edit changed it.
+
+    What an unarchive runs over the rows it brought back, and a loan's sync over
+    those of the payment whose start it moved.  The engine's maintain pass
+    (ruling **R-R19**): a row whose place in the schedule has a new date moves to it,
+    today or later (**ruling#5204**), missing rows are written, and one the schedule no
+    longer names is removed unless it holds the owner's records.
+
+    **It asks nothing.**  The chooser's questions are about what an edit changed.  A row
+    changed by hand is held back by the pass, so it stays as its owner left it: a
+    price typed over moves with its place and is kept, one put in another paycheck stays
+    there (**ruling#5682**), and one on an account its definition has since left stays
+    on it, since none moves without being asked about (**ruling#3230**).
+
+    **It states no price** (``GenerationSchedule.reprices``), so a planned paycheck left
+    by a deactivated salary profile keeps the amount it was given.
+
+    The rows kept for their records are named to the owner, as an edit names them.
+
+    Args:
+        template: The definition as it stands, its writes flushed.  One that does not
+            repeat has no rows to bring into line, and nor does an owner with no
+            baseline scenario.
+        kind: The per-kind config (:class:`RecurrenceConflictKind`).
+    """
+    ctx = BalanceContext.build(current_user.id)
+    if ctx.scenario is None or not template.recurs:
+        return
+    try:
+        kind.regenerate_fn(
+            template, GenerationSchedule.for_pass(ctx, reprices=False),
+            ctx.scenario_id, effective_from=display_today(),
+        )
+    except RecurrenceConflict as conflict:
+        flash_retained_notice(conflict.retained)
+
+
 __all__ = [
     "PreEditTemplateState",
     "regenerate_or_conflict_chooser",
+    "regenerate_unedited",
 ]

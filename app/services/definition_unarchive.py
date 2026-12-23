@@ -3,9 +3,8 @@ Shekel Budget App -- The Rows a Definition's Unarchive Brings Back
 
 ONE statement of which rows unarchiving a recurring definition restores (plan
 step ``pay_calendar:C18-a``, rulings **R-PC93** and **R-PC95**, developer
-2026-09-23), read by the two doors that restore them --
-``routes/templates/crud.unarchive_template`` and
-``routes/transfers/lifecycle.unarchive_transfer_template`` -- and by the
+2026-09-23), read by the one act that restores them
+(``routes/_unarchive_act.unarchive_definition``) and by the
 doors that refuse to strand a planned row below an account's books
 (``app.services.planned_rows_books``).
 

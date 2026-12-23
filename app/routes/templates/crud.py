@@ -13,7 +13,6 @@ part of this one.
 """
 
 import logging
-from datetime import date
 
 from flask import Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
@@ -33,7 +32,6 @@ from app.services import (
     category_service,
     definition_delete,
     definition_edit,
-    definition_unarchive,
     recurrence_engine,
     template_amount_service,
 )
@@ -65,6 +63,7 @@ from app.routes._recurrence_conflict_chooser import RecurrenceConflictKind
 from app.routes._recurrence_regenerate import (
     PreEditTemplateState,
     regenerate_or_conflict_chooser,
+    regenerate_unedited,
 )
 from app.routes._recurrence_form_helpers import (
     author_recurrence_for_create,
@@ -81,6 +80,7 @@ from app.routes._recurrence_form_render import (
 )
 from app.routes._form_errors import load_form_or_redirect
 from app.routes._redirect_target import RedirectTarget
+from app.routes._unarchive_act import unarchive_definition
 from app.schemas.validation import RECURRENCE_SUBMISSION_KEY
 from app.routes.templates._bp import templates_bp
 
@@ -696,14 +696,13 @@ def _soft_delete_projected_rows(template):
 @templates_bp.route("/templates/<int:template_id>/unarchive", methods=["POST"])
 @require_owner
 def unarchive_template(template_id):
-    """Unarchive a template and restore projected transactions.
+    """Unarchive a template, its rows brought back on the dates it has now.
 
-    **Restores the rows the archive hid, less any its books now drop**
-    (rulings **R-PC93**, **R-PC95** and **R-PC96**,
-    :class:`~app.services.definition_unarchive.UnarchiveScope`): a row its
-    owner deleted by hand is soft-deleted exactly as the archive hides one,
-    and a row the books have passed would come back inside the opening
-    balance, so it stays deleted and the flash names it.  **An unarchive of a
+    The act is :func:`~app.routes._unarchive_act.unarchive_definition`, the one a
+    transfer's unarchive is too (task#6143): the rows the archive hid restored, less
+    any the books now drop (the flash names them), then brought into line with the
+    definition as it stands, an edit made while it was archived included
+    (:func:`~app.routes._recurrence_regenerate.regenerate_unedited`).  **An unarchive of a
     template that is not archived restores nothing**: its soft-deleted rows
     are its owner's own deletions, and a stale tab's button is the only way
     to post here for one.
@@ -721,42 +720,23 @@ def unarchive_template(template_id):
         )
         return redirect(url_for("templates.list_templates"))
 
-    # What comes back and what stays deleted: the ONE scope the books
-    # refusals count too (``definition_unarchive``), read on a PRE-WRITE pass
-    # before anything is restored.  Generation below builds its own.
-    unarchive = definition_unarchive.unarchive_scope_on(
-        template, BalanceContext.build(current_user.id),
-    )
-    stays_deleted = definition_unarchive.stays_deleted_notice(unarchive)
-
-    template.is_active = True
-
-    restored_count = db.session.query(Transaction).filter(
-        *unarchive.restores(),
-    ).update({"is_deleted": False}, synchronize_session="fetch")
-
-    # Regenerate to fill in any missing future periods, on the one read pass
-    # this restore's generate runs in (plan step R7d-c-1).
-    if template.recurs:
-        ctx = BalanceContext.build(current_user.id)
-        if ctx.scenario is not None:
-            recurrence_engine.generate_for_template(
-                template, GenerationSchedule.for_pass(ctx), ctx.scenario_id,
-                effective_from=date.today(),
-            )
-
-    conflict = commit_or_handle_stale(StaleConflictContext(
-        logger=logger,
-        log_label="unarchive_template",
-        log_id=template_id,
-        flash_message=STALE_ACTION_MESSAGE.format(
-            noun="recurring transaction",
+    unarchived = unarchive_definition(
+        template,
+        StaleConflictContext(
+            logger=logger,
+            log_label="unarchive_template",
+            log_id=template_id,
+            flash_message=STALE_ACTION_MESSAGE.format(
+                noun="recurring transaction",
+            ),
+            redirect=RedirectTarget("templates.list_templates"),
         ),
-        redirect=RedirectTarget("templates.list_templates"),
-    ))
-    if conflict is not None:
-        return conflict
-
+        restore=_restore_rows,
+        bring_into_line=lambda: regenerate_unedited(template, _TXN_TEMPLATE_KIND),
+    )
+    if not isinstance(unarchived, tuple):
+        return unarchived
+    restored_count, stays_deleted = unarchived
     flash(
         f"Recurring transaction '{template.name}' unarchived. "
         f"{restored_count} projected transaction(s) restored."
@@ -764,6 +744,16 @@ def unarchive_template(template_id):
         "success",
     )
     return redirect(url_for("templates.list_templates"))
+
+
+def _restore_rows(rows: list[Transaction]) -> None:
+    """Clear the deletion of the rows a bill's unarchive brings back.
+
+    Args:
+        rows: The hidden rows, each still Projected.
+    """
+    for row in rows:
+        row.is_deleted = False
 
 
 @templates_bp.route("/templates/<int:template_id>/hard-delete", methods=["POST"])

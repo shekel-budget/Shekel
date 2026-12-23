@@ -255,9 +255,9 @@ class TestAnArchivedDefinition:
 
         assert _starts(paying) == (_MAR_28, 3)
 
-    def test_brought_back_it_is_on_its_new_dates(self, auth_client, seed_user):
-        """A transfer unarchived: February still due Feb 25, the later ones from Mar 28."""
-        paying = _monthly(seed_user, "transfer", _FEB_25)
+    def test_brought_back_it_is_on_its_new_dates(self, auth_client, seed_user, kind):
+        """Unarchived: February still due Feb 25, the later ones from Mar 28."""
+        paying = _monthly(seed_user, kind, _FEB_25)
         _press(auth_client, paying, "archive")
         _saved(auth_client, paying, starts_on="2026-03-28")
 

@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- The Loan's STANDING PAYMENT After a Door's Write
 
-Two route-layer helpers around the loan's standing payment -- the oldest
+Three route-layer helpers around the loan's standing payment -- the oldest
 active recurring transfer into a loan, whose ``starts_on`` is a stored
 DERIVED value (ruling **R-R29**: an installment of the loan's, the cadence
 anchor a month-unit rule cannot fire without):
@@ -14,17 +14,18 @@ anchor a month-unit rule cannot fire without):
   the standing payment's start onto the contract and its generated rows
   along, and refuses the door whole where the re-derived start would pass a
   stop the owner authored.
-* :func:`regenerate_or_refuse` -- the transfer MAINTAIN pass with the one
-  arm the shared chooser flow leaves to its callers, the transfer service's
-  own refusal translated into a flash; shared by the entry helper and the
-  transfer update door.
+* :func:`regenerate_or_refuse` -- the transfer update door's MAINTAIN pass with
+  the one arm the shared chooser flow leaves to its callers, the transfer
+  service's own refusal translated into a flash.
+* :func:`maintain_or_refuse` -- the same pass and the same arm for a definition no
+  edit changed: the entry helper's moved payment, and an unarchived transfer.
 
 Split from :mod:`app.routes._loan_destination` at plan step R7d-g-2 the
 moment the rows-follow arm landed there and pushed that module past
 pylint's 1,000 lines: what a loan destination decides at the transfer form's
 two DOORS is one subject, and what happens to the standing payment after ANY
 door's write is another.  Route-layer module (leading underscore =
-route-internal) rather than a service because both helpers ``flash`` and
+route-internal) rather than a service because the helpers ``flash`` and
 redirect; ``CLAUDE.md::Architecture`` keeps services isolated from Flask.
 Nothing here creates or mutates transfer shadow transactions directly: the
 maintain pass reaches rows through ``transfer_service``, so the transfer
@@ -44,12 +45,12 @@ from app.models.transfer_template import TransferTemplate
 from app.routes._recurrence_regenerate import (
     PreEditTemplateState,
     regenerate_or_conflict_chooser,
+    regenerate_unedited,
 )
 from app.routes._redirect_target import RedirectTarget
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
-from app.services import loan_recurrence_sync, template_amount_service
+from app.services import loan_recurrence_sync
 from app.services.line_places import DefinitionLine
-from app.utils.dates import display_today
 
 
 def sync_loan_payment_start_or_refuse(
@@ -99,8 +100,8 @@ def sync_loan_payment_start_or_refuse(
     that definition from today (ruling **R-R19**'s pass, the update door's
     own: rows the rule still names are kept, missing ones created, rows it
     no longer names retired unless they carry the owner's records, which are
-    retained and flashed).  No amount changes here, so the chooser never
-    renders.  The transfer update door and the unarchive door pass
+    retained and flashed).  No amount changes here, so nothing is asked
+    (:func:`maintain_or_refuse`).  The transfer update door and the unarchive door pass
     ``rows_follow=False``: each runs that pass itself for the definition in
     hand afterwards -- the update door for the edited one, the only
     definition the sync can move there (the standing payment cannot move
@@ -150,20 +151,27 @@ def sync_loan_payment_start_or_refuse(
         return redirect.to_response()
     if moved is None or not rows_follow:
         return None
-    return regenerate_or_refuse(
-        moved,
-        PreEditTemplateState(
-            series=template_amount_service.series_image(moved),
-            had_recurrence_rule=True,
-            # A transfer names two accounts; no account question is asked.
-            account_id=None,
-            # A loan's payment: no card, and no save of the definition.
-            comes_on=None,
-        ),
-        display_today(),
-        redirect=redirect,
-        # This door saves no edit of the definition, so it asks no edit's refusal.
-        refuse=None,
+    return maintain_or_refuse(moved, redirect)
+
+
+def maintain_or_refuse(
+    template: TransferTemplate, redirect: RedirectTarget,
+) -> Response | None:
+    """Run the maintain pass for a transfer no edit changed, translating a service refusal.
+
+    :func:`~app.routes._recurrence_regenerate.regenerate_unedited` over the transfer
+    kind.
+
+    Args:
+        template: The transfer template as it stands, its writes flushed.
+        redirect: Where a refusal sends the user.
+
+    Returns:
+        ``None`` when the pass ran through, or the refusal redirect
+        (:func:`_translating_a_refusal`).
+    """
+    return _translating_a_refusal(
+        lambda: regenerate_unedited(template, TRANSFER_TEMPLATE_KIND), redirect,
     )
 
 
@@ -173,7 +181,7 @@ def regenerate_or_refuse(
     effective_from: date,
     *,
     redirect: RedirectTarget,
-    refuse: Callable[[], Response | None] | None,
+    refuse: Callable[[], Response | None],
 ) -> Response | None:
     """Run the transfer maintain pass for *template*, translating a service refusal.
 
@@ -185,8 +193,7 @@ def regenerate_or_refuse(
     (``transfers/_instances._rollback_and_refuse``); until plan step
     R7d-g-2 the update door did not, and this turns the refusal into the
     edit form's flash (developer 2026-09-13, after that leaf's adversarial
-    review).  Shared with the entry helper above, whose maintain pass runs
-    the same service.
+    review).
 
     **The refusal the update door reaches is a SOURCE the service models no
     transfer out of** (``transfer_service._validation.reject_unmodeled_source``):
@@ -209,18 +216,37 @@ def regenerate_or_refuse(
         before: The template's pre-edit state, as the chooser reads it.
         effective_from: The date the pass maintains from.
         redirect: Where a refusal sends the user.
-        refuse: The update door's stranded-row refusal, or ``None``
+        refuse: The update door's stranded-row refusal
             (:func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`).
 
     Returns:
         The chooser response, a refusal redirect (rolled back, flashed), or
         ``None`` when the pass ran through.
     """
-    try:
-        return regenerate_or_conflict_chooser(
+    return _translating_a_refusal(
+        lambda: regenerate_or_conflict_chooser(
             template, before, effective_from, TRANSFER_TEMPLATE_KIND,
             refuse=refuse,
-        )
+        ),
+        redirect,
+    )
+
+
+def _translating_a_refusal(
+    pass_: Callable[[], Response | None], redirect: RedirectTarget,
+) -> Response | None:
+    """Run *pass_*, turning the transfer service's refusal of a row into a flash.
+
+    Args:
+        pass_: The maintain pass to run.
+        redirect: Where a refusal sends the user.
+
+    Returns:
+        What *pass_* answers, or the refusal redirect with the door's pending write
+        rolled back and the service's sentence flashed.
+    """
+    try:
+        return pass_()
     except (NotFoundError, ShekelValidationError) as exc:
         db.session.rollback()
         flash(f"Could not update transfer: {exc}", "danger")
@@ -228,6 +254,7 @@ def regenerate_or_refuse(
 
 
 __all__ = [
+    "maintain_or_refuse",
     "regenerate_or_refuse",
     "sync_loan_payment_start_or_refuse",
 ]

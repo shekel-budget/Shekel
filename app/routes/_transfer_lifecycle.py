@@ -53,20 +53,14 @@ from app.routes._commit_helpers import (
     commit_or_handle_stale,
     flush_or_handle_stale,
 )
-from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._standing_payment import (
-    regenerate_or_refuse,
+    maintain_or_refuse,
     sync_loan_payment_start_or_refuse,
 )
-from app.services import (
-    definition_unarchive,
-    template_amount_service,
-    transfer_service,
-)
-from app.services.balance_at import BalanceContext
+from app.routes._unarchive_act import unarchive_definition
+from app.services import transfer_service
 from app.utils import archive_helpers
 from app.utils.balance_predicates import is_projected_clause
-from app.utils.dates import display_today
 
 #: The refusal of an unarchive while an account the transfer moves money
 #: between is archived (task#3697).  Formatted with the transfer's name,
@@ -210,16 +204,13 @@ def unarchive_transfer_definition(
     """Unarchive *template*: restore the rows the archive hid, then maintain its rows.
 
     The one spelling of a transfer definition's unarchive (task#3697:
-    the transfer door's body until then, now the account unarchive's too).
+    the transfer door's body until then, now the account unarchive's too), over the
+    act a bill's unarchive is too
+    (:func:`~app.routes._unarchive_act.unarchive_definition`, task#6143).
 
     **Refused first while either account is archived**
-    (:func:`_archived_endpoint_refusal`).  Then it restores the transfers the
-    archive hid, less any the books now drop (rulings **R-PC93**,
-    **R-PC95** and **R-PC96**,
-    :class:`~app.services.definition_unarchive.UnarchiveScope`): a transfer
-    its owner deleted by hand is soft-deleted exactly as the archive hides
-    one, and one the books have passed would come back inside the opening
-    balance, so it stays deleted and the returned notice names it.  Then --
+    (:func:`_archived_endpoint_refusal`).  Then the transfers the archive hid come
+    back, less any the books now drop.  Then --
     BEFORE anything generates from it -- it re-derives the standing payment
     of the loan it pays into (ruling **R-R85**): the restored definition is
     that payment once more, or newly if it is older than the live one, and
@@ -235,7 +226,7 @@ def unarchive_transfer_definition(
     it was archived; where the sync has just moved the rule -- a promoted
     second transfer restored as the standing payment -- a fill-forward wrote
     the contract's dates BESIDE them, two debits a month.  The maintain pass
-    (``_standing_payment.regenerate_or_refuse``, ruling **R-R19**'s) keeps
+    (``_standing_payment.maintain_or_refuse``, ruling **R-R19**'s) keeps
     the rows the rule still names, creates the missing ones and retires the
     rest unless they carry the owner's records, from the owner's civil day
     forward -- for a rule that did not move, exactly the fill-forward it
@@ -249,37 +240,43 @@ def unarchive_transfer_definition(
             ``redirect``.
 
     Returns:
-        ``(restored, stays_deleted)`` -- the number of transfers restored and
-        :func:`~app.services.definition_unarchive.stays_deleted_notice`'s
-        sentence or ``None``, committed -- or a refusal :class:`Response` the
-        caller returns verbatim, the session rolled back.
+        :func:`~app.routes._unarchive_act.unarchive_definition`'s answer: the number of
+        transfers brought back and the sentence naming those that stay deleted, or a
+        refusal :class:`Response` the caller returns verbatim, the session rolled back.
     """
     refused = _archived_endpoint_refusal(template, ctx)
     if refused is not None:
         return refused
 
-    # What comes back and what stays deleted: the ONE scope the books
-    # refusals count too (``definition_unarchive``), read on a PRE-WRITE pass
-    # before anything is restored.  The maintain pass below builds its own.
-    unarchive = definition_unarchive.unarchive_scope_on(
-        template, BalanceContext.build(current_user.id),
-    )
-    stays_deleted = definition_unarchive.stays_deleted_notice(unarchive)
-
-    template.is_active = True
-    stale = flush_or_handle_stale(ctx)
-    if stale is not None:
-        return stale
-
-    transfers_to_restore = (
-        db.session.query(Transfer).filter(*unarchive.restores()).all()
+    return unarchive_definition(
+        template, ctx,
+        restore=_restore_through_the_service,
+        bring_into_line=lambda: _settle_the_loan_then_maintain(template, ctx),
     )
 
-    # Restore transfers via the service so all mutations
-    # flow through the single enforcement point (design doc section 4.1).
-    for xfer in transfers_to_restore:
+
+def _restore_through_the_service(transfers: list[Transfer]) -> None:
+    """Restore each of *transfers* by the transfer service, which every write goes through.
+
+    Args:
+        transfers: The hidden transfers an unarchive brings back.
+    """
+    for xfer in transfers:
         transfer_service.restore_transfer(xfer.id, current_user.id)
 
+
+def _settle_the_loan_then_maintain(
+    template: TransferTemplate, ctx: StaleConflictContext,
+) -> Response | None:
+    """Settle the loan *template* pays into, if it is one, then bring its rows into line.
+
+    Args:
+        template: The definition just set active, its rows restored.
+        ctx: The door's stale-race context, for its redirect.
+
+    Returns:
+        ``None``, or either step's refusal :class:`Response`, the session rolled back.
+    """
     # ``rows_follow=False``: the pass just below brings this definition's
     # rows along whether or not the sync moved it.
     refused = sync_loan_payment_start_or_refuse(
@@ -287,29 +284,7 @@ def unarchive_transfer_definition(
     )
     if refused is not None:
         return refused
-
-    if template.recurs:
-        refused = regenerate_or_refuse(
-            template,
-            PreEditTemplateState(
-                series=template_amount_service.series_image(template),
-                had_recurrence_rule=True,
-                # A transfer names two accounts; no account question is asked.
-                account_id=None,
-                # An unarchive edits nothing: what it fills was there already.
-                comes_on=None,
-            ),
-            display_today(),
-            redirect=ctx.redirect,
-            # It edits no definition, so it asks no edit's refusal.
-            refuse=None,
-        )
-        if refused is not None:
-            return refused
-    conflict = commit_or_handle_stale(ctx)
-    if conflict is not None:
-        return conflict
-    return len(transfers_to_restore), stays_deleted
+    return maintain_or_refuse(template, ctx.redirect)
 
 
 def remove_transfer_definition(

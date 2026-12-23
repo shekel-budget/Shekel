@@ -270,9 +270,9 @@ def propagate_to_unruled_template(template, transfers) -> "list[int]":
     the definition has a rule or had one before the edit
     (:func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`;
     the edit that clears a cadence sweeps once, and no later edit does), and
-    the unarchive door's and the loan-start sync's own ``template.recurs``
-    checks (``routes/transfers/lifecycle.unarchive_transfer_template``,
-    ``loan_recurrence_sync.sync_loan_payment_start``).
+    the ``template.recurs`` checks of the unarchive's pass
+    (:func:`~app.routes._recurrence_regenerate.regenerate_unedited`) and of the
+    loan-start sync (``loan_recurrence_sync.sync_loan_payment_start``).
     The gate would be needed even for an undated row, because a retained row still
     raises a conflict the owner would have no reason to see.  What is left is
     this: the row is never retired, and everything else is the same rule.

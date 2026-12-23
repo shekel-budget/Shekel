@@ -62,6 +62,7 @@ from app.services._recurrence_maintain import (
     rows_this_pass_may_maintain,
 )
 from app.services._template_rows import row_selector_for
+from app.services.amount_ownership import owns_its_amount
 from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._plan import resolve_generation_plan
 from app.utils.log_events import BUSINESS, log_event
@@ -306,7 +307,8 @@ def _derived_rows(
         template: The updated definition.
         schedule: The pass's
             :class:`~app.services.generation_schedule.GenerationSchedule`, whose
-            ``comes_on`` dates what a save adds to a card.
+            ``comes_on`` dates what a save adds to a card and whose ``reprices``
+            says whether a kept row's own amount goes back to its definition's price.
         named: The pass's :class:`~app.services._recurrence_maintain.NamedOccurrences`,
             whose paychecks date the rows.
         work: The classified :class:`~app.services._recurrence_maintain.MaintainWork`.
@@ -329,11 +331,11 @@ def _derived_rows(
     return DerivedRows(
         re_dated=re_dated,
         kept={
-            row.id: acts.derive_for(
+            row.id: _priced_for(row, schedule, acts.derive_for(
                 template,
                 re_dated[row.id] if row.id in re_dated
                 else dating.of_a_kept_row(row, named.kept[row.id]),
-            )
+            ))
             for row in work.update
         },
         added={
@@ -346,6 +348,27 @@ def _derived_rows(
             for create in work.create_in
         },
     )
+
+
+def _priced_for(row, schedule, fields):
+    """Return *fields* with *row*'s own amount kept, where the pass states no price.
+
+    A row the pass keeps that holds an amount of its own was written by its salary
+    profile's deactivation: one an owner typed is changed by hand, so it is held back
+    before this (``GenerationSchedule.reprices`` says which passes state a price).
+
+    Args:
+        row: A row in ``MaintainWork.update``, before any write.
+        schedule: The pass's
+            :class:`~app.services.generation_schedule.GenerationSchedule`.
+        fields: The engine's derived fields for *row*.
+
+    Returns:
+        *fields*, their ``amount_ownership`` the row's own where it stays.
+    """
+    if schedule.reprices or not owns_its_amount(row):
+        return fields
+    return fields._replace(amount_ownership=row.amount_ownership)
 
 
 def create_for_unclaimed_occurrences(selector, plan, build) -> list:

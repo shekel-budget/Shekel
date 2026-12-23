@@ -7,10 +7,10 @@ description: Sort every open step of Shekel's plan into one of Josh's goals or t
 
 Josh's goals say what the work is for (ruling#5774). This skill keeps every open step in the goal it
 serves, or in the Backlog, so the plan he looks at is true. A step is sorted by what a goal says
-**done means**, never by its title, its arc or its Priority. CLAUDE.md's Rules hold here: rules 3, 4
-and 8 most of all. The planner never decides how a step is built (R-BAL335): a step whose fix looks
-wrong is sorted by its problem, and its text is left alone. It pauses nothing and lifts no pause: On
-hold is Josh's.
+**done means**, never by its title or its arc. CLAUDE.md's Rules hold here: rules 3, 4 and 8 most of
+all. The planner never decides how a step is built (R-BAL335): a step whose fix looks wrong is
+sorted by its problem, and its text is left alone. It pauses nothing and lifts no pause: On hold is
+Josh's.
 
 `quill unsorted` says what is left: every open step's title and the goal it is in, those not sorted
 by the goals as they are first. A step is sorted by `quill goal` alone, and stays so until the words
@@ -161,7 +161,7 @@ In the first two, before each other step (L) goes, the one that stays (S) takes 
   does not is added to S;
 - each open finding L owns is handed on (`quill hand finding#F --to step#S`), to the open piece that
   would fix it where S is split;
-- a Priority of L's higher than S's, and each label S lacks, go to S.
+- each label S lacks goes to S.
 
 Then `quill drop step#L --why "..."`, naming S and saying that nothing of L is left.
 

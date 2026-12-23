@@ -1,7 +1,7 @@
 """a card's close is counted back from its due date
 
 Revision ID: 4c7e19d2a5f8
-Revises: bcb2baec925e
+Revises: 1ea44adfeec8
 Create Date: 2026-12-23
 
 step#6149, task#6323, Decisions 1, 3 and 4 on the card.
@@ -55,11 +55,11 @@ import sqlalchemy as sa
 
 # Revision identifiers, used by Alembic.
 revision = '4c7e19d2a5f8'
-# The head of ``card/6149`` at authoring, 2026-12-23 (one head).  Another lane
+# ``dev``'s newest when it was merged in, 2026-12-23 (one head).  Another lane
 # landing a revision first makes two heads, which git merges cleanly and
 # ``flask db upgrade`` refuses: re-point this at the measured head as the last
 # edit before the pull request.
-down_revision = 'bcb2baec925e'
+down_revision = '1ea44adfeec8'
 branch_labels = None
 depends_on = None
 

@@ -226,5 +226,5 @@ class TestTheDowngrade:
                 f"row {row_id} (account {account.id}, from 2026-01-01, closing "
                 f"25 days before day 7)"
             ) in message
-            assert "bcb2baec925e" in message
+            assert f"at or before {_MIGRATION.down_revision}" in message
             assert (_rows(), _columns(), _checks()) == (rows, columns, checks)

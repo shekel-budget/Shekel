@@ -331,13 +331,15 @@ def stamp_login_session(now: datetime, token: str) -> None:
 def stamp_reauth_session(now: datetime) -> None:
     """Stamp activity and fresh-login when the user types their password again.
 
-    On the ``/reauth`` success branch (commit C-10), and on a password
-    change, which checks the current password the same way: the user just
-    proved who they are, so ``_fresh_login_at`` restarts the step-up window,
-    and the request is activity.  Neither is a sign-in, so the token stays
-    and the session's thirty days run on from its own sign-in
-    (ruling#3069).  A sign-in (login, MFA verify) calls
-    :func:`stamp_login_session` instead.
+    On a re-confirm's success, the one completion both of its doors share
+    (``app.routes.auth._helpers._complete_re_confirm``: the password at
+    ``/reauth`` and the passkey at ``/reauth/passkey``; commit C-10,
+    step#2538), and on a password change, which checks the current password
+    the same way: the user just proved who they are, so ``_fresh_login_at``
+    restarts the step-up window, and the request is activity.  Neither is a
+    sign-in, so the token stays and the session's thirty days run on from its
+    own sign-in (ruling#3069).  A sign-in (login, MFA verify, passkey)
+    calls :func:`stamp_login_session` instead.
 
     Args:
         now: Single timezone-aware UTC datetime to write into both

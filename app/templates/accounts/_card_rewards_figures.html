@@ -26,12 +26,12 @@
    reading). #}
 <dl class="row small mb-0">
   <dt class="col-7 fw-normal text-muted">Earned, not yet redeemed</dt>
-  <dd class="col-5 text-end fw-semibold mb-2" id="card-rewards-balance">{{ money(card_rewards.balance) }}</dd>
+  <dd class="col-5 text-end font-mono fw-semibold mb-2" id="card-rewards-balance">{{ money(card_rewards.balance) }}</dd>
   <dt class="col-7 fw-normal text-muted">Next automatic redemption</dt>
   <dd class="col-5 text-end mb-0" id="card-rewards-next">
     {% set upcoming = card_rewards.next_automatic %}
     {% if upcoming is not none %}
-    {{ money(upcoming.amount) }} on {{ upcoming.on.strftime('%b %-d, %Y') }}
+    <span class="font-mono">{{ money(upcoming.amount) }}</span> on {{ upcoming.on.strftime('%b %-d, %Y') }}
     {% elif card_rewards.threshold is none %}
     None: you redeem by hand
     {% else %}
@@ -70,9 +70,9 @@
   {% else %}
   <dl class="row small mb-2" id="card-rewards-check-figures">
     <dt class="col-7 fw-normal text-muted">On the card company's site, {{ check.read_on.strftime('%b %-d, %Y') }}</dt>
-    <dd class="col-5 text-end mb-1" id="card-rewards-check-read">{{ money(check.read) }}</dd>
+    <dd class="col-5 text-end font-mono mb-1" id="card-rewards-check-read">{{ money(check.read) }}</dd>
     <dt class="col-7 fw-normal text-muted">This app, that day</dt>
-    <dd class="col-5 text-end mb-0" id="card-rewards-check-worked-out">{{ money(check.worked_out) }}</dd>
+    <dd class="col-5 text-end font-mono mb-0" id="card-rewards-check-worked-out">{{ money(check.worked_out) }}</dd>
   </dl>
   {% if check.agrees %}
   <p class="small text-muted mb-2" id="card-rewards-check-agrees">They agree.</p>

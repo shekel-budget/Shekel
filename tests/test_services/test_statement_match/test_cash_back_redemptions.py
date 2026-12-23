@@ -45,6 +45,7 @@ from app.services.statement_match import (
     state_rules,
 )
 from app.services.statement_match._card_sections import to_explain_sections
+from app.services.statement_match._directory import NOT_SAID
 from app.services.statement_match._panel import AddAct
 from app.services.statement_match._rules import LinePipeline
 from tests._test_helpers import create_account_of_type
@@ -379,6 +380,35 @@ class TestTheRuleDoorTakesOnlyNever:
         assert entry.summary.redeems_cash_back
         assert entry.summary.takes_only_never
         assert not entry.summary.pays_this_account
+
+    def test_the_list_says_where_its_lines_go_whatever_is_answered(
+        self, app, db, seed_user, card,
+    ):
+        """The Cash back item, unanswered and answered *never*; a store has not been said.
+
+        An import records its lines there with no answer asked (ruling#5675), so
+        "You have not said" would tell the owner they wait for one (task#6162).
+        """
+        _money_in(seed_user, card, _CASH_BACK[0], "15.00")
+        _money_in(seed_user, card, _STORE, "9.00")
+
+        def said():
+            entries = merchant_directory(seed_user["user"].id, card.id, {}).entries
+            return {
+                entry.summary.merchant: (entry.says, entry.is_answered)
+                for entry in entries
+            }
+
+        goes = "This card's Cash back item, at import"
+        assert said() == {
+            _CASH_BACK[0]: (goes, False), _STORE: (NOT_SAID, False),
+        }
+        for merchant in (_CASH_BACK[0], _STORE):
+            a_rule(seed_user, merchant, account=card)  # its default: *never*
+        db.session.commit()
+        assert said() == {
+            _CASH_BACK[0]: (goes, True), _STORE: ("Never a purchase", True),
+        }
 
 
 class TestTheReceiptNamesWhatItIsFiledUnder:

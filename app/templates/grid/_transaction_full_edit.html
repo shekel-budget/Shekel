@@ -352,7 +352,16 @@
 
     {# Finalised-row notice (#26): the amounts below are locked until the
        row is reverted to Projected via the Status dropdown. #}
-    {% if locked %}
+    {% if locked and is_cash_back %}
+    {# A card's Cash back row (step#1038): its Status stays Paid
+       (`_status_rules._reject_reopening_cash_back`), so it is not told to set
+       Projected, which the select below holds disabled. #}
+    <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
+      <i class="bi bi-lock-fill"></i> This is cash back your card has already
+      redeemed, so its Status stays Paid. Correct or delete a redemption in
+      the list below.
+    </div>
+    {% elif locked %}
     <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
       <i class="bi bi-lock-fill"></i> This transaction is finalised. Set
       <strong>Status</strong> to Projected to change the <strong>estimate</strong>
@@ -548,7 +557,7 @@
     {% endif %}
     {% if not correctable %}
     <div class="txn-card-meta mb-2">
-      <i class="bi bi-info-circle"></i> Actual comes from the purchases below.
+      <i class="bi bi-info-circle"></i> Actual comes from the {{ "redemptions" if is_cash_back else "purchases" }} below.
     </div>
     {% endif %}
 

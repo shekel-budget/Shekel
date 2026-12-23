@@ -133,9 +133,9 @@ class TestAReadingIsSetBesideTheWalk:
         check = _check(auth_client, card)
         assert (
             f"On the card company's site, {_words(today)}</dt> "
-            f'<dd class="col-5 text-end mb-1" id="card-rewards-check-read">$20.00</dd>'
+            f'<dd class="col-5 text-end font-mono mb-1" id="card-rewards-check-read">$20.00</dd>'
         ) in check
-        assert 'id="card-rewards-check-worked-out">$18.00</dd>' in check
+        assert 'font-mono mb-0" id="card-rewards-check-worked-out">$18.00</dd>' in check
         assert (
             "The card company shows $2.00 more than this app works out. This "
             "app's figure stays as it is; what can cause the difference:"

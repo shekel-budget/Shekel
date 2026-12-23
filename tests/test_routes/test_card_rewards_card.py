@@ -120,9 +120,9 @@ class TestTheCardDrawsTheSeamsFigures:
 
         drawn = _the_card(_page(auth_client, card))
 
-        assert 'id="card-rewards-balance">$18.00</dd>' in drawn
+        assert 'font-mono fw-semibold mb-2" id="card-rewards-balance">$18.00</dd>' in drawn
         redeems_on = (today + timedelta(days=6)).strftime("%b %-d, %Y")
-        assert f"$25.00 on {redeems_on}" in drawn.split('id="card-rewards-next">', 1)[1]
+        assert f'<span class="font-mono">$25.00</span> on {redeems_on}' in drawn.split('id="card-rewards-next">', 1)[1]
         assert "The card redeems $25.00 by itself" in drawn
         assert 'id="card-rewards-opening"' not in drawn
 

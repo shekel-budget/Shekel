@@ -391,7 +391,12 @@ class TestARowHoldingARedemption:
     def test_its_card_offers_its_category_and_none_of_those(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """The category open, the Status alone, no tracking box, no Actual, no Remaining."""
+        """The category open, the Status alone, no tracking box, no Actual, no Remaining.
+
+        Its lock notice says why it stays Paid, never to set the Projected its
+        Status box holds disabled, and names redemptions, not purchases
+        (task#6162); the Kindle's words are as they were.
+        """
         cash_back, kindle = _paid_rows(seed_user, seed_periods_today)
         paid = str(ref_cache.status_id(StatusEnum.DONE))
 
@@ -409,6 +414,15 @@ class TestARowHoldingARedemption:
         assert 'name="is_envelope"' not in html
         assert 'name="is_envelope"' in control
         assert 'name="settled_amount"' not in html
+        said, control_said = (" ".join(drawn.split()) for drawn in (html, control))
+        assert (
+            "This is cash back your card has already redeemed, so its Status "
+            "stays Paid. Correct or delete a redemption in the list below."
+        ) in said
+        assert "to Projected to change" not in said
+        assert "to Projected to change" in control_said
+        assert "Actual comes from the redemptions below." in said
+        assert "Actual comes from the purchases below." in control_said
         assert "Redemptions" in html
         assert "Purchases" not in html
         assert "Purchases" in control

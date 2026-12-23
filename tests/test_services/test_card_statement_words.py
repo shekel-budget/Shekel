@@ -165,16 +165,16 @@ class TestARefundIsNoPaymentTowardTheMinimum:
 
         assert _price(template, _JAN_27, as_of=_JAN_8) == _ZERO
 
-    def test_a_refund_before_the_close_lowers_the_minimum(
+    def test_a_refund_on_the_closing_day_lowers_the_minimum(
         self, seed_user, seed_periods,
     ):
-        """A $790 refund Jan 4: the Jan 5 statement is $10.00, its minimum $10.00.
+        """A $790 refund Jan 5: the Jan 5 statement is $10.00, its minimum $10.00.
 
         Dated by the close, it is inside the statement: ``800.00 - 790.00 =
         10.00``, and the minimum is clamped to it, ``min(25.00, 10.00)``.
         """
         card, template = self._refunded(
-            seed_user, seed_periods, "790.00", date(2026, 1, 4),
+            seed_user, seed_periods, "790.00", date(2026, 1, 5),
         )
 
         _ctx, statement = _jan_27(card)

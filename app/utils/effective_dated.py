@@ -16,13 +16,16 @@ own and one with this leaf's ``None`` -- two in
 :mod:`app.services.template_amount_service` (``_version_in_effect``) -- and
 folding them onto this leaf is ledger row
 **BAL-524**'s, owned by plan step ``balance:X-ct`` (filed 2026-09-18; the row
-lists each with its fallback).  **The last of them cannot fold onto this leaf as
-it stands**: a definition's first price carries no ``effective_date``
-(step#5313), and every walk here compares dates.  *Two more are gone: the
+lists each with its fallback).  *Two more are gone: the
 amortization engine's ``_governing_terms``, which plan step recurrence:R16-f
 deleted with the contract's forward projection it served, and
 ``template_amount_service.build_amount_history``'s own copy, which reads
 ``_version_in_effect`` since step#5313.*
+
+**A row may carry NO date**: what the series held before any change of it was
+stated, such as a card's starting terms (step#6149).  :func:`starts_on` puts it
+before every day, the one statement of where it sorts, and every walk here reads
+a row's start through it.
 
 **A series that HOLDS FLAT before its first row** has its walk here too,
 :func:`in_effect_or_earliest`, built on :func:`in_effect_on` rather than beside
@@ -37,8 +40,22 @@ from collections.abc import Iterable
 from datetime import date
 from typing import TypeVar
 
-#: Any row carrying an ``effective_date``; the caller's type comes back.
+#: Any row carrying an ``effective_date``, ``None`` for one that names no day;
+#: the caller's type comes back.
 Row = TypeVar("Row")
+
+
+def starts_on(row: Row) -> date:
+    """Return the day *row* takes effect, for ordering: before every day when it has none.
+
+    Args:
+        row: A row exposing an ``effective_date``, which may be ``None``.
+
+    Returns:
+        Its ``effective_date``, or :data:`datetime.date.min` for a row with none.
+        A day to compare, never one to show: the row states no day.
+    """
+    return date.min if row.effective_date is None else row.effective_date
 
 
 def in_effect_on(rows: Iterable[Row], on_date: date) -> Row | None:
@@ -49,13 +66,12 @@ def in_effect_on(rows: Iterable[Row], on_date: date) -> Row | None:
         on_date: The day to resolve.
 
     Returns:
-        The row with the greatest ``effective_date <= on_date``; ``None``
-        when no row is dated on or before *on_date*.
+        The row with the greatest ``effective_date <= on_date``, one with no
+        date before every dated one; ``None`` when no row starts on or before
+        *on_date*.
     """
-    candidates = [row for row in rows if row.effective_date <= on_date]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda row: row.effective_date)
+    candidates = [row for row in rows if starts_on(row) <= on_date]
+    return max(candidates, key=starts_on, default=None)
 
 
 def in_effect_or_earliest(rows: Iterable[Row], on_date: date) -> Row | None:
@@ -79,7 +95,7 @@ def in_effect_or_earliest(rows: Iterable[Row], on_date: date) -> Row | None:
     found = in_effect_on(rows, on_date)
     if found is not None:
         return found
-    return min(rows, key=lambda row: row.effective_date, default=None)
+    return min(rows, key=starts_on, default=None)
 
 
 def span_in_effect_or_earliest(
@@ -107,10 +123,10 @@ def span_in_effect_or_earliest(
     row = in_effect_or_earliest(rows, on_date)
     if row is None:
         return None
-    has_earlier = any(other.effective_date < row.effective_date for other in rows)
+    start = starts_on(row)
+    has_earlier = any(starts_on(other) < start for other in rows)
     end = min(
-        (other.effective_date for other in rows
-         if other.effective_date > row.effective_date),
+        (starts_on(other) for other in rows if starts_on(other) > start),
         default=None,
     )
-    return row, (row.effective_date if has_earlier else None), end
+    return row, (start if has_earlier else None), end

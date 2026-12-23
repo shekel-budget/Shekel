@@ -32,8 +32,8 @@ from tests._test_helpers import create_account_of_type
 #: Terms for a configured card (the values do not matter to the APR).
 _TERMS = {
     "effective_date": date(2026, 1, 1),
-    "statement_close_day": 20,
     "payment_due_day": 15,
+    "days_from_close_to_due": 25,
     "min_payment_percent": Decimal("0.0250"),
     "min_payment_floor": Decimal("25.00"),
     "cashback_rate": Decimal("0.0150"),

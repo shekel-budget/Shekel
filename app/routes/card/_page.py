@@ -30,6 +30,7 @@ from uuid import uuid4
 from app.enums import CardPaymentModeEnum
 from app.models.account import Account
 from app.models.credit_card_params import CreditCardParams
+from app.routes.card._terms_form import TermsForm, form_on_the_page
 from app.services import card_apr, card_payoff, card_statement_payment
 from app.services.card_cash_back import short_in_words
 from app.services.card_cash_back_reading import cash_back_check
@@ -42,7 +43,7 @@ from app.services.balance_at import (
     statement_choices,
     statements_to_fall_due,
 )
-from app.services.card_statement import terms_in_effect
+from app.services.card_statement import next_statement, terms_in_effect
 from app.utils.dates import display_today
 
 #: The hidden field each figure the warning drew for a choice is posted back
@@ -311,6 +312,7 @@ def card_page_context(
     account: Account,
     ctx: BalanceContext,
     versions: list[CreditCardParams],
+    sent_back: TermsForm | None = None,
 ) -> dict:
     """The card's cards' context: the terms and the APR, the payment, and the cash back.
 
@@ -341,10 +343,17 @@ def card_page_context(
         versions: The card's terms versions, which the page's request reads
             once (:func:`app.services.card_terms.load_card_term_versions`);
             empty for a dormant card.
+        sent_back: The terms form to draw where its save was refused
+            (:func:`~app.routes.card._terms_form.form_sent_back`), or
+            ``None`` for the one the page opens with.
 
     Returns:
         ``card_terms``, ``card_term_versions``, ``card_aprs``,
-        ``card_apr_today`` and ``card_payment``;
+        ``card_apr_today`` and ``card_payment``; ``terms_form``, the
+        :class:`~app.routes.card._terms_form.TermsForm` drawn; and
+        ``card_next_statement``, when the open statement closes and falls due
+        (:func:`~app.services.card_statement.next_statement`), ``None``
+        for a dormant card;
         :func:`statements_due_context`'s two keys: no warning for a dormant
         card, which has no statements; and, for a card with terms,
         :func:`cash_back_context`'s three and its Redeem form's two:
@@ -352,8 +361,10 @@ def card_page_context(
         (a one-time key, new each time the page is drawn).
     """
     payment = _payment_on_page(account)
+    terms_form = sent_back or form_on_the_page(versions, ctx.as_of)
     if not versions:
         return {"card_terms": None, "card_term_versions": [],
+                "terms_form": terms_form, "card_next_statement": None,
                 "card_aprs": [], "card_apr_today": None,
                 "card_payment": payment,
                 "card_statements_due": [], "card_plan_from": None}
@@ -361,6 +372,8 @@ def card_page_context(
     return {
         "card_terms": terms_in_effect(versions, ctx.as_of),
         "card_term_versions": versions[::-1],
+        "terms_form": terms_form,
+        "card_next_statement": next_statement(versions, ctx.as_of),
         "card_aprs": aprs,
         "card_apr_today": card_apr.apr_in_effect(aprs, ctx.as_of),
         "card_payment": payment,

@@ -33,6 +33,8 @@ Module map:
   site showed it, a check beside the walk's figure (task#5578).
 * :mod:`app.routes.card._payments_follow` -- the unpaid payments follow a
   change of their dates, the terms doors' and the payment door's.
+* :mod:`app.routes.card._terms_form` -- what the terms form holds and says,
+  blank, filled in, or sent back by a refused save (step#6149).
 * :mod:`app.routes.card._page` -- what the card's page shows of its terms,
   payment and short statements.
 * :mod:`app.routes.card.dashboard` -- the card's own page, its band's refresh

@@ -7,8 +7,8 @@ paycheck has started, and a date typed stands; every screen reads that one date,
 marked.  The payment a card sends each payday is never moved since **ruling#4909**: Carry
 Forward cancels it and the next paycheck's own row asks (``test_card_payoff_put_off.py``).
 
-**The money unless a case says otherwise** (the ruling's example).  The card closes on the
-20th and falls due on the 15th.  Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27, and
+**The money unless a case says otherwise** (the ruling's example).  The card's statement
+closes Jan 20 and falls due Feb 15.  Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27, and
 the payoff row repeats on each, paying the card's whole balance.  Checking opens at
 $1,000.00; $800 goes on the card Jan 10, and on Jan 20 the owner states that it owes $800.
 Jan 16's payoff row is not paid, and on Feb 1 he presses Carry Forward on Jan 16's paycheck,
@@ -78,8 +78,8 @@ def _row_of(template, occurs_on):
 
 
 def _the_card(seed_user, seed_periods):
-    """The module's card, closing on the 20th and due on the 15th, $800 bought Jan 10."""
-    card = _card(seed_user, close_day=20, due_day=15)
+    """The module's card, due the 15th, 26 days: closing Jan 20, due Feb 15; $800 Jan 10."""
+    card = _card(seed_user, due_day=15, days=26)
     _spend(seed_user, card, seed_periods[0], "800.00", _JAN_10)
     return card
 
@@ -418,7 +418,7 @@ class TestAPayoffRowDatedAfterItsPaycheck:
         Before task#4588 the marked row counted from its paycheck's clamp of its date,
         inside the Feb 1 statement, which then read $0.00.
         """
-        card = _card(seed_user, close_day=1, due_day=20)
+        card = _card(seed_user, due_day=20, days=19)
         _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 20))
         payment, kept = _kept_past_its_paycheck(
             auth_client, seed_user, seed_periods, card, _JAN_20,

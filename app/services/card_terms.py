@@ -15,7 +15,7 @@ same reason.
 ``effective_date`` until the next row's, so a change governs from its day:
 every statement that closes before that day, and every reward on a day before
 it, stands (:mod:`app.services.card_statement` states where the boundary
-falls, and its one exception).  Four rules, each answering a question the one
+falls, and its one exception).  Five rules, each answering a question the one
 rewritten row could not:
 
 1. **Which version governs a day**
@@ -45,6 +45,13 @@ rewritten row could not:
    re-derives every statement and reward those days held, exactly as
    removing an APR row changes the rate from its date.  The only version
    stays, so a card never returns to dormancy by a click.
+5. **The first terms carry no date** (step#6149, Decision 13, **ruling#6358**).
+   The first save's form asks for none (**ruling#6321**), so none is stored: a
+   save that names no day states the card's STARTING TERMS, making them or
+   correcting them.  They sort before every dated version
+   (:func:`app.utils.effective_dated.starts_on`), so every dated one is a change
+   somebody stated.  A card can hold none: its earliest dated version then
+   governs the days before it, by rule 1.
 
 An EMPTY series is the DORMANT state, not an error (design 3.4: no
 auto-create): a card whose owner has not stated its terms is a plain
@@ -73,19 +80,20 @@ from app.services.card_statement import DueDateSchedule
 
 
 def load_card_term_versions(account_id: int) -> list[CreditCardParams]:
-    """Return the account's terms versions, earliest effective date first.
+    """Return the account's terms versions, the starting terms first, then by date.
 
     Args:
         account_id: The revolving account (the caller has decided the kind).
 
     Returns:
         Its :class:`~app.models.credit_card_params.CreditCardParams` rows in
-        ascending ``effective_date`` order; empty while the card is dormant.
+        ascending ``effective_date`` order, one with none before the rest;
+        empty while the card is dormant.
     """
     return (
         db.session.query(CreditCardParams)
         .filter_by(account_id=account_id)
-        .order_by(CreditCardParams.effective_date)
+        .order_by(CreditCardParams.effective_date.asc().nulls_first())
         # :func:`set_terms` writes around the ORM, so a version the session
         # still holds would otherwise answer with the terms a same-date
         # correction just replaced.  The save door compares the card's due
@@ -174,7 +182,7 @@ def version_with_id(
 
 
 def set_terms(
-    account_id: int, user_id: int, effective_date: date,
+    account_id: int, user_id: int, effective_date: date | None,
     terms: dict[str, int | Decimal | None],
 ) -> None:
     """State the card's terms in force from *effective_date*: create or correct.
@@ -182,7 +190,9 @@ def set_terms(
     ONE statement against ``uq_credit_card_params_account_effective_date``:
     a version for the date is inserted, or the version already on that date
     has the terms *terms* names rewritten in place (its id and ``created_at``
-    kept).  The door hands the whole form, every term every time
+    kept).  The key holds two versions with no date equal, so the starting terms
+    (rule 5) are created and corrected by the same statement.  The door hands
+    the whole form, every term every time
     (:class:`~app.schemas.validation.CreditCardTermsSchema` loads a blank
     nullable term as ``None``), so a correction is the whole version.
     Because the choice is the database's, two submits in flight for one date
@@ -196,7 +206,8 @@ def set_terms(
             owner's and a card).
         user_id: The ACCOUNT's owner, which ``fk_credit_card_params_owner``
             holds the row to.
-        effective_date: The first day these terms govern.
+        effective_date: The first day these terms govern, ``None`` for the
+            card's starting terms.
         terms: The seven terms by column name, in the storage domain (the
             schema has already divided the two percents).
     """

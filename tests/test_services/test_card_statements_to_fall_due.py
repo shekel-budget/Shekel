@@ -15,7 +15,7 @@ paydays Jan 2, Jan 16, Jan 30, Feb 13, Feb 27, Mar 13, Mar 27, Apr 10, Apr 24
 and May 8, the last ending May 21, the saved horizon.  **The card** closes on
 the 5th and falls due on the 27th, its minimum 2% of the balance with a $25.00
 floor, so inside the horizon it falls due Jan 27, Feb 27, Mar 27 and Apr 27, and
-the Jan 5 statement is valued at the end of Jan 4.  **$800 goes on it Jan 3**,
+the Jan 5 statement is valued at the end of Jan 5.  **$800 goes on it Jan 3**,
 and its payment is payoff rows each payday unless a test schedules one.  **Each
 pass is held at Jan 8**, inside the Jan 2 paycheck, unless a test says
 otherwise.
@@ -58,8 +58,8 @@ from tests.test_services.test_due_date_repeat_read_pass import _terms
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
-_JAN_4 = date(2026, 1, 4)
 _JAN_5 = date(2026, 1, 5)
+_JAN_6 = date(2026, 1, 6)
 _JAN_8 = date(2026, 1, 8)
 _JAN_10 = date(2026, 1, 10)
 _JAN_16 = date(2026, 1, 16)
@@ -204,11 +204,12 @@ class TestATermsChange:
     def test_a_due_date_pays_the_statement_falling_due_on_it(
         self, seed_user, seed_periods,
     ):
-        """Close 5 due 27, then close 20 due 15 from Jan 10: Jan 27 lists Jan 5.
+        """Due the 27th, 22 days, then the 15th, 26 days, from Jan 10: Jan 27 lists Jan 5.
 
-        The Jan 20 statement has closed since Jan 5, but it falls due Feb 15,
-        so a payment dated Jan 27 pays the Jan 5 one, the last to close before
-        Jan 27 being Jan 20.  Then each 20th falls due the 15th after it.
+        The Jan 20 statement (Feb 15 less 26) has closed since Jan 5, but it
+        falls due Feb 15, so a payment dated Jan 27 pays the Jan 5 one, the last
+        to close before Jan 27 being Jan 20.  Then Mar 15, Apr 15 and May 15 less
+        26 days are Feb 17, Mar 20 and Apr 19.
 
         With no payment, $800 bought Jan 3 and $100 Jan 12: the Jan 5
         statement holds ``800.00``, all of it still to pay by Jan 27, though
@@ -216,7 +217,7 @@ class TestATermsChange:
         + 100.00 = 900.00``.
         """
         card = _card(seed_user)
-        set_terms(card.id, card.user_id, date(2026, 1, 10), _terms(20, 15))
+        set_terms(card.id, card.user_id, date(2026, 1, 10), _terms(15, 26))
         db.session.commit()
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _spend(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 12))
@@ -226,9 +227,9 @@ class TestATermsChange:
         assert [(s.closes, s.due_on) for s in statements] == [
             (_JAN_5, _JAN_27),
             (_JAN_20, date(2026, 2, 15)),
-            (date(2026, 2, 20), date(2026, 3, 15)),
+            (date(2026, 2, 17), date(2026, 3, 15)),
             (date(2026, 3, 20), date(2026, 4, 15)),
-            (date(2026, 4, 20), date(2026, 5, 15)),
+            (date(2026, 4, 19), date(2026, 5, 15)),
         ]
         jan_27, feb_15 = statements[:2]
         assert jan_27.balance == Decimal("800.00")
@@ -240,26 +241,50 @@ class TestATermsChange:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_later_statement_already_due_is_the_one_paid(self, seed_user):
-        """Close 20 due 19, then close 5 due 6 from Mar 1: Mar 19 lists Mar 5.
+        """Due the 19th, 27 days, then the 6th, 1 day, from Mar 1: Mar 19 lists Mar 5.
 
+        Jan 19 and Feb 19 less 27 days are Dec 23 and Jan 23.
         Feb 20 falls due Mar 19, but Mar 5 closed after it and fell due Mar 6,
         holding all of Feb 20's balance, so a payment dated Mar 19 pays the
         Mar 5 statement, which is listed under Mar 6 and Mar 19 both.
         """
-        card = _card(seed_user, close_day=20, due_day=19)
-        set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 6))
+        card = _card(seed_user, due_day=19, days=27)
+        set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(6, 1))
         db.session.commit()
 
         statements = _statements(card)
 
         assert [(s.closes, s.due_on) for s in statements] == [
-            (date(2025, 12, 20), date(2026, 1, 19)),
-            (_JAN_20, date(2026, 2, 19)),
+            (date(2025, 12, 23), date(2026, 1, 19)),
+            (date(2026, 1, 23), date(2026, 2, 19)),
             (date(2026, 3, 5), date(2026, 3, 6)),
             (date(2026, 3, 5), date(2026, 3, 19)),
             (date(2026, 4, 5), date(2026, 4, 6)),
             (date(2026, 5, 5), date(2026, 5, 6)),
         ]
+
+
+    def test_terms_dated_on_the_closing_day_set_that_statements_minimum(
+        self, seed_user, seed_periods,
+    ):
+        """New terms from Jan 5, their floor $40.00: the Jan 5 statement asks $40.00.
+
+        The closing day is the cycle's last, so terms dated on it govern the
+        statement closing that day: 2% of $800 is $16.00, under both floors, and
+        the terms before asked $25.00.
+        """
+        card = _card(seed_user)
+        set_terms(card.id, card.user_id, _JAN_5, {
+            **_terms(27, 22), "min_payment_floor": Decimal("40.00"),
+        })
+        db.session.commit()
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+
+        jan_27 = _statements(card)[0]
+
+        assert (jan_27.closes, jan_27.balance) == (_JAN_5, Decimal("800.00"))
+        assert jan_27.minimum == Decimal("40.00")
+        assert jan_27.still_to_pay[_MINIMUM] == Decimal("40.00")
 
 
 class TestTheWorkedExample:
@@ -508,10 +533,10 @@ class TestTheMoneyCounted:
         assert _left(jan_27) == (_ZERO, _ZERO, _ZERO)
         assert jan_27.shortfall is None
 
-    def test_money_dated_before_the_close_is_off_its_balance(
+    def test_money_dated_on_the_closing_day_is_off_its_balance(
         self, seed_user, seed_periods,
     ):
-        """$200 sent once dated Jan 4 and not marked, read Jan 8: a $600.00 statement.
+        """$200 sent once dated Jan 5 and not marked, read Jan 8: a $600.00 statement.
 
         Unmarked, it joins the card's running total the day after the pass's,
         Jan 9 (ruling R-G), but its date puts it on the Jan 5 statement:
@@ -519,12 +544,46 @@ class TestTheMoneyCounted:
         15, ``600.00``, so nothing is left of it by Jan 27.
         """
         card, _template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[0], "200.00", date(2026, 1, 4))
+        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
 
         jan_27 = _statements(card)[0]
 
         assert jan_27.balance == Decimal("600.00")
         assert _left(jan_27) == (_ZERO, _ZERO, _ZERO)
+
+    @pytest.mark.parametrize("refund", [False, True], ids=["a-payment", "a-refund"])
+    @pytest.mark.parametrize(
+        ("dated", "balance", "toward_it"),
+        [(_JAN_5, "600.00", "0.00"), (_JAN_6, "800.00", "200.00")],
+        ids=["on-the-closing-day", "the-day-after"],
+    )
+    def test_money_counts_in_the_statement_or_toward_it_never_both(
+        self, seed_user, seed_periods, refund, dated, balance, toward_it,
+    ):
+        """$200 on Jan 5, the close, is in the balance; on Jan 6 it is toward it.
+
+        On the closing day the statement is ``800.00 - 200.00 = 600.00`` and
+        nothing has come toward it since.  The day after, it is ``800.00`` with
+        the ``200.00`` toward it, a payment among its payments and a refund among
+        its credits.  Jan 16's payoff row is cancelled, so nothing else pays it.
+        """
+        card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
+        _cancel(_row(template, _JAN_16))
+        if refund:
+            add_txn(
+                db.session, seed_user, seed_periods[0], "Visa refund",
+                Decimal("200.00"), is_income=True, due_date=dated, account=card,
+            )
+            db.session.commit()
+        else:
+            _one_off(seed_user, card, seed_periods[0], "200.00", dated)
+
+        jan_27 = _statements(card)[0]
+
+        assert jan_27.balance == Decimal(balance)
+        assert _paid(jan_27) == (
+            (_ZERO, Decimal(toward_it)) if refund else (Decimal(toward_it), _ZERO)
+        )
 
     def test_a_refund_planned_on_the_card_counts(self, seed_user, seed_periods):
         """A $100 refund planned on the card Jan 10, Jan 16 cancelled: $700.00 left.
@@ -706,34 +765,34 @@ class TestATrueUpThatLoweredTheCard:
         assert jan_27.shortfall is StatementShortfall.BELOW_THE_MINIMUM
         assert jan_27.lowered_by_true_ups is None
 
-    def test_a_true_up_on_the_close_day_is_named(self, seed_user, seed_periods):
-        """$300 owed stated Jan 5, the close: the balance was taken Jan 4, so named.
+    def test_a_true_up_the_day_after_the_close_is_named(self, seed_user, seed_periods):
+        """$300 owed stated Jan 6: the balance was taken Jan 5, the close, so named.
 
-        The statement still holds ``800.00``, the end of Jan 4, and its minimum
+        The statement still holds ``800.00``, the end of Jan 5, and its minimum
         ``25.00`` stands; the drop is ``500.00``.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_5)
+        _true_up(card, "300.00", _JAN_6)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
         assert jan_27.balance == Decimal("800.00")
         assert jan_27.still_to_pay[_MINIMUM] == Decimal("25.00")
         assert jan_27.lowered_by_true_ups == TrueUpDrop(
-            on=_JAN_5, by=Decimal("500.00"),
+            on=_JAN_6, by=Decimal("500.00"),
         )
 
     def test_a_true_up_inside_the_statement_is_not_named(
         self, seed_user, seed_periods,
     ):
-        """$300 owed stated Jan 4: the statement itself holds $300.00, nothing named.
+        """$300 owed stated Jan 5, the close: the statement holds $300.00, nothing named.
 
-        Its balance is taken at the end of Jan 4, which the true-up states, so
+        Its balance is taken at the end of Jan 5, which the true-up states, so
         the statement is ``300.00``, its minimum ``max(25.00, 0.02 x 300.00 =
         6.00) = 25.00``, still to pay.  The drop is the statement's own.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_4)
+        _true_up(card, "300.00", _JAN_5)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 

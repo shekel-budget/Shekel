@@ -99,7 +99,7 @@ def _dormant_card(seed_user):
 def _card(seed_user):
     """:func:`_dormant_card`, closing on the 5th and due on the 27th, flushed."""
     card = _dormant_card(seed_user)
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(5, 27))
+    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
     db.session.flush()
     return card
 
@@ -150,7 +150,7 @@ class TestTheSwitch:
         The repeat covers from Jan 2, the first day of the paycheck holding
         today (ruling#2669), so every unpaid payday row from it on retires,
         Jan 2's included.  Jan 27 pays the statement closing Jan 5, valued at
-        the end of Jan 4: the $800 bought Jan 3, so $800.00.  Feb 27 pays the
+        the end of Jan 5: the $800 bought Jan 3, so $800.00.  Feb 27 pays the
         statement closing Feb 5, which holds that $800 payment, assumed on
         time (ruling#2889): $800.00 - $800.00 = $0.00.
         """

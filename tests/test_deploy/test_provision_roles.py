@@ -1,5 +1,5 @@
-"""The database's two logins and its owner, made by ``deploy/postgres/provision_roles.sh``
-inside the database container (ruling#3412, ruling#3413).
+"""The database's logins and its owner, made by ``deploy/postgres/provision_roles.sh``
+inside the database container (ruling#3412, ruling#3413, and ruling#5627 for the exporter's).
 
 Each test starts its own cluster from the image ``docker-compose.yml``'s ``db`` service pins,
 run as that service runs it (its user, a read-only root with tmpfs at the paths it writes, no
@@ -69,6 +69,9 @@ _SUPERUSER = _DB["environment"]["POSTGRES_USER"]
 _DATABASE = _DB["environment"]["POSTGRES_DB"]
 _OWNER = "shekel_owner"
 _APP = "shekel_app"
+#: The monitoring exporter's login, and the file its password is mounted as (ruling#5627).
+_EXPORTER = "postgres_exporter"
+_EXPORTER_FILE = "postgres_exporter_password"
 #: How long one docker command may take, a cold pull of the pinned image included.
 _DOCKER_TIMEOUT_S = 90
 #: How long a started container has to accept a TCP login, its first boot included.
@@ -112,6 +115,11 @@ _LETTERS_ONLY = "onlyLettersAndNothingElse"
 _MEMBERSHIPS = f"""
 SELECT string_agg(roleid::regrole || '>' || member::regrole, ',' ORDER BY roleid::regrole::text)
 FROM pg_auth_members WHERE member IN ('{_OWNER}'::regrole, '{_APP}'::regrole)
+"""
+#: Every membership the exporter's login holds, and whether it has the role's rights by it.
+_EXPORTER_MEMBERSHIPS = f"""
+SELECT string_agg(roleid::regrole || ':' || inherit_option, ',' ORDER BY roleid::regrole::text)
+FROM pg_auth_members WHERE member = '{_EXPORTER}'::regrole
 """
 #: Memberships granted by hand in each way one can be: by the superuser, of a role that runs
 #: programs on the server and of the other login; with the right to grant it on, which the owner
@@ -243,6 +251,23 @@ class _Cluster:
         return _docker("exec", *flags, self.container, _HOOK)
 
 
+def _write_secret(path: Path, text: str) -> None:
+    """Write ``text`` to the secret file ``path``, 0644 as production's password files are, so
+    the container's user reads it."""
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o644)
+
+
+def _secrets_folder(tmp_path: Path, files: dict[str, str] | None) -> Path:
+    """The host folder a cluster mounts at ``/run/secrets``, made in ``tmp_path`` and holding
+    ``files``, name to text."""
+    folder = tmp_path / "secrets"
+    folder.mkdir(mode=0o755)
+    for name, text in (files or {}).items():
+        _write_secret(folder / name, text)
+    return folder
+
+
 def _run_args(name: str, secrets_dir: Path, env: dict[str, str]) -> list[str]:
     """``docker run``'s arguments for the db service named ``name``: its image, user,
     read-only root with its tmpfs mounts, dropped capabilities and security options, its data
@@ -261,17 +286,17 @@ def _run_args(name: str, secrets_dir: Path, env: dict[str, str]) -> list[str]:
 
 
 @contextlib.contextmanager
-def _started(tmp_path: Path, **env: str) -> Iterator[_Cluster]:
-    """A cluster started with ``env`` added to the service's environment, once it accepts a
-    TCP connection; removed afterwards.
+def _started(tmp_path: Path, *, files: dict[str, str] | None = None, **env: str
+             ) -> Iterator[_Cluster]:
+    """A cluster started with ``env`` added to the service's environment and ``files``, name to
+    text, mounted at ``/run/secrets``, once it accepts a TCP connection; removed afterwards.
 
     Raises:
         AssertionError: when the container will not start, or stops or never accepts a
             connection, with its log.
     """
     name = f"shekel-test-provision-{secrets.token_hex(4)}"
-    secrets_dir = tmp_path / "secrets"
-    secrets_dir.mkdir(mode=0o755)
+    secrets_dir = _secrets_folder(tmp_path, files)
     started = _docker(*_run_args(name, secrets_dir, env))
     try:
         assert started.returncode == 0, f"docker run failed: {started.stderr}"
@@ -349,15 +374,15 @@ def _holding(cluster: _Cluster, sql: str) -> Iterator[tuple[subprocess.Popen[str
         ), f"a session holding open: {sql}")
 
 
-def _first_boot_refused(tmp_path: Path, **env: str) -> str:
+def _first_boot_refused(tmp_path: Path, *, files: dict[str, str] | None = None, **env: str
+                        ) -> str:
     """Start a cluster whose first boot must refuse; the container's log once it has stopped.
 
     Raises:
         AssertionError: when the container accepts a connection instead, or does not stop.
     """
     name = f"shekel-test-provision-{secrets.token_hex(4)}"
-    secrets_dir = tmp_path / "secrets"
-    secrets_dir.mkdir(mode=0o755)
+    secrets_dir = _secrets_folder(tmp_path, files)
     started = _docker(*_run_args(name, secrets_dir, env))
     try:
         assert started.returncode == 0, f"docker run failed: {started.stderr}"
@@ -630,9 +655,7 @@ class TestOperatorRun:
         variable's."""
         owner, app, rotated = _password(), _password(), _password()
         with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
-            secret = cluster.secrets_dir / "owner_role_password"
-            secret.write_text(f"{rotated}\n", encoding="utf-8")
-            secret.chmod(0o644)
+            _write_secret(cluster.secrets_dir / "owner_role_password", f"{rotated}\n")
 
             ran = cluster.provision()
 
@@ -648,9 +671,7 @@ class TestOperatorRun:
         with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
             cluster.superuser(_APP_SHAPED_SCHEMA)
             left = cluster.superuser(NOT_THE_OWNERS)
-            secret = cluster.secrets_dir / "owner_role_password"
-            secret.write_text("", encoding="utf-8")
-            secret.chmod(0o644)
+            _write_secret(cluster.secrets_dir / "owner_role_password", "")
 
             ran = cluster.provision()
 
@@ -681,6 +702,84 @@ class TestOperatorRun:
             assert cluster.superuser(
                 "SELECT pg_get_userbyid(relowner) FROM pg_class "
                 "WHERE oid = 'budget.accounts'::regclass") == _SUPERUSER
+
+
+@pytest.mark.timeout(120)
+class TestTheExportersLogin:
+    """The monitoring exporter's login, made where its password file is mounted and nowhere else
+    (ruling#5627)."""
+
+    def test_a_mounted_file_makes_a_login_that_reads_statistics_and_no_data(
+        self, tmp_path: Path,
+    ) -> None:
+        """A first boot with the file mounted makes the login with the file's password, no
+        attribute past the database's rows and the one membership it is for.  It reads what only
+        a member of ``pg_monitor`` may (the write-ahead log's files, which its ``wal`` collector
+        lists) and is refused a table of Shekel's."""
+        password = _password()
+        with _started(tmp_path, files={_EXPORTER_FILE: f"{password}\n"},
+                      OWNER_ROLE_PASSWORD=_password(), APP_ROLE_PASSWORD=_password()) as cluster:
+            cluster.superuser(_APP_SHAPED_SCHEMA)
+
+            assert _attributes(cluster, _EXPORTER) == {
+                "rolcanlogin": "t", **dict.fromkeys(_ESCALATING, "f")}
+            assert cluster.superuser(_EXPORTER_MEMBERSHIPS) == "pg_monitor:true"
+            listed = cluster.login(_EXPORTER, password, "SELECT count(*) > 0 FROM pg_ls_waldir()")
+            assert (listed.returncode, listed.stdout.strip()) == (0, "t"), listed.stderr
+            refused = cluster.login(_EXPORTER, password, "SELECT * FROM budget.accounts")
+            assert refused.returncode != 0
+            assert "permission denied for schema budget" in refused.stderr
+
+    def test_with_no_file_the_login_is_neither_made_nor_changed(self, tmp_path: Path) -> None:
+        """A stack that mounts no file has no such login after its first boot, a variable of the
+        password's name notwithstanding; and one made there by hand is left as it is, its
+        password and its memberships, by an operator's run."""
+        with _started(tmp_path, OWNER_ROLE_PASSWORD=_password(), APP_ROLE_PASSWORD=_password(),
+                      POSTGRES_EXPORTER_PASSWORD=_password()) as cluster:
+            made = f"SELECT count(*) FROM pg_roles WHERE rolname = '{_EXPORTER}'"
+            assert cluster.superuser(made) == "0"
+            by_hand = _password()
+            cluster.superuser(f"CREATE ROLE {_EXPORTER} LOGIN PASSWORD '{by_hand}'; "
+                              f"GRANT pg_read_all_stats TO {_EXPORTER}")
+
+            ran = cluster.provision()
+
+            assert ran.returncode == 0, ran.stderr
+            assert "shekel_owner and shekel_app provisioned; 0 object(s)" in ran.stderr
+            assert cluster.login(_EXPORTER, by_hand).returncode == 0
+            assert cluster.superuser(_EXPORTER_MEMBERSHIPS) == "pg_read_all_stats:true"
+
+    def test_a_run_puts_the_login_back_and_a_second_changes_nothing(self, tmp_path: Path) -> None:
+        """With the file mounted, a run sets a login altered by hand back whole: the file's
+        password, no escalating attribute, and ``pg_monitor`` alone, its rights held though the
+        login was altered not to inherit them.  Run again, it leaves the same login."""
+        password = _password()
+        with _started(tmp_path, files={_EXPORTER_FILE: password},
+                      OWNER_ROLE_PASSWORD=_password(), APP_ROLE_PASSWORD=_password()) as cluster:
+            cluster.superuser(
+                f"REVOKE pg_monitor FROM {_EXPORTER}; "
+                f"ALTER ROLE {_EXPORTER} CREATEROLE NOINHERIT PASSWORD '{_password()}'; "
+                f"GRANT pg_read_all_data, {_OWNER} TO {_EXPORTER}")
+
+            for _run in ("the put back", "the second"):
+                ran = cluster.provision()
+
+                assert ran.returncode == 0, ran.stderr
+                assert ("shekel_owner, shekel_app and postgres_exporter provisioned; 0 object(s)"
+                        in ran.stderr)
+                assert _attributes(cluster, _EXPORTER) == {
+                    "rolcanlogin": "t", **dict.fromkeys(_ESCALATING, "f")}
+                assert cluster.superuser(_EXPORTER_MEMBERSHIPS) == "pg_monitor:true"
+                assert cluster.login(_EXPORTER, password,
+                                     "SELECT count(*) FROM pg_ls_waldir()").returncode == 0
+
+    def test_an_empty_file_stops_the_first_boot(self, tmp_path: Path) -> None:
+        """A mounted file that holds nothing is refused by name, as the other logins' are, never
+        read as a stack with no exporter."""
+        log = _first_boot_refused(tmp_path, files={_EXPORTER_FILE: ""},
+                                  OWNER_ROLE_PASSWORD=_password(), APP_ROLE_PASSWORD=_password())
+        assert (f"no password for POSTGRES_EXPORTER_PASSWORD: /run/secrets/{_EXPORTER_FILE} "
+                "is empty or unset") in log
 
 
 @pytest.mark.timeout(120)

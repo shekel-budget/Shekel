@@ -50,10 +50,11 @@ alone.main(sys.argv[1:])
 
 #: The options the launcher hands ``systemd-run`` ahead of the deploy's command, each measured
 #: (the launcher's header): one run at a time, unloaded after a failure, its arguments
-#: unexpanded, waited on and streamed from the system log without the journal's prefixes.
+#: unexpanded, waited on and streamed from the system log without the journal's prefixes, and
+#: given the time a stopped run needs to bring back what a database move stopped (task#5631).
 _OPTIONS = {
     "--unit=shekel-deploy", "--collect", "--expand-environment=no", "--wait", "--verbose",
-    "--quiet", "--output=cat",
+    "--quiet", "--output=cat", "--property=TimeoutStopSec=10min",
 }
 
 

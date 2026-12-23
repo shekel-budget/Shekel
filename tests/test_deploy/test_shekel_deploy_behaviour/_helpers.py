@@ -9,7 +9,9 @@ import os
 import pathlib
 import shlex
 import shutil
+import signal
 import subprocess
+import time
 
 from tests._repo_root import REPO_ROOT
 # The script, the functions it sources and the address it pulls from, from the one module that
@@ -19,6 +21,7 @@ from tests.test_deploy._repository import (
 )
 from tests.test_deploy.installed_tree import TREE_FILES, TREE_LINKS
 
+from ._stub_database import ROOM, ROWS, make_clusters
 from ._stub_programs import _FAKE_ANSWERS, _write_fake_docker, _write_fake_pacman
 
 
@@ -342,6 +345,7 @@ class _Stack:
             new_layout_rc: str = "0",
             services: str = "db\nvalkey\nmigrate\napp\n",
             config_rc: str = "0",
+            answers: dict[str, str] | None = None,
             script: pathlib.Path | None = None,
             args: list[str] | None = None,
             settings: dict[str, str | None] | None = None,
@@ -444,6 +448,9 @@ class _Stack:
                 compose files in place, one service a line.
             config_rc: Exit status for that read (non-zero: files compose
                 cannot read).
+            answers: The stub's answers by name, joining or replacing the ones
+                this method gives: the database's (``_stub_database``) have no
+                argument of their own.
             script: The script to run, by its path, so its first line's
                 interpreter runs it as production's does; defaults to the
                 stack's tree's.  A link runs the tree it resolves to.
@@ -501,7 +508,33 @@ class _Stack:
             found_image_id = container if at_target else _image_id(pin or "")
         if found_health is None:
             found_health = health if at_target else "healthy"
-        answers = {
+        given = {
+            "FAKE_APP_CONTAINER": "probe-app",
+            "FAKE_APP_RUNNING": "true",
+            "FAKE_SERVER_MAJOR": "18",
+            "FAKE_SERVER_VERSION": "",
+            "FAKE_PINNED_MAJOR": "18",
+            "FAKE_READY_RC": "0",
+            "FAKE_LOADED": ROWS,
+            "FAKE_ROLES": "role shekel_app\n",
+            "FAKE_WRITTEN_DURING_THE_LOAD": "",
+            "FAKE_LOAD_STALLS": "",
+            "FAKE_STOP_STALLS": "",
+            "FAKE_VOLUME_STALLS": "",
+            "FAKE_VOLUME_ENDS_LATE": "",
+            "FAKE_COPIED": "",
+            "FAKE_UP_STALLS": "",
+            "FAKE_HEALTH_STALLS": "",
+            "FAKE_PAUSES": "",
+            "FAKE_PAUSES_ON": "1",
+            "FAKE_ENDS_BY_ITSELF": "",
+            "FAKE_DISK_FILLED": "",
+            "FAKE_ROOM": ROOM,
+            "FAKE_NEXT_DIES": "",
+            "FAKE_READS_NOTHING": "",
+            "FAKE_FAILS": "",
+            "FAKE_FAILS_ON": "1",
+            "FAKE_ALWAYS_FAILS": "",
             "FAKE_LOG": str(self.log),
             "FAKE_ENV_FILE": str(self.env_file),
             "FAKE_BACKUP_DIR": str(self.backup_dir),
@@ -561,9 +594,12 @@ class _Stack:
             "FAKE_CONFIG_RC": config_rc,
             "FAKE_CONFIG_ERR": "required variable OWNER_ROLE_PASSWORD is missing a value",
             "FAKE_STAMP_REREAD_RC": stamp_reread_rc,
+            **(answers or {}),
         }
+        given.setdefault("FAKE_PINNED_ENV", f"PG_MAJOR={given['FAKE_PINNED_MAJOR']}")
+        make_clusters(self.root, major=given["FAKE_SERVER_MAJOR"], stamped=stamped)
         (self.bin_dir / _FAKE_ANSWERS).write_text(
-            "".join(f"export {key}={shlex.quote(value)}\n" for key, value in answers.items()),
+            "".join(f"export {key}={shlex.quote(value)}\n" for key, value in given.items()),
             encoding="utf-8",
         )
         script = script or self.script
@@ -594,6 +630,47 @@ class _Stack:
             command, env={**os.environ, **environment},
             capture_output=True, text=True, timeout=120, check=False,
         )
+
+
+def _stopped_while_it_stalls(stack, *, at: tuple[str, ...] = ("stalled",),
+                             **kwargs) -> subprocess.CompletedProcess:
+    """A run stopped at the call its answers make stall, with every program it started, as
+    stopping its unit stops it.
+
+    Args:
+        stack: The stack.
+        at: The stub's lines to stop it at, in order, a signal each: ``stalled``, a call that
+            goes on until it is stopped, and ``paused``, one that takes a second.
+        **kwargs: The run's, as ``stack.run`` takes them.
+
+    Returns:
+        The run, ended.
+    """
+    def start(command, environment):
+        """Start the run in a group of its own, stop it at each line, and return it ended."""
+        # Pylint: ``consider-using-with`` -- the run is signalled while it goes on.
+        # pylint: disable-next=consider-using-with
+        run = subprocess.Popen(command, env={**os.environ, **environment}, text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               start_new_session=True)
+        until = time.monotonic() + 30
+        for line in at:
+            while f"{line}\n" not in stack.log.read_text(encoding="utf-8"):
+                assert time.monotonic() < until and run.poll() is None, stack.invocations
+                time.sleep(0.05)
+            os.killpg(run.pid, signal.SIGTERM)
+        out, err = run.communicate(timeout=30)
+        return subprocess.CompletedProcess(command, run.returncode, out, err)
+
+    # Pylint: ``protected-access`` -- how the stack starts a run is what this replaces.
+    # pylint: disable-next=protected-access
+    usual, stack._start = stack._start, start
+    try:
+        return stack.run(**kwargs)
+    finally:
+        # Pylint: ``protected-access`` -- as above.
+        # pylint: disable-next=protected-access
+        stack._start = usual
 
 
 def _flat(text: str) -> str:

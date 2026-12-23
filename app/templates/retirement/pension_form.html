@@ -90,7 +90,7 @@
           <select name="salary_profile_id"
                   class="form-select form-select-sm {% if errs and 'salary_profile_id' in errs %}is-invalid{% endif %}">
             <option value="" {{ 'selected' if sel_sp == '' else '' }}>-- None --</option>
-            {% for sp in salary_profiles %}
+            {% for sp in salary_profiles|sort(attribute='name') %}
             <option value="{{ sp.id }}"
                     {{ 'selected' if sel_sp == sp.id|string else '' }}>
               {{ sp.name }}

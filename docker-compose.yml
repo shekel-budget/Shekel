@@ -29,21 +29,18 @@ services:
     # comment restates either; update both halves together.
     # docker-compose.dev.yml pins the same digest so dev and prod always
     # test the identical postgres build -- bump both files in the same
-    # commit.  PG 18+ changed PGDATA from /var/lib/postgresql/data to
-    # /var/lib/postgresql/$PG_MAJOR/docker
-    # (PR docker-library/postgres#1259) and refuses to start when a
-    # legacy mount sits at the old path; the volumes block below mounts
-    # the named volume at the parent /var/lib/postgresql so the per-
-    # major-version subdir lives inside the volume.
-    image: postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    # commit.  A new MAJOR is more than this line: a database's files are
+    # its major's own, and the volumes block below says what a move to
+    # another major needs.
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     container_name: shekel-prod-db
     restart: unless-stopped
     # WUD, the homelab's update watcher, watches only a container labelled
     # ``wud.watch=true`` (opt-in since 2026-07-04; ruling plan#3725).  The
     # tag filter matches the postgres:N-alpine line, without surfacing the
     # -trixie / -bookworm / -windowsservercore variants WUD otherwise
-    # reports, so WUD sees a new major (19-alpine).  18-alpine itself moves
-    # with every 18.x release and every rebuild, which WUD sees only by
+    # reports, so WUD sees a new major (20-alpine).  19-alpine itself moves
+    # with every 19.x release and every rebuild, which WUD sees only by
     # comparing digests.  With digest watching on, WUD reads a failed
     # lookup as up to date; the homelab's update-stack.sh flags those from
     # WUD's log.
@@ -52,12 +49,12 @@ services:
       - "wud.watch=true"
       - "wud.watch.digest=true"
     # ``user: postgres`` is load-bearing alongside ``cap_drop: ALL``
-    # (audit findings F-055, F-056, F-117 / Commit C-35).  The
-    # postgres:18-alpine entrypoint, when it sees uid 0, runs
-    # ``chown -R postgres /var/lib/postgresql/data`` and
-    # ``chown -R postgres /var/run/postgresql`` and then drops to the
-    # postgres user via ``gosu``.  With ``cap_drop: ALL`` neither
-    # chown call has ``CAP_CHOWN`` and the entrypoint exits non-zero,
+    # (audit findings F-055, F-056, F-117 / Commit C-35).  The image's
+    # entrypoint, when it sees uid 0, chowns to postgres whatever in
+    # PGDATA and /run/postgresql is not postgres's (its
+    # ``docker_create_db_directories``, read in 19.0) and then drops to
+    # the postgres user via ``gosu``.  With ``cap_drop: ALL`` that chown
+    # has no ``CAP_CHOWN`` and the entrypoint exits non-zero,
     # taking the container with it.  Pinning ``user: postgres``
     # (uid 70 in the alpine image) makes the entrypoint's
     # ``[ "$(id -u)" = '0' ]`` branch fall through -- chown is
@@ -86,10 +83,18 @@ services:
       # default PGDATA to /var/lib/postgresql/$PG_MAJOR/docker and refuse
       # to start when a legacy mount sits at /var/lib/postgresql/data.
       # Mounting the named volume at the parent /var/lib/postgresql lets
-      # the per-major-version subdir live inside the volume and stays
-      # correct across future PG major bumps (PG 19, 20...) without
-      # another mount-path edit.  Mirrors the dev/test-db migration in
-      # docker-compose.dev.yml.
+      # each major's directory live inside the volume.  The path survives
+      # a major move and the data does not: a new major cannot read
+      # another's files.  Its image refuses to start on them while its own
+      # major's folder is absent (measured 2026-12-21: 19.0 on 18's volume
+      # exits 1, "there appears to be PostgreSQL data in:
+      # /var/lib/postgresql/18/docker").  Once that folder is there it
+      # starts from it, whatever other major's files sit beside it
+      # (measured 2026-12-22).  So a major move carries the data across, by
+      # the old major's dump, and gives the new major's folder its place
+      # only once it is whole: production's deploy does it by itself
+      # (deploy/_shekel_deploy_major.sh).  docker-compose.dev.yml mounts
+      # dev's database the same way.
       - shekel-prod-pgdata:/var/lib/postgresql
       # The logins' provisioning script, as the image's first-boot hook: the
       # image runs it once, when it makes the cluster on an empty volume, and
@@ -153,7 +158,7 @@ services:
     # filesystem.  Postgres binds TCP/5432 (non-privileged), so no
     # capability needs to be added back.  Writable paths the postgres
     # process needs:
-    #   - /var/lib/postgresql/data: real volume (mounted above)
+    #   - /var/lib/postgresql:      the volume (mounted above)
     #   - /var/run/postgresql:      tmpfs for the unix socket
     #   - /tmp:                     tmpfs for general temp files
     # Default tmpfs mode 1777 lets the postgres user create the

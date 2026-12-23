@@ -33,7 +33,9 @@ deploy/
 │   ├── provision_roles.sh              The database container's
 │   │                                   first-boot script, mounted in
 │   │                                   every compose file: makes the
-│   │                                   owner and web logins and hands
+│   │                                   owner and web logins, and the
+│   │                                   monitoring exporter's where its
+│   │                                   password is mounted, and hands
 │   │                                   the owner every object.  In
 │   │                                   production it is installed at
 │   │                                   /etc/shekel/deploy/postgres/
@@ -198,11 +200,12 @@ override's header says what was measured).
 `sudo shekel-deploy` moves the pin (`docs/runbook/2_deployment.md` 2.1): it pulls the new image,
 verifies its signature, refuses a target whose commit is not the installed files' or that cannot
 resolve the database's migration stamp or cannot run under the compose files in place, dumps the
-database, rewrites `SHEKEL_IMAGE`, and starts the migrate service, which runs the deploy, then the
-app. It waits for the app to be healthy, and on a failure returns to the previous image or refuses,
-naming why (2.3). CI (`.github/workflows/docker-publish.yml`) builds and signs on every push to
-`main`, and rebuilds `main` every Monday so the image takes Debian's newest fixes (ruling#3724); its
-"Image digest" summary prints each build's `SHEKEL_IMAGE` line.
+database, moves it where those files pin another PostgreSQL major than the one running (2.7 there),
+rewrites `SHEKEL_IMAGE`, and starts the migrate service, which runs the deploy, then the app. It
+waits for the app to be healthy, and on a failure returns to the previous image or refuses, naming
+why (2.3). CI (`.github/workflows/docker-publish.yml`) builds and signs on every push to `main`, and
+rebuilds `main` every Monday so the image takes Debian's newest fixes (ruling#3724); its "Image
+digest" summary prints each build's `SHEKEL_IMAGE` line.
 
 To check a signature by hand as `shekel-deploy` checks it: CI signs keyless, through sigstore's OIDC
 flow, so there is no key to keep, and the one signer accepted is the image-build workflow on `main`,

@@ -69,7 +69,7 @@
         {{ profile.name }}
       </button>
       <ul class="dropdown-menu">
-        {% for p in profiles %}
+        {% for p in profiles|sort(attribute='name') %}
         <li>
           <a class="dropdown-item {{ 'active' if p.id == profile.id }}"
              href="{{ url_for('salary.cockpit', profile=p.id) }}">{{ p.name }}</a>

@@ -159,8 +159,8 @@ class CashFlowSet:
     Attributes:
         balance: The account whose BALANCE the surface renders -- the primary
             grid account by default, or the override the request named.
-        members: Every account whose plan items are the paycheck's rows, in
-            picker order: the PRIMARY first, then the owner's active cards by
+        members: Every account whose plan items are the paycheck's rows:
+            the PRIMARY first, then the owner's active cards by
             ``sort_order`` then ``id``.  The balance account is a member and
             not necessarily the first -- an override naming a card puts the
             card on the line and leaves the order alone.  ONE account when

@@ -9,6 +9,7 @@ conftest says where they run.  The rest grade the bench's pure parts on planted 
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 import shutil
@@ -67,12 +68,93 @@ def test_the_pinned_instant_is_noon_on_the_civil_day_the_dump_was_made_in_the_zo
     assert bench.Listing(18, created).noon("America/New_York").isoformat() == noon
 
 
-def test_a_dump_from_another_major_than_the_cluster_s_is_refused_naming_both():
-    """180006 is PostgreSQL 18.6, so an 18 dump passes and a 17 one is refused."""
-    bench.refuse_another_major(18, 180006)
-    with pytest.raises(BenchError, match="made by PostgreSQL 17 and the cluster runs "
-                                         "PostgreSQL 18"):
-        bench.refuse_another_major(17, 180006)
+def _never() -> dict[str, int]:
+    """A reader of the states' pins that fails the case it is called in."""
+    raise AssertionError("the states' pins were read")
+
+
+def test_a_dump_of_the_cluster_s_own_major_passes_with_no_pin_read():
+    """180006 is PostgreSQL 18.6, so an 18 dump passes, as before, and no state's pin is
+    read."""
+    bench.refuse_another_major(18, 180006, _never)
+
+
+@pytest.mark.parametrize("dump, server, pins", [
+    (18, 190000, {"base": 18, "cut": 19}),
+    (19, 180006, {"base": 19, "cut": 18}),
+], ids=["to a newer major", "back to an older one"])
+def test_a_dump_of_another_major_passes_when_the_states_span_the_move(dump, server, pins):
+    """The release that moves production to 19: its 18 dump in the cut's 19 cluster (190000
+    is 19.0), base pinning 18 and the cut 19.  And one whose files pin 18 again, the way back
+    (``docs/runbook/2_deployment.md`` 2.7): a 19 dump in the cut's 18 cluster."""
+    bench.refuse_another_major(dump, server, lambda: pins)
+
+
+@pytest.mark.parametrize("dump, server, pins, named", [
+    (18, 190000, {"base": 18, "cut": 18}, "base 18, cut 18"),
+    (17, 190000, {"base": 18, "cut": 19}, "base 18, cut 19"),
+    (18, 190000, {"cut": 19}, "cut 19"),
+    (17, 180006, {"cut": 18}, "cut 18"),
+    (19, 180006, {"base": 18, "cut": 18}, "base 18, cut 18"),
+    (19, 180006, {"base": 19, "cut": 19}, "base 19, cut 19"),
+], ids=["a cut behind a dev that moved, rehearsed from the moved tree", "a third major",
+        "one state", "an older major and no move", "a newer major and no move",
+        "a cut ahead of the tree it is rehearsed from"])
+def test_a_dump_the_states_do_not_span_is_refused_naming_every_major(dump, server, pins, named):
+    """A dump of another major than the cluster's, newer or older, whose major no state pins,
+    or whose cluster's major none does, is refused before it is restored, naming the dump's,
+    the cluster's and each state's."""
+    with pytest.raises(BenchError, match=(
+            f"^the dump was made by PostgreSQL {dump} and the cluster runs PostgreSQL "
+            f"{server // 10_000}, and the states pin {named}; a dump of another major than the "
+            "cluster's is restored only when one state pins its major and one the cluster's")):
+        bench.refuse_another_major(dump, server, lambda: pins)
+
+
+_DIGEST = "@sha256:" + "a" * 64
+
+
+def _planted(compose: str | None, onto: str = "") -> str:
+    """A commit, on no branch, whose tree is ``onto``'s (HEAD's when given, else empty) with
+    its ``docker-compose.yml`` holding ``compose``, or holding none when None."""
+    listed = gitcmd.git(arcs.REPO, "ls-tree", onto) if onto else ""
+    entries = [line for line in listed.splitlines()
+               if not line.endswith("\tdocker-compose.yml")]
+    if compose is not None:
+        blob = gitcmd.git(arcs.REPO, "hash-object", "-w", "--stdin", stdin=compose).strip()
+        entries.append(f"100644 blob {blob}\tdocker-compose.yml")
+    tree = gitcmd.git(arcs.REPO, "mktree", stdin="".join(f"{entry}\n" for entry in entries))
+    return gitcmd.git(arcs.REPO, "-c", "user.name=rehearsal bench case",
+                      "-c", "user.email=rehearsal@invalid", "commit-tree", "--no-gpg-sign",
+                      "-p", "HEAD", "-m", "a planted pin", tree.strip()).strip()
+
+
+def _pinning(tag: str) -> str:
+    """A compose file's text whose database runs postgres ``tag``, pinned by digest."""
+    return f"services:\n  db:\n    image: postgres:{tag}{_DIGEST}\n"
+
+
+def test_each_state_s_major_is_read_from_its_revision_s_compose_file():
+    """Each state's revision's own ``docker-compose.yml``, by the pin's one reader: base's
+    18 and the cut's 19, as the release that moves production would give them."""
+    assert bench.pinned_majors({"base": _planted(_pinning("18-alpine")),
+                                "cut": _planted(_pinning("19.0-alpine"))}) == {
+        "base": 18, "cut": 19}
+
+
+def test_a_state_whose_revision_pins_no_build_is_refused_by_name():
+    """A revision whose compose file pins no postgres build by digest, or that holds no compose
+    file, is refused naming the state and its revision, never read as some major."""
+    unpinned = _planted("services:\n  db:\n    image: postgres:18-alpine\n")
+    with pytest.raises(BenchError, match=(
+            f"^state base's revision '{unpinned}': postgres_pin.py exited 1: ERROR: "
+            "docker-compose.yml pins 0 postgres images by digest, not one")):
+        bench.pinned_majors({"base": unpinned, "cut": _planted(_pinning("19-alpine"))})
+    absent = _planted(None)
+    with pytest.raises(BenchError, match=(
+            f"^state base's revision '{absent}' gives no docker-compose.yml, so the "
+            "PostgreSQL major it pins is not known: git show ")):
+        bench.pinned_majors({"base": absent})
 
 
 def test_states_are_name_revision_pairs_each_named_once():
@@ -399,6 +481,52 @@ def test_a_ctrl_c_inside_the_bench_still_leaves_nothing(dump):
     made = Bench(dump, {"cut": "HEAD"})
     with pytest.raises(KeyboardInterrupt), made:
         raise KeyboardInterrupt
+    _left_nothing(made)
+
+
+def _one_major_behind(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read every dump's listing as made by the major before the one that made it: the planted
+    dump is the cluster's own major, and no older server is at hand to make one."""
+    real = bench.read_listing
+    monkeypatch.setattr(bench, "read_listing", lambda listing: dataclasses.replace(
+        real(listing), major=real(listing).major - 1))
+
+
+@pytest.mark.cluster
+def test_a_dump_one_major_behind_is_restored_when_the_states_span_the_move(dump, monkeypatch):
+    """The move's wiring, on the cluster's real server and each state's real compose file: a
+    dump read as the major before the cluster's, base at HEAD's tree with its postgres pin a
+    major back, and the cut at HEAD.  The dump is restored and both states are made from it."""
+    _one_major_behind(monkeypatch)
+    compose = gitcmd.git(arcs.REPO, "show", "HEAD:docker-compose.yml")
+    behind = re.sub(r"^( *image: *postgres:)(\d+)",
+                    lambda found: f"{found[1]}{int(found[2]) - 1}", compose, flags=re.M)
+    assert behind != compose
+    base = _planted(behind, onto="HEAD")
+    made = Bench(dump, {"base": base, "cut": "HEAD"})
+    with made:
+        assert made.listing is not None and made.made["base"].commit == base
+        with psycopg.connect(made.made["base"].url) as connection:
+            assert connection.info.server_version // 10_000 == made.listing.major + 1
+            assert connection.execute("SELECT id, amount FROM ledger ORDER BY id").fetchall() \
+                == [(1, Decimal("12.34")), (2, Decimal("0.01"))]
+    _left_nothing(made)
+
+
+@pytest.mark.cluster
+def test_a_dump_one_major_behind_is_refused_when_no_state_pins_its_major(dump, monkeypatch):
+    """The same dump with the cut alone, which pins the cluster's major: refused before any
+    state is made, naming each major, and nothing is left."""
+    _one_major_behind(monkeypatch)
+    made = Bench(dump, {"cut": "HEAD"})
+    with pytest.raises(BenchError, match=r"^the dump was made by PostgreSQL (\d+) and the "
+                                         r"cluster runs PostgreSQL \d+, and the states pin "
+                                         r"cut \d+; a dump of another major than the "
+                                         r"cluster's is restored only when one state pins its "
+                                         r"major and one the cluster's"):
+        with made:
+            pass
+    assert not made.made
     _left_nothing(made)
 
 

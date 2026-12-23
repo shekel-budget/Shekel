@@ -84,10 +84,10 @@ class TestNothingOfTheCallersReachesARun:
 
 
 class TestTheTreeIsWhatRuns:
-    """The script runs from its tree: the five files it loads and its settings file, found
+    """The script runs from its tree: the six files it loads and its settings file, found
     through ``readlink -f`` of itself, as production's link reaches it.
 
-    Ruling R-BAL254's words for a missing library hold for each of the six: the script
+    Ruling R-BAL254's words for a missing library hold for each of the seven: the script
     "refuses to start, before it touches anything", and names itself, since nothing has said
     which copy it is.
     """
@@ -112,11 +112,13 @@ class TestTheTreeIsWhatRuns:
          "_shekel_deploy_refusals.sh beside it, in deploy/"),
         (pathlib.Path("deploy") / "_shekel_deploy_run.sh",
          "_shekel_deploy_run.sh beside it, in deploy/"),
+        (pathlib.Path("deploy") / "_shekel_deploy_major.sh",
+         "_shekel_deploy_major.sh beside it, in deploy/"),
         (pathlib.Path("deploy") / "_shekel_deploy_restore.sh",
          "_shekel_deploy_restore.sh beside it, in deploy/"),
         (pathlib.Path("deploy") / "shekel-deploy.conf",
          "shekel-deploy.conf beside it, in deploy/"),
-    ], ids=["running-check", "functions", "refusals", "run", "restore", "settings"])
+    ], ids=["running-check", "functions", "refusals", "run", "major", "restore", "settings"])
     def test_a_tree_without_one_of_its_files_stops_before_touching_anything(
         self, stack, tmp_path, missing, what,
     ):
@@ -136,7 +138,7 @@ class TestTheTreeIsWhatRuns:
         assert calls == [], f"the script ran docker before stopping.  {_said(result, calls)}"
         assert stack.pin == _OLD, _said(result, calls)
 
-    def test_a_tree_carrying_its_six_files_deploys(self, stack, tmp_path):
+    def test_a_tree_carrying_its_seven_files_deploys(self, stack, tmp_path):
         """The control: a tree of its own, laid out as production's is, with its settings."""
         script = _write_tree(tmp_path / "whole-tree")
         result = stack.run(script=script, health="healthy", **_NO_MIGRATIONS)

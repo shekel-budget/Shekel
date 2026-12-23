@@ -17,6 +17,24 @@ from ._helpers import (
 #: The calls that begin a change, or the dump before it, as the stub logs them.
 _ACTS = ("exec probe-db pg_dump", "stop ", "exec probe-db psql", "exec -i probe-db psql")
 
+#: The one ``psql`` call that begins none: the prerequisites' read of the server's major
+#: (``compare_pg_majors``, task#5631), whole, so no other statement passes for it.
+_READ = ("exec probe-db psql -U shekel_user -d postgres --no-psqlrc -tAc "
+         "SHOW server_version_num")
+
+
+def _begun(calls: list[str], acts: tuple[str, ...]) -> list[str]:
+    """The calls that begin one of *acts*, as their first words name it.
+
+    Args:
+        calls: The stub's log, a line per call.
+        acts: The first words of each act.
+
+    Returns:
+        Those calls, :data:`_READ` left out.
+    """
+    return [call for call in calls if call.startswith(acts) and call != _READ]
+
 
 def _unwritable(tmp_path: Path) -> Path:
     """A directory that exists and its user cannot write, as ``/var/backups/shekel`` is to the
@@ -59,7 +77,7 @@ class TestRestoreAsksForItsSafetyDumpsDirectoryFirst:
         assert "Nothing has been changed." in result.stdout
         assert "This will REPLACE ALL DATA" not in result.stdout
         assert "--skip-safety-dump" not in result.stdout + result.stderr
-        assert not [call for call in calls if call.startswith(_ACTS)], calls
+        assert not _begun(calls, _ACTS), calls
 
     def test_a_directory_it_can_make_is_made_and_the_prompt_is_asked(self, tmp_path):
         """The control of the refusal above: the same run with a directory that
@@ -72,7 +90,7 @@ class TestRestoreAsksForItsSafetyDumpsDirectoryFirst:
         assert "This will REPLACE ALL DATA" in result.stdout
         assert "cannot be written" not in result.stdout
         assert dump_dir.is_dir()
-        assert not [call for call in calls if call.startswith(_ACTS)], calls
+        assert not _begun(calls, _ACTS), calls
 
     def test_skipping_the_safety_dump_asks_nothing_of_its_directory(self, tmp_path):
         """The disaster case writes no dump, so a directory it cannot write stops
@@ -99,7 +117,7 @@ class TestTheSkipFlagIsOfferedOnlyWhenTheDumpItselfFailed:
         assert "--skip-safety-dump. Refusing to drop the database otherwise." in result.stdout
         assert "cannot be written" not in result.stdout
         assert not list((tmp_path / "dumps").iterdir())
-        assert not [call for call in calls if call.startswith(_ACTS[1:])], calls
+        assert not _begun(calls, _ACTS[1:]), calls
 
     @pytest.mark.parametrize("failing", [frozenset(), frozenset({"safety-dump"})],
                              ids=["pg_dump-finished", "pg_dump-cut-off"])

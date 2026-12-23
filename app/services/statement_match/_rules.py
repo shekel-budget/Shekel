@@ -839,7 +839,7 @@ def _offerable_template_rows(
         account_ids: The accounts this statement's spending is budgeted on.
 
     Returns:
-        The rows, ordered by name.
+        The rows, in no order: a control sorts the names it draws.
     """
     return (
         db.session.query(TransactionTemplate)
@@ -855,7 +855,6 @@ def _offerable_template_rows(
             # bank said of the line and no merchant's answer (step#1038).
             not_a_cash_back_item(TransactionTemplate.id),
         )
-        .order_by(TransactionTemplate.name)
         .all()
     )
 

@@ -15,8 +15,7 @@
 # compares the base name of the command run with the rule's before it compares
 # the files they lead to (its sudoers plugin, match_command.c,
 # command_matches_normal, read 2026-12-22), so a link of another name never
-# matches; the cutover measures it on this host's sudo
-# (docs/runbook/2_deployment.md, 2.6).
+# matches (measured on this host's sudo at the cutover, 2026-12-22).
 #
 # The build's command is named with "", which lets it be given no argument
 # (sudoers(5)): whoever runs it chooses nothing about what is built (step#4380).

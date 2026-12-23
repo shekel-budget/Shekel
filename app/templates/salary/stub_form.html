@@ -239,7 +239,7 @@
         <div class="input-group has-validation">
           <select name="{{ kind_field }}" aria-label="{{ line.name }}: the heading the stub prints it under"
                   class="form-select{% if errors[kind_field] %} is-invalid{% endif %}">
-            {% for kind_id, label in kind_options %}
+            {% for kind_id, label in kind_options|sort(attribute=1) %}
             <option value="{{ kind_id }}"{% if chosen_kind == kind_id|string %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
@@ -313,7 +313,7 @@
         <div class="col-md-4">
           <select name="one_off_kind" class="form-select" aria-label="One-off kind">
             <option value="">Kind</option>
-            {% for kind_id, label in kind_options %}
+            {% for kind_id, label in kind_options|sort(attribute=1) %}
             <option value="{{ kind_id }}"{% if row.one_off_kind == kind_id|string %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>

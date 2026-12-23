@@ -399,10 +399,10 @@ Of `docs/design/from_scratch_architecture.md`, it overrides the parts of section
 
 ## 10. What is proved, and what step#6237 must prove first
 
-**Proved on 2026-12-23**, on PostgreSQL 18.6 and a private copy of the database with every migration
-applied. The SQL in section 3 was read out of this file and run as it stands, and 33 cases were
-tried against its keys: 9 it must accept and 24 it must refuse. All 33 answered as section 6.1 says.
-Among them:
+**Proved on 2026-12-23**, on PostgreSQL 18.6 and again on 19.0, each on a private copy of the
+database with every migration applied. The SQL in section 3 was read out of this file and run as it
+stands, and 33 cases were tried against its keys: 9 it must accept and 24 it must refuse. All 33
+answered as section 6.1 says. Among them:
 
 - the circular deferred keys refuse an event with no side, a purchase with two, and a transfer
   missing either side or holding a third;

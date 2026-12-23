@@ -211,27 +211,29 @@ class TestTheSetIsGroupedByItsParent:
         The id breaks a same-day tie, so the sort is total: a nondeterministic
         order in a list the user ticks off against a paper statement is a
         usability defect, and in a financial replay it is a reproducibility one.
+        The later entered of the same-day pair is WRITTEN first, so the day
+        alone lists them the wrong way round (step#2289).
         """
         with app.app_context():
             groceries = seed_entry_template["transaction"]
-            second = _outstanding_debit(
+            entered_last = _outstanding_debit(
                 groceries, seed_user, amount="20.00",
-                purchased_on=date(2026, 1, 7),
+                purchased_on=date(2026, 1, 7), entry_id=900_002,
             )
             first = _outstanding_debit(
                 groceries, seed_user, amount="30.00",
                 purchased_on=date(2026, 1, 3),
             )
-            same_day = _outstanding_debit(
+            entered_first = _outstanding_debit(
                 groceries, seed_user, amount="40.00",
-                purchased_on=date(2026, 1, 7),
+                purchased_on=date(2026, 1, 7), entry_id=900_001,
             )
             db.session.commit()
 
             result = self._resolve(seed_user)
 
             assert [p.entry_id for p in result.groups[0].purchases] == [
-                first.id, second.id, same_day.id,
+                first.id, entered_first.id, entered_last.id,
             ]
 
     def test_an_account_with_nothing_outstanding_reports_itself_empty(

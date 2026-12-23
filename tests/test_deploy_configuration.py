@@ -227,6 +227,7 @@ class TestCreateAppBuildsTheDeploy:
         monkeypatch.setattr(BaseConfig, "SECRET_KEY", secrets.token_hex(32))
         monkeypatch.setattr(ProdConfig, "SQLALCHEMY_DATABASE_URI", _APP_URL)
         monkeypatch.setenv("VALKEY_PASSWORD", "a-store-password")
+        monkeypatch.setattr(ProdConfig, "PASSKEY_ORIGIN", "https://budget.example.com")
 
         create_app("production", init_ref_cache=False)
 

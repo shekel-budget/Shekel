@@ -13,6 +13,7 @@ import dataclasses
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from app.utils.passkey_origin import relying_party_id
 from scripts import postgres_pin
 from tools.ci import arcs, deploy_runs
 from tools.ci.deploy_runs import (
@@ -138,11 +140,17 @@ def _asked(tmp_path: Path) -> list[str]:
 @pytest.fixture(name="install")
 def _install(tmp_path) -> Install:
     """An install in a folder not made yet, the image under test and main's release each of the
-    checkout's own commit."""
-    head = git(arcs.REPO, "rev-parse", "HEAD").strip()
-    readme = git(arcs.REPO, "show", "HEAD:README.md")
+    checkout's own index: ``HEAD``'s files in CI, and in the commit hook those of the commit
+    being made, so a commit that breaks a step the README names is refused and one that mends it
+    is not.  A tree stands where a release has a commit: each is a name git reads files at."""
+    # Written from a copy, since git locks the index it writes a tree from, which tests running
+    # beside this one would then find locked.
+    index = tmp_path / "index"
+    shutil.copy(arcs.REPO / git(arcs.REPO, "rev-parse", "--git-path", "index").strip(), index)
+    tree = git(arcs.REPO, "write-tree", environment={"GIT_INDEX_FILE": str(index)}).strip()
+    readme = git(arcs.REPO, "show", f"{tree}:README.md")
     return Install(tmp_path / "install", 8080, _Owner(), arcs.REPO,
-                   Release(UNDER_TEST, head, readme), Release(MAIN, head, readme))
+                   Release(UNDER_TEST, tree, readme), Release(MAIN, tree, readme))
 
 
 # ------------------------------------------------------------------- the README's blocks
@@ -219,7 +227,7 @@ def test_an_install_is_laid_out_by_the_readme_s_own_steps(install, answer):
     assert (install.folder / "deploy/postgres/provision_roles.sh").stat().st_mode & 0o100
     required = re.findall(r"^\| `(\w+)` \| (?:Yes|With `SEED_USER_EMAIL`) \|",
                           install.under_test.readme, re.MULTILINE)
-    assert len(required) == 8, required
+    assert len(required) == 9, required
     settings = _settings(install)
     example = git(arcs.REPO, "show", f"{install.under_test.revision}:.env.example")
     for name in required:
@@ -227,6 +235,16 @@ def test_an_install_is_laid_out_by_the_readme_s_own_steps(install, answer):
         assert f"\n{name}={settings[name]}\n" not in example, name
     assert settings["SHEKEL_IMAGE"] == UNDER_TEST
     assert settings["NGINX_PORT"] == "8080"
+    assert settings["PASSKEY_ORIGIN"] == "http://localhost:8080"
+
+
+@pytest.mark.parametrize(("port", "origin"), [(80, "http://localhost"),
+                                              (8080, "http://localhost:8080")])
+def test_an_install_s_origin_is_what_a_browser_writes(install, port, origin):
+    """HTTP's own port is left out, as a browser leaves it out: the app's production
+    configuration refuses to start on ``http://localhost:80`` (step#2538)."""
+    assert dataclasses.replace(install, port=port).origin == origin
+    assert relying_party_id(origin) == "localhost"
 
 
 def test_a_release_s_blocks_install_its_own_image_and_files(install, answer, tmp_path):
@@ -297,6 +315,23 @@ def test_an_update_that_cannot_read_the_running_major_is_refused(install, tmp_pa
     with pytest.raises(DeployFailed, match="named not both"):
         install.update_to(install.under_test)
     assert not [line for line in _asked(tmp_path) if line.startswith(("compose", "stop"))]
+
+
+def test_an_update_names_the_passkey_origin_only_where_the_install_predates_it(
+        install, answer):
+    """README "Updating" step 6, "once": an install from before passkeys, whose ``.env`` has no
+    line for the origin, gets one; an update of an install that names its own leaves it."""
+    answer(_runs_major(PINNED))
+    install.lay_out(install.under_test)
+    env = install.folder / ".env"
+    env.write_text(re.sub(r"^PASSKEY_ORIGIN=.*\n", "", env.read_text("utf-8"),
+                          flags=re.MULTILINE), encoding="utf-8")
+    assert "PASSKEY_ORIGIN" not in _settings(install)
+    install.update_to(install.under_test)
+    assert _settings(install)["PASSKEY_ORIGIN"] == "http://localhost:8080"
+    install.set("PASSKEY_ORIGIN", "https://shekel.example.com")
+    install.update_to(install.under_test)
+    assert _settings(install)["PASSKEY_ORIGIN"] == "https://shekel.example.com"
 
 
 def test_the_upgrade_starts_from_main_s_release_and_asks_no_registry(

@@ -72,6 +72,7 @@ Edit `.env` and set these values:
 | `OWNER_ROLE_PASSWORD` | Yes | The database owner's, the login the deploy runs as. Run `openssl rand -hex 24` and paste the output. |
 | `APP_ROLE_PASSWORD` | Yes | The app's least-privilege database role. Run `openssl rand -hex 24` and paste the output. |
 | `SHEKEL_VALKEY_PASSWORD` | Yes | The rate limiter's store. Run `openssl rand -hex 24` and paste the output. |
+| `PASSKEY_ORIGIN` | Yes | The address you open Shekel at, as the browser's address bar shows it with no path: `http://localhost` for this Quick Start, with the port when `NGINX_PORT` is not 80 (`http://localhost:8080`). Every passkey is bound to it. `.env.example` holds the line commented out; uncomment it. |
 | `TOTP_ENCRYPTION_KEY` | Yes | Every account must set up two-factor (TOTP) before it reaches any page, and two-factor needs this key: without it no one can use the app. See [MFA Setup](#mfa-setup). |
 | `REGISTRATION_ENABLED` | No | Set to `true` to enable the `/register` endpoint. Default in production: `false` (see [Security](#security)). |
 | `SEED_USER_EMAIL` | No | Login email, `admin@shekel.local` in `.env.example`. While it is set, the first boot's deploy creates this user and the two rows below are required. **Remove from `.env` after the first successful boot** (see [Security](#security)). |
@@ -160,7 +161,10 @@ together, so an update takes both. From your `shekel` directory:
    it creates no user, as yours exists, but a `SEED_USER_PASSWORD` under 12 characters, or
    `.env.example`'s, stops the update.
 
-6. Start the new release:
+6. Once, for an install from before passkeys: add `PASSKEY_ORIGIN` to `.env`, as
+   [step 3](#3-configure-environment)'s table says. The app refuses to start without it, naming it.
+
+7. Start the new release:
 
    ```bash
    docker compose pull && docker compose up -d --remove-orphans
@@ -298,6 +302,7 @@ docker volume rm shekel-prod-pgdata
 | The app container stays `Created` and never starts | The deploy failed, so the app was never started. Run `docker compose logs migrate`: its last lines name the step that failed. A database from before the `migrate` service has no owner login until [Updating](#updating) step 4 runs. |
 | `there appears to be PostgreSQL data in:` in `docker compose logs db`, and the database keeps restarting | The release brings another PostgreSQL major than your database's files. Nothing is lost: follow "If you started the new release first" in [Moving to Another PostgreSQL Major](#moving-to-another-postgresql-major). |
 | `SECRET_KEY` error on startup | Set `SECRET_KEY` in your `.env` file. Run `openssl rand -hex 32` to generate one. |
+| `PASSKEY_ORIGIN` error on startup | Set `PASSKEY_ORIGIN` in your `.env` file to the address you open Shekel at, such as `http://localhost`, with no path and no trailing slash. |
 | `shekel-prod-pgdata ... not found` on first run | Run `docker volume create shekel-prod-pgdata` before `docker compose up`. |
 | Two-factor setup says "The server administrator must set TOTP_ENCRYPTION_KEY" | Set `TOTP_ENCRYPTION_KEY` in `.env`. See [MFA Setup](#mfa-setup) for generation instructions. |
 | `/register` returns 404 | `REGISTRATION_ENABLED` is `false` (the production default). Set `REGISTRATION_ENABLED=true` in `.env` to re-enable. |

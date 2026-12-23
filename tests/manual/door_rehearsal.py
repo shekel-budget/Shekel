@@ -751,7 +751,7 @@ def connect_read_only(clone: str):
     then READ BACK on the app's own session: a setting nobody reads back is a
     claim, and one a later ``-c`` overrode would be a false one.
 
-    **The app is built with production's CONFIGURATION, because the
+    **The app is built with the deploy's CONFIGURATION, because the
     development build WRITES at boot** -- the configuration only: it connects
     as whatever role ``DATABASE_URL`` names, and runs no entrypoint.
     ``create_app`` creates the schemas and seeds the
@@ -759,8 +759,11 @@ def connect_read_only(clone: str):
     account-10 check's first read-only run was refused there, at
     ``CREATE SCHEMA IF NOT EXISTS`` (2026-10-10).  Those writes are idempotent
     on a seeded copy, but "idempotent" is a claim about the copy and
-    read-only is a property of the run; production's build leaves both to its
-    deploy and writes nothing.
+    read-only is a property of the run; ``create_app`` writes nothing for the
+    deploy's.  Production's writes nothing either, and was built here until
+    task#6305: it is the web server's, so each secret and setting the server
+    came to need stopped a check that serves no request.
+    :class:`app.config.DeployConfig` asks for ``DATABASE_URL`` and nothing else.
 
     Args:
         clone: The copy to grade.
@@ -775,7 +778,7 @@ def connect_read_only(clone: str):
     os.environ["PGOPTIONS"] = " ".join(
         part for part in (os.environ.get("PGOPTIONS"), _READ_ONLY) if part
     )
-    app = connect(clone, "production")
+    app = connect(clone, "deploy")
     with app.app_context():
         mode = db.session.execute(
             db.text("show transaction_read_only")

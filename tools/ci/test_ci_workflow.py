@@ -371,6 +371,14 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "pylint forge/host/*.py --fail-under=10 --fail-on=E,F" in run
         assert "pytest forge/host -c /dev/null -q" in run
 
+    def test_production_s_package_is_linted_and_tested(self):
+        """``packages/homelab-shekel`` (step#5223), production's files, whose test builds the
+        package through homelab-apply's build and so needs the makepkg this job installs, holds
+        the same floor in the same step (task#5459)."""
+        run = _steps("tools")[TOOLS_STEP]["run"]
+        assert "pylint packages/homelab-shekel/*.py --fail-under=10 --fail-on=E,F" in run
+        assert "pytest packages/homelab-shekel -c /dev/null -q" in run
+
     def test_the_rehearsal_kit_s_cluster_tests_run_on_one_shard(self):
         """The ``cluster`` tests the tools job deselects run in the test job, on ONE
         shard, which must be one the matrix still has: a shard index past its end would skip

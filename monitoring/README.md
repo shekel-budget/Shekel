@@ -54,12 +54,12 @@ The examples assume the collector labels each stream with the Docker container n
 
 `scripts/audit_cleanup.py` deletes `system.audit_log` rows older than `AUDIT_RETENTION_DAYS`
 (default 365). It is NOT run automatically by the app -- the operator must schedule it. The deployed
-schedule is the `shekel-audit-cleanup.timer` systemd unit (reference copies in
-`/opt/docker/shekel/`, daily at 03:30, deliberately after the backup window so pruned rows are
-always in that night's snapshots), whose service runs:
+schedule is the `shekel-audit-cleanup.timer` systemd unit, installed by production's package
+(`packages/homelab-shekel`), daily at 03:30, deliberately after the backup window so pruned rows are
+always in that night's snapshots. Its service runs this as root:
 
 ```bash
-cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never \
+cd /etc/shekel && docker compose run --rm --no-deps --pull never \
     migrate python scripts/audit_cleanup.py
 ```
 
@@ -75,7 +75,7 @@ service's output is in `journalctl -u shekel-audit-cleanup.service`.
 To preview what would be deleted without actually deleting:
 
 ```bash
-cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never \
+cd /etc/shekel && sudo docker compose run --rm --no-deps --pull never \
     migrate python scripts/audit_cleanup.py --dry-run
 ```
 

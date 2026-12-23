@@ -236,7 +236,7 @@ services:
       # reading the file itself.  So the knob must live here to take
       # effect; ${IDLE_TIMEOUT_MINUTES:-10080} still lets .env or the
       # shell override it.  Prod is unaffected -- it reads
-      # /opt/docker/shekel/.env and its own compose, never this file.
+      # /etc/shekel/.env and its own compose, never this file.
       IDLE_TIMEOUT_MINUTES: ${IDLE_TIMEOUT_MINUTES:-10080}
       # The log level .env or the shell names; empty, the app picks DEBUG,
       # since FLASK_DEBUG is on (app/utils/logging_config.py).

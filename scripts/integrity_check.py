@@ -30,8 +30,9 @@ Exit codes:
     3   Script error (bad arguments, database connection failure)
 
 Cron example (weekly, after backup verification), as the web login, in a
-one-shot container of the app service (docs/runbook.md 1, Script Inventory):
-    30 3 * * 0 cd /opt/docker/shekel && docker compose run --rm --no-deps \
+one-shot container of the app service (docs/runbook.md 1, Script Inventory),
+from the directory that holds the compose files:
+    30 3 * * 0 cd /opt/shekel && docker compose run --rm --no-deps \
         --pull never app python scripts/integrity_check.py
 """
 

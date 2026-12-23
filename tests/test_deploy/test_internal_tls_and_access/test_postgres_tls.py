@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
 from pathlib import Path
 
@@ -39,12 +40,6 @@ class TestProdComposeOverridePostgresTLS:
     def parsed(cls) -> dict:
         """Return the parsed prod override document."""
         return load_compose(PROD_COMPOSE_OVERRIDE)
-
-    @pytest.fixture(scope="class")
-    @classmethod
-    def text(cls) -> str:
-        """Return the raw prod override text for substring assertions."""
-        return PROD_COMPOSE_OVERRIDE.read_text(encoding="utf-8")
 
     def test_db_service_overrides_command_with_ssl_on(
         self, parsed: dict
@@ -236,12 +231,6 @@ class TestGenerateCertScript:
     F-154 / Commit C-37.
     """
 
-    @pytest.fixture(scope="class")
-    @classmethod
-    def text(cls) -> str:
-        """Return the script source as a string."""
-        return GENERATE_CERT_SCRIPT.read_text(encoding="utf-8")
-
     def test_script_is_executable(self) -> None:
         """The committed script has the executable bit set so
         operators can ``./scripts/generate_pg_cert.sh`` directly.
@@ -363,23 +352,49 @@ class TestGenerateCertScript:
             f"{combined!r}"
         )
 
-    def test_documents_postgres_uid_default(self, text: str) -> None:
-        """The script must default to uid 70 for the key file
-        ownership -- that is the postgres user inside
-        postgres:16-alpine, and any other value would produce a
-        cert Postgres refuses to read.
+    @pytest.mark.parametrize(
+        ("arguments", "group"),
+        [((), "70"), (("--postgres-gid", "71"), "71")],
+    )
+    def test_the_key_is_roots_in_the_postgres_group_at_0640(
+        self, tmp_path: Path, arguments: tuple[str, ...], group: str,
+    ) -> None:
+        """The key is root's, in the postgres group (70 unless
+        ``--postgres-gid`` names another), mode 0640, and the cert
+        0644: the one owner both postgres and production's deploy take.
+
+        Postgres reads a root-owned key at 0640 or less through its
+        group, and production's deploy refuses an entry of its stack's
+        folder owned by any account but root (the script's comment on
+        POSTGRES_GID).  The test cannot be root, so ``id`` answers 0
+        and ``chown`` records what it was asked and the key's mode at
+        that moment: the group is given while the key is still 0600,
+        before its mode opens it to the group.
         """
-        # The default appears in two places: the help text and the
-        # POSTGRES_UID variable assignment.  Either is sufficient
-        # documentation; we assert on the variable assignment shape
-        # so a refactor that moves the default into a constant
-        # somewhere else would still pass.
-        assert re.search(
-            r'POSTGRES_UID="?70"?', text,
-        ), (
-            "scripts/generate_pg_cert.sh default POSTGRES_UID is not "
-            "70 (the postgres user in postgres:16-alpine)"
+        stubs = tmp_path / "stubs"
+        stubs.mkdir()
+        asked = tmp_path / "chown.log"
+        (stubs / "id").write_text("#!/bin/sh\necho 0\n", encoding="utf-8")
+        (stubs / "chown").write_text(
+            f'#!/bin/sh\nprintf "%s %s %s\\n" "$1" "$2" "$(stat -c %a "$2")" >>"{asked}"\n',
+            encoding="utf-8",
         )
+        for stub in stubs.iterdir():
+            stub.chmod(0o755)
+        out = tmp_path / "out"
+        result = subprocess.run(
+            [str(GENERATE_CERT_SCRIPT), "--output-dir", str(out), "--days", "1", *arguments],
+            env={**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        key = out / "server.key"
+        assert asked.read_text(encoding="utf-8").splitlines() == [f"0:{group} {key} 600"]
+        assert stat.S_IMODE(key.stat().st_mode) == 0o640
+        assert stat.S_IMODE((out / "server.crt").stat().st_mode) == 0o644
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -422,7 +437,7 @@ class TestPostgresDirectoryShape:
             "server.crt",
             "server.key",
             "0644",
-            "0600",
+            "0640",
         ),
     )
     def test_readme_documents_marker(self, marker: str) -> None:

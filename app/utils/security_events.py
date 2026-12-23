@@ -82,8 +82,8 @@ class SecurityEventKind(str, enum.Enum):
     == SecurityEventKind.PASSWORD_CHANGED.value`` without importing
     the enum.
 
-    The backing database CHECK constraint enumerates these same four
-    values; see the migration that adds the column.  Adding a kind
+    The backing database CHECK constraint enumerates these same six
+    values; see the migration that last rebuilt it.  Adding a kind
     requires:
 
       1. Adding the member here.
@@ -100,6 +100,8 @@ class SecurityEventKind(str, enum.Enum):
     #: ``ck_users_security_event_kind`` still names it.
     MFA_DISABLED = "mfa_disabled"
     BACKUP_CODES_REGENERATED = "backup_codes_regenerated"
+    PASSKEY_ADDED = "passkey_added"
+    PASSKEY_REMOVED = "passkey_removed"
 
 
 # Per-kind display copy rendered by ``_security_event_banner.html``.
@@ -147,6 +149,27 @@ KIND_DISPLAY: dict[str, dict[str, str]] = {
             "Any previously printed codes no longer work.  If this was "
             "not you, regenerate them again, change your password and "
             "log out all other sessions."
+        ),
+    },
+    # A passkey signs in on its own (ruling#3465), so one added by
+    # someone else is a way into the account: the copy says to remove it.
+    SecurityEventKind.PASSKEY_ADDED.value: {
+        "title": "A passkey was added to your account.",
+        "detail": (
+            "If this was not you, remove it on your Security page and "
+            "review your active sessions."
+        ),
+    },
+    # Whoever removed it was signed in to the account, or was the budget's
+    # owner removing a companion's on Settings > Companions, most likely for
+    # a phone she lost, which a new password answers too.  The password and
+    # code still sign it in beside any passkey (ruling#3541), so the
+    # copy points at the password.
+    SecurityEventKind.PASSKEY_REMOVED.value: {
+        "title": "A passkey was removed from your account.",
+        "detail": (
+            "If this was not you, change your password and review your "
+            "active sessions."
         ),
     },
 }

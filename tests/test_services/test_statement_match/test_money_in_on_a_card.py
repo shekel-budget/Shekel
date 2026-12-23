@@ -627,14 +627,19 @@ class TestCashBackIsACreditOnTheCard:
     """$15.00 of cash back on a card owing $800.00."""
 
     @pytest.mark.parametrize("name", _CASH_BACK)
-    def test_it_is_a_row_on_the_card(self, app, db, seed_user, card, name):
-        """The card -800 -> -785 and Checking still, by either of its names."""
+    def test_it_lowers_what_the_card_owes(self, app, db, seed_user, card, name):
+        """The card -800 -> -785 and Checking still, by either of its names.
+
+        A redemption since step#1038 (ruling#5568, the owner's word that it
+        changed): an entry under the card's Cash back item, which
+        ``test_cash_back_redemptions`` grades.
+        """
         checking = seed_user["account"]
         line = _money_in(seed_user, card, name, "15.00")
         held = _balance(seed_user, checking)
 
         only = _one_card(seed_user, card)
-        assert only.panel.add.act is AddAct.CARD_CREDIT
+        assert only.panel.add.act is AddAct.REDEMPTION
         assert only.panel.offer_for(Verb.ADD).is_open
         assert only.suggested is None
 

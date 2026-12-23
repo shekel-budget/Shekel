@@ -41,8 +41,13 @@ from app.utils.log_events import (
 
 from ._accounts import PassAccounts
 from ._creations import NewEnvelope, PurchaseDestination
-from ._rules import RuleAnswer, account_merchants, offerable_templates
-from ._vocabulary import FiledMerchants, filed_merchants
+from ._bars import CreationBars
+from ._rules import (
+    RuleAnswer,
+    StandingRule,
+    account_merchants,
+    offerable_templates,
+)
 
 
 _logger = logging.getLogger(__name__)
@@ -306,7 +311,7 @@ def _reject_incomplete_new_envelope(
 
 
 def _reject_spending_answer(
-    statement: RuleSubmission, merchant: str, filed: FiledMerchants,
+    statement: RuleSubmission, merchant: str, bars: CreationBars,
 ) -> None:
     """Refuse filing a merchant's money as spending when it pays an ACCOUNT.
 
@@ -315,6 +320,14 @@ def _reject_spending_answer(
     the card: each line is the transfer that paid it, so it is neither filed in
     a budget line nor income, and no answer but *never a purchase* is true of
     it.  Its refusal says to match the line, which the first cannot.
+
+    **And cash back the card gave, or took back** (step#1038, ruling#5568,
+    task#5679): every such line is an entry under the card's Cash back item
+    whatever was answered
+    (:meth:`~._bars.CreationBars.redeems_cash_back`), so an envelope or an
+    income category stated for its merchant is an answer nothing would ever
+    read.  The item is where the owner files it, under a category of their
+    own if they want one.
 
     Ruling **R-GJ**, plan step ``bank_import:X-ga``.  A merchant whose lines a
     SOURCE files as a payment to an account the owner holds has no
@@ -373,8 +386,8 @@ def _reject_spending_answer(
     Args:
         statement: What the owner submitted for one merchant.
         merchant: What that merchant is called, for the refusal.
-        filed: What this account's sources say of its merchants
-            (:class:`~._vocabulary.FiledMerchants`).
+        bars: What this account's sources say of its merchants, and whether
+            the account is a card (:class:`~._bars.CreationBars`).
 
     Raises:
         ValidationError: When any other answer is stated for one of them.
@@ -383,7 +396,7 @@ def _reject_spending_answer(
     """
     if statement.answer is RuleAnswer.NEVER:
         return
-    if statement.merchant_id in filed.payments_received:
+    if bars.pays_this_account(statement.merchant_id):
         raise ValidationError(
             f"This card's statement calls {merchant} a payment to the card, so "
             f"each one is the transfer that paid it: it is not spending, a "
@@ -391,7 +404,15 @@ def _reject_spending_answer(
             f"filed.  \"Never a purchase\" is the answer that fits.  Nothing "
             f"was changed for it."
         )
-    if statement.merchant_id not in filed.account_payments:
+    if bars.redeems_cash_back(statement.merchant_id):
+        raise ValidationError(
+            f"This card's statement calls {merchant} cash back, so each one is "
+            f"recorded under the card's Cash back item by itself: it is not "
+            f"spending, a refund or income of its own, whatever is said about "
+            f"it.  \"Never a purchase\" is the answer that fits.  Nothing was "
+            f"changed for it."
+        )
+    if not bars.pays_an_account(statement.merchant_id):
         return
     raise ValidationError(
         f"Your bank files {merchant} as a payment to an account you "
@@ -478,8 +499,12 @@ class _Answering:
             where every sentence gets the name it prints.
         templates: The recurring definitions an answer on this account may
             name (:func:`offerable_templates`).
-        filed: What this account's sources say of its merchants, which decides
-            the answers one may take (ruling **R-GJ**).
+        bars: What this account's sources say of its merchants, and whether
+            it is a card, which decide the answers one may take (ruling
+            **R-GJ**; :class:`~._bars.CreationBars`).  **Its** ``never`` **is
+            the answers as this pass READ them**, before any statement here was
+            written: :func:`_reject_spending_answer` reads only the sources'
+            words and the account, never an answer.
     """
 
     owner_id: int
@@ -487,7 +512,7 @@ class _Answering:
     stored: "dict[int, MerchantRule]"
     names: "dict[int, str]"
     templates: "dict[int, str]"
-    filed: FiledMerchants
+    bars: CreationBars
 
 
 def _apply_one(
@@ -771,13 +796,22 @@ def state_rules(
     # templates beside it are: this door reaches nothing a read pass holds, and
     # a fact threaded in across a write boundary would rest on an enumeration
     # of what cannot have changed.  One indexed statement over the account's
-    # recorded lines (ruling **R-GJ**, plan step ``bank_import:X-ga``).
+    # recorded lines (ruling **R-GJ**, plan step ``bank_import:X-ga``), and
+    # the account itself, for whether it is a card (step#1038).
     answering = _Answering(
         owner_id=owner_id, account_id=account_id, stored=stored, names=names,
         templates=offerable_templates(
             PassAccounts.of(owner_id, account_id).budget_ids,
         ),
-        filed=filed_merchants(account_id),
+        # The answers already READ above, as the bars' ``never``, rather
+        # than a second read of ``merchant_rules`` in one request.
+        bars=CreationBars.build(
+            owner_id, account_id,
+            {
+                merchant_id: StandingRule.of(row, names[merchant_id])
+                for merchant_id, row in stored.items()
+            },
+        ),
     )
     said, refused, unchanged = [], [], 0
     for statement in statements:
@@ -794,7 +828,7 @@ def state_rules(
             # whose quiet end is an illegal answer stored forever.
             _reject_spending_answer(
                 statement, answering.names[statement.merchant_id],
-                answering.filed,
+                answering.bars,
             )
             sentence = _apply_one(statement, answering)
             # Inside this statement's savepoint, for the reason

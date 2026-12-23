@@ -60,7 +60,7 @@ def test_what_to_do_about_another_account_is_said_once(
     )
 
     assert said == (
-        "  2 line(s) your rules answer for were left for you to review "
+        "  2 line(s) this import would have filed were left for you to review "
         "instead: your records already hold $50.00 leaving that you have "
         "matched to no bank line, on Checking, so recording it automatically "
         "could count the same money twice; your records already hold $30.00 "
@@ -87,7 +87,7 @@ def test_a_reason_that_is_a_whole_sentence_ends_in_ONE_full_stop(
     said = _receipt(seed_user, seed_user["account"], ("Acme", "312.00"))
 
     assert said == (
-        "  1 line(s) your rules answer for were left for you to review "
+        "  1 line(s) this import would have filed were left for you to review "
         "instead: Your rule says this is income, and your records already hold "
         "$300.00 arriving that no bank line explains, named for Acme or dated "
         "near it, so recording it automatically could count the same money "

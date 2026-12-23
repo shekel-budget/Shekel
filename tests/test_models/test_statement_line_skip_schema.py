@@ -316,7 +316,7 @@ class TestTheDecisionIsAudited:
 class TestTheColumnsAreWhatTheRulingSaid:
     """The absences are decisions, so they are pinned like the presences.
 
-    Ruling **R-JH**: no ``applied_by_rule``, because a standing *never a
+    Ruling **R-JH**: no ``filed_at_import``, because a standing *never a
     purchase* answer bars the create door and files no skip -- the column would
     be ``false`` on every row that can exist.  The locked direction gives the
     Skipped tab "the same card with Undo" and no free text, so no reason

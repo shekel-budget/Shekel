@@ -179,7 +179,7 @@ class TestTheSetsMembersPastTheHorizon:
         once, from checking's side, the balance line's (ruling R-CC23): an
         expense "Transfer to Rewards Card" on 06-05 and 06-19.  The card's own
         income side of it is not drawn.  The phone bill lives on the card and
-        is listed on 06-10, with the card's chip.
+        is listed on 06-10, as the card's.
 
         The month's expenses are checking's: 2 x $100.00 = $200.00.  The phone
         bill's $50.00 is left out, because the payment out of checking is what
@@ -211,7 +211,9 @@ class TestTheSetsMembersPastTheHorizon:
                 19: [("Transfer to Rewards Card", Decimal("100.00"), False)],
             }
             [bill] = june.day_entries[10]
-            assert [account.id for account in bill.other_accounts] == [card.id]
+            assert (bill.item_key.account_id, bill.on_balance) == (
+                card.id, Decimal("0.00"),
+            )
             assert june.total_expenses == Decimal("200.00")
 
 

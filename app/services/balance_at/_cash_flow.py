@@ -36,7 +36,7 @@ from app.utils.dates import days_in_range, to_display_date
 from app.utils.money import round_money
 
 
-from . import _cash_day_facts, _cash_fold
+from . import _cash_day_facts, _cash_fold, _cash_fold_what_if
 from ._cash_estimate import EstimatedFlow, past_the_last_saved_paycheck
 from ._assertions import BooksLine, lines_on
 from ._inputs import _require_scenario
@@ -231,7 +231,7 @@ def cash_balance_without_movement(
 
     :func:`cash_balance_at` with one input more (task#3095,
     ruling#3955): the same fold, over the account's walk less the movement
-    (:func:`~._cash_fold.fold_without_movement`).  Undo CC's credit line
+    (:func:`~._cash_fold_what_if.fold_without_movement`).  Undo CC's credit line
     asks it of the card a row's payment is on: what the card holds once the
     press has moved the payment off it.  It writes nothing, and stores no
     what-if on *ctx*: the pass keeps *account*'s real fold, which this
@@ -253,12 +253,12 @@ def cash_balance_without_movement(
         BaselineMissingError: When ``scenario`` is None.
         TypeError: When ``as_of`` is not a civil :class:`datetime.date`.
         ValueError: When *account*'s walk holds no dated movement
-            *movement_id* (:func:`~._cash_fold.fold_without_movement`).
+            *movement_id* (:func:`~._cash_fold_what_if.fold_without_movement`).
     """
     _require_scenario(ctx)
     _require_civil_date("cash_balance_without_movement", as_of=as_of)
     return _cash_fold.balances_at(
-        _cash_fold.fold_without_movement(account, ctx, movement_id), [as_of],
+        _cash_fold_what_if.fold_without_movement(account, ctx, movement_id), [as_of],
     )[as_of]
 
 
@@ -449,8 +449,8 @@ def books_lines_on(
     reader listing a day lists all of it and marks what waits: the lines not
     waiting sum to the day's ``recorded``, the rest to its ``waiting``
     (ruling#5371).  The account's settled movements, and on a card its rows
-    counted from their dates (ruling#2926) and its purchases in flight, each
-    under its movement.
+    counted from their dates (ruling#2926), its purchases in flight, each
+    under its movement, and the redemptions it makes by itself (task#6167).
 
     Args:
         account: The account to read.  Must be session-attached.
@@ -467,7 +467,7 @@ def books_lines_on(
     _require_scenario(ctx)
     _require_civil_date("books_lines_on", day=day)
     folded = _cash_fold.assembled_fold(account, ctx)
-    return lines_on(folded.walk, folded.plan.card_items, day)
+    return lines_on(folded.walk, folded.card_lines, day)
 
 
 def cash_last_record_on(

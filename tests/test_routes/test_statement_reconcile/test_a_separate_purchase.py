@@ -178,10 +178,14 @@ class TestThePageDrawsTheBox:
         assert "This is separate income, not any" in _card(page, deposit.id)
         assert _box(_card(page, deposit.id), deposit.id) is not None
 
-    def test_CASH_BACK_on_a_card_is_asked_as_a_credit(
+    def test_CASH_BACK_on_a_card_is_asked_as_a_redemption(
         self, auth_client, db, seed_user,
     ):
-        """It lowers what the card is owed and is not income (ruling#5048)."""
+        """It lowers what the card is owed and is not income (ruling#5048).
+
+        A redemption under the card's Cash back item since step#1038
+        (ruling#5568, the owner's word that it changed), so the box says so.
+        """
         card_account = create_account_of_type(
             seed_user, db.session, "Credit Card", "Everyday Card",
             anchor_balance=Decimal("-800.00"),
@@ -205,10 +209,10 @@ class TestThePageDrawsTheBox:
         ).get_data(as_text=True)
 
         card = _card(page, line.id)
-        assert "Add records this as a credit on this card" in " ".join(
+        assert "Add records this as cash back redeemed under" in " ".join(
             card.split(),
         )
-        assert "This is a separate credit, not any of those rows." in card
+        assert "This is a separate redemption, not any of those rows." in card
         assert _box(card, line.id) is not None
 
 

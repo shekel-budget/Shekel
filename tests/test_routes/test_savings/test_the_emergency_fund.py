@@ -506,7 +506,7 @@ class TestEmergencyFundCommittedBaseline:
             )
 
             with pytest.raises(
-                AmountUnresolvable, match="its price series is EMPTY",
+                AmountUnresolvable, match="its price series holds NO FIRST PRICE",
             ):
                 obligations_aggregator.committed_monthly(
                     [template], BalanceContext.build(seed_user["user"].id),

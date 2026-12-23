@@ -1,6 +1,6 @@
 """The credit card's forms: its terms (plan step credit_card:CC-2) and its APR (CC-3).
 
-**The terms.**  ONE schema for ONE door: the "Card terms" form on the cash detail page
+**The terms.**  ONE schema for ONE door: the "Card terms" form on the card's own page
 renders every control every time, so a submit IS a whole version of the terms
 (developer ruling **R-CC24**, 2026-09-18: one door, one schema), stated FOR the
 date its ``effective_date`` names -- the door creates that version or corrects
@@ -32,6 +32,13 @@ scheduled with the card company (plan step credit_card:CC-6, task#2679).
 **A payment toward a statement.**  :class:`StatementPaymentSchema` is the
 fourth, for the door that plans the one the card page's warning offers
 (task#4119).
+
+**A redemption by hand.**  :class:`CashBackRedemptionSchema` is the fifth, for
+the card page's Redeem door (step#1038, task#5577).
+
+**A reading of the cash back.**  :class:`CashBackReadingSchema` is the sixth,
+for the door that records what the card company's site showed (step#1038,
+task#5578).
 """
 
 from decimal import Decimal
@@ -56,6 +63,14 @@ from app.services.card_statement_payment import CHOICES as STATEMENT_PAYMENT_CHO
 #: stored value is never zero (the model's ``IS NULL OR > 0`` CHECKs).
 _POSITIVE_MONETARY = validate.Range(
     min=Decimal("0"), min_inclusive=False, max=_NON_NEGATIVE_MONETARY.max,
+)
+
+#: A stored dollar figure of either sign, under the same ceiling either way
+#: (read from ``_NON_NEGATIVE_MONETARY``, so the two cannot part): a cash back
+#: reading, which may be below zero where the walk it checks is
+#: (:mod:`app.models.card_cash_back_reading`).
+_SIGNED_MONETARY = validate.Range(
+    min=-_NON_NEGATIVE_MONETARY.max, max=_NON_NEGATIVE_MONETARY.max,
 )
 
 
@@ -201,3 +216,52 @@ class StatementPaymentSchema(BaseSchema):
     shown_minimum = fields.Decimal(required=True, places=2, as_string=True)
     shown_statement = fields.Decimal(required=True, places=2, as_string=True)
     shown_everything = fields.Decimal(required=True, places=2, as_string=True)
+
+
+class CashBackRedemptionSchema(BaseSchema):
+    """Validates a redemption of a card's cash back by hand: how much, which day, which form.
+
+    The Cash back card's Redeem form (step#1038, task#5577): the day the owner
+    redeemed it and the amount, both required, the amount a figure of cents
+    under the stored ceiling; and the one-time key the form was drawn with
+    (task#6169), required too, since a press that names no form cannot be told
+    from the same press sent again.  **Its sign is the door's to refuse**, in its own
+    sentence (``card_cash_back.redeem_by_hand``), as
+    :class:`StatementPaymentSchema`'s is: a stock range message is not one
+    this form says out loud (``routes._form_errors``), and the service is the
+    one place every caller meets the refusal.
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **kwargs):
+        """Drop empty inputs, so a blank box is a missing one."""
+        return _normalize_empty_inputs(self, data)
+
+    form_key = fields.UUID(required=True)
+    redeems_on = fields.Date(required=True)
+    amount = fields.Decimal(
+        required=True, places=2, as_string=True,
+        validate=validate.Range(max=_NON_NEGATIVE_MONETARY.max),
+    )
+
+
+class CashBackReadingSchema(BaseSchema):
+    """Validates a reading of a card's cash back: the figure the site showed, and its day.
+
+    The Cash back card's reading form (step#1038, task#5578, ruling#5570):
+    the day and the figure, both required, the figure in cents of either
+    sign (:data:`_SIGNED_MONETARY`).  Which days a reading may name, after
+    the books' opening and not after today, is the service's to refuse in
+    its own sentences (``card_cash_back_reading.record_reading``), since both
+    bounds are the card's and the pass's, which a schema does not read.
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **kwargs):
+        """Drop empty inputs, so a blank box is a missing one."""
+        return _normalize_empty_inputs(self, data)
+
+    read_on = fields.Date(required=True)
+    cash_back = fields.Decimal(
+        required=True, places=2, as_string=True, validate=_SIGNED_MONETARY,
+    )

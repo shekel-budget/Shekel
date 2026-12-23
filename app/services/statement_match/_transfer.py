@@ -51,7 +51,8 @@ gives: the batch's savepoint would take a half-made transfer back, but a
 designed refusal must not depend on it, and a refusal the batch does not
 catch (an ``IntegrityError``, a ``ConflictError``) would lose the owner's
 whole Apply.  So the door asks, in order: the line (this account's, not
-already answered); the other account (the owner's, live, not this one);
+already answered, and not cash back the card gave or took back, task#6256);
+the other account (the owner's, live, not this one);
 the source (``transfer_service.reject_unmodeled_source``: never out of a
 card or a loan); the day (not in the future, inside both accounts' books);
 the paycheck holding it; then ADD's question: whether the app
@@ -65,9 +66,9 @@ question because a payment the books already plan is asked about first.
 backstop.
 
 **The pane says each refusal an ordinary press can reach before the press**
-(task#5698), in the door's own words: one of the line's own day, which holds
-whatever account is picked, shuts the TRANSFER tab
-(:meth:`~._transfer_ends.TransferEnds.waits`); one of the account picked is
+(task#5698), in the door's own words: one of the line itself, its day or its
+being cash back, which holds whatever account is picked, shuts the TRANSFER tab
+(:func:`~._card_offers.transfer_waits`); one of the account picked is
 drawn under the picker (:func:`transfer_question`).  A refusal only a stale
 page or a crafted body reaches is the door's alone.
 
@@ -120,6 +121,7 @@ from ._scope import ReviewScope, future_line_refusal
 from ._subjects import CandidateRow, RowKind
 from ._transfer_ends import TRANSFER_SUBJECT, CameBackTransfer
 from ._valuation import recorded_leg_payment
+from ._verbs import TRANSFER_SHUT_CASH_BACK
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._already_held import AlreadyHeld
@@ -454,7 +456,7 @@ class _Movement:
 
 
 def _made(
-    movement: _Movement, scope: ReviewScope, made_on: date,
+    movement: _Movement, scope: ReviewScope,
 ) -> "tuple[Transfer, CandidateRow]":
     """Make and settle the transfer a line is, returning it and what the match names.
 
@@ -468,7 +470,6 @@ def _made(
     Args:
         movement: What to write, as the refusals graded it.
         scope: The pass.
-        made_on: The owner's civil day of the press, the price's day.
 
     Returns:
         ``(transfer, payment)``: the settled
@@ -499,7 +500,6 @@ def _made(
         ),
         movement.period,
         scenario_id=movement.scenario_id,
-        today=made_on,
         due_date=movement.due_on,
     )
     transfer_service.settle_transfer(
@@ -530,7 +530,8 @@ def _graded(
     """Ask every refusal this act owes, and return what to write.
 
     In the module docstring's order, and none after a write: the line under
-    its lock, the other account, the source, the day against today and
+    its lock, whether it is the card's cash back (task#6256), the other
+    account, the source, the day against today and
     against both accounts' books, the paycheck, the rows the line could
     already be, then the month a payment into a loan pays.
 
@@ -550,6 +551,8 @@ def _graded(
         scope.account_id, frozenset({creation.line_id}),
         matched_subjects(scope.account_id), for_write=True,
     )[0]
+    if scope.filed.redeems_cash_back(line.merchant_id):
+        raise ValidationError(f"{TRANSFER_SHUT_CASH_BACK}  Nothing was changed.")
     other = _other_account(creation.other_account_id, scope)
     arriving = is_inflow(line.amount)
     source, destination = _source_and_destination(scope, other, arriving)
@@ -596,8 +599,8 @@ def make_transfer_from_line(
     Does NOT commit -- the caller owns the session boundary.
 
     Args:
-        creation: What the owner submitted: the line, the other account, the
-            day of the press and the rows the owner said it is not
+        creation: What the owner submitted: the line, the other account and
+            the rows the owner said it is not
             (:class:`~._creations.TransferCreation`).
         scope: The pass, the one statement of whose account the line is on.
         review: The review as it stands once the pass's matches have landed
@@ -614,7 +617,7 @@ def make_transfer_from_line(
             an ordinary choice.
     """
     movement = _graded(creation, scope, review)
-    transfer, payment = _made(movement, scope, creation.made_on)
+    transfer, payment = _made(movement, scope)
     accepted = record_match(
         scope,
         MatchContent(
@@ -634,7 +637,7 @@ def make_transfer_from_line(
         ),
         # A standing rule never reaches this door (``ReviewedBatch`` refuses
         # a rule pass carrying a transfer): a person pressed it.
-        applied_by_rule=False,
+        filed_at_import=False,
     )
     made = MadeTransfer(
         transfer_id=transfer.id,

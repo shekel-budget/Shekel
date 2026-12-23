@@ -41,7 +41,7 @@ def described(error: BaseException) -> str:
     """A failure as ONE line: its message, then what was being read when it ended (each
     note :func:`_github.reading` added), each run of whitespace one space.  One line, because
     a scheduled run's failure is pushed with that run's last fifteen log lines
-    (``/opt/docker/scripts/notify-failure.sh``), and GitHub's 504 page, which its answer
+    (``notify-failure@``, the homelab's package), and GitHub's 504 page, which its answer
     text carries, took twenty as quill printed it (its sync at 14:04 2026-10-26, the page
     cut at 500 characters), pushing the failure itself out.  The line is a run's last only
     if what it printed before reached the log first: off a terminal Python buffers stdout,

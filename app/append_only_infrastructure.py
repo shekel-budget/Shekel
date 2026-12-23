@@ -21,6 +21,10 @@ about a moment that a correction ANSWERS rather than rewrites:
 * ``budget.loan_anchor_withdrawals`` -- the withdrawal of one loan statement
   (plan step ``recurrence:R23``, ruling **R-R98**).  Editing one would let a
   withdrawn statement silently reset the loan's balance again.
+* ``budget.card_cash_back_readings`` -- what the card company's site showed a
+  card's cash back to be on a day (step#1038, **ruling#5570**), the check the
+  card page sets beside the walk's figure.  Editing one would rewrite what was
+  read, so a correction is a newer reading.
 
 **This module is what makes "append-only" TRUE rather than customary** (plan
 step X-f3c-2c, ruling **R-HY**).  The three tables carried SQLAlchemy
@@ -200,6 +204,7 @@ APPEND_ONLY_TABLES: tuple[str, ...] = (
     "budget.account_openings",
     "budget.loan_anchor_events",
     "budget.loan_anchor_withdrawals",
+    "budget.card_cash_back_readings",
 )
 
 

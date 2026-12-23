@@ -59,7 +59,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 from app.services.cash_ledger import (
     CashAnchorFact,
@@ -68,11 +68,38 @@ from app.services.cash_ledger import (
     StatementCoverage,
 )
 
-if TYPE_CHECKING:
-    # Type-only: the plan's items are the fold's to load and hand in.
-    from ._cash_plan import OwnDatedItem
-
 _ZERO_MONEY = Decimal("0.00")
+
+
+class CardLine(NamedTuple):
+    """A line of a card's books that no dated movement records, as the replay asks it.
+
+    What a card counts beside its recorded movements, whatever it is: a plan item
+    on its own date (:meth:`~._cash_plan.OwnDatedItem.as_line`, ruling#2926) and a
+    redemption the card makes by itself on its own day
+    (:meth:`~._card_rewards.AutomaticRedemption.as_line`, task#6167).  One shape, so
+    every reader of the books takes both in one list
+    (:func:`~._cash_steps.card_lines`) and none can leave a kind out.
+
+    Attributes:
+        day: The day the card counts it from.
+        net: What it moves the card by, signed into the account.
+        counts_on_top: Whether no balance typed for the card holds it: a purchase
+            or refund the bank has not been seen to take (ruling#5060).
+        after_balance_id: The last balance typed for the card that it is not in,
+            for a payment into the card known to have come after one; ``None``
+            for everything else, whose day decides.
+        movement_id: The ``budget.transaction_entries`` row it is, for a purchase
+            in flight; ``None`` for one with no movement yet.
+        name: What it is called; a transfer's side can have no name.
+    """
+
+    day: date
+    net: Decimal
+    counts_on_top: bool
+    after_balance_id: int | None
+    movement_id: int | None
+    name: str | None
 
 
 @dataclass(frozen=True)
@@ -137,7 +164,7 @@ class CashAnchorCorrection:
         movement is recorded needs no correction).
 
         **Stated here so it is stated ONCE.**  Three readers need this pair --
-        the fold's step list (``_cash_fold._actual_steps``), its R-I seed, and
+        the fold's step list (``_cash_steps._actual_steps``), its R-I seed, and
         the period view's assertion component
         (``_cash_periods.period_view_of``, plan step X-c1) -- and until X-c1 the
         fold RE-DERIVED it, which its own docstring had to pin with a test.  A
@@ -251,7 +278,7 @@ class _Line:
         amount: What it moves the account by, signed into the account.
         waiting: Whether it is a card's line waiting to post (ruling#5371): a
             purchase or a refund the bank has not been seen to take
-            (:attr:`~._cash_plan.OwnDatedItem.counts_on_top`), or a row Credit put
+            (:attr:`CardLine.counts_on_top`), or a row Credit put
             on the card and not ticked (:func:`_waits_to_post`).  No balance typed
             for the card holds one, and no bank line shows one.  ``False`` on every
             other account, where a purchase in flight is planned.
@@ -261,10 +288,10 @@ class _Line:
         came_after: Whether it is a payment into a card known to have come after a
             balance typed for the card.
         movement_id: The ``budget.transaction_entries`` row it is, recorded or in
-            flight; ``None`` for a planned row or payment, which has none yet.
-        name: What a card's item counted from its own date is called (a
-            transfer's side can have no name); ``None`` for a recorded movement,
-            which its movement names.
+            flight; ``None`` for a planned row or payment, and for a redemption the
+            card makes by itself, which have none yet.
+        name: What a :class:`CardLine` is called (a transfer's side can have no
+            name); ``None`` for a recorded movement, which its movement names.
     """
 
     day: date
@@ -296,7 +323,7 @@ class OnTop(NamedTuple):
 
 
 def _lines(
-    walk: CashLedgerWalk, card_items: Iterable["OwnDatedItem"] | None,
+    walk: CashLedgerWalk, card_lines: Iterable[CardLine] | None,
 ) -> list[_Line]:
     """Return every line of the books with the assertion each is inside.
 
@@ -310,13 +337,13 @@ def _lines(
 
     Args:
         walk: The account's walk.
-        card_items: As :func:`assertion_corrections`.
+        card_lines: As :func:`assertion_corrections`.
 
     Returns:
-        The recorded movements, then a card's items on their own dates.
+        The recorded movements, then what a card counts beside them.
     """
     coverage = walk.coverage
-    on_a_card = card_items is not None
+    on_a_card = card_lines is not None
     lines = []
     for source in walk.source_facts:
         waiting = _waits_to_post(source, on_a_card=on_a_card)
@@ -329,16 +356,15 @@ def _lines(
         ))
     lines.extend(
         _Line(
-            day=item.day, amount=item.net, waiting=item.counts_on_top,
-            held_by=None if item.counts_on_top
+            day=line.day, amount=line.net, waiting=line.counts_on_top,
+            held_by=None if line.counts_on_top
             else coverage.anchor_holding(
-                _PlannedLine(item.day), item.after_balance_id,
+                _PlannedLine(line.day), line.after_balance_id,
             ),
-            came_after=item.after_balance_id is not None,
-            movement_id=item.item.entry_id if item.counts_on_top else None,
-            name=item.item.name,
+            came_after=line.after_balance_id is not None,
+            movement_id=line.movement_id, name=line.name,
         )
-        for item in card_items or ()
+        for line in card_lines or ()
     )
     return lines
 
@@ -349,7 +375,8 @@ class DatedLines(NamedTuple):
     Attributes:
         recorded: ``(day, amount)`` for every line not waiting to post: the
             account's settled movements, and on a card its rows and payments
-            counted from their own dates (ruling#2926).
+            counted from their own dates (ruling#2926) and the redemptions it
+            makes by itself (task#6167).
         waiting: ``(day, amount)`` for every line of a card's waiting to post
             (:attr:`_Line.waiting`); empty on every other account.
     """
@@ -359,7 +386,7 @@ class DatedLines(NamedTuple):
 
 
 def dated_lines(
-    walk: CashLedgerWalk, card_items: Iterable["OwnDatedItem"] | None,
+    walk: CashLedgerWalk, card_lines: Iterable[CardLine] | None,
 ) -> DatedLines:
     """Return the books' lines on their days, split by whether each waits to post.
 
@@ -367,19 +394,19 @@ def dated_lines(
     tier is decided by the one test that keeps a line out of every typed balance,
     the test :func:`on_top_by` reads, never a second spelling of it
     (ruling#5371).  The two lists together
-    hold every line once: the walk's movements and a card's items on their own
-    dates, the same two lists the running total steps on
-    (:func:`~._cash_fold._recorded_steps`).
+    hold every line once: the walk's movements and the :class:`CardLine` values,
+    the same two lists the running total steps on
+    (:func:`~._cash_steps.recorded_steps`).
 
     Args:
         walk: The account's walk.
-        card_items: As :func:`assertion_corrections`.
+        card_lines: As :func:`assertion_corrections`.
 
     Returns:
         The :class:`DatedLines`, each list in no promised order.
     """
     split = DatedLines(recorded=[], waiting=[])
-    for line in _lines(walk, card_items):
+    for line in _lines(walk, card_lines):
         tier = split.waiting if line.waiting else split.recorded
         tier.append((line.day, line.amount))
     return split
@@ -390,14 +417,16 @@ class BooksLine(NamedTuple):
 
     Attributes:
         movement_id: The ``budget.transaction_entries`` row it is, recorded or in
-            flight, or ``None`` for a card's row or payment counted from its date,
-            which no movement records yet (ruling#2926).
+            flight, or ``None`` for a card's row or payment counted from its date
+            (ruling#2926) and a redemption the card makes by itself (task#6167),
+            which no movement records yet.
         amount: What it moves the account by, signed into the account.
         waiting: Whether it is a card's line waiting to post (:attr:`_Line.waiting`,
             ruling#5371): in the day's ``waiting``, not its ``recorded``.
-        name: What a card's item counted from its own date is called, or ``None``
-            for a recorded movement, which its movement names, and for a
-            transfer's side, which has no name of its own.
+        name: What a card's item counted from its own date, or its own
+            redemption, is called, or ``None`` for a recorded movement, which
+            its movement names, and for a transfer's side, which has no name of
+            its own.
     """
 
     movement_id: int | None
@@ -407,7 +436,7 @@ class BooksLine(NamedTuple):
 
 
 def lines_on(
-    walk: CashLedgerWalk, card_items: Iterable["OwnDatedItem"] | None, day: date,
+    walk: CashLedgerWalk, card_lines: Iterable[CardLine] | None, day: date,
 ) -> list[BooksLine]:
     """Return the books' lines dated *day* that move money, each saying whether it waits.
 
@@ -419,26 +448,26 @@ def lines_on(
 
     Args:
         walk: The account's walk.
-        card_items: As :func:`assertion_corrections`.
+        card_lines: As :func:`assertion_corrections`.
         day: The day.
 
     Returns:
-        The :class:`BooksLine` values, the recorded movements first, then a card's
-        items on their own dates.
+        The :class:`BooksLine` values, the recorded movements first, then what a
+        card counts beside them.
     """
     return [
         BooksLine(
             movement_id=line.movement_id, amount=line.amount,
             waiting=line.waiting, name=line.name,
         )
-        for line in _lines(walk, card_items)
+        for line in _lines(walk, card_lines)
         if line.day == day and line.amount != _ZERO_MONEY
     ]
 
 
 def on_top_by(
     walk: CashLedgerWalk,
-    card_items: Iterable["OwnDatedItem"] | None,
+    card_lines: Iterable[CardLine] | None,
     day: date,
 ) -> OnTop:
     """Return what the books count by *day* that no balance typed by then holds.
@@ -457,7 +486,7 @@ def on_top_by(
 
     Args:
         walk: The account's walk, carrying an assertion dated *day*.
-        card_items: As :func:`assertion_corrections`.
+        card_lines: As :func:`assertion_corrections`.
         day: The assertion's day.
 
     Returns:
@@ -468,7 +497,7 @@ def on_top_by(
         if anchor.observed_on <= day
     }
     on_top = [
-        line for line in _lines(walk, card_items)
+        line for line in _lines(walk, card_lines)
         if line.day <= day and line.held_by not in typed_by_then
     ]
     purchases = [line for line in on_top if not line.came_after]
@@ -483,7 +512,7 @@ def on_top_by(
 
 def assertion_corrections(
     walk: CashLedgerWalk,
-    card_items: Iterable["OwnDatedItem"] | None,
+    card_lines: Iterable[CardLine] | None,
 ) -> list[CashAnchorCorrection]:
     """Replay *walk*'s facts under the RESET, returning one correction each.
 
@@ -566,7 +595,7 @@ def assertion_corrections(
     recorded movement takes.
 
     **It does not include a purchase on the card nobody has seen post**
-    (ruling#5060; :attr:`~._cash_plan.OwnDatedItem.counts_on_top`).  A card company
+    (ruling#5060; :attr:`CardLine.counts_on_top`).  A card company
     leaves a pending charge out of the balance it shows, so the balance typed is
     taken not to hold one until its tick or its posting day says so: typed $250
     with a $55 purchase bought by then, the card owes $305 from that day.  The
@@ -575,9 +604,16 @@ def assertion_corrections(
     top the same way until its own tick (ruling#5061;
     :func:`_true_up_holding`).
 
+    **It includes a redemption the card made by itself on or before its day**
+    (task#6167), whether or not a statement showing it is recorded: the figure
+    typed off the card's site is net of it.  $1,250.00 bought Feb 3 redeems $25.00 on
+    Feb 4, and $1,225.00 typed Feb 10 measures $0.00 of difference.  *Until then the
+    redemption was dated the reader's tomorrow, after every true-up, so the
+    $25.00 came off the $1,225.00 a second time.*
+
     **Every caller says whether the account is a card, and what it lays on the
     records, and nothing is the default** (task#4583): the read fold hands a
-    card's items (:func:`~._cash_fold._fold_walk`), and the worked-out ledger reads
+    card's lines (:func:`~._cash_steps.card_lines`), and the worked-out ledger reads
     a card's corrections off that fold (:func:`~._card_books.card_books`) and asks
     this with ``None`` only of an account that is no card
     (``ledger_lines._worked_out._account_lines``).  The items defaulted to none
@@ -586,9 +622,9 @@ def assertion_corrections(
 
     Args:
         walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`.
-        card_items: What a card counts from each item's own date
-            (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`), empty where it
-            counts nothing so; ``None`` for an account that is no card.
+        card_lines: What a card counts that no dated movement records
+            (:func:`~._cash_steps.card_lines`), empty where it counts nothing so;
+            ``None`` for an account that is no card.
 
     Returns:
         One :class:`CashAnchorCorrection` per assertion, in the walk's
@@ -596,7 +632,7 @@ def assertion_corrections(
         no assertions.
     """
     cleared: dict[int, Decimal] = {}
-    for line in _lines(walk, card_items):
+    for line in _lines(walk, card_lines):
         if line.held_by is not None:
             cleared[line.held_by] = (
                 cleared.get(line.held_by, _ZERO_MONEY) + line.amount

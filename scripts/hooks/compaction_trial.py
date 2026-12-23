@@ -79,9 +79,9 @@ spec, the tasks in order, the comments), then `git status`, `git diff` and \
 repository is not in this checkout: it is in the clone made for the card, on \
 its branch `card-{card}`, read there the same way against `origin/main`.
 2. Each item in the summary's "{unrecorded}" section that the card lacks goes \
-on the card now, with `quill comment step#{card} --body-file TEXT`, a decision \
-in a comment of its own headed "Decision". `quill note` is a stop's note, not \
-this.
+on the card now: each decision with `quill decide step#{card} --body-file TEXT`, \
+the rest with `quill comment step#{card} --body-file TEXT`. `quill note` is a \
+stop's note, not this.
 3. A file is read again before it is edited (CLAUDE.md rule 2), and a figure in \
 the summary is measured again before anything rests on it.
 4. /charter is invoked again when its text is not in the context."""

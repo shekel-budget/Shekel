@@ -156,17 +156,25 @@ number (task#5759). Not run here yet: `install.sh remove`.
 
 The audit was installed so on this host at 7c578cd21, 2026-12-21: every installed file and unit
 equalled the commit's. GitHub's `dev` held no audit until step#4378 landed, so the audit's timer was
-turned off until then, and its one run by hand fetched, through a drop-in removed after, a copy
-whose `dev` was 7c578cd21. That run took 8.6 s, its clone, uv's cache and Python made from nothing.
-It audited `.github/` online, found nothing and told nothing, and zizmor printed no offline warning.
-Its folders were josh's, and zizmor's cache held GitHub's advisories for each of the 8 actions
-pinned. zizmor run once more by hand, with `-v` and the same token, clone and files, printed no
-`skipping` line, where without a token it prints one for each of the five (task#5145). Its log named
-impostor-commit, known-vulnerable-actions and ref-version-mismatch asking GitHub. ref-confusion
-reads only a `uses:` pinned to a tag or branch, and each of the 17 here is pinned to a commit.
-stale-action-refs reports only under `--pedantic` (zizmor's `docs/audits.md`), which the audit does
-not run, as CI's zizmor did not when it ran online. Not run here yet: an audit of GitHub's `dev`, a
-run the timer started, a failure told by the audit's alert, and `install.sh remove`.
+turned off again on 2026-12-21, and its one run by hand fetched, through a drop-in removed after, a
+copy whose `dev` was 7c578cd21. That run took 8.6 s, its clone, uv's cache and Python made from
+nothing. It audited `.github/` online, found nothing and told nothing, and zizmor printed no offline
+warning. Its folders were josh's, and zizmor's cache held GitHub's advisories for each of the 8
+actions pinned. zizmor run once more by hand, with `-v` and the same token, clone and files, printed
+no `skipping` line, where without a token it prints one for each of the five (task#5145). Its log
+named impostor-commit, known-vulnerable-actions and ref-version-mismatch asking GitHub.
+ref-confusion reads only a `uses:` pinned to a tag or branch, and each of the 17 here is pinned to a
+commit. stale-action-refs reports only under `--pedantic` (zizmor's `docs/audits.md`), which the
+audit does not run, as CI's zizmor did not when it ran online.
+
+The audit's timer was turned on by `install.sh apply` on 2026-12-22, once step#4378 was in GitHub's
+`dev` (16ea98f56); every installed file and unit equalled that commit's. The timer, off since the
+day before, started a run at once for the 07:00 it had missed. It audited GitHub's `dev` at its tip,
+31e7640fd, in 6.9 s with zizmor 1.33.1: it found nothing, printed no offline warning, and asked
+GitHub again for the advisories of the 8 actions pinned. The timer's first run at its own hour was
+on 2026-12-23, 7:01 AM EST, on a computer up since the day before: it audited `dev` at its tip then,
+dd2e76914, in 4.0 s, with the same result. Not run here yet: a finding told to the plan, a failure
+told by the audit's alert, a missed day's run at a boot, and `install.sh remove`.
 
 ## Replace a token
 

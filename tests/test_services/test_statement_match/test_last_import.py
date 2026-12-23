@@ -2,7 +2,7 @@
 
 Plan step ``bank_import:X-gj-1b``.  The locked direction prints one
 provenance line right of the hero's four figures -- *Last import <day> - N
-lines recorded - N filed by rules - receipt* -- and this grades the two
+lines recorded - N filed at import - receipt* -- and this grades the two
 numbers in it and the choice of WHICH import they are about.
 
 **The subject is the three narrowings**, because each one is a way the line
@@ -218,11 +218,11 @@ class TestWhatItSaysWasRecorded:
         db.session.commit()
 
         reported = _reported(seed_user)
-        assert (reported.recorded_count, reported.filed_by_rules) == (0, 0)
+        assert (reported.recorded_count, reported.filed_at_import) == (0, 0)
 
 
 class TestWhatItSaysWasFiledByRules:
-    """*N filed by rules* is about THIS import's lines and a rule's acts.
+    """*N filed at import* is about THIS import's lines and a rule's acts.
 
     Both narrowings are ways the number could be true of something else: the
     account's whole rule history is not what an import just did, and an act a
@@ -248,9 +248,9 @@ class TestWhatItSaysWasFiledByRules:
         )
 
         reported = _reported(seed_user)
-        assert reported.filed_by_rules == 1
+        assert reported.filed_at_import == 1
         # The sentence's two halves are comparable only if this holds.
-        assert reported.filed_by_rules <= reported.recorded_count
+        assert reported.filed_at_import <= reported.recorded_count
 
     def test_an_EARLIER_import_s_filed_line_is_not_counted(
         self, app, db, seed_user,
@@ -277,7 +277,7 @@ class TestWhatItSaysWasFiledByRules:
         )
         db.session.commit()
 
-        assert _reported(seed_user).filed_by_rules == 0
+        assert _reported(seed_user).filed_at_import == 0
 
     def test_it_counts_no_other_owner_s_acts(
         self, app, db, seed_user, seed_second_user,
@@ -305,7 +305,7 @@ class TestWhatItSaysWasFiledByRules:
         )
 
         assert theirs is not None
-        assert theirs.filed_by_rules == 0
+        assert theirs.filed_at_import == 0
 
 
 class TestTheInstantIsCarriedWhole:

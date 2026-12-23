@@ -180,6 +180,7 @@ class TestThePage:
             ('id="card-statements-due"', f"/accounts/{card.id}/card/statements-due"),
             ('id="card-band-region"', f"/accounts/{card.id}/card/band"),
             ('id="card-purchases-region"', f"/accounts/{card.id}/card/purchases"),
+            ('id="card-rewards-region"', f"/accounts/{card.id}/card/cash-back"),
             ("Outstanding purchases", f"/accounts/{card.id}/reconcile"),
             (f'id="outstanding-difference-{card.id}"',
              f"/accounts/{card.id}/outstanding-difference"),
@@ -193,7 +194,8 @@ class TestThePage:
         order = [
             'id="card-statements-due"', 'id="card-band-region"',
             'id="card-purchases-region"',
-            '<div class="card" id="card-payment">', '<div class="card" id="card-terms">',
+            '<div class="card" id="card-payment">', '<div class="card" id="card-rewards">',
+            '<div class="card" id="card-terms">',
             "Outstanding purchases", f'id="outstanding-difference-{card.id}"',
             f'id="balance-history-{card.id}"',
         ]
@@ -811,7 +813,8 @@ class TestTheGates:
 
     @pytest.mark.usefixtures("seed_periods")
     @pytest.mark.parametrize(
-        "path", ["card", "card/band", "card/purchases", "card/balance-hero"],
+        "path",
+        ["card", "card/band", "card/purchases", "card/cash-back", "card/balance-hero"],
     )
     def test_another_owners_card(self, auth_client, seed_user, second_user, path):
         """The victim's card is 404 to the attacker, whose own card is 200."""
@@ -827,7 +830,8 @@ class TestTheGates:
 
     @pytest.mark.usefixtures("seed_periods")
     @pytest.mark.parametrize(
-        "path", ["card", "card/band", "card/purchases", "card/balance-hero"],
+        "path",
+        ["card", "card/band", "card/purchases", "card/cash-back", "card/balance-hero"],
     )
     def test_a_checking_account(self, auth_client, seed_user, path):
         """Checking has no card page: 404, where a card's is 200."""

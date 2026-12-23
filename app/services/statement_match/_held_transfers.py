@@ -8,7 +8,7 @@ where that line is Checking's.  Made beside either, the money leaves Checking
 twice.  So TRANSFER asks
 first, and **it asks ADD's question through ADD's producer**
 (:func:`~._already_held.already_held`, ruling#5461), with one more place to
-look (:class:`~._already_held.TransferHome`): the rows named for the line's
+look (:class:`~._homes.TransferHome`): the rows named for the line's
 merchant on any of the owner's accounts, the transfers between the line's
 account and the one the owner named, and the rows another line's suggestion
 took that name this merchant.
@@ -60,7 +60,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ._adding import Act, reject_suggested_line, reject_unanswered_rows
-from ._already_held import TransferHome, already_held
+from ._already_held import already_held
+from ._homes import TransferHome
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.account import Account

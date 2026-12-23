@@ -17,7 +17,7 @@ from app.services.statement_match import (
     PurchaseCreation,
     ReviewedBatch,
     file_new_swipes,
-    rule_filed_acts,
+    import_filed_acts,
 )
 
 from tests.test_services.test_statement_match._builders import (
@@ -58,7 +58,7 @@ class TestARefusedItemCostsOnlyItself:
                 ReviewedBatch(
                     transfers=(),
                     skips=(),
-                    consent=Consent.STANDING_RULE,
+                    consent=Consent.STANDING,
                     incomes=(),
                     matches=(),
                     creations=(
@@ -80,7 +80,7 @@ class TestARefusedItemCostsOnlyItself:
                 Decimal("10.89"),
             ]
             # ...and the one that landed still says a RULE did it.
-            assert db.session.query(StatementMatch).one().applied_by_rule is (
+            assert db.session.query(StatementMatch).one().filed_at_import is (
                 True
             )
 
@@ -140,7 +140,7 @@ class TestTheDoorCannotReachAnotherOwner:
     def test_the_receipt_shows_no_other_owners_act(
         self, app, db, seed_user, seed_second_user,
     ):
-        """`rule_filed_acts` narrows by OWNER and ACCOUNT, not by the flag.
+        """`import_filed_acts` narrows by OWNER and ACCOUNT, not by the flag.
 
         Both owners' rules file; each receipt holds its own act and only its
         own.  Asserting one side would pass on a reader that returned
@@ -156,10 +156,10 @@ class TestTheDoorCannotReachAnotherOwner:
             _file(seed_user, my_import)
             db.session.flush()
 
-            receipt = rule_filed_acts(
+            receipt = import_filed_acts(
                 seed_user["user"].id, seed_user["account"].id,
             )
-            theirs = rule_filed_acts(
+            theirs = import_filed_acts(
                 seed_second_user["user"].id,
                 seed_second_user["account"].id,
             )
@@ -168,7 +168,7 @@ class TestTheDoorCannotReachAnotherOwner:
             assert theirs == []
             # ...and asking for MY act while naming THEIR account answers
             # nothing rather than answering it.
-            assert rule_filed_acts(
+            assert import_filed_acts(
                 seed_second_user["user"].id, seed_user["account"].id,
             ) == []
 
@@ -241,15 +241,15 @@ class TestARuleMayNotModifyAHandMadeRow:
 
         A standing rule is consent for CREATING a row from a new swipe.  Every
         act that modifies a row the owner made by hand reaches
-        ``accept_match``, which hardcodes ``applied_by_rule=False`` and says no
-        rule reaches it -- so the batch that would contradict that sentence
+        ``accept_match``, which hardcodes ``filed_at_import=False`` and says no
+        import reaches it -- so the batch that would contradict that sentence
         cannot be built at all.
         """
         with pytest.raises(ValueError) as refused:
             ReviewedBatch(
                 transfers=(),
                 skips=(),
-                consent=Consent.STANDING_RULE,
+                consent=Consent.STANDING,
                 incomes=(),
                 matches=(MatchSubmission(
                     lines=frozenset({ReviewedLine(
@@ -283,21 +283,21 @@ class TestARuleMayNotModifyAHandMadeRow:
         )
 
         assert batch.item_count == 1
-        assert batch.consent.applied_by_rule is False
+        assert batch.consent.filed_at_import is False
 
     def test_a_rule_consented_batch_of_CREATIONS_is_legal(self):
         """...and the arm the filing door actually builds is not refused."""
         batch = ReviewedBatch(
             transfers=(),
             skips=(),
-            consent=Consent.STANDING_RULE,
+            consent=Consent.STANDING,
             incomes=(),
             matches=(),
             creations=(PurchaseCreation(line_id=1, transaction_id=2),),
         )
 
         assert batch.item_count == 1
-        assert batch.consent.applied_by_rule is True
+        assert batch.consent.filed_at_import is True
 
 
 class TestTheReceiptCarriesTheUndo:
@@ -306,7 +306,7 @@ class TestTheReceiptCarriesTheUndo:
     def test_the_receipt_lists_only_the_acts_a_RULE_performed(
         self, app, db, seed_user,
     ):
-        """The receipt is a READ over ``applied_by_rule``, not a flash.
+        """The receipt is a READ over ``filed_at_import``, not a flash.
 
         A ticked creation sits beside a rule-filed one; only the second is on
         the receipt.  Asserting one act would pass on a reader that returned
@@ -348,14 +348,14 @@ class TestTheReceiptCarriesTheUndo:
             _file(seed_user, statement)
             db.session.flush()
 
-            receipt = rule_filed_acts(
+            receipt = import_filed_acts(
                 seed_user["user"].id, seed_user["account"].id,
             )
 
             assert db.session.query(StatementMatch).count() == 2
             assert len(receipt) == 1
             assert receipt[0].amount == Decimal("-10.89")
-            assert receipt[0].applied_by_rule is True
+            assert receipt[0].filed_at_import is True
 
     def test_undoing_a_rule_filed_act_removes_the_purchase_it_created(
         self, app, db, seed_user,

@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money, retained_badge %}
-{% from "grid/_grid_row_macros.html" import account_chips %}
+{% from "grid/_grid_row_macros.html" import redemption_marker %}
 {# Transaction cell -- displays amount with status badge.
    Clicking opens the inline edit form via HTMX.
 
@@ -7,9 +7,9 @@
    R-BAL87): a plan row (a Transaction) and a transfer LEG (a TransferLeg --
    one side of a transfer, read off its parent in budget.transfers rather
    than off a shadow row).  Both answer the same display questions
-   (`name`, `status`, `status_id`, `is_override`, `notes`, `account`,
-   `account_id`, `due_date`), so the chip, the badges, the account chip and
-   the due caption below draw either without branching.  Where the item's
+   (`name`, `status`, `status_id`, `is_override`, `notes`, `account_id`,
+   `due_date`), so the chip, the badges and the due caption below draw
+   either without branching.  Where the item's
    IDENTITY is spelled the partial asks the `transfer_leg` Jinja test: the
    wrapper id and `data-cell` (`cell_dom_id`), the map subscripts
    (`cell_key`: a row's `id`, a leg's `(transfer id, account id)`), the
@@ -30,15 +30,16 @@
                  `t.due_date != t.pay_period.start_date`, until pay-calendar
                  plan step C4-a-1 -- a database query issued from a template,
                  once per distinct paycheck on the page.
-     account  -- the BALANCE LINE's Account, or none (plan step
-                 credit_card:CC-4-2): a row on another account carries an
-                 account chip.  REQUIRED as a key, `none` allowed as a value;
-                 read with `is not none` so a forgotten publish raises.
      credit_opens_popover -- `{cell_key(item): none, true or false}`, from
                  `transaction_service.credit_opens_the_popover_by_key` (
                  task#3114): none where Credit is not offered, true where
                  the C key and the palette open the popover, false where they
                  press at once.  REQUIRED, and a MAP, as `due_captions` is.
+     redemption_notes -- `{cell_key(item): the sentence saying why a card
+                 payment asks for less, or none}`, from
+                 `grid_view_service.redemption_notes_by_key` (ruling#5805).
+                 REQUIRED, and a MAP, as `due_captions` is; read for a
+                 transfer's side alone, the only item that can carry one.
    Optional:
      wrap_div -- if true, wraps the cell in a <div id="{{ cell_dom_id(t) }}">.
      wrap_oob -- if true (requires wrap_div), the wrapper div also
@@ -247,6 +248,11 @@
     {% endif %}
   </span>
 
+  {#- Why a card payment asks for less (ruling#5805).  Beside the opener, not
+      in it, so a tap reads the tip and opens no edit card; on a blank cell
+      too, where it says why there is nothing to pay. -#}
+  {% if is_leg %}{{ redemption_marker(redemption_notes[key]) }}{% endif %}
+
   {# One-click mark-paid (rebuild decision 1, audit A1): revealed on
      cell hover via CSS for projected transactions only -- the exact
      precondition of the projected -> done|received transition.  The
@@ -264,24 +270,6 @@
           title="Mark paid">&#10003;</button>
   {% endif %}
 </div>
-{#- Account chips (plan steps credit_card:CC-4-2 and CC-5-2, rulings R-CC16
-    and R-CC15): a row whose money is expected to move on ANOTHER account
-    than the balance line's -- the phone bill that lives on the card, seen
-    from checking's grid -- or whose MOVEMENTS did -- the card swipe in a
-    checking envelope -- says so under its amount.  ONE rule, the
-    `account_chips` macro (`_grid_row_macros.html`), shared with the mobile
-    card and the Plan row; this cell wraps its chips in a block under the
-    amount (trimmed: the macro's leading newline is the inline separator the
-    card wants and the block does not), and the wrapper is drawn only when
-    the macro emitted a chip, so a row on the balance line whose money moved
-    on it emits NO bytes here.
-    Neutral rather than accent because it recurs on every card row and the
-    number beside it is the hero. -#}
-{%- set chips = account_chips(t, account, 'mw-100 text-truncate') %}
-{%- if chips %}
-<div class="mt-1">{{ chips|trim }}</div>
-{%- endif %}
-
 {# Due date indicator.  The DECISION is the route's -- whether this row's due
    date says anything its paycheck's own payday does not -- so this draws the
    answer rather than computing it (pay-calendar plan step C4-a-1, see

@@ -33,6 +33,7 @@ def _books_open_on(db, seed_user, day, equity="1000.00"):
         account=seed_user["account"],
         opening=opening_service.BooksOpening(
             opened_on=day, equity=Decimal(equity),
+            rewards=None,
         ),
         source=AccountOpeningSourceEnum.USER_DECLARED,
     )

@@ -12,7 +12,7 @@ balance the owner ASSERTED, and a plan that has not happened.
 
     balance(d) - balance(d - 1) == recorded(d) + asserted(d) + planned(d)
 
-It holds by construction today -- ``_running_steps`` assembles exactly
+It holds by construction today -- ``running_steps`` assembles exactly
 ``dated_deltas`` plus the opening's compensator plus the planned nets -- and
 this suite exists because that is a property of TODAY's assembly rather than of
 the contract.  A fourth tier joining the running total with no entry here would

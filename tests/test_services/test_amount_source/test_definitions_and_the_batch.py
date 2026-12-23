@@ -152,7 +152,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
             to_account_id=savings.id,
         )
 
-        with pytest.raises(AmountUnresolvable, match="price series is EMPTY") as caught:
+        with pytest.raises(AmountUnresolvable, match="price series holds NO FIRST PRICE") as caught:
             _estimate(row, basis, "template 7's occurrence 2026-02-01")
         assert "template 7's occurrence 2026-02-01" in str(caught.value)
 

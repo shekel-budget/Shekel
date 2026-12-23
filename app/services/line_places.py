@@ -125,7 +125,7 @@ class DefinitionLine:
         resolved = ctx.resolved_recurrence_of(rule)
         if resolved is None:
             return None
-        rows = {} if ctx.scenario is None else _rows_by_place(template, ctx)
+        rows = {} if ctx.scenario is None else rows_by_place(template, ctx)
         schedule = GenerationSchedule.for_pass(ctx)
         return cls(
             template=template,
@@ -214,7 +214,7 @@ class DefinitionLine:
         return reading_on(self.resolved, place.day)
 
 
-def _rows_by_place(
+def rows_by_place(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> dict[int, Transaction | Transfer]:
     """Return the row holding each of *template*'s places.
@@ -303,4 +303,4 @@ def apart(one: date, other: date, *, by_month: bool) -> tuple[int, int]:
     return abs(month_ordinal(one) - month_ordinal(other)), days
 
 
-__all__ = ["DefinitionLine", "LinePlace", "apart", "reading_on"]
+__all__ = ["DefinitionLine", "LinePlace", "apart", "reading_on", "rows_by_place"]

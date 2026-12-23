@@ -378,7 +378,7 @@ class NewRhythm:
 
 def end_the_old_line(
     template: TransactionTemplate | TransferTemplate, from_place: int,
-) -> None:
+) -> frozenset[int]:
     """Take *template*'s rows at *from_place* and after out of its line.
 
     The act of writing a new rhythm, beside the rule's own: the new dates hold those
@@ -394,10 +394,12 @@ def end_the_old_line(
         template: The definition, its rule being rewritten.  Its rows are written through
             the ORM; nothing is flushed here.
         from_place: The place the new rhythm starts at.
+
+    Returns:
+        The ids of the rows that left, in every scenario.
     """
     if isinstance(template, TransferTemplate):
-        transfer_service.take_the_places_away(template, from_place=from_place)
-        return
+        return transfer_service.take_the_places_away(template, from_place=from_place)
     rows = db.session.query(Transaction).filter(
         Transaction.template_id == template.id,
         Transaction.user_id == template.user_id,
@@ -406,6 +408,7 @@ def end_the_old_line(
         (row.scenario_id, row.occurs_on) for row in rows
         if row.place_in_line is None and not row.is_deleted
     }
+    left = set()
     for row in rows:
         if row.place_in_line is None or row.place_in_line < from_place:
             continue
@@ -414,6 +417,8 @@ def end_the_old_line(
                 continue
             answered.add((row.scenario_id, row.occurs_on))
         row.place_in_line = None
+        left.add(row.id)
+    return frozenset(left)
 
 
 __all__ = ["NewRhythm", "end_the_old_line", "rhythm_of"]

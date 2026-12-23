@@ -191,7 +191,7 @@ class TestTheWalk:
 
         assert [
             (p.occurrence, p.period.start_date,
-             resolved.row_date(p.occurrence, p.period))
+             resolved.row_date(p))
             for p in placements
         ] == [
             (date(2026, 12, 15), date(2026, 12, 4), date(2026, 12, 15)),

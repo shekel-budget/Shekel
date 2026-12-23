@@ -28,8 +28,10 @@ Module map:
   task#2679).
 * :mod:`app.routes.card.statement_payment` -- the payment toward a statement
   the card page's warning offers, and the warning's refresh (task#4119).
-* :mod:`app.routes.card._payments_follow` -- the unpaid payments follow a
-  change of their dates, the terms doors' and the payment door's.
+* :mod:`app.routes.card._terms_follow` -- the unpaid payments keep their
+  statements through the terms doors' change of the due dates.
+* :mod:`app.routes.card._payments_follow` -- the unpaid payments follow the
+  payment door's switch, asking first about any the owner changed.
 * :mod:`app.routes.card._page` -- what the card's page shows of it.
 """
 

@@ -307,7 +307,7 @@ def _derived_rows(
         template: The updated definition.
         schedule: The pass's
             :class:`~app.services.generation_schedule.GenerationSchedule`, whose
-            ``comes_on`` dates what a save adds to a card and whose ``reprices``
+            ``comes_on`` dates what a save adds to a card and whose ``is_an_edit``
             says whether a kept row's own amount goes back to its definition's price.
         named: The pass's :class:`~app.services._recurrence_maintain.NamedOccurrences`,
             whose paychecks date the rows.
@@ -355,7 +355,7 @@ def _priced_for(row, schedule, fields):
 
     A row the pass keeps that holds an amount of its own was written by its salary
     profile's deactivation: one an owner typed is changed by hand, so it is held back
-    before this (``GenerationSchedule.reprices`` says which passes state a price).
+    before this (``GenerationSchedule.is_an_edit`` says which passes state a price).
 
     Args:
         row: A row in ``MaintainWork.update``, before any write.
@@ -366,7 +366,7 @@ def _priced_for(row, schedule, fields):
     Returns:
         *fields*, their ``amount_ownership`` the row's own where it stays.
     """
-    if schedule.reprices or not owns_its_amount(row):
+    if schedule.is_an_edit or not owns_its_amount(row):
         return fields
     return fields._replace(amount_ownership=row.amount_ownership)
 
@@ -408,8 +408,8 @@ class RegenerationPreview(NamedTuple):
     conflict chooser's Apply reads the rows the pass would hold back, to take
     the owner's answers for those alone BEFORE the pass runs
     (``routes._recurrence_conflict_chooser``, finding#2849), and so does
-    the Apply of a card's terms and payment doors
-    (``routes.card._payments_follow``, which refuse no stranded row).  Then the
+    the Apply of a card's payment door
+    (``routes.card._payments_follow``, which refuses no stranded row).  Then the
     refusal to strand a planned row below the books reads the rest (plan step
     ``pay_calendar:C18-a``, ``planned_rows_books.definition_edit_refusal``):
     it grades the state an edit would LEAVE (ruling **R-PC91**), and a row

@@ -18,10 +18,9 @@ version's own terms rather than the ones in force today (step#2331's review,
 task#2576).
 
 A change of terms moves the card's due dates, so both write doors bring the
-unpaid payments that follow them along in the same transaction, asking first
-about any the owner changed (:mod:`app.routes.card._payments_follow`,
-**ruling#2671**).  A question rolls the write back, and its Apply posts the same
-door again.
+unpaid payments that follow them along in the same transaction
+(:mod:`app.routes.card._terms_follow`, **ruling#2671** and **ruling#5682**), and
+say after the save what became of any the owner had changed.
 
 The writes are :mod:`app.services.card_terms`'s; the transaction is this
 module's.
@@ -29,14 +28,14 @@ module's.
 
 import logging
 
-from flask import Response, abort, flash, render_template, request, url_for
+from flask import Response, abort, flash, render_template, request
 
 from app.exceptions import CardTermsRemovalRefused
 from app.extensions import db
 from app.routes._form_errors import load_form_or_redirect
 from app.routes.card._bp import card_bp
 from app.routes.card._helpers import back_to_card, load_card_or_404
-from app.routes.card._payments_follow import PaymentsDoor, follow_the_terms_or_ask
+from app.routes.card._terms_follow import flash_what_followed, follow_the_terms
 from app.schemas.validation import CreditCardTermsSchema
 from app.services import card_terms
 from app.utils.auth_helpers import require_owner
@@ -82,13 +81,8 @@ def save_terms(account_id):
         card_terms.load_card_term_versions(account.id),
     )
     card_terms.set_terms(account.id, account.user_id, effective_date, data)
-    followed = follow_the_terms_or_ask(account, due_dates_before, PaymentsDoor(
-        f"You changed the terms of {account.name} from "
-        f"{effective_date.strftime('%b %-d, %Y')}.",
-        url_for("card.save_terms", account_id=account.id),
-        back,
-    ))
-    if followed is not None:
+    followed = follow_the_terms(account, due_dates_before, back)
+    if isinstance(followed, Response):
         return followed
     db.session.commit()
     logger.info(
@@ -96,6 +90,7 @@ def save_terms(account_id):
         account.id, effective_date.isoformat(),
     )
     flash("Card terms saved.", "success")
+    flash_what_followed(followed)
     return back.to_response()
 
 
@@ -169,14 +164,11 @@ def remove_terms(account_id, row_id):
         return back.to_response()
     if not removed:
         abort(404)
-    followed = follow_the_terms_or_ask(account, due_dates_before, PaymentsDoor(
-        f"You removed a set of terms from {account.name}.",
-        url_for("card.remove_terms", account_id=account.id, row_id=row_id),
-        back,
-    ))
-    if followed is not None:
+    followed = follow_the_terms(account, due_dates_before, back)
+    if isinstance(followed, Response):
         return followed
     db.session.commit()
     logger.info("Removed card terms row %d from account %d", row_id, account.id)
     flash("Card terms removed.", "success")
+    flash_what_followed(followed)
     return back.to_response()

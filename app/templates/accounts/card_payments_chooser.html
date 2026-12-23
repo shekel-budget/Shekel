@@ -1,13 +1,13 @@
 {% extends "recurrence_conflict_chooser.html" %}
 
-{# The conflict chooser, asking about a change of a card payment's dates (plan
-   step credit_card:CC-6).  Two doors ask it.  A change of the card's terms
-   (ruling#2671: "When you change the card's terms, the unpaid payments
-   move to the new dates.  If you had typed over one of them, the app asks you
-   first.").  And a switch of the card's payment between payoff rows each
-   payday and a payment scheduled with the card company on each statement's
-   due date (task#2679), which moves the payments the same way.  Nothing
-   has been saved when this renders.
+{# The conflict chooser, asking about a switch of a card's payment between
+   payoff rows each payday and a payment scheduled with the card company on
+   each statement's due date (plan step credit_card:CC-6, task#2679).  Nothing
+   has been saved when this renders.  A change of the card's terms asks nothing
+   (routes/card/_terms_follow).
+
+   It asks about the payments the switch moves: those in today's paycheck and
+   later ones whose date the new repeat does not name.
 
    A DELETED payment gets no choice, only a sentence: its date is not one of
    the payment's dates any more, so the new date gets a payment whichever way
@@ -25,9 +25,9 @@
 
 {% block chooser_lead %}
 <p>
-  {{ change_sentence }} Your unpaid payments move to {{ new_dates }}. You
-  changed the ones below yourself, so nothing has been saved yet: look over
-  each one, then choose Apply or cancel.
+  {{ change_sentence }} Your unpaid payments in this paycheck and later ones
+  move to {{ new_dates }}. You changed the ones below yourself, so nothing has
+  been saved yet: look over each one, then choose Apply or cancel.
 </p>
 {% endblock chooser_lead %}
 

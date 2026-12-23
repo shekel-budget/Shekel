@@ -106,8 +106,11 @@ carried by :class:`~app.services.recurrence.EndBound`, which cannot express
 either violation, so this module holds no refusal for them and neither does
 anything else.
 """
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.enums import (
     BusinessDayShiftEnum,
@@ -115,7 +118,7 @@ from app.enums import (
     RecurrenceUnitEnum,
 )
 from app.services.card_statement import DueDateSchedule
-from app.services.pay_calendar import DerivedPeriod, PayCalendar
+from app.services.pay_calendar import PayCalendar
 from app.services.recurrence._closing import Closing
 from app.services.recurrence._frequency import (
     Cadence,
@@ -142,6 +145,9 @@ from app.services.recurrence._spec import (
 )
 from app.utils.books_boundary import row_books_day
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
+
+if TYPE_CHECKING:  # pragma: no cover -- typing only: _placement imports this module
+    from app.services.recurrence._placement import OccurrencePlacement
 
 #: The floor ``ck_recurrence_rules_positive_max_per_month`` bounds its column
 #: to (plan step salary:R15-a).  A ceiling of zero would be a rule that never
@@ -484,8 +490,8 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             return None
         return coordinate.day_of_month
 
-    def row_date(self, occurrence: date, period: DerivedPeriod) -> date:
-        """Return the day the row for *occurrence* is due, as the books compare it.
+    def row_date(self, placement: OccurrencePlacement) -> date:
+        """Return the day the row for *placement* is due, as the books compare it.
 
         **Two steps, each the one the writers take.**  The repeat's own day is
         :func:`~app.services.recurrence._row_day.date_row`'s, the body
@@ -507,26 +513,25 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         ``due_date``.
 
         Args:
-            occurrence: The date the cadence names, off the placement.
-            period: The pay period that placement seats it in, saved or
-                projected.
+            placement: The occurrence and the pay period it is seated in, saved
+                or projected, never one with no period.
 
         Returns:
             The due day.
         """
         return day_on_a_card(
             date_row(
-                occurrence, period, unit=self.unit, placement=self.placement,
+                placement.occurrence, placement.period,
+                unit=self.unit, placement=self.placement,
             ),
-            None if self.card_days is None
-            else self.card_days.since(occurrence, period),
+            None if self.card_days is None else self.card_days.since(placement),
         )
 
-    def books_day(self, occurrence: date, period: DerivedPeriod) -> date:
-        """Return the day of the row for *occurrence* that the books are compared with.
+    def books_day(self, placement: OccurrencePlacement) -> date:
+        """Return the day of the row for *placement* that the books are compared with.
 
         :func:`~app.utils.books_boundary.row_books_day` over this value's own
-        row date and *period*'s last day (plan step ``pay_calendar:C18-a``):
+        row date and its paycheck's last day (plan step ``pay_calendar:C18-a``):
         the due day for a bill (ruling **R-PC86**), the paycheck's last day
         for an envelope (ruling **R-PC89**).  The picker lives in that pure
         leaf beside :func:`~app.utils.books_boundary.books_hold`, the one
@@ -535,16 +540,15 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         walk that asks this.
 
         Args:
-            occurrence: The date the cadence names, off the placement.
-            period: The pay period that placement seats it in, saved or
-                projected.
+            placement: The occurrence and the pay period it is seated in, saved
+                or projected, never one with no period.
 
         Returns:
             The day the walk hands
             :func:`~app.utils.books_boundary.books_hold`.
         """
         return row_books_day(
-            self.row_date(occurrence, period), period.end_date,
+            self.row_date(placement), placement.period.end_date,
             is_envelope=self.is_envelope,
         )
 

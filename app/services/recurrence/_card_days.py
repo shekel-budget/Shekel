@@ -23,10 +23,16 @@ Pure: no Flask, no ORM, no clock, no database.  :func:`day_on_a_card` lived in
 ``app.services.card_today``, which reads the models, until the walk needed it
 (task#4849; ``CLAUDE.md`` rule 14's placement clause, the move ``_row_day`` made).
 """
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.services.pay_calendar import DerivedPeriod
+
+if TYPE_CHECKING:  # pragma: no cover -- typing only: _placement imports what imports this
+    from app.services.recurrence._placement import OccurrencePlacement
 
 
 def day_on_a_card(day: date, since: date | None) -> date:
@@ -99,41 +105,46 @@ class RowsComeOn:
 
 @dataclass(frozen=True)
 class CardDays:
-    """The days a definition's rows came onto the card it is on, by occurrence.
+    """The days a definition's rows came onto the card it is on, by what each answers.
 
     Laid on a :class:`~app.services.recurrence.ResolvedRecurrence` by the read pass, and
     part of its memo key, so both halves are hashable values.  ``None`` stands in its
     place for a definition whose rows no card counts from their dates.
 
     Attributes:
-        answered: ``(occurrence, the day its row came on)`` for every occurrence ON OR
-            BEFORE the day the definition's books open that a row answers, ascending.
-            **No later one is held**: a row is never due before its occurrence, so the
-            books hold no later row whatever day it came on, and the walk asks nothing
-            else of the day.
+        answered: ``(what the row answers, the day it came on)`` for every row whose date
+            in the line is ON OR BEFORE the day the definition's books open.  **What it
+            answers is its place in the line** (step#5216, **ruling#5682**), or its date
+            for a row no line has taken in: a change of dates can leave two rows on one
+            date, each a different place's.  **No later row is held**: a row is never due
+            before its occurrence, so the books hold no later row whatever day it came
+            on, and the walk asks nothing else of the day.
         added: The save this pass is, or the save a form's preview shows, for the
             occurrences no row answers; ``None`` on every other pass and screen, where
             such an occurrence keeps its repeat's own day and so is never named by the
             day a row would have had.
     """
 
-    answered: tuple[tuple[date, date], ...]
+    answered: tuple[tuple[int | date, date], ...]
     added: RowsComeOn | None = None
 
-    def since(self, occurrence: date, period: DerivedPeriod) -> date | None:
-        """Return the day the row for *occurrence* came onto the card, or ``None``.
+    def since(self, placement: OccurrencePlacement) -> date | None:
+        """Return the day the row for *placement* came onto the card, or ``None``.
 
         Args:
-            occurrence: The date the cadence names.
-            period: The paycheck that funds it.
+            placement: The occurrence and the paycheck that funds it, never one no
+                paycheck does.
 
         Returns:
             The day, or ``None`` where the row keeps its repeat's own.
         """
-        for answered, came_on in self.answered:
-            if answered == occurrence:
-                return came_on
-        return None if self.added is None else self.added.of(occurrence, period)
+        came_on = dict(self.answered)
+        for answers in (placement.place_in_line, placement.occurrence):
+            if answers in came_on:
+                return came_on[answers]
+        if self.added is None:
+            return None
+        return self.added.of(placement.occurrence, placement.period)
 
 
 __all__ = ["CardDays", "RowsComeOn", "day_on_a_card"]

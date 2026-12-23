@@ -50,8 +50,8 @@ class CardRowMemo:
             reading fifty definitions over one account would otherwise load it fifty
             times.
         rows: ``(definition model, card id, opening day) -> {definition id:
-            {occurrence: (the account its row is on, the day it saved)}}``, one query per
-            key, so a card with fifty repeating bills costs one read and not fifty.
+            {what the row answers: (the account it is on, the day it saved)}}``, one
+            query per key, so a card with fifty repeating bills costs one read and not fifty.
     """
 
     accounts: dict[int, Account | None] = field(default_factory=dict)
@@ -91,12 +91,12 @@ def definition_card_days(
     dating = RowDating.of(definition, comes_on=comes_on)
     if dating.today is None:
         return None
-    answered = tuple(sorted(
-        (occurrence, dating.came_on(on_account, saved))
-        for occurrence, (on_account, saved) in _rows_of(
+    answered = tuple(
+        (answers, dating.came_on(on_account, saved))
+        for answers, (on_account, saved) in _rows_of(
             definition, account_id, opened_on, memo,
         ).items()
-    ))
+    )
     if not answered and comes_on is None:
         return None
     return CardDays(answered=answered, added=comes_on)
@@ -104,13 +104,15 @@ def definition_card_days(
 
 def _rows_of(
     definition: object, card_id: int, opened_on: date, memo: CardRowMemo,
-) -> dict[date, tuple[int, date | None]]:
-    """Return the row answering each of *definition*'s occurrences through *opened_on*.
+) -> dict[int | date, tuple[int, date | None]]:
+    """Return *definition*'s rows whose date in its line is on or before *opened_on*.
 
-    Read for every definition on the card at once (:attr:`CardRowMemo.rows`).  **Where
-    two rows answer one date the live one speaks**, then the newest.  A date holds any
-    number of deleted rows, and more than one live one where two places of a line fall on
-    it (step#5216) or a cleared transfer schedule left two (ruling#5996).
+    Read for every definition on the card at once (:attr:`CardRowMemo.rows`).  **By what
+    each answers**: its place in the line, so two live rows a change of dates left on one
+    date are both read (step#5216), or its date where it has no place.  **Where two rows
+    answer one thing the live one speaks**, then the newest: a place holds one live row
+    and any number of deleted ones, and a date with no place can hold two live ones a
+    cleared transfer schedule left (ruling#5996).
 
     Args:
         definition: A stored template, or an unsaved definition, which has no rows.
@@ -119,29 +121,50 @@ def _rows_of(
         memo: The pass's :class:`CardRowMemo`.
 
     Returns:
-        ``{occurrence: (the account its row is on, the day it saved)}``.
+        ``{place or date: (the account its row is on, the day it saved)}``.
     """
     if not isinstance(definition, (TransactionTemplate, TransferTemplate)):
         return {}
-    if isinstance(definition, TransferTemplate):
-        model, row, template_id = TransferTemplate, Transfer, Transfer.transfer_template_id
+    key = (type(definition), card_id, opened_on)
+    if key not in memo.rows:
+        memo.rows[key] = _rows_on_the_card(*key)
+    return memo.rows[key].get(definition.id, {})
+
+
+def _rows_on_the_card(
+    model: type[TransactionTemplate] | type[TransferTemplate],
+    card_id: int, opened_on: date,
+) -> dict[int, dict[int | date, tuple[int, date | None]]]:
+    """Return :attr:`CardRowMemo.rows`'s value for every definition of *model* on a card.
+
+    Args:
+        model: The kind of definition.
+        card_id: The card its rows are on.
+        opened_on: The day their books open.
+
+    Returns:
+        ``{definition id: {place or date: (the account the row is on, the day it
+        saved)}}``.
+    """
+    if model is TransferTemplate:
+        row, template_id = Transfer, Transfer.transfer_template_id
         on_card, row_account = TransferTemplate.to_account_id, Transfer.to_account_id
     else:
-        model, row, template_id = TransactionTemplate, Transaction, Transaction.template_id
+        row, template_id = Transaction, Transaction.template_id
         on_card, row_account = TransactionTemplate.account_id, Transaction.account_id
-    key = (model, card_id, opened_on)
-    if key not in memo.rows:
-        by_definition: dict[int, dict] = {}
-        for owner_id, occurrence, on_account, saved in (
-            db.session.query(template_id, row.occurs_on, row_account, row.on_card_from)
-            .join(model, model.id == template_id)
-            .filter(on_card == card_id, row.occurs_on <= opened_on)
-            .order_by(row.is_deleted.desc(), row.id)
-            .all()
-        ):
-            by_definition.setdefault(owner_id, {})[occurrence] = (on_account, saved)
-        memo.rows[key] = by_definition
-    return memo.rows[key].get(definition.id, {})
+    by_definition: dict[int, dict] = {}
+    for owner_id, place, occurrence, on_account, saved in (
+        db.session.query(
+            template_id, row.place_in_line, row.occurs_on, row_account, row.on_card_from,
+        )
+        .join(model, model.id == template_id)
+        .filter(on_card == card_id, row.occurs_on <= opened_on)
+        .order_by(row.is_deleted.desc(), row.id)
+        .all()
+    ):
+        answers = occurrence if place is None else place
+        by_definition.setdefault(owner_id, {})[answers] = (on_account, saved)
+    return by_definition
 
 
 __all__ = ["CardRowMemo", "definition_card_days"]

@@ -171,20 +171,26 @@ class GenerationSchedule:
             rows the books admit (``resolve_generation_plan``).  The door states it
             because the rule cannot: a paycheck's repeat stores the payday hosting the
             typed day (``recurrence_rules.starts_on``).
-        reprices: Whether the pass hands a row holding an amount of its own, that no
-            owner typed, back to its definition's price.  Such a row is a planned
-            paycheck whose salary profile was deactivated
-            (:func:`~app.services.salary_profile_service.archive_profile`): it holds
-            what that paycheck was worth, which the definition's one price cannot say.
-            ``False`` from a door that edits nothing, an unarchive or a loan's sync,
-            which has no price to give it; an edit, and the profile turned back on,
-            price it again.  step#6183 deletes it with the last such row.
+        is_an_edit: Whether an owner's own save runs the pass.  ``False`` from a door that
+            edits nothing: an unarchive, a loan's sync, a rebuilt pay calendar, a card's
+            corrected terms.  Such a pass differs in two ways:
+
+            * **It states no price**, so a row holding an amount of its own that no owner
+              typed keeps it.  Such a row is a planned paycheck whose salary profile was
+              deactivated (:func:`~app.services.salary_profile_service.archive_profile`):
+              it holds what that paycheck was worth, which the definition's one price
+              cannot say.  An edit, and the profile turned back on, price it again.
+              step#6183 deletes this half with the last such row.
+            * **It has no refusal to give**, so a row keeps its day where the books already
+              hold the date its line now gives it
+              (:attr:`~app.services._line_dates.LineDates.inside_the_books`).  An edit
+              moves it there and its door refuses the save (ruling **R-PC91**).
     """
 
     ctx: BalanceContext
     write_period_ids: frozenset[int]
     comes_on: RowsComeOn | None = None
-    reprices: bool = True
+    is_an_edit: bool = True
 
     @property
     def calendar(self) -> PayCalendar:
@@ -369,7 +375,7 @@ class GenerationSchedule:
     @classmethod
     def for_pass(
         cls, ctx: BalanceContext, *, comes_on: RowsComeOn | None = None,
-        reprices: bool = True,
+        is_an_edit: bool = True,
     ) -> "GenerationSchedule":
         """Open EVERY period of *ctx*'s calendar for writing.
 
@@ -391,7 +397,7 @@ class GenerationSchedule:
             ctx: The read pass this generation runs inside.
             comes_on: See :attr:`comes_on`.  Only a save's pass has one, so
                 :meth:`for_period_ids`' narrowed windows take none.
-            reprices: See :attr:`reprices`.
+            is_an_edit: See :attr:`is_an_edit`.
 
         Returns:
             The schedule, its window covering every materialised period.
@@ -408,7 +414,7 @@ class GenerationSchedule:
                 ctx, (period.period_id for period in ctx.calendar().saved()),
             ),
             comes_on=comes_on,
-            reprices=reprices,
+            is_an_edit=is_an_edit,
         )
 
     @classmethod

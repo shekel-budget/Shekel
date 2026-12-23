@@ -467,7 +467,7 @@ def regenerate_unedited(template: Any, kind: RecurrenceConflictKind) -> None:
     there (**ruling#5682**), and one on an account its definition has since left stays
     on it, since none moves without being asked about (**ruling#3230**).
 
-    **It states no price** (``GenerationSchedule.reprices``), so a planned paycheck left
+    **It states no price** (``GenerationSchedule.is_an_edit``), so a planned paycheck left
     by a deactivated salary profile keeps the amount it was given.
 
     The rows kept for their records are named to the owner, as an edit names them.

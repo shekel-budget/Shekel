@@ -401,6 +401,7 @@ def resolve_generation_plan(
             typed_place=(
                 None if schedule.comes_on is None else schedule.comes_on.typed_place
             ),
+            is_an_edit=schedule.is_an_edit,
         ),
         projected_id=ref_cache.status_id(StatusEnum.PROJECTED),
     )

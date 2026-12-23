@@ -12,6 +12,12 @@ on the 16th stays due the 25th this month and falls due the 10th from the next. 
 stores what the owner stated and no cut worked out from it, so this is the one place the
 "today or later" is read.
 
+**A line's dates change in two ways that only move them**, a payday rebuilt on another day
+(:mod:`app.services.pay_period_lines`) and a card's corrected terms
+(:mod:`app.services.card_payment_lines`).  Both restate where the line starts, by a rule of
+their own, and both read the line as if it had no end (:func:`without_its_end`) and move an
+end date with the last bill it admits (:func:`last_admitted`, :func:`end_that_follows`).
+
 **So a row's ``occurs_on`` is its date and not its name.**  It equals the walk's date for
 the row's place while the row moves with its line, and parts from it for a row that kept
 its old day, a settled one and a deleted one, none of which a re-dating writes.
@@ -20,19 +26,27 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): rows and plain values
 answer out; no Flask symbol, no query, no write, and today is handed in.
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from datetime import date
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.card_statement import DueDateSchedule
 from app.services.card_today import sits_off_its_rule_day
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
+    NEVER_ENDS,
+    Closing,
+    Occurrence,
     OccurrencePlacement,
+    RecurrenceSpec,
     ResolvedRecurrence,
     RuleReading,
+    occurrences,
+    resolve,
 )
+from app.utils.dates import CALENDAR_DATE_MAX
 
 
 @dataclass(frozen=True)
@@ -51,6 +65,11 @@ class LineDates:
             stated there is what the edit's books check refuses (ruling **R-PC91**).  Left
             out, the row had no date of its line's and the pass deleted an unpaid bill with
             no word.
+        inside_the_books: The places whose date the definition's books already hold, on a
+            pass no edit runs; empty on an edit's.  **Such a date counts as passed**: the
+            row keeps its day (**ruling#5204**), since moved there it would be counted in
+            the opening balance and never leave the account, and no door is asked to refuse
+            it (:attr:`~app.services.generation_schedule.GenerationSchedule.is_an_edit`).
         calendar: The owner's pay calendar.
         today: The owner's day.
         typed_place: The place this pass's save was given a date for
@@ -63,11 +82,12 @@ class LineDates:
     dates: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
     open_to_rows: Mapping[int, OccurrencePlacement] = field(default_factory=dict)
     typed_place: int | None = None
+    inside_the_books: frozenset[int] = frozenset()
 
     @classmethod
     def of(
         cls, reading: RuleReading, calendar: PayCalendar, today: date, *,
-        typed_place: int | None = None,
+        typed_place: int | None = None, is_an_edit: bool = True,
     ) -> "LineDates | None":
         """Return the line's dates from one reading of its definition.
 
@@ -77,6 +97,7 @@ class LineDates:
             calendar: See :attr:`calendar`.
             today: See :attr:`today`.
             typed_place: See :attr:`typed_place`.
+            is_an_edit: Whether an owner's save runs the pass.
 
         Returns:
             The :class:`LineDates`, or ``None`` for a definition with no dates: one that
@@ -99,6 +120,9 @@ class LineDates:
                 and placement.period.period_id is not None
             },
             typed_place=typed_place,
+            inside_the_books=frozenset() if is_an_edit else frozenset(
+                placement.place_in_line for placement in reading.below_the_books
+            ),
         )
 
     def moves(self, row: Transaction | Transfer) -> OccurrencePlacement | None:
@@ -116,8 +140,9 @@ class LineDates:
         Returns:
             The placement whose date and paycheck it takes.  ``None`` for a row with no
             place, one already on its place's date, a settled or deleted one (a deleted
-            one moves when it is restored), one whose new date is past or in no saved
-            paycheck, and one whose owner put it on another date or in another paycheck
+            one moves when it is restored), one whose new date is past, in no saved
+            paycheck or :attr:`inside_the_books`, and one whose owner put it on another
+            date or in another paycheck
             (:func:`~app.services.card_today.sits_off_its_rule_day`), which is theirs
             until they type a date for it.  **That date is the later word**: a bill carried
             into the next paycheck and then typed as due the 25th is due the 25th
@@ -127,6 +152,8 @@ class LineDates:
         if placement is None or placement.occurrence == row.occurs_on:
             return None
         if row.is_deleted or (row.status is not None and row.status.is_immutable):
+            return None
+        if row.place_in_line in self.inside_the_books:
             return None
         if not takes_its_new_day(
             placement.occurrence, self.today,
@@ -146,7 +173,8 @@ class LineDates:
           **ruling#5685**): an occurrence of the dates before a re-dating.  It is in the
           line while the schedule's end admits it, so a schedule cut short afterwards still
           drops it;
-        * **one whose place's new date has passed** (**ruling#5204**).
+        * **one whose place's new date has passed** (**ruling#5204**), or is
+          :attr:`inside_the_books`.
 
         Args:
             row: A row of the definition, dated, before any write.
@@ -165,7 +193,9 @@ class LineDates:
         return (
             placement is not None
             and placement.occurrence != row.occurs_on
-            and placement.occurrence < self.today
+            and (
+                placement.occurrence < self.today or place in self.inside_the_books
+            )
         )
 
 
@@ -204,4 +234,82 @@ def takes_its_new_day(
     return new_day >= today and (is_typed or not by_hand)
 
 
-__all__ = ["LineDates", "put_by_hand", "takes_its_new_day"]
+def without_its_end(
+    spec: RecurrenceSpec, calendar: PayCalendar,
+    due_dates: DueDateSchedule | None = None,
+) -> Iterator[Occurrence]:
+    """Yield *spec*'s occurrences as if it had no end, through the calendar's last day.
+
+    Args:
+        spec: The recurrence as stored, or as it is about to be.
+        calendar: The calendar to walk it on.
+        due_dates: The card's due dates, for a repeat on each statement's due date; a
+            repeat of any other kind reads none.
+
+    Returns:
+        Its occurrences in order: which of them its end admits is the caller's question.
+    """
+    return occurrences(
+        replace(
+            resolve(spec, calendar), due_dates=due_dates,
+            closing=Closing(authored=NEVER_ENDS),
+        ),
+        calendar, through=CALENDAR_DATE_MAX,
+    )
+
+
+def last_admitted(line: Iterator[Occurrence], end: date) -> Occurrence | None:
+    """Return the last occurrence of *line* on or before *end*, or ``None`` for none.
+
+    Args:
+        line: A line's occurrences in order (:func:`without_its_end`).
+        end: The date it stops on.
+
+    Returns:
+        The last bill an end on that date admits.
+    """
+    last = None
+    for occurrence in line:
+        if occurrence.day > end:
+            break
+        last = occurrence
+    return last
+
+
+def end_that_follows(end: date, last_place: int, line: Iterator[Occurrence]) -> date:
+    """Return the date *end* becomes when a line's dates only moved, so it admits the same bills.
+
+    To the last bill's new date when that is later; to the day before the next one's when
+    that now falls inside it.  **An end date follows the last bill it admits**
+    (**ruling#5682**: no bill is created or dropped).  A card payment due on
+    the 27th that ends Mar 31, the due day corrected to the 2nd: Mar 27's is due Apr 2, and
+    an end left on Mar 31 would drop it.
+
+    Args:
+        end: The end date as stored.
+        last_place: The place of the last bill it admits (:func:`last_admitted`).
+        line: The line's occurrences on its new dates (:func:`without_its_end`), starting
+            at that place or before.
+
+    Returns:
+        The end date to store.
+    """
+    days = {}
+    for occurrence in line:
+        days[occurrence.place_in_line] = occurrence.day
+        if occurrence.place_in_line > last_place:
+            break
+    following = days.get(last_place + 1)
+    if following is not None and following <= end:
+        return following - timedelta(days=1)
+    return max(end, days.get(last_place, end))
+
+
+__all__ = [
+    "LineDates",
+    "end_that_follows",
+    "last_admitted",
+    "put_by_hand",
+    "takes_its_new_day",
+    "without_its_end",
+]

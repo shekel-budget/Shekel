@@ -30,7 +30,7 @@ are the writes, and they never commit.
 
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date
 from itertools import islice
 
 from sqlalchemy import or_
@@ -46,7 +46,12 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
-from app.services._line_dates import put_by_hand
+from app.services._line_dates import (
+    end_that_follows,
+    last_admitted,
+    put_by_hand,
+    without_its_end,
+)
 from app.services.card_row_dates import RowDating
 from app.services.pay_calendar import (
     DerivedPeriod,
@@ -57,10 +62,7 @@ from app.services.pay_calendar import (
 )
 from app.services.pay_rhythm import FixedDays
 from app.services.recurrence import (
-    NEVER_ENDS,
-    Closing,
     EndsOnDate,
-    Occurrence,
     RecurrenceSpec,
     occurrences,
     period_of_occurrence,
@@ -69,7 +71,6 @@ from app.services.recurrence import (
     resolve,
     stored_cadence,
 )
-from app.utils.dates import CALENDAR_DATE_MAX
 
 
 @dataclass(frozen=True)
@@ -302,7 +303,7 @@ def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
         start, place = move.taken_by(spec.starts_on), spec.starts_at_place
     else:
         first = next((
-            occurrence for occurrence in _endless(spec, move.before)
+            occurrence for occurrence in without_its_end(spec, move.before)
             if occurrence.day in move.kept or occurrence.day > move.last_kept
         ), None)
         if first is None:
@@ -338,22 +339,6 @@ def _step_to(calendar: PayCalendar, payday: date) -> object:
     return cadence if isinstance(cadence, FixedDays) else type(cadence)
 
 
-def _endless(spec: RecurrenceSpec, calendar: PayCalendar) -> Iterator[Occurrence]:
-    """Yield *spec*'s occurrences on *calendar* as if it had no end.
-
-    Args:
-        spec: A rule repeating by paycheck.
-        calendar: The calendar to walk.
-
-    Returns:
-        Its occurrences in order: which of them its end admits is the caller's question.
-    """
-    return occurrences(
-        replace(resolve(spec, calendar), closing=Closing(authored=NEVER_ENDS)),
-        calendar, through=CALENDAR_DATE_MAX,
-    )
-
-
 def _end_date(
     spec: RecurrenceSpec, new: RecurrenceSpec, move: PaydayMove,
 ) -> date | None:
@@ -370,24 +355,14 @@ def _end_date(
     end = spec.end_bound.end_date
     if move.before is None:
         return end if end >= new.starts_on else None
-    last = None
-    for occurrence in _endless(spec, move.before):
-        if occurrence.day > end:
-            break
-        last = occurrence
+    last = last_admitted(without_its_end(spec, move.before), end)
     if last is None or last.place_in_line < new.starts_at_place:
         return None
     if not move.keeps_its_rhythm(last.day):
         return max(end, new.starts_on)
-    days = {
-        occurrence.place_in_line: occurrence.day for occurrence in islice(
-            _endless(new, move.after), last.place_in_line - new.starts_at_place + 2,
-        )
-    }
-    following = days.get(last.place_in_line + 1)
-    if following is not None and following <= end:
-        return following - timedelta(days=1)
-    return max(end, days.get(last.place_in_line, end))
+    return end_that_follows(
+        end, last.place_in_line, without_its_end(new, move.after),
+    )
 
 
 def _rules_by_paycheck(user_id: int) -> list[RecurrenceRule]:

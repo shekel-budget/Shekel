@@ -47,11 +47,9 @@ from app.services.recurrence import recurrence_spec
 from tests._test_helpers import create_account_of_type, freeze_today
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _DUE_ON_20_FORM,
-    _apply,
     _deleted,
     _figure,
     _live_dates,
-    _read_chooser,
     _row_on,
     _typed_over,
 )
@@ -120,6 +118,48 @@ def _switch(auth_client, card, token):
     return auth_client.post(
         f"/accounts/{card.id}/card/payment", data={"payment": token},
     )
+
+
+class _ChooserForm(HTMLParser):
+    """What the chooser page's form posts: its hidden inputs and checked radios.
+
+    A browser sends exactly these, so a test posting them cannot pass on a
+    payload the page does not emit.
+    """
+
+    def __init__(self):
+        """Start with nothing read."""
+        super().__init__()
+        self.action = None
+        self.fields = {}
+        self.radio_names = set()
+
+    def handle_starttag(self, tag, attrs):
+        """Record the form's action, each hidden input and each checked radio."""
+        named = dict(attrs)
+        if tag == "form" and named.get("method") == "POST" and "action" in named:
+            self.action = named["action"]
+        if tag != "input":
+            return
+        if named.get("type") == "radio":
+            self.radio_names.add(named["name"])
+        if named.get("type") == "hidden" or (
+            named.get("type") == "radio" and "checked" in named
+        ):
+            self.fields[named["name"]] = named.get("value", "")
+
+
+def _read_chooser(response):
+    """Parse the chooser page in *response*."""
+    assert response.status_code == 200
+    page = _ChooserForm()
+    page.feed(response.data.decode())
+    return page
+
+
+def _apply(auth_client, page, decisions=None):
+    """Post the chooser's form as the browser would, with *decisions* picked."""
+    return auth_client.post(page.action, data={**page.fields, **(decisions or {})})
 
 
 def _payment_of(template):
@@ -285,10 +325,13 @@ class TestATypedOverPaymentIsAskedAbout:
             resp = _switch(auth_client, card, "statement")
 
             page = _read_chooser(resp)
-            text = resp.get_data(as_text=True)
+            text = " ".join(resp.get_data(as_text=True).split())
             assert "Confirm change of card payment" in text
             assert "You changed how Visa is paid." in text
-            assert "Your unpaid payments move to each statement&#39;s due date." in text
+            assert (
+                "Your unpaid payments in this paycheck and later ones move to each "
+                "statement&#39;s due date."
+            ) in text
             assert "Move to the due date" in text
             assert page.radio_names == {f"conflict_decision_{typed}"}
             assert _payment_of(template)[:2] == (
@@ -358,30 +401,25 @@ class TestATypedOverPaymentIsAskedAbout:
     def test_one_an_earlier_keep_left_off_the_dates_is_not_asked_again(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A typed Jan 27 kept when the terms moved the due day to the 20th is not asked about.
+        """A typed Jan 16 kept through a switch to due dates is not asked about going back.
 
-        Scheduled on the statement balance, the Jan 27 payment typed at $300
-        is kept where it is when the terms move every due date to the 20th
-        (the terms door's question).  Switched to payoff rows, Jan 27 is on
-        neither repeat's dates, and the pass holds it back as typed over: it
-        was not on the old repeat's dates, so nothing about it moved, and it
-        stays with its $300 without a question.
+        Kept, Jan 16's $300 is in no repeat's line.  Switched on to the minimum, still on
+        each due date, and then to payoff rows, it is on no date the due-date repeat
+        named, so the switch back moves nothing of it: Jan 16 is a payday again and it is
+        that payday's payment, with its $300, and nothing is asked.
         """
         with app.app_context():
             card = _card(seed_user)
             template = _with_its_payoff(seed_user, seed_periods, card)
-            _switch(auth_client, card, "statement")
-            typed = _typed_over(seed_user, template, date(2026, 1, 27))
-            page = _read_chooser(auth_client.post(
-                f"/accounts/{card.id}/card/terms", data=_DUE_ON_20_FORM,
-            ))
+            typed = _typed_over(seed_user, template, date(2026, 1, 16))
+            page = _read_chooser(_switch(auth_client, card, "statement"))
             _apply(auth_client, page, {f"conflict_decision_{typed}": "keep"})
-            assert date(2026, 1, 27) in _live_dates(template)
+            assert date(2026, 1, 16) in _live_dates(template)
 
             resp = _switch(auth_client, card, "payoff")
 
             assert resp.status_code == 302
-            assert _live_dates(template) == sorted([date(2026, 1, 27), *_PAYDAYS])
+            assert _live_dates(template) == _PAYDAYS
             assert _figure(typed, seed_user) == Decimal("300.00")
 
     def test_a_deleted_one_is_shown_and_offered_no_decision(
@@ -400,6 +438,36 @@ class TestATypedOverPaymentIsAskedAbout:
             assert page.radio_names == set()
             _apply(auth_client, page)
             assert _live_dates(template) == _DUE_ON_27
+
+
+class TestAPaymentTheTermsLeftOnItsOwnDay:
+    """It is on no date of its repeat, and is still that repeat's payment."""
+
+    @pytest.fixture(name="today")
+    def _jan_22(self):
+        """Today is Jan 22, between the corrected due date, Jan 20, and the old one."""
+        return date(2026, 1, 22)
+
+    def test_it_is_asked_about(self, app, auth_client, seed_user, seed_periods):
+        """The due day becomes the 20th, so Jan 27's typed $300 keeps its day.
+
+        The switch to payoff rows takes January's payment away, and Jan 27 is no payday,
+        so it is asked about.  Asked by its date alone it was not, and stayed beside the
+        payday rows with no word.
+        """
+        with app.app_context():
+            card = _card(seed_user)
+            template = _with_its_payoff(seed_user, seed_periods, card)
+            _switch(auth_client, card, "statement")
+            typed = _typed_over(seed_user, template, date(2026, 1, 27))
+            assert auth_client.post(
+                f"/accounts/{card.id}/card/terms", data=_DUE_ON_20_FORM,
+            ).status_code == 302
+            assert _live_dates(template)[1:3] == [date(2026, 1, 27), date(2026, 2, 20)]
+
+            page = _read_chooser(_switch(auth_client, card, "payoff"))
+
+            assert page.radio_names == {f"conflict_decision_{typed}"}
 
 
 class TestTheRefusals:

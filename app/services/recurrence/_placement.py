@@ -434,7 +434,7 @@ def _lands_inside_the_books(
     if floor is None or placement.period is None:
         return True
     return books_hold(
-        floor, resolved.books_day(placement.occurrence, placement.period),
+        floor, resolved.books_day(placement),
     )
 
 

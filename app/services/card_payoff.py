@@ -179,15 +179,17 @@ PAYMENT_CHOICES: dict[str, PaymentShape] = {
 
 @dataclass(frozen=True)
 class RepeatChange:
-    """A switch that rewrote the payment's repeat, as the repeats either side.
+    """A switch that rewrote the payment's repeat.
 
     Attributes:
-        before: The repeat the payment had, or ``None`` when it had none.
         after: The repeat it has now, as stored.
+        left: The ids of the payments the switch took out of the old repeat's line
+            (:func:`~app.services.new_rhythm.end_the_old_line`): each now answers its own
+            date, which the new repeat names or does not.  Empty where it had no repeat.
     """
 
-    before: RecurrenceSpec | None
     after: RecurrenceSpec
+    left: frozenset[int]
 
 
 @dataclass(frozen=True)
@@ -462,13 +464,12 @@ def switch_payment(
     settings.mode_id = ref_cache.card_payment_mode_id(shape.mode)
     template = settings.template
     rule = template.recurrence_rule
-    before = None if rule is None else recurrence_spec(rule)
-    if before is not None and before.unit is shape.unit:
+    if rule is not None and recurrence_spec(rule).unit is shape.unit:
         return None
     spec = _repeat_from_this_paycheck(template.user_id, shape.unit, ctx)
     if rule is None:
         rule = author_rule(spec, ctx.calendar(), template)
-        return RepeatChange(before=before, after=recurrence_spec(rule))
+        return RepeatChange(after=recurrence_spec(rule), left=frozenset())
     line = DefinitionLine.of(template, ctx, ctx.as_of)
     if line is not None:
         rhythm = NewRhythm(
@@ -477,6 +478,7 @@ def switch_payment(
         place = rhythm.first_open_from(rhythm.resolved.starts_on)
         spec = replace(spec, starts_at_place=place.number)
     reauthor_rule(rule, spec, ctx.calendar())
-    if line is not None:
-        end_the_old_line(template, spec.starts_at_place)
-    return RepeatChange(before=before, after=recurrence_spec(rule))
+    left = frozenset() if line is None else end_the_old_line(
+        template, spec.starts_at_place,
+    )
+    return RepeatChange(after=recurrence_spec(rule), left=left)

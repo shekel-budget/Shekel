@@ -197,7 +197,7 @@ def re_place_the_date(
 
 def take_the_places_away(
     template: TransferTemplate, *, from_place: int = FIRST_PLACE_IN_LINE,
-) -> None:
+) -> frozenset[int]:
     """Take *template*'s transfers out of the line its schedule kept, from one place on.
 
     **A definition with no schedule holds no place** (step#5216, decided on its
@@ -235,13 +235,18 @@ def take_the_places_away(
             Its transfers are written through the ORM, each its own UPDATE under its
             version counter; nothing is flushed here.
         from_place: The first place to leave; every one by default.
+
+    Returns:
+        The ids of the transfers that left, in every scenario.
     """
-    for xfer in db.session.query(Transfer).filter(
+    leaving = db.session.query(Transfer).filter(
         Transfer.transfer_template_id == template.id,
         Transfer.user_id == template.user_id,
         Transfer.place_in_line >= from_place,
-    ):
+    ).all()
+    for xfer in leaving:
         xfer.place_in_line = None
+    return frozenset(xfer.id for xfer in leaving)
 
 
 def take_into_the_line(xfer: Transfer, place_in_line: int) -> None:

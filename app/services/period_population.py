@@ -195,7 +195,7 @@ def retained_by_the_unedited_pass(
     """Bring *template*'s rows into line from *as_of*, where no edit changed it.
 
     The engine's maintain pass (ruling **R-R19**), stating no price
-    (``GenerationSchedule.reprices``) and asking nothing: a row changed by hand is held
+    (``GenerationSchedule.is_an_edit``) and asking nothing: a row changed by hand is held
     back by the pass and stays as its owner left it.
 
     Args:
@@ -213,7 +213,7 @@ def retained_by_the_unedited_pass(
         return []
     try:
         regenerate(
-            template, GenerationSchedule.for_pass(ctx, reprices=False),
+            template, GenerationSchedule.for_pass(ctx, is_an_edit=False),
             ctx.scenario_id, effective_from=as_of,
         )
     except RecurrenceConflict as conflict:

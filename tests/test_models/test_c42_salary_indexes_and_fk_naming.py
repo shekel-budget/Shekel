@@ -80,7 +80,7 @@ from tests._test_helpers import rewind_paycheck_lines_rename
 
 
 @pytest.fixture(autouse=True)
-def _c42_schema(app, db):
+def _c42_schema(app, db, seed_user):
     """Run every case here under plan step ``salary:R18-a``'s downgrade.
 
     Two of the six C-42 indexes and two of its four FK renames live on
@@ -93,6 +93,8 @@ def _c42_schema(app, db):
     puts the old names back first (the stacked, newest-first shape of
     :func:`~tests._test_helpers.rewind_pay_schedule_rhythm`); every case
     then reads and drives C-42 against the schema it was written for.
+    The owner is built before the rewind, since the app builds one at head:
+    recording a payday reads the payroll lines (step#5216).
     Nothing is replayed: the ``db`` fixture re-clones the per-worker
     database for every test, and no case here reads a line through the
     models.

@@ -1,6 +1,7 @@
 """The side probe that runs a script of the side's own tree under a pinned instant, and says
-every module it imported (task#6260): the figure reader (``tests/figures/read.py``) and the
-script that applies what a step means to move (``tests/figures/expect.py``).
+every module it imported (task#6260): the figure reader (``tests/figures/read.py``), the script
+that applies what a step means to move (``tests/figures/expect.py``) and the one that plants a
+change (``tests/figures/plant.py``).
 
 Run BY PATH under the side's venv, with the side's worktree as its directory, in the
 environment :func:`tools.rehearsal.sides.side_environment` builds::

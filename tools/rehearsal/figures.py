@@ -10,7 +10,8 @@ files of the two readers that differ.  A version whose tree holds no reader meas
 TWO DAYS ARE READ: the pinned one, noon of the dump's day, and :data:`LATER_DAYS` on, since one
 day alone never shows a planned item going overdue.  Each reading is shared between two
 processes (:data:`DAYS`), each on a clone of its own, all eight at once.  Between them the two
-read every family that tree has, whether or not this module knows of it.
+read every family that tree has, whether or not this module knows of it, but that the later day
+leaves out ``balance``.
 
 NOTHING MAY MOVE BUT WHAT HEAD SAYS.  A step that means to move figures adds one module to
 ``tests/figures/moves/``, which says what base's whole reading becomes; the one head has and
@@ -100,8 +101,14 @@ _AT_ONCE = len(_SIDES) * sum(len(day.shares) for day in DAYS.values())
 
 NOT_MEASURED = (
     "not measured: anything an owner does after the deploy (every figure is read on a copy "
-    "nobody has used since), and the pages the reader leaves out, each with its reason in "
-    "tests/figures/addresses.py")
+    "nobody has used since); balances on the later day; what a past day said of any day after it "
+    "but four (tests/figures/past_days.py); on a page, its dates, its numbers with neither a "
+    "point nor a dollar sign, and short forms such as $9.9M; the pages of a companion with no "
+    "second factor; a page at any setting but those tests/figures/addresses.py asks for; and the "
+    "pages that file leaves out, each with its reason")
+#: How the reader writes an address that answered something other than a page
+#: (``tests/figures/pages.py``).
+_NO_PAGE = "answered "
 
 
 def refuse_in_git(out: Path) -> None:
@@ -217,6 +224,15 @@ def readers_differ(taken: dict[tuple[str, str], readings.Reading]) -> list[str]:
     return sorted(str(file) for file, (base, head) in held.items() if base != head)
 
 
+def unanswered(reading: readings.Reading) -> str:
+    """How many of the addresses in ``reading`` answered no page: two versions that both refuse
+    one read alike, so the run says how many there are."""
+    answers = [value for name, value in reading.figures.items()
+               if readings.family_of(name) == "page"]
+    refused = sum(value.startswith(_NO_PAGE) for value in answers)
+    return f"base's addresses that answered no page: {refused} of {len(answers)}"
+
+
 def compare(must: dict[str, dict[str, str]], taken: dict[tuple[str, str], readings.Reading],
             out: Path) -> int:
     """Compare head's reading of each day with what it ``must`` be; the exit status.  Each
@@ -269,6 +285,7 @@ def rehearse(made: bench.Bench, out: Path) -> int:
     print("files of the two readers that differ: " + (", ".join(readers_differ(taken))
                                                       or "none"))
     print(NOT_MEASURED)
+    print(unanswered(taken["base", "pinned"]))
     status = compare(must, taken, out)
     planted.prove(made, taken["base", "pinned"], out)
     return status

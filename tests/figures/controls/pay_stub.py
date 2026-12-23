@@ -6,7 +6,7 @@ is worked from the latest.
 
 from decimal import Decimal
 
-from tests.figures.names import figure_text
+from tests.figures.names import BETWEEN, figure_text
 from tests.figures.readings import of_families, replace_one
 
 _DOLLAR = Decimal(1)
@@ -28,7 +28,7 @@ def planted(figures, records):
     """Raise the gross of the newest such stub whose page says it once."""
     for stub, gross in records.execute(_STUBS):
         page, said = f"page/salary/stubs/{stub}", figure_text(gross)
-        if figures[page].split(", ").count(said) != 1:
+        if figures[page].split(BETWEEN).count(said) != 1:
             continue
         becomes = of_families(figures, "page")
         replace_one(becomes, page, said, figure_text(gross + _DOLLAR))

@@ -14,6 +14,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
+from tools.rehearsal.readings import family_of
+
 #: What separates the amounts of a figure made of several (``tests/figures/names.py``).
 _BETWEEN = ", "
 
@@ -36,7 +38,7 @@ def parted(before: dict[str, str], after: dict[str, str]) -> list[Parted]:
 
 def by_family(found: list[Parted]) -> dict[str, int]:
     """How many of ``found`` each family holds."""
-    return dict(Counter(figure.name.partition("/")[0] for figure in found))
+    return dict(Counter(family_of(figure.name) for figure in found))
 
 
 def summary(found: list[Parted]) -> list[str]:
@@ -46,7 +48,7 @@ def summary(found: list[Parted]) -> list[str]:
     for figure in found:
         kind = ("new" if figure.before is None else "gone" if figure.after is None
                 else "changed")
-        counts.setdefault(figure.name.partition("/")[0], Counter())[kind] += 1
+        counts.setdefault(family_of(figure.name), Counter())[kind] += 1
     return [f"  {family}: " + ", ".join(f"{of[kind]} {kind}" for kind in
                                         ("changed", "gone", "new") if of[kind])
             for family, of in counts.items()]

@@ -168,6 +168,21 @@ def test_base_s_deployed_copy_is_asked_the_counts_of_its_own_tree(planted, capsy
     assert "counts asked of base's copy: 1\n" in capsys.readouterr().out
 
 
+def test_a_version_that_asks_no_count_measures_nothing(planted):
+    """A folder that moved would lose the counts without a word."""
+    (planted.base / "tests" / "figures" / "counts" / "shapes.sql").unlink()
+    with pytest.raises(bench.BenchError, match="^base .* holds no question in tests/fig"):
+        figures.rehearse(planted.made, planted.out)
+
+
+def test_how_many_addresses_answered_no_page_is_said(planted, capsys):
+    """Two versions that both refuse a page read alike, so the run says it: one here of two."""
+    for tree in (planted.base, planted.head):
+        _tree(tree, {**_HELD, "page/gone": "answered 404", "plan/8": "answered 404"})
+    assert figures.rehearse(planted.made, planted.out) == 0
+    assert "base's addresses that answered no page: 1 of 2\n" in capsys.readouterr().out
+
+
 def test_every_planted_change_is_base_s_and_each_moves_what_it_speaks_for(planted, capsys):
     """Between them they move every family, each on a copy of its own; one the dump cannot take
     is said and is not read, and head's are not planted."""

@@ -100,10 +100,10 @@ def image_environment(worktree: Path) -> dict[str, str]:
 
 
 def side_environment(state: bench.State, url: str, secret_key: str) -> dict[str, str]:
-    """The whole environment a side probe runs in, its deploy and its boot, inheriting
-    nothing: production's (:func:`image_environment`, its passkey origin among it), its
-    configuration, the copy's URL, a secret key of the run's, a store password no store holds
-    (:data:`_UNHELD_PASSWORD`), the fixed hash seed, python-dotenv switched off
+    """The whole environment a side probe runs in, its deploy, its boot or a script of its
+    tree, inheriting nothing: production's (:func:`image_environment`, its passkey origin among
+    it), its configuration, the copy's URL, a secret key of the run's, a store password no store
+    holds (:data:`_UNHELD_PASSWORD`), the fixed hash seed, python-dotenv switched off
     (:data:`_NO_DOTENV`), and the side's venv first on ``PATH``.
 
     Raises:

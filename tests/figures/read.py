@@ -31,7 +31,7 @@ from tools.ci.exit_status import arm  # noqa: E402
 arm(__name__)
 
 from tests.figures.families import FAMILIES, read_figures  # noqa: E402
-from tests.figures.names import reading_text  # noqa: E402
+from tests.figures.names import family_of, reading_text  # noqa: E402
 from app import create_app  # noqa: E402
 from app.extensions import login_manager  # noqa: E402
 from app.rate_limits import limiter  # noqa: E402
@@ -53,7 +53,7 @@ def main(written: Path, words: "list[str]") -> None:
     limiter.enabled = False
     figures = read_figures(app, {word: FAMILIES[word] for word in words})
     written.write_text(reading_text(figures), encoding="utf-8")
-    for word, count in Counter(name.partition("/")[0] for name in figures).items():
+    for word, count in Counter(map(family_of, figures)).items():
         print(f"{word}: {count}")
 
 

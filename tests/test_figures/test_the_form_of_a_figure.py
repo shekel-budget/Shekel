@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from tests.figures.names import NothingMeasured, figure_name, figure_text
+from tests.figures.names import NothingMeasured, figure_name, figure_text, owners_words
 from tests.figures.page import parsed
 
 
@@ -43,6 +43,12 @@ def test_two_amounts_have_one_text_only_when_they_are_equal(amount, text):
 def test_words_are_kept_as_they_are():
     """A cell's sentence is its own text."""
     assert figure_text("Rent: $5.1") == "Rent: $5.1"
+
+
+def test_an_owner_s_words_that_differ_name_two_figures():
+    """The separator is escaped, and so is the sign that escapes it."""
+    named = [owners_words(words) for words in ("Home/Car", "Home%2FCar", "Home Car")]
+    assert named == ["Home%2FCar", "Home%252FCar", "Home Car"]
 
 
 @pytest.mark.parametrize("value, refusal", [

@@ -19,9 +19,13 @@ def count(made: bench.Bench, state: bench.State, out: Path) -> int:
     ``counts_<question>.txt`` in ``out``.
 
     Raises:
-        bench.BenchError: when one could not be answered (:meth:`bench.Bench.ask`).
+        bench.BenchError: when the tree asks none, or one could not be answered
+            (:meth:`bench.Bench.ask`).
     """
     questions = sorted((state.worktree / _COUNTS).glob("*.sql"))
+    if not questions:
+        raise bench.BenchError(f"{state.name} ({state.commit}) holds no question in {_COUNTS}, "
+                               "so nothing later steps rest on was counted")
     for question in questions:
         made.ask(state.database, question, out / f"counts_{question.stem}.txt")
     return len(questions)

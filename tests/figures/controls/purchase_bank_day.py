@@ -12,7 +12,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import NamedTuple
 
-from tests.figures.readings import family_of, of_families, put_amount, raise_by, take_amount
+from tests.figures.names import family_of
+from tests.figures.readings import of_families, put_amount, raise_by, take_amount
 
 #: Every purchase of a paid envelope whose day and the next are in its own paycheck and in one
 #: month, with no balance typed on either: its id, its account, its bank day, its amount, its

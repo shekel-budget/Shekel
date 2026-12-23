@@ -7,6 +7,8 @@ worked by hand from the test's own facts or from :class:`tests.test_figures._wor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from itertools import count
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from flask import Flask
@@ -17,6 +19,8 @@ from app.extensions import db
 from app.models.account import Account
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
+from app.services.statement_import import last_import_page
+from app.services.statement_match import Tab
 from app.utils.dates import days_in_range, display_today
 from tests._cards import add_card
 from tests._test_helpers import (
@@ -44,6 +48,7 @@ from tests.test_services.test_card_payment_price import (
     _spent,
 )
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 _DAY = timedelta(days=1)
 #: How many cases share the pages of one owner, so that none nears the suite's time limit.
@@ -362,6 +367,17 @@ def _the_windows_are_all_there(named, world, job):
 class TestWhichPages:
     """The app's own routes, each filled or left out for a reason."""
 
+    @pytest.fixture(name="asked")
+    def _asked(self, app, seed_user):
+        """Read every address of the owner's, by its name."""
+        def asked():
+            """Each one's url."""
+            return {
+                "/".join(str(part) for part in address.name): address.url
+                for address in addresses(app, BalanceContext.build(seed_user["user"].id))
+            }
+        return asked
+
     def test_a_route_nobody_said_how_to_fill_ends_the_run(self, world):
         """A page a later step adds is not passed over."""
         app = Flask("bare")
@@ -374,6 +390,51 @@ class TestWhichPages:
         routes = {rule.rule for rule in app.url_map.iter_rules() if "GET" in rule.methods}
         assert LEFT_OUT.keys() | WINDOWS.keys() <= routes
         assert not LEFT_OUT.keys() & WINDOWS.keys()
+
+    def test_a_page_of_one_day_is_read_on_a_payday_that_is_today(self, asked, monkeypatch, world):
+        """The fifth payday is today, so five have come."""
+        freeze_today(monkeypatch, world.paydays[4])
+        assert {
+            name.rpartition("/")[2] for name in asked()
+            if name.startswith("analytics/balance-sheet/")
+        } == {str(payday) for payday in world.paydays[:5]}
+
+    def test_every_page_of_the_bank_files_is_read(self, asked, world):
+        """Files are imported until the newest page holds no more, and one is on a second."""
+        account, day = db.session.get(Account, world.checking), world.paydays[0]
+        for number in count():
+            _seed_import(db, account, period=(day, day), file_name=f"{number}.csv")
+            db.session.commit()
+            if last_import_page(account.id) == 2:
+                break
+        listed = f"accounts/{world.checking}/statements"
+        assert {name for name in asked() if name.rpartition("/")[0] == listed
+                and "/page-" in name} == {f"{listed}/page-1", f"{listed}/page-2"}
+
+    def test_a_page_is_asked_whole_and_as_its_own_form_asks_it(self, asked, seed_user, world):
+        """Each Reconcile list past its cut, and a card's typed 0.00 as what is owed."""
+        card = add_card(seed_user).id
+        url = asked()
+        for tab in Tab:
+            query = parse_qs(urlsplit(
+                url[f"accounts/{world.checking}/statements/reconcile/{tab.value}"]).query)
+            assert query == {"tab": [tab.value], "all": ["1"]}
+        typed = "accounts/{}/anchor-difference/typed-0.00"
+        assert {
+            account: parse_qs(urlsplit(url[typed.format(account)]).query)
+            for account in (card, world.checking)
+        } == {
+            card: {"anchor_balance": ["0.00"], "asks_owed": ["true"]},
+            world.checking: {"anchor_balance": ["0.00"]},
+        }
+
+    @pytest.mark.usefixtures("world")
+    def test_a_companion_who_cannot_sign_in_is_asked_nothing(self, asked, seed_companion):
+        """The app lets nobody in without a second factor, so there is no page of theirs."""
+        companion = seed_companion["user"].id
+        assert not [name for name in asked() if name.endswith(f"/as-{companion}")]
+        enable_mfa(db.session, companion)
+        assert [name for name in asked() if name.endswith(f"/as-{companion}")]
 
     def test_a_server_error_ends_the_run(self, app, world, monkeypatch):
         """A page that broke is never a figure."""
@@ -389,6 +450,7 @@ class TestWhichPages:
     ("<p>$1,234.50 less -$5.00 and -7.25</p>", ["1234.50", "-5.00", "-7.25"]),
     ("<p>$40 of 12 things, 6.5%, $999k or $9.9M, on 12/24</p>", ["40"]),
     ("<p>5-10.00</p>", ["10.00"]),
+    ('<input placeholder="$3.00">', ["3.00"]),
     ('<input value="4.00" name="5.00"><b title="$6">7.00</b>', ["4.00", "6", "7.00"]),
     ("""<i data-points='["8.00", 9.5, 10]' hx-vals='{"x": "11.00"}'></i>""", ["8.00", "9.5"]),
     ('<a href="/x/12.00" aria-label="Rent: $13.00" hx-confirm="Pay $14?">$13</a>',

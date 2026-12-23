@@ -10,6 +10,9 @@ from urllib.parse import quote
 
 #: What separates a name's parts, so no part may hold it.
 _SEPARATOR = "/"
+#: What separates the amounts of a figure made of several.  An amount holds no comma, so the text
+#: says where one ends and the next begins.
+BETWEEN = ", "
 #: The fewest digits an amount is written with after its point.
 _CENT_DIGITS = 2
 
@@ -36,6 +39,11 @@ def figure_name(family: str, *parts: "int | str | date") -> str:
     if any(not text or _SEPARATOR in text for text in texts):
         raise ValueError(f"no figure can be named by {texts}")
     return _SEPARATOR.join(texts)
+
+
+def family_of(name: str) -> str:
+    """Return the family a figure's name begins with."""
+    return name.partition(_SEPARATOR)[0]
 
 
 def plan_name(key: "int | str | tuple[int | str, int | str]") -> str:
@@ -133,11 +141,8 @@ def figure_text(value: "Decimal | str") -> str:
 
 
 def figures_text(amounts: "Iterable[Decimal]") -> str:
-    """Return several amounts as one figure: each as :func:`figure_text` has it, in order.
-
-    An amount holds no comma, so the text says where one ends and the next begins.
-    """
-    return ", ".join(figure_text(amount) for amount in amounts)
+    """Return several amounts as one figure: each as :func:`figure_text` has it, in order."""
+    return BETWEEN.join(figure_text(amount) for amount in amounts)
 
 
 def reading_text(figures: "Mapping[str, str]") -> str:

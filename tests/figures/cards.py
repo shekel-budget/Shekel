@@ -19,7 +19,7 @@ from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.card_page import CardPageFigures, CardStatementFigures, card_page_figures
 from app.services.card_terms import load_card_term_versions
-from tests.figures.names import facts_in, fact, figures_text
+from tests.figures.names import BETWEEN, facts_in, fact, figures_text
 from tests.figures.owners import Owner, accounts_of
 
 #: One figure of a card: the rest of its name, and its value.
@@ -62,5 +62,5 @@ def _of_its_terms(statement: CardStatementFigures) -> "Iterator[_Figure]":
     path = statement.day_path
     for day, owed in path.owed_by_day:
         yield ("owes", day), owed
-    yield ("closes",), ", ".join(fact(day) for day in path.closes)
-    yield ("due_dates",), ", ".join(fact(day) for day in path.due_dates)
+    yield ("closes",), BETWEEN.join(fact(day) for day in path.closes)
+    yield ("due_dates",), BETWEEN.join(fact(day) for day in path.due_dates)

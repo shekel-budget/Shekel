@@ -7,15 +7,7 @@ here but the first two changes the reading it is given, and is told every name i
 from datetime import date
 from decimal import Decimal
 
-from tests.figures.names import figure_text, figures_text
-
-#: What separates the amounts of a figure made of several (:func:`.names.figures_text`).
-_BETWEEN = ", "
-
-
-def family_of(name: str) -> str:
-    """Return the family a figure's name begins with."""
-    return name.partition("/")[0]
+from tests.figures.names import BETWEEN, family_of, figure_text, figures_text
 
 
 def of_families(figures: "dict[str, str]", *families: str) -> "dict[str, str]":
@@ -41,13 +33,13 @@ def raise_by(figures: "dict[str, str]", by: Decimal, *names: str) -> None:
 
 def put_amount(figures: "dict[str, str]", name: str, amount: Decimal) -> None:
     """Add *amount* to the counted set *name* is, smallest first, which may not be there yet."""
-    held = [Decimal(text) for text in figures[name].split(_BETWEEN)] if name in figures else []
+    held = [Decimal(text) for text in figures[name].split(BETWEEN)] if name in figures else []
     figures[name] = figures_text(sorted([*held, amount]))
 
 
 def take_amount(figures: "dict[str, str]", name: str, amount: Decimal) -> None:
     """Take one *amount* from the counted set *name* is; the last one takes the figure too."""
-    held = [Decimal(text) for text in figures[name].split(_BETWEEN)]
+    held = [Decimal(text) for text in figures[name].split(BETWEEN)]
     held.remove(amount)
     if held:
         figures[name] = figures_text(held)
@@ -56,7 +48,7 @@ def take_amount(figures: "dict[str, str]", name: str, amount: Decimal) -> None:
 
 
 def replace_one(
-    figures: "dict[str, str]", name: str, old: str, new: str, between: str = _BETWEEN,
+    figures: "dict[str, str]", name: str, old: str, new: str, between: str = BETWEEN,
 ) -> None:
     """Put *new* where *name*'s text says *old*: one of its amounts, or one of its words where
     *between* is a space.

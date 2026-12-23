@@ -12,8 +12,9 @@ questions of ``counts/``, how many records there are of each shape later steps r
 
 **A name is the contract between two versions**, so it is built only from what outlives a
 change of tables: an account, a plan (a row of ``budget.transactions`` or
-``budget.transfers``), a civil day, a payday and a fixed word (:func:`.names.figure_name`).
-Never a movement's id, which such a change renumbers.  A name on one side only is a
+``budget.transfers``), anything else the owner set up (a template, a goal, a job, a pay stub, a
+category, a category group by his own words), a civil day, a payday and a fixed word
+(:func:`.names.figure_name`).  Never a movement's id, which such a change renumbers.  A name on one side only is a
 difference, so a reader that loses a day or an account shows it.
 
 **A value is exact.**  An amount is written with every digit it has and no other, so two texts

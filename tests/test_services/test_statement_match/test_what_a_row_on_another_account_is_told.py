@@ -49,12 +49,18 @@ from ._on_two_accounts import (
 )
 from .test_transfer._helpers import make
 
-#: How money on another account comes to be a line's on Everyday Card.
-_CHANGE_IT = (
-    "Change that row on the grid so it is on Everyday Card, and you can match "
-    "it here.  If the row gives you no way to change its account, delete it "
-    "and record it once on Everyday Card."
-)
+
+def _change_it_to(account_name):
+    """Return how money on another account comes to be a line's on *account_name*."""
+    return (
+        f"Change that row on the grid so it is on {account_name}, and you can "
+        "match it here.  If the row gives you no way to change its account, "
+        f"delete it and record it once on {account_name}."
+    )
+
+
+#: The same for a line on the card's statement, which most of these are.
+_CHANGE_IT = _change_it_to("Everyday Card")
 
 
 @pytest.fixture(name="card")
@@ -329,6 +335,39 @@ class TestARuleThatWaits:
             "If a line is a row on Everyday Card, match it to that row."
         )
         assert second.startswith("If a line is money on another account, ")
+
+    def test_a_DEPOSITS_rule_hands_the_receipt_the_same_advice(
+        self, app, db, seed_user,
+    ):
+        """$300.00 received on Checking, and Rainy Day's $312.00 from the same payer.
+
+        A deposit's rule is answered by a function of its own, which could
+        hold the line back and leave the receipt saying only to check.
+        """
+        savings = add_savings(seed_user, "Rainy Day")
+        a_transaction(
+            seed_user, name="Acme refund", amount="300.00", income=True,
+            status=StatusEnum.RECEIVED, settled_on=DAY,
+        )
+        a_rule(
+            seed_user, "Acme", account=savings,
+            income_category_id=seed_user["categories"]["Salary"].id,
+        )
+        statement = an_import(seed_user, savings)
+        line = a_line(
+            seed_user, savings, statement=statement, amount="312.00",
+            merchant="Acme",
+        )
+
+        filing = file_new_swipes(a_scope(seed_user, savings), statement.id)
+
+        [withheld] = filing.withheld
+        assert withheld.line.line_id == line.id
+        assert withheld.said_once == (
+            "If a line is money on another account, do not add it too.  "
+            f"{_change_it_to('Rainy Day')}  If a line is separate, say so "
+            "when you add it.",
+        )
 
     def test_with_every_row_here_the_receipt_adds_nothing(
         self, app, db, seed_user, card, groceries,

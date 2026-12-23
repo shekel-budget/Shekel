@@ -324,6 +324,47 @@ class TestAnAcceptedMatchTakesARowOut:
 
             assert _held(a_scope(seed_user, card)) == {}
 
+    def test_a_matched_bill_set_back_to_Projected_is_still_out(
+        self, app, db, seed_user,
+    ):
+        """Water again: its match stands, so the plan it became is that line's money.
+
+        Read by the bill's own id, where the paid bill above is read by its
+        payment's.  The other bill set back the same day was matched to
+        nothing, and is read.
+        """
+        with app.app_context():
+            card = add_card(seed_user)
+            _statement_covering(seed_user, card, _INSIDE)
+            water, power = (
+                a_transaction(
+                    seed_user, name=name, amount=amount,
+                    status=StatusEnum.DONE, settled_on=_INSIDE,
+                )
+                for name, amount in (("Water", "80.00"), ("Power", "95.00"))
+            )
+            line = a_bank_line(
+                seed_user, an_import(seed_user), amount="-80.00",
+                posted_on=_INSIDE, description="WATER",
+            )
+            db.session.commit()
+            scope = a_scope(seed_user)
+            accept_match(
+                a_submission(scope, lines=[line], transactions=[water]), scope,
+            )
+            db.session.commit()
+            for bill in (water, power):
+                transaction_service.apply_requested_status(
+                    bill, ref_cache.status_id(StatusEnum.PROJECTED),
+                )
+            db.session.commit()
+
+            assert _held(a_scope(seed_user, card)) == {
+                (RowKind.TRANSACTION, power.id): (
+                    Decimal("-95.00"), seed_user["account"].name,
+                ),
+            }
+
 
 class TestThePlansAreTheOnesTheStatementCovers:
     """ruling#4889: recorded money on any day, a plan only inside the span."""

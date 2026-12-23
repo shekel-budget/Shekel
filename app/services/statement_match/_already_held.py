@@ -19,13 +19,20 @@ separate tests; ruling#5151 and ruling#5150 made them one.
 A fourth test, that it is not a credit-card payback, went at step#1034's
 task#5717 (finding#5716), after the paybacks did (ruling#5552).
 
-**Two kinds of row are left out that could be the money all the same.**  A plan
-the recorded statements do not reach is not held (:func:`~._reads._held_rows`,
-ruling#4889), so a deposit that lands before payday, as the newest bank line,
-is not checked against the paycheck planned for it (step#5198).  A transfer
-between two OTHER accounts is not held either, so one the owner recorded from
-the wrong account is not asked about when the right one's line comes in
-(step#6032).
+**Three kinds of row are left out that could be the money all the same.**
+
+* A plan the recorded statements do not reach is not held
+  (:func:`~._reads._held_rows`, ruling#4889), so a deposit that lands before
+  payday, as the newest bank line, is not checked against the paycheck planned
+  for it (step#5198).
+* A transfer between two OTHER accounts is not held either, so one the owner
+  recorded from the wrong account is not asked about when the right one's line
+  comes in (step#6032).
+* A TRANSFER's money written as a bill or a deposit on the account at its
+  OTHER end is held, and moves the other way from the line, so it is not asked
+  about.  A $500.00 card payment is written as an expense on Checking, and
+  TRANSFER is pressed on the card's own $500.00 line: Checking is then down
+  $1,000.00 (step#6032).
 
 **What makes a candidate count** is that it names the line's merchant, or that
 it is where recording the line would put it: in one of the envelopes a charge
@@ -748,9 +755,15 @@ class AlreadyHeld:
         """Return how money on another account comes to be this line's.
 
         **It names no control, and says what to do where there is none**
-        (step#5197's Decision): a recorded purchase has no way to change its
-        account, and a bill's "Paid from" lists no credit card but its own
-        (:func:`~app.services.movement_account.paid_from_accounts`).
+        (step#5197's Decisions).  Which control moves a row depends on the row
+        and on both accounts, and is that control's own rule.  A recorded
+        purchase's CC tick puts it on a card or back on its row's own account
+        and nowhere else (``entry_service._details.tick_edit``), so one on
+        Checking has no way onto Savings.  A bill's "Paid from" lists the cash
+        accounts and no card but its own
+        (:func:`~app.services.movement_account.paid_from_accounts`), and
+        Credit is what puts it on one.  This sentence speaks of several rows
+        at once, and a receipt speaks of rows it does not name.
 
         Returns:
             Two sentences.

@@ -96,14 +96,14 @@ class TestNoRouteCrashesWithoutABaseline:
         # So the axis is PINNED as a literal -- a pin is the one form that
         # cannot shrink along with what it grades.  It is NOT keyed on the
         # world's dict minus a stop-list: a set defined by SUBTRACTION claims
-        # members nobody censused, and the world hands out TWELVE keys that are
-        # not account kinds (`user_id`, `period`, `rent_category`, the seven
-        # rows X-be-3 added, salary:S11-b's pay stub and step#2331's card terms
-        # version), every one of which would have to be named in the
-        # stop-list. An earlier draft of this sentence said seven, which is
-        # what X-be-3 added rather than what the world holds. The containment
-        # arm below keeps the pin honest against the world without inheriting
-        # the subtraction shape.
+        # members nobody censused, and the world hands out THIRTEEN keys that
+        # are not account kinds (`user_id`, `period`, `rent_category`, the seven
+        # rows X-be-3 added, salary:S11-b's pay stub, step#2331's card terms
+        # version and step#2538's icon name), every one of which would have to
+        # be named in the stop-list. An earlier draft of this sentence said
+        # seven, which is what X-be-3 added rather than what the world holds.
+        # The containment arm below keeps the pin honest against the world
+        # without inheriting the subtraction shape.
         assert _ACCOUNT_KINDS == (
             "checking", "loan", "mortgage", "property", "hysa", "card",
             "invest",

@@ -89,13 +89,13 @@ from app.utils.auth_helpers import full_page_redirect
 #: also swallows every future path that happens to start the same way, and
 #: a name either resolves in the route table or it does not.
 #:
-#: The nine views are the front door and what it needs: the login and
+#: The eleven views are the front door and what it needs: the login and
 #: registration forms with their POSTs, the second factor's verify page (its
 #: visitor has a password accepted and no session yet, which is the one state
 #: between anonymous and authenticated this application has), the passkey
 #: sign-in's two POSTs, its options and its answer (step#2538), the container
-#: health probe, and the two PWA files a browser fetches before any session
-#: exists.  ``static`` is Flask's own: the login page's CSS and JS.
+#: health probe, and the two PWA files and two icons a browser fetches by
+#: itself, before any session exists too.  ``static`` is Flask's own: the login page's CSS and JS.
 #:
 #: **Adding a name here is the only way to open a route**, and
 #: ``tests/test_routes/test_auth_required.py`` pins this set's exact
@@ -113,6 +113,8 @@ PUBLIC_ENDPOINTS = frozenset({
     "static",
     "static_pass.web_manifest",
     "static_pass.service_worker",
+    "static_pass.favicon",
+    "static_pass.touch_icon",
 })
 
 #: What a signed-in user without two-factor may reach beside the public

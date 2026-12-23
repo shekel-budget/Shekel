@@ -1,4 +1,6 @@
-"""Tests for the /sw.js root-scope service-worker passthrough route.
+"""Tests for the static files served at the site's root (``app/routes/static_pass.py``).
+
+The manifest, the icons and the service worker.
 
 The service worker must be served at the root URL (``/sw.js``)
 rather than under ``/static/`` so the browser scopes the worker
@@ -24,6 +26,8 @@ import json
 import os
 import re
 from pathlib import Path
+
+import pytest
 
 from app.routes.static_pass import (
     _VERSION_PLACEHOLDER,
@@ -181,6 +185,26 @@ class TestWebManifest:
             # the file's own content hash -- identical to every other
             # static asset URL for the same file.
             assert version == static_file_version(app.static_folder, filename)
+
+
+class TestIcons:
+    """The icons a browser asks for by itself, at addresses no page names."""
+
+    @pytest.mark.parametrize(("path", "icon"), [
+        ("/favicon.ico", "img/favicon.png"),
+        ("/apple-touch-icon.png", "img/icon-192.png"),
+        ("/apple-touch-icon-precomposed.png", "img/icon-192.png"),
+        ("/apple-touch-icon-120x120.png", "img/icon-192.png"),
+        ("/apple-touch-icon-240x240-precomposed.png", "img/icon-192.png"),
+    ])
+    def test_each_answers_an_icon_the_pages_name(self, app, client, path, icon):
+        """The file itself, as a PNG, with no session, at the names browsers were logged asking."""
+        response = client.get(path)
+
+        assert response.status_code == 200
+        assert response.mimetype == "image/png"
+        assert response.data == (Path(app.static_folder) / icon).read_bytes()
+        assert f"/static/{icon}?" in client.get("/login").get_data(as_text=True)
 
 
 class TestStaticFileVersion:

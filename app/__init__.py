@@ -483,9 +483,9 @@ def _register_session_activity_refresh(app):
       * Static asset requests (``request.endpoint == 'static'``) --
         these would burn a Set-Cookie write per CSS / JS file with
         no auth signal in return.  Static files are not gated on
-        authentication anyway.  The two a route serves (``/sw.js`` and
-        ``/manifest.json``, the ``static_pass`` blueprint) are skipped as
-        they are: the browser asks for each by itself, ``/sw.js`` as every
+        authentication anyway.  Those a route serves (``/sw.js``,
+        ``/manifest.json`` and the icons, the ``static_pass`` blueprint) are
+        skipped as they are: the browser asks for each by itself, ``/sw.js`` as every
         page opens, and the session is one cookie, so the last response to
         set it wins.  Stamped, ``/sw.js`` could answer just after a request
         the page made and put back a session without what that request had

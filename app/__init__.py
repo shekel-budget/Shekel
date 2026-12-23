@@ -21,6 +21,7 @@ from app.jinja_filters import register_template_filters
 from app.login_gate import register_login_gate
 from app.rate_limits import limiter
 from app.routes.static_pass import static_file_version
+from app.session_interface import ShekelSessionInterface
 from app.url_converters import register_url_converters
 from app.utils.client_address import (
     believe_forwarded_address_from,
@@ -322,7 +323,7 @@ def _require_pinned_locale():
 
 
 def _bind_extensions(app):
-    """Bind every Flask extension, and the transaction boundary, to *app*.
+    """Bind every Flask extension, the transaction boundary and the session interface to *app*.
 
     Extracted from :func:`create_app` at plan step balance:X-i3, and the reason
     is a measurement rather than tidiness: adding
@@ -371,6 +372,7 @@ def _bind_extensions(app):
     csrf.init_app(app)
     limiter.init_app(app)
     register_transaction_boundary(app)
+    app.session_interface = ShekelSessionInterface()
 
 
 # Route modules registered (IN ORDER) by ``_register_blueprints``.  Each
@@ -478,17 +480,13 @@ def _register_session_activity_refresh(app):
     zero on every interaction so an actively-used session never
     crosses the threshold.
 
-    Skips:
-
-      * Static asset requests (``request.endpoint == 'static'``) --
-        these would burn a Set-Cookie write per CSS / JS file with
-        no auth signal in return.  Static files are not gated on
-        authentication anyway.
-
-      * Unauthenticated requests -- ``current_user.is_authenticated``
-        triggers ``load_user``, which is a no-op when no session
-        cookie is present.  Writing a stamp for an unauthenticated
-        visitor would create a session cookie out of thin air.
+    Skips unauthenticated requests: ``current_user.is_authenticated``
+    triggers ``load_user``, which is a no-op when no session cookie is
+    present, and writing a stamp for an unauthenticated visitor would
+    create a session cookie out of thin air.  A request for a static file
+    is always one: it has no session (:mod:`app.session_interface`), and
+    says nothing of a person at the keyboard, since the browser asks for
+    files by itself.
 
     The authenticated branch writes the stamp UNCONDITIONALLY (every
     request, not just every Nth) because ``flask.session`` does not
@@ -508,10 +506,8 @@ def _register_session_activity_refresh(app):
 
         Runs before every route.  See the enclosing
         ``_register_session_activity_refresh`` docstring for the
-        skip conditions.
+        skip condition.
         """
-        if request.endpoint == "static":
-            return
         # Accessing current_user.is_authenticated triggers load_user
         # (which performs the idle-timeout check using the PRE-update
         # value -- correct: we want to reject sessions whose LAST

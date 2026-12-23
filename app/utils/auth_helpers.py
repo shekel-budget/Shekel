@@ -580,11 +580,16 @@ def get_accessible_transaction_or_deleted(txn_id):
     return txn
 
 
-def _fresh_login_is_within(threshold: timedelta) -> bool:
-    """Return True iff ``_fresh_login_at`` is within ``threshold``.
+def fresh_login_left(max_age_minutes: int | None = None) -> timedelta | None:
+    """Return how much is left of this session's re-confirm, or ``None`` for none.
 
-    Fail-closed, as ``_idle_session_is_fresh`` is (commit C-10).  False
-    for any of:
+    The one derivation of it: :func:`fresh_login_required` lets a request
+    through by it, and a view behind that decorator reads it to bound what
+    it hands out by it (an add's passkey options,
+    ``app/routes/auth/security_passkeys.py``).
+
+    Fail-closed, as ``_idle_session_is_fresh`` is (commit C-10).  ``None``
+    or less than nothing for any of:
 
       * No readable stamp: the key is missing, or holds a value that is
         not ISO-8601 or is naive, each of which
@@ -596,41 +601,46 @@ def _fresh_login_is_within(threshold: timedelta) -> bool:
         :func:`~app.utils.session_helpers.stamp_login_session` /
         :func:`~app.utils.session_helpers.stamp_reauth_session`.
 
-      * Age exceeds ``threshold`` -- the legitimate "step-up window
-        expired" case the decorator exists to enforce.
+      * Age exceeds the window -- the legitimate "step-up window
+        expired" case the decorator exists to enforce: less than nothing
+        is left.
 
-    Future-dated timestamps (``elapsed < 0``) are treated as FRESH
-    rather than rejected, mirroring ``_idle_session_is_fresh``: a
+    Future-dated timestamps (``elapsed < 0``) are treated as made this
+    moment rather than rejected, mirroring ``_idle_session_is_fresh``: a
     backwards clock jump or NTP correction must not silently demote
     every active session into "needs reauth".  An attacker who
     forged a future-dated value would already need ``SECRET_KEY``,
     at which point the future-date check adds no defensive value.
 
     Args:
-        threshold: Maximum allowed age, as a :class:`~datetime.timedelta`.
+        max_age_minutes: The window's length, or ``None`` for the app's
+            (``FRESH_LOGIN_MAX_AGE_MINUTES``).
 
     Returns:
-        True iff the session may proceed past ``fresh_login_required``;
-        False if the user must be redirected to ``/reauth``.
+        What is left of the window: nothing or more while the re-confirm
+        stands, less than nothing once it has lapsed, and ``None`` where the
+        session holds no readable stamp of one.
     """
     fresh_at = session_stamp(FRESH_LOGIN_AT_KEY)
     if fresh_at is None:
-        return False
-    elapsed = datetime.now(timezone.utc) - fresh_at
-    if elapsed < timedelta(0):
-        # Future-dated fresh-login is from a backwards clock jump
-        # (NTP correction, manual adjustment, VM resume).  Treat as
-        # fresh -- see docstring for the threat-model rationale.
-        return True
-    return elapsed <= threshold
+        return None
+    if max_age_minutes is None:
+        max_age_minutes = current_app.config["FRESH_LOGIN_MAX_AGE_MINUTES"]
+    # A future-dated fresh-login is from a backwards clock jump (NTP
+    # correction, manual adjustment, VM resume): no time has passed since it.
+    elapsed = max(datetime.now(timezone.utc) - fresh_at, timedelta(0))
+    return timedelta(minutes=max_age_minutes) - elapsed
 
 
-def fresh_login_required(max_age_minutes: int | None = None):
+def fresh_login_required(
+    max_age_minutes: int | None = None, *, leaving: timedelta = timedelta(0),
+):
     """Require a recent re-authentication for high-value operations.
 
     Wraps a route handler and redirects to ``/reauth`` (with
     ``?next=`` set to the original URL) when the user's last
-    password verification is older than ``max_age_minutes``.  HTMX
+    password verification is older than ``max_age_minutes``, or leaves
+    less than *leaving* of them.  HTMX
     requests receive a ``204`` (no body) with an ``HX-Redirect``
     header instead of a 302, because htmx swaps response bodies
     rather than following redirects -- a plain redirect would render
@@ -661,6 +671,11 @@ def fresh_login_required(max_age_minutes: int | None = None):
             for routes that need a different window than the global
             default (e.g. a particularly destructive operation that
             should always require re-auth in the past minute).
+        leaving: How much of the window must be left.  Nothing (the
+            default) for an act one request makes; for the first request of
+            an act made of several, each behind this decorator, the time the
+            whole act needs, so none is begun that a later request would be
+            refused half way.
 
     Returns:
         A decorator that, when applied to a Flask view function,
@@ -688,13 +703,8 @@ def fresh_login_required(max_age_minutes: int | None = None):
         @wraps(f)
         def wrapper(*args, **kwargs):
             """Verify _fresh_login_at then call the wrapped view."""
-            configured = (
-                max_age_minutes
-                if max_age_minutes is not None
-                else current_app.config["FRESH_LOGIN_MAX_AGE_MINUTES"]
-            )
-            threshold = timedelta(minutes=configured)
-            if _fresh_login_is_within(threshold):
+            left = fresh_login_left(max_age_minutes)
+            if left is not None and left >= leaving:
                 return f(*args, **kwargs)
             # The user must re-authenticate.  Build a /reauth URL
             # carrying the current request URL as ``next``.

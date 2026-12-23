@@ -32,6 +32,8 @@ from app.models.ref import (
 from app.models.user import MfaConfig, User, UserSettings
 from app.models.known_device import KnownDevice
 from app.models.guess_record import GuessRecord
+from app.models.passkey import Passkey
+from app.models.passkey_add import PasskeyAdd
 from app.models.sign_in import SignIn
 
 # Budget domain
@@ -137,6 +139,8 @@ __all__ = [
     "GuessRecord",
     "KnownDevice",
     "MfaConfig",
+    "Passkey",
+    "PasskeyAdd",
     "SignIn",
     "User",
     "UserSettings",

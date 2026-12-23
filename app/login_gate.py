@@ -81,6 +81,7 @@ from flask_login import current_user
 from flask_login.config import EXEMPT_METHODS
 
 from app.extensions import login_manager
+from app.session_interface import FILE_ENDPOINTS
 from app.utils.auth_helpers import full_page_redirect
 
 #: Every endpoint an anonymous visitor may reach, by ENDPOINT NAME -- the
@@ -89,14 +90,17 @@ from app.utils.auth_helpers import full_page_redirect
 #: also swallows every future path that happens to start the same way, and
 #: a name either resolves in the route table or it does not.
 #:
-#: The seven views are the front door and what it needs: the login and
-#: registration forms with their POSTs, the second factor's verify page (its
+#: The seven views named here are the front door and what it needs: the login
+#: and registration forms with their POSTs, the second factor's verify page (its
 #: visitor has a password accepted and no session yet, which is the one state
-#: between anonymous and authenticated this application has), the container
-#: health probe, and the two PWA files a browser fetches before any session
-#: exists.  ``static`` is Flask's own: the login page's CSS and JS.
+#: between anonymous and authenticated this application has), the passkey
+#: sign-in's two POSTs, its options and its answer (step#2538), and the
+#: container health probe.  The rest are the files that are everyone's
+#: (:data:`~app.session_interface.FILE_ENDPOINTS`): the login page's CSS and JS
+#: among them, and what a browser fetches by itself.  A request for one has no
+#: session, so nobody could be signed in on it.
 #:
-#: **Adding a name here is the only way to open a route**, and
+#: **Adding a name to either set is the only way to open a route**, and
 #: ``tests/test_routes/test_auth_required.py`` pins this set's exact
 #: contents, so an addition is a visible diff in two files and never a quiet
 #: one -- and asserts every name resolves, so a renamed view cannot leave a
@@ -106,11 +110,10 @@ PUBLIC_ENDPOINTS = frozenset({
     "auth.register_form",
     "auth.register",
     "auth.mfa_verify",
+    "auth.passkey_sign_in_options",
+    "auth.passkey_sign_in",
     "health.health_check",
-    "static",
-    "static_pass.web_manifest",
-    "static_pass.service_worker",
-})
+}) | FILE_ENDPOINTS
 
 #: What a signed-in user without two-factor may reach beside the public
 #: endpoints, by ENDPOINT NAME (ruling#3434): the setup page, the POST

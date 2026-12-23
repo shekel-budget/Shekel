@@ -524,7 +524,20 @@ before the dry run at step 9. Where a subsection says how its release runs, `/re
 before its step 1, and it wins over the skill's own words. Once production runs a card, its
 subsection is history, and the next change to this section deletes it.
 
-#### The monitoring exporter's login (step#5603)
+#### PostgreSQL 19 and the monitoring exporter's login (step#5603)
+
+**How this release runs.** It carries this card and nothing else (ruling#5625), as it moves the
+database (2.7). So its cut is the merge that landed the card in `dev`, wherever `dev`'s tip is by
+then, and all that `dev` held before that merge is released first. This prints that merge, then the
+commit before it:
+
+```bash
+git log -2 --first-parent --format='%H %s' \
+    "$(git log --first-parent --diff-filter=A --format=%H origin/dev -- plan/ships/5603)"
+```
+
+Where `git diff --quiet <production's commit> <the second>` exits 1, production lacks some of what
+came before: a release whose cut is the second goes first, and this one follows once it is live.
 
 The database's container makes the exporter's login, `postgres_exporter`, from a password file the
 exporter reads too (ruling#5627, `docs/runbook_secrets.md`). Both steps are the developer's.

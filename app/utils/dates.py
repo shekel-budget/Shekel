@@ -325,6 +325,18 @@ MONTHS_PER_YEAR = 12
 #: :func:`clamped_day` is where the clamp bottoms out at it.
 SHORTEST_MONTH_DAYS = 28
 
+#: The fewest and the most days from a card statement's closing day to its
+#: payment's due date (step#6149, Decision 3).  At least one, since a payment
+#: is due after its statement closes; at most :data:`SHORTEST_MONTH_DAYS`,
+#: since two due dates in a row are never closer than that, so a statement
+#: always falls due by the time the next one closes.  Declared here because
+#: the four places that state it share no other module: the column's CHECK
+#: (:class:`~app.models.credit_card_params.CreditCardParams`), the terms form's
+#: refusal, and the two walks in :mod:`app.services.card_statement` that look
+#: back this far for a statement still to fall due.
+DAYS_FROM_CLOSE_TO_DUE_MIN = 1
+DAYS_FROM_CLOSE_TO_DUE_MAX = SHORTEST_MONTH_DAYS
+
 
 def month_ordinal(day: date) -> int:
     """Return *day*'s absolute month ordinal.
@@ -485,7 +497,7 @@ def last_weekday(year: int, month: int, weekday: int) -> date:
 # of its own; its stop is the last grid day on or before the calendar's last
 # day now.  Each answers a month ORDINAL rather than a date, because
 # every caller steps or bounds by the ordinal (an installment's number, a
-# statement's month, a payday's step count) and lands the day with
+# card due date's month, a payday's step count) and lands the day with
 # :func:`clamped_day` itself.
 
 
@@ -495,7 +507,7 @@ def grid_month_on_or_before(day: date, nominal_day: int) -> int:
     *day*'s own month when its clamped *nominal_day* has fallen by *day*, the
     month before otherwise -- the installment a payment due on the 10th of a
     loan due on the 22nd pays (ruling ``recurrence:R-R89``), the last payday a
-    day sits after on a monthly grid, the last statement close a day is on or
+    day sits after on a monthly grid, the last card due date a day is on or
     after.
 
     Args:
@@ -542,7 +554,7 @@ def grid_month_on_or_after(day: date, nominal_day: int) -> int:
 
     *day*'s own month when its clamped *nominal_day* has not yet passed, the
     month after otherwise -- the due date a pay period opening on *day*
-    contains, the first statement close a span reaches.
+    contains.
 
     Args:
         day: The date to place.
@@ -563,9 +575,8 @@ def grid_month_after(day: date, nominal_day: int) -> int:
     """Return the month whose *nominal_day* is the FIRST grid day strictly after *day*.
 
     The grid day following :func:`grid_month_on_or_before`'s, so a *day* ON
-    the grid answers the NEXT month -- the statement after the one closing on
-    the 20th closes next month, and a payment is due on the first due day
-    strictly after its statement's close (ruling ``credit_card:R-CC26``).
+    the grid answers the NEXT month -- the payday after the one on the 20th is
+    next month's, and so is the card due date after the one on the 7th.
 
     Args:
         day: The date to place.

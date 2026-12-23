@@ -89,7 +89,7 @@ def _card(app, db, seed_user):  # pylint: disable=unused-argument
     )
     db.session.flush()
     set_terms(card.id, card.user_id, start - timedelta(days=30), {
-        "statement_close_day": 5, "payment_due_day": 27,
+        "payment_due_day": 27, "days_from_close_to_due": 22,
         "min_payment_percent": Decimal("0.0200"),
         "min_payment_floor": Decimal("25.00"),
         "cashback_rate": Decimal("0.0150"), "auto_redeem_threshold": None,

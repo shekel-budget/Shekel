@@ -42,7 +42,11 @@ from app.services.balance_at import (
     statement_choices,
     statements_to_fall_due,
 )
-from app.services.card_statement import terms_in_effect
+from app.services.card_statement import (
+    next_statement,
+    statement_to_copy,
+    terms_in_effect,
+)
 from app.utils.dates import display_today
 
 #: The hidden field each figure the warning drew for a choice is posted back
@@ -344,7 +348,12 @@ def card_page_context(
 
     Returns:
         ``card_terms``, ``card_term_versions``, ``card_aprs``,
-        ``card_apr_today`` and ``card_payment``;
+        ``card_apr_today`` and ``card_payment``; ``form_statement``, the two
+        statement dates the terms form shows for the terms in force
+        (:func:`~app.services.card_statement.statement_to_copy`), and
+        ``card_next_statement``, when the open statement closes and falls due
+        (:func:`~app.services.card_statement.next_statement`), each ``None``
+        for a dormant card;
         :func:`statements_due_context`'s two keys: no warning for a dormant
         card, which has no statements; and, for a card with terms,
         :func:`cash_back_context`'s three and its Redeem form's two:
@@ -354,13 +363,17 @@ def card_page_context(
     payment = _payment_on_page(account)
     if not versions:
         return {"card_terms": None, "card_term_versions": [],
+                "form_statement": None, "card_next_statement": None,
                 "card_aprs": [], "card_apr_today": None,
                 "card_payment": payment,
                 "card_statements_due": [], "card_plan_from": None}
     aprs = card_apr.load_card_aprs(account.id)
+    in_force = terms_in_effect(versions, ctx.as_of)
     return {
-        "card_terms": terms_in_effect(versions, ctx.as_of),
+        "card_terms": in_force,
         "card_term_versions": versions[::-1],
+        "form_statement": statement_to_copy(versions, in_force, ctx.as_of),
+        "card_next_statement": next_statement(versions, ctx.as_of),
         "card_aprs": aprs,
         "card_apr_today": card_apr.apr_in_effect(aprs, ctx.as_of),
         "card_payment": payment,

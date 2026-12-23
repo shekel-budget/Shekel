@@ -79,7 +79,12 @@ from app.models.mixins import (
     TimestampMixin,
     UserScopedMixin,
 )
-from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
+from app.utils.dates import (
+    CALENDAR_DATE_MAX,
+    CALENDAR_DATE_MIN,
+    DAYS_FROM_CLOSE_TO_DUE_MAX,
+    DAYS_FROM_CLOSE_TO_DUE_MIN,
+)
 
 #: The one-version-per-effective-date key, named ONCE where the table declares
 #: it: the terms door names it as the ``ON CONFLICT`` target of its set-by-date
@@ -101,19 +106,21 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
           (``uq_credit_card_params_account_effective_date``): a same-day save
           CORRECTS that version (developer ruling **R-CC27**'s set-by-date
           shape, the APR's), a later day appends one.
-      ``statement_close_day`` -- the day of the month the issuer closes a
-          statement (1-31; a 31 means the month's last day in a shorter month,
-          clamped by :func:`app.utils.dates.clamped_day` where CC-3 derives the
-          cycle).  It is the last day of its cycle, so a purchase posted that
-          day is on the statement closing then (step#6149).
-      ``payment_due_day``   -- the day of the month the closed statement's
-          payment is due (1-31, same clamp).  The due DATE is the first
-          occurrence of this day strictly after the close date
-          (:func:`app.services.card_statement.due_date_for`, developer ruling
-          **R-CC26**): the same month when its clamped date falls after the
-          close date (closes the 5th, due the 28th), the next month
-          otherwise (closes the 20th, due the 15th) -- so no ordering
-          between the two days is a rule here.
+      ``payment_due_day``   -- the day of the month every statement's payment
+          is due (1-31; a 31 means the month's last day in a shorter month,
+          clamped by :func:`app.utils.dates.clamped_day`).  The issuer holds
+          this day to the same one each month (12 CFR 1026.7(b)(11)), so it is
+          the fact stored.
+      ``days_from_close_to_due`` -- how many days before its due date a
+          statement closes, 1 to 28 (step#6149).  The close is counted back
+          from the due date (:mod:`app.services.card_statement`), so it falls
+          on a different day of the month after a short month: 25 days before
+          the 7th is Feb 10, then Mar 13.  The column took the place of
+          ``statement_close_day``, one day of the month, which could not say
+          that.  The owner never types it: the form takes two dates off a
+          statement (**ruling#6321**) and
+          :func:`~app.services.card_statement.terms_printed_on` works out both
+          of these.
       ``min_payment_percent`` -- the fraction of the statement balance the
           issuer requires (``0.0200`` for 2%); the minimum is
           ``max(min_payment_floor, round_money(pct x balance))`` clamped to
@@ -180,12 +187,15 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
         ),
         # The day-of-month domain, stated as the loan's ``payment_day`` is.
         db.CheckConstraint(
-            "statement_close_day >= 1 AND statement_close_day <= 31",
-            name="ck_credit_card_params_statement_close_day",
-        ),
-        db.CheckConstraint(
             "payment_due_day >= 1 AND payment_due_day <= 31",
             name="ck_credit_card_params_payment_due_day",
+        ),
+        # The bound the statement walks look back by (``app.utils.dates``),
+        # so no stored row can fall due later than they look.
+        db.CheckConstraint(
+            f"days_from_close_to_due >= {DAYS_FROM_CLOSE_TO_DUE_MIN} "
+            f"AND days_from_close_to_due <= {DAYS_FROM_CLOSE_TO_DUE_MAX}",
+            name="ck_credit_card_params_days_from_close_to_due",
         ),
         # Both rates are FRACTIONS pinned to ``[0, 1]`` at the storage tier,
         # the counterpart of the schema's ``Range`` in the same domain (E-28):
@@ -227,8 +237,8 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
 
     id = db.Column(db.Integer, primary_key=True)
     effective_date = db.Column(db.Date, nullable=False)
-    statement_close_day = db.Column(db.SmallInteger, nullable=False)
     payment_due_day = db.Column(db.SmallInteger, nullable=False)
+    days_from_close_to_due = db.Column(db.SmallInteger, nullable=False)
     min_payment_percent = db.Column(db.Numeric(5, 4), nullable=False)
     min_payment_floor = db.Column(db.Numeric(12, 2), nullable=False)
     # Default 0 on BOTH tiers, the ``loan_payment_settings.extra_principal``
@@ -246,5 +256,6 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
         return (
             f"<CreditCardParams account_id={self.account_id} "
             f"from={self.effective_date} "
-            f"close={self.statement_close_day} due={self.payment_due_day}>"
+            f"due={self.payment_due_day} "
+            f"closes={self.days_from_close_to_due} days before>"
         )

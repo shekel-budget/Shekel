@@ -17,8 +17,16 @@
      version, its date included: the owner asked to correct it, and a
      correction from today's terms would write them over its other terms.
 
-   The five NOT NULL terms are required controls (cash back pre-filled 0.00
-   for a card with no terms), the two nullable ones may be left blank.  Rates
+   When a statement closes and falls due is TWO DATES copied off one statement
+   (developer ruling#6321, whose words these controls carry), never a count of
+   days: the schema turns them into the two terms stored, the due day and the
+   days from the close to it, and form_statement is two dates that say the
+   terms the form starts from (card_statement.statement_to_copy), so saving an
+   untouched form changes neither.
+
+   Those two and the three other NOT NULL terms are required controls (cash
+   back pre-filled 0.00 for a card with no terms), the two nullable ones may
+   be left blank.  Rates
    are entered as percents and stored as fractions (E-28): the schema
    divides, the template multiplies back through |to_percent.
 
@@ -27,7 +35,8 @@
    (card/dashboard.html), too narrow for four.
 
    Context: account, form_terms (the CreditCardParams version the controls
-   start from, or None for a dormant card), editing (true when the owner
+   start from, or None for a dormant card), form_statement (its StatementDates,
+   or None with it), editing (true when the owner
    chose form_terms to correct).  The form itself is #card-terms-form, the
    element each Edit button's fragment replaces. #}
 <form id="card-terms-form" method="POST" action="{{ url_for('card.save_terms', account_id=account.id) }}">
@@ -51,19 +60,21 @@
       <input type="date" class="form-control" id="effective_date" name="effective_date"{% if editing %} value="{{ form_terms.effective_date.isoformat() }}"{% endif %} required>
       <div class="form-text">The day these terms took effect. A date already listed is corrected.</div>
     </div>
-    <div class="col-sm-6">
-      <label for="statement_close_day" class="form-label">Statement closes on day</label>
-      <input type="number" class="form-control" id="statement_close_day" name="statement_close_day"
-             value="{{ form_terms.statement_close_day if form_terms is not none else '' }}"
-             min="1" max="31" step="1" required>
-      <div class="form-text">1-31; a 31 means the month's last day.</div>
+    <div class="col-12">
+      <p class="mb-0">Copy these two dates from your latest card statement.</p>
     </div>
     <div class="col-sm-6">
-      <label for="payment_due_day" class="form-label">Payment due on day</label>
-      <input type="number" class="form-control" id="payment_due_day" name="payment_due_day"
-             value="{{ form_terms.payment_due_day if form_terms is not none else '' }}"
-             min="1" max="31" step="1" required>
-      <div class="form-text">The first such day after the close.</div>
+      <label for="statement_closes_on" class="form-label">Last day of the billing cycle</label>
+      <input type="date" class="form-control" id="statement_closes_on" name="statement_closes_on"
+             value="{{ form_statement.closes.isoformat() if form_statement is not none else '' }}"
+             aria-describedby="statement_closes_on_help" required>
+      <div class="form-text" id="statement_closes_on_help">Also called the closing date. If your statement shows "Nov 13 - Dec 13", it's the second date.</div>
+    </div>
+    <div class="col-sm-6">
+      <label for="payment_due_on" class="form-label">Payment due date</label>
+      <input type="date" class="form-control" id="payment_due_on" name="payment_due_on"
+             value="{{ form_statement.due.isoformat() if form_statement is not none else '' }}"
+             required>
     </div>
     <div class="col-sm-6">
       <label for="min_payment_percent" class="form-label">Minimum payment</label>

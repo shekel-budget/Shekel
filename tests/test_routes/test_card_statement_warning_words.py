@@ -115,7 +115,7 @@ def _cancel_after(template, day):
 
 
 def _cut_cycle(seed_user):
-    """A Visa closing on the 20th and due the 19th; from Mar 1, closing the 5th and due the 6th.
+    """A Visa due the 19th, 27 days after its close; from Mar 1, due the 6th, 1 day after.
 
     ``test_card_statements_to_fall_due``'s cut cycle: Mar 19 pays the Mar 5
     statement, which holds all of the Feb 20 statement's balance, so that
@@ -124,8 +124,8 @@ def _cut_cycle(seed_user):
     Returns:
         The card, flushed.
     """
-    card = _service_card(seed_user, close_day=20, due_day=19)
-    set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 6))
+    card = _service_card(seed_user, due_day=19, days=27)
+    set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(6, 1))
     db.session.commit()
     return card
 
@@ -498,11 +498,11 @@ class TestTheFoldIsByStatement:
     def test_a_statement_listed_twice_is_named_once(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Close 20 due 19, then close 5 due 6 from Mar 1: the Mar 5 statement counts once.
+        """Due the 19th, then the 6th from Mar 1: the Mar 5 statement counts once.
 
         The seam lists the Mar 5 statement under Mar 6 and Mar 19
         (``test_card_statements_to_fall_due``'s cut cycle).  With the minimum
-        scheduled on each due date and $800 bought Jan 3, the Jan 20 statement,
+        scheduled on each due date and $800 bought Jan 3, the Jan 23 statement,
         due Feb 19, is the nearest paid in part; after it come the Mar 5
         statement (Mar 6 and Mar 19), Apr 5 (Apr 6) and May 5 (May 6): three
         statements, not four listings.
@@ -599,7 +599,7 @@ class TestEachWarningPostsItsOwnForm:
         """The cut cycle's Mar 5 statement under Mar 6 and Mar 19: Mar 19's press plans Mar 19.
 
         With the minimum scheduled on each due date and $800 bought Jan 3,
-        Feb 19's row pays the Jan 20 statement's ``25.00``, so the Mar 5
+        Feb 19's row pays the Jan 23 statement's ``25.00``, so the Mar 5
         statement holds ``800.00 - 25.00 = 775.00``, its minimum
         ``max(25.00, 0.02 x 775.00 = 15.50) = 25.00``.  The Mar 6 and Mar 19
         rows cancelled, it is below that minimum under both due dates, each

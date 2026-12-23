@@ -80,10 +80,13 @@ def _dormant_card(seed_user):
     return card
 
 
-def _card(seed_user, *, close_day=5, due_day=27):
-    """:func:`_dormant_card`, closing and falling due as stated, flushed."""
+def _card(seed_user, *, due_day=27, days=22):
+    """:func:`_dormant_card`, due on *due_day* and closing *days* before it, flushed.
+
+    Due the 27th, 22 days: it closes on the 5th of every month.
+    """
     card = _dormant_card(seed_user)
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(close_day, due_day))
+    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(due_day, days))
     db.session.flush()
     return card
 
@@ -437,15 +440,17 @@ class TestTheStatementBalance:
             Decimal("700.00")
         )
 
-    def test_a_due_day_equal_to_the_close_day_pays_the_statement_before_it(
+    def test_a_due_date_that_is_a_closing_day_pays_the_statement_before_it(
         self, seed_user, seed_periods,
     ):
-        """Closes and falls due on the 5th: Feb 5 pays Jan 5's $800, not Feb 5's.
+        """Due the 31st, 28 days: Jan 31 pays Jan 3's $800, not Jan 31's own.
 
-        Mar 5 pays Feb 5's: $800 + $200 charged Jan 20 = $1,000, less the Feb 5
-        row's $800, which lands on the closing day, inside that statement: $200.
+        Jan 3 (Jan 31 less 28) falls due the day the next statement closes, Jan
+        31 (Feb 28 less 28).  Feb 28 pays Jan 31's: $800 + $200 charged Jan 20 =
+        $1,000, less the Jan 31 row's $800, which lands on the closing day,
+        inside that statement: $200.
         """
-        card = _card(seed_user, close_day=5, due_day=5)
+        card = _card(seed_user, due_day=31, days=28)
         _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         _spend(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 20))
         template = _works_out(
@@ -453,8 +458,8 @@ class TestTheStatementBalance:
             on_due_dates=True,
         )
 
-        assert _price(template, date(2026, 2, 5)) == Decimal("800.00")
-        assert _price(template, date(2026, 3, 5)) == Decimal("200.00")
+        assert _price(template, date(2026, 1, 31)) == Decimal("800.00")
+        assert _price(template, date(2026, 2, 28)) == Decimal("200.00")
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_dormant_card_refuses(self, seed_user):

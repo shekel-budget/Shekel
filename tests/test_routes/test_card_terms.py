@@ -3,9 +3,9 @@ Shekel Budget App -- the card's terms door and its card (plan step credit_card:C
 
 ``POST /accounts/<id>/card/terms`` (developer ruling **R-CC24**: one door,
 one schema) and the "Card terms" card a card's own page shows (**R-CC25**,
-which put it on the cash detail page until step#1035).  Since step#2331 (developer **ruling#2333**) the
-terms are a dated series: each submit states a whole version from the date
-it names.  What is pinned:
+which put it on the cash detail page until step#1035).  Since step#2331
+(developer **ruling#2333**) the terms are a dated series: each submit states a
+whole version from the date it names.  What is pinned:
 
 * the door CREATES a version from a whole form, storing fractions and the
   ACCOUNT's owner; a second submit on the SAME date corrects that version
@@ -14,6 +14,10 @@ it names.  What is pinned:
   version and leaves the first as it was (the done-when of step#2331 at the
   door: a change of terms leaves the terms before it standing);
 * a submit naming no effective date is refused and writes nothing;
+* the statement's closing day and due day are entered as the two dates one
+  statement prints (**ruling#6321**) and stored as the due day and the days
+  from the close to it, and each refusal of them is on the page in its own
+  words (step#6149);
 * a nullable term stated once and blanked next is CLEARED (the "clearable
   from the UI" contract every nullable form field in this app holds);
 * a refused payload writes nothing: a card with no row stays dormant, and
@@ -54,18 +58,21 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.credit_card_params import CreditCardParams
 from app.utils.dates import display_today
 from tests._csrf_tokens import without_csrf_tokens
 from tests._request_race import race_two_requests, signed_in_clients
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, freeze_today
 
-#: A whole valid form, as the browser posts it.
+#: A whole valid form, as the browser posts it.  Its statement closed Feb 20 and
+#: is due Mar 15: 8 days left of February and 15 of March, 23.
 _FORM = {
     "effective_date": "2026-01-01",
-    "statement_close_day": "20",
-    "payment_due_day": "15",
+    "statement_closes_on": "2026-02-20",
+    "payment_due_on": "2026-03-15",
     "min_payment_percent": "2.5",
     "min_payment_floor": "25.00",
     "cashback_rate": "1.5",
@@ -76,14 +83,24 @@ _FORM = {
 #: What :data:`_FORM` stores.
 _STORED = {
     "effective_date": date(2026, 1, 1),
-    "statement_close_day": 20,
     "payment_due_day": 15,
+    "days_from_close_to_due": 23,
     "min_payment_percent": Decimal("0.0250"),
     "min_payment_floor": Decimal("25.00"),
     "cashback_rate": Decimal("0.0150"),
     "auto_redeem_threshold": Decimal("25.00"),
     "credit_limit": Decimal("5000.00"),
 }
+
+
+@pytest.fixture(name="on_mar_10")
+def _on_mar_10(monkeypatch):
+    """Hold every clock at Tue Mar 10 2026, before the paychecks and the sign-in.
+
+    The form shows the latest statement closed by today, so a case asserting
+    which one states its day.  Named by ``usefixtures``, which runs it first.
+    """
+    freeze_today(monkeypatch, date(2026, 3, 10))
 
 
 def _card(owner, name="Visa"):
@@ -167,14 +184,17 @@ class TestTheDoorWritesTheRow:
         assert rows[0].user_id == seed_user["user"].id
 
     def test_a_same_date_submit_corrects_that_version(self, auth_client, seed_user):
-        """The repeat on the same date changes every column in place: one row, the same id."""
+        """The repeat on the same date changes every column in place: one row, the same id.
+
+        Closed Jan 5 and due Feb 1: 26 days left of January and 1 of February, 27.
+        """
         account = _card(seed_user)
         _post(auth_client, account.id)
         first_id = _terms_of(account)[0].id
 
         response = _post(
             auth_client, account.id,
-            statement_close_day="5", payment_due_day="1",
+            statement_closes_on="2026-01-05", payment_due_on="2026-02-01",
             min_payment_percent="1", min_payment_floor="35.00",
             cashback_rate="2", auto_redeem_threshold="50.00",
             credit_limit="12000.00",
@@ -185,8 +205,8 @@ class TestTheDoorWritesTheRow:
         assert len(rows) == 1
         row = rows[0]
         assert row.id == first_id
-        assert row.statement_close_day == 5
         assert row.payment_due_day == 1
+        assert row.days_from_close_to_due == 27
         assert row.min_payment_percent == Decimal("0.0100")
         assert row.min_payment_floor == Decimal("35.00")
         assert row.cashback_rate == Decimal("0.0200")
@@ -198,9 +218,9 @@ class TestTheDoorWritesTheRow:
     ):
         """Mar 1's change is a second version; January's terms are untouched.
 
-        ruling#2333's example at the door: the close moves to the 5th, the due
-        day to the 30th and cash back to 1.0% from Mar 1, and the version
-        every statement before Mar 1 reads keeps its 20th, 15th and 1.5%.
+        ruling#2333's example at the door: the statement closing Mar 5 is due
+        Mar 30, 25 days, and cash back is 1.0% from Mar 1, and the version every
+        statement before Mar 1 reads keeps its 15th, 23 days and 1.5%.
         """
         account = _card(seed_user)
         _post(auth_client, account.id)
@@ -208,7 +228,8 @@ class TestTheDoorWritesTheRow:
 
         response = _post(
             auth_client, account.id, effective_date="2026-03-01",
-            statement_close_day="5", payment_due_day="30", cashback_rate="1",
+            statement_closes_on="2026-03-05", payment_due_on="2026-03-30",
+            cashback_rate="1",
         )
 
         assert response.status_code == 302
@@ -219,7 +240,7 @@ class TestTheDoorWritesTheRow:
         assert rows[0].id == first_id
         for column, value in _STORED.items():
             assert getattr(rows[0], column) == value, column
-        assert (rows[1].statement_close_day, rows[1].payment_due_day) == (5, 30)
+        assert (rows[1].payment_due_day, rows[1].days_from_close_to_due) == (30, 25)
         assert rows[1].cashback_rate == Decimal("0.0100")
 
     def test_a_blanked_nullable_term_is_cleared(self, auth_client, seed_user):
@@ -288,13 +309,13 @@ class TestARefusalWritesNothing:
     def test_a_refused_rewrite_keeps_every_stored_value(
         self, auth_client, seed_user,
     ):
-        """An out-of-domain day refuses the whole submit; nothing moves."""
+        """Two dates that are not one statement's refuse the whole submit; nothing moves."""
         account = _card(seed_user)
         _post(auth_client, account.id)
 
         response = _post(
             auth_client, account.id,
-            statement_close_day="32", min_payment_floor="99.00",
+            statement_closes_on="2026-01-20", min_payment_floor="99.00",
         )
 
         assert response.status_code == 302
@@ -307,14 +328,61 @@ class TestARefusalWritesNothing:
         """The redirect lands with the validation flash on the page."""
         account = _card(seed_user)
 
-        response = auth_client.post(
-            f"/accounts/{account.id}/card/terms",
-            data={**_FORM, "statement_close_day": "32"},
-            follow_redirects=True,
-        )
+        response = _post(auth_client, account.id, min_payment_percent="101")
 
-        assert response.status_code == 200
-        assert b"Please correct the highlighted errors" in response.data
+        assert response.status_code == 302
+        assert "Please correct the highlighted errors" in _page(auth_client, account)
+
+    @pytest.mark.parametrize(
+        ("typed", "heard"),
+        [
+            (
+                {"statement_closes_on": ""},
+                "Enter the last day of the billing cycle from your latest card statement.",
+            ),
+            (
+                {"payment_due_on": ""},
+                "Enter the payment due date from your latest card statement.",
+            ),
+            (
+                {"statement_closes_on": "2026-01-20"},
+                "The last day of the billing cycle, Jan 20, 2026, is 54 days before the "
+                "payment due date, Mar 15, 2026, and it can be at most 28. If your "
+                "statement shows \"Nov 13 - Dec 13\", copy the second date, not the "
+                "first, and check the year on both dates.",
+            ),
+            (
+                {"statement_closes_on": "2026-03-20"},
+                "The last day of the billing cycle, Mar 20, 2026, has to be before the "
+                "payment due date, Mar 15, 2026. If your statement shows \"Nov 13 - "
+                "Dec 13\", copy the second date, not the next closing date, and check "
+                "the year on both dates.",
+            ),
+            (
+                {"statement_closes_on": "2026-02-05", "payment_due_on": "2026-02-28"},
+                "Feb 28, 2026 is the last day of its month, so it doesn't show whether "
+                "your payments are due on day 28 or on the last day of every month. Copy "
+                "both dates from the statement before or after this one instead.",
+            ),
+        ],
+        ids=["no closing date", "no due date", "the first date", "the next close",
+             "a due date in doubt"],
+    )
+    def test_each_refusal_of_the_statement_dates_is_heard_in_its_own_words(
+        self, auth_client, seed_user, seed_periods_today, typed, heard,
+    ):
+        """What each wrong or missing date is answered with, on the page, nothing written.
+
+        Jan 20 to Mar 15 is 11 days left of January, 28 of February and 15 of
+        March: 54.
+        """
+        account = _card(seed_user)
+
+        response = _post(auth_client, account.id, **typed)
+
+        assert response.status_code == 302
+        assert _terms_of(account) == []
+        assert heard in _page(auth_client, account)
 
 
 class TestTheGates:
@@ -399,10 +467,14 @@ class TestThePageShowsTheCard:
         assert b"update_interest_params" not in response.data
         assert b"APY (Annual Percentage Yield)" not in response.data
 
+    @pytest.mark.usefixtures("on_mar_10")
     def test_a_saved_card_renders_its_terms_in_percents(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """After a save the controls carry the stored terms, rates as percents."""
+        """After a save the controls carry the stored terms, rates as percents.
+
+        On Mar 10 the latest statement closed is Feb 20's, due Mar 15.
+        """
         account = _card(seed_user)
         _post(auth_client, account.id)
 
@@ -412,8 +484,8 @@ class TestThePageShowsTheCard:
         assert b"No terms recorded yet" not in response.data
         page = response.data.decode()
         assert _rendered_values(page) == {
-            "statement_close_day": "20",
-            "payment_due_day": "15",
+            "statement_closes_on": "2026-02-20",
+            "payment_due_on": "2026-03-15",
             "min_payment_percent": "2.50",
             "min_payment_floor": "25.00",
             "cashback_rate": "1.50",
@@ -421,15 +493,16 @@ class TestThePageShowsTheCard:
             "credit_limit": "5000.00",
         }
 
+    @pytest.mark.usefixtures("on_mar_10")
     def test_the_form_fills_from_the_terms_in_force_today(
         self, auth_client, seed_user, seed_periods_today,
     ):
         """A change still to come is listed, but today's terms fill the form.
 
-        Two versions around the page's day: one 30 days back (close 20th), one
-        30 days ahead (close 5th).  The newest is the future one, so a form
-        filled from the newest would read 5; the history lists both, newest
-        first, and marks only the one in force today.
+        Two versions around Mar 10: one 30 days back (due the 15th, 23 days),
+        one 30 days ahead (due the 30th, 25 days).  The newest is the future
+        one, so a form filled from the newest would read Mar 5 and Mar 30; the
+        history lists both, newest first, and marks only the one in force today.
         """
         account = _card(seed_user)
         today = display_today()
@@ -437,23 +510,23 @@ class TestThePageShowsTheCard:
         _post(auth_client, account.id, effective_date=past.isoformat())
         _post(
             auth_client, account.id, effective_date=future.isoformat(),
-            statement_close_day="5", payment_due_day="30",
+            statement_closes_on="2026-03-05", payment_due_on="2026-03-30",
         )
 
         response = auth_client.get(f"/accounts/{account.id}/card")
 
         assert response.status_code == 200
         page = response.data.decode()
-        assert _rendered_values(page)["statement_close_day"] == "20"
-        assert _rendered_values(page)["payment_due_day"] == "15"
+        assert _rendered_values(page)["statement_closes_on"] == "2026-02-20"
+        assert _rendered_values(page)["payment_due_on"] == "2026-03-15"
         history = page.split('id="card-terms-history"', 1)[1].split("</ul>", 1)[0]
         items = history.split("<li")[1:]
         assert len(items) == 2
         assert future.strftime("%b %-d, %Y") in items[0]
-        assert "Closes on the 5th, due on the 30th" in items[0]
+        assert "Payment due on the 30th, statement closes 25 days before" in items[0]
         assert "In effect today" not in items[0]
         assert past.strftime("%b %-d, %Y") in items[1]
-        assert "Closes on the 20th, due on the 15th" in items[1]
+        assert "Payment due on the 15th, statement closes 23 days before" in items[1]
         assert "minimum 2.50%, at least $25.00" in items[1]
         assert "cash back 1.50%" in items[1]
         assert "auto-redeem at $25.00" in items[1]
@@ -568,10 +641,10 @@ def _add_version(account, effective_date, **overrides):
 
 
 def _two_versions(account):
-    """Jan 1 (close 20th) and Mar 1 (close 5th) on *account*: their ids, in that order."""
+    """Jan 1 (due the 15th) and Mar 1 (due the 30th) on *account*: their ids, in that order."""
     january = _add_version(account, date(2026, 1, 1))
     march = _add_version(
-        account, date(2026, 3, 1), statement_close_day=5, payment_due_day=30,
+        account, date(2026, 3, 1), payment_due_day=30, days_from_close_to_due=25,
     )
     return january, march
 
@@ -613,7 +686,7 @@ class TestTheRemoveDoor:
         )
         rows = _terms_of(account)
         assert [r.id for r in rows] == [march]
-        assert (rows[0].statement_close_day, rows[0].payment_due_day) == (5, 30)
+        assert (rows[0].payment_due_day, rows[0].days_from_close_to_due) == (30, 25)
         assert "Card terms removed." in _page(auth_client, account)
 
     def test_the_only_version_is_refused_in_words_and_kept(
@@ -796,6 +869,8 @@ class TestTheEditFragment:
     ):
         """January's Edit: January's seven terms and its date, and the form says so.
 
+        The two dates are the last statement January's terms closed before
+        March's took over: Feb 20, due Mar 15.
         Also the pair for every 404 below: the same URL, this card's own row,
         serves -- so a 404 from the URL map cannot pass for one from the gate.
         """
@@ -808,8 +883,8 @@ class TestTheEditFragment:
         fragment = html.unescape(response.data.decode())
         assert _rendered_values(fragment) == {
             "effective_date": "2026-01-01",
-            "statement_close_day": "20",
-            "payment_due_day": "15",
+            "statement_closes_on": "2026-02-20",
+            "payment_due_on": "2026-03-15",
             "min_payment_percent": "2.50",
             "min_payment_floor": "25.00",
             "cashback_rate": "1.50",
@@ -819,29 +894,30 @@ class TestTheEditFragment:
         assert "Editing the terms from Jan 1, 2026." in fragment
         assert 'id="card-terms-form"' in fragment
 
+    @pytest.mark.usefixtures("on_mar_10")
     def test_a_correction_posted_from_it_changes_only_what_the_owner_changed(
         self, auth_client, seed_user, seed_periods_today,
     ):
         """The review's example: January's floor to $30.00, March in force today.
 
-        Jan 1 (close 20th, due 15th, 2.5% / $25.00, 1.5% back) and Mar 1
-        (close 5th, due 30th, 1.0% back); today's terms, which fill the
-        page's form, are March's.  The fragment's form, posted as it renders
-        with only the floor retyped, writes January with a $30.00 floor and
-        every other term its own: still closing on the 20th and paying 1.5%,
-        so a $600.00 Feb 10 purchase keeps $9.00 back (600 x 0.015), where
-        March's 1.0% would have made it $6.00.
+        Jan 1 (due the 15th, 23 days, 2.5% / $25.00, 1.5% back) and Mar 1 (due
+        the 30th, 25 days, 1.0% back); today's terms, which fill the page's
+        form, are March's: closed Mar 5, due Mar 30.  The fragment's form,
+        posted as it renders with only the floor retyped, writes January with a
+        $30.00 floor and every other term its own: still due the 15th, 23 days,
+        and paying 1.5%, so a $600.00 Feb 10 purchase keeps $9.00 back (600 x
+        0.015), where March's 1.0% would have made it $6.00.
         """
         account = _card(seed_user)
         january = _add_version(account, date(2026, 1, 1))
         march = _add_version(
-            account, date(2026, 3, 1), statement_close_day=5,
-            payment_due_day=30, cashback_rate=Decimal("0.0100"),
+            account, date(2026, 3, 1), payment_due_day=30,
+            days_from_close_to_due=25, cashback_rate=Decimal("0.0100"),
         )
         # The page's own form starts from March's terms today, which is the
         # state a correction from it would have written over January.
         assert _rendered_values(_page(auth_client, account))[
-            "statement_close_day"] == "5"
+            "payment_due_on"] == "2026-03-30"
         form = _emitted_form(
             html.unescape(_edit(auth_client, account.id, january).data.decode()),
         )
@@ -859,9 +935,9 @@ class TestTheEditFragment:
             **_STORED, "min_payment_floor": Decimal("30.00"),
         }
         assert second.id == march
-        assert (second.statement_close_day, second.payment_due_day,
+        assert (second.payment_due_day, second.days_from_close_to_due,
                 second.cashback_rate, second.min_payment_floor) == (
-            5, 30, Decimal("0.0100"), Decimal("25.00"))
+            30, 25, Decimal("0.0100"), Decimal("25.00"))
 
     def test_without_htmx_it_sends_the_owner_to_the_page(
         self, auth_client, seed_user,

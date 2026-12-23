@@ -64,11 +64,12 @@ from tests.test_services.test_due_date_repeat_read_pass import (
     _terms,
 )
 
-#: The form's every control, due on the 20th from the first version's own day.
+#: The form's every control, due on the 20th from the first version's own day: the
+#: two dates say the 20th and 15 days, so it still closes on the 5th.
 _DUE_ON_20_FORM = {
     "effective_date": _TERMS_FROM.isoformat(),
-    "statement_close_day": "5",
-    "payment_due_day": "20",
+    "statement_closes_on": "2026-01-05",
+    "payment_due_on": "2026-01-20",
     "min_payment_percent": "2.00",
     "min_payment_floor": "25.00",
     "cashback_rate": "1.50",
@@ -453,7 +454,7 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             response = auth_client.post(
                 f"/accounts/{card.id}/card/terms",
                 data={
-                    **_DUE_ON_20_FORM, "payment_due_day": "27",
+                    **_DUE_ON_20_FORM, "payment_due_on": "2026-01-27",
                     "credit_limit": "9000.00",
                 },
             )
@@ -650,7 +651,7 @@ class TestATypedOverPaymentIsAskedAboutFirst:
 
             response = auth_client.post(
                 f"/accounts/{card.id}/card/terms",
-                data={**_DUE_ON_20_FORM, "payment_due_day": "22"},
+                data={**_DUE_ON_20_FORM, "payment_due_on": "2026-01-22"},
             )
 
             assert response.status_code == 302
@@ -883,7 +884,7 @@ class TestTheScheduleSaysWhenAStatementFallsDue:
     """``DueDateSchedule.falls_due_on``, the question a moved date asks."""
 
     def test_a_due_date_and_the_day_beside_it(self, app, seed_user):
-        """Under close 5, due 27: Feb 27 is a due date, Feb 26 and Feb 28 are not."""
+        """Due the 27th: Feb 27 is a due date, Feb 26 and Feb 28 are not."""
         with app.app_context():
             card = _card(seed_user)
             schedule = DueDateSchedule.of(load_card_term_versions(card.id))
@@ -893,10 +894,10 @@ class TestTheScheduleSaysWhenAStatementFallsDue:
             assert schedule.falls_due_on(date(2026, 2, 28)) is False
 
     def test_a_short_transitional_cycle_is_asked_in_date_order(self, app, seed_user):
-        """Close 20 due 19, then close 5 due 6 from Mar 1: Mar 6 falls before Mar 19."""
+        """Due the 19th, 27 days, then the 6th, 1 day, from Mar 1: Mar 6 falls before Mar 19."""
         with app.app_context():
-            card = _card(seed_user, close_day=20, due_day=19)
-            set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 6))
+            card = _card(seed_user, due_day=19, days=27)
+            set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(6, 1))
             schedule = DueDateSchedule.of(load_card_term_versions(card.id))
 
             assert schedule.falls_due_on(date(2026, 3, 6)) is True

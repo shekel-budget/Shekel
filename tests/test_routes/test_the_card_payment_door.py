@@ -99,7 +99,7 @@ def _dormant_card(seed_user):
 def _card(seed_user):
     """:func:`_dormant_card`, closing on the 5th and due on the 27th, flushed."""
     card = _dormant_card(seed_user)
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(5, 27))
+    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
     db.session.flush()
     return card
 

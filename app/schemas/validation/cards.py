@@ -5,12 +5,16 @@ renders every control every time, so a submit IS a whole version of the terms
 (developer ruling **R-CC24**, 2026-09-18: one door, one schema), stated FOR the
 date its ``effective_date`` names -- the door creates that version or corrects
 the one already on that date (step#2331, **ruling#2333**: the terms are a
-dated series).  There is no
+dated series).  **When a statement closes and falls due is entered as two dates
+copied off one statement** (**ruling#6321**), and loads as the two facts they
+say, the due day and the days from the close to it
+(:func:`app.services.card_statement.terms_printed_on`).  There is no
 create / update pair here on purpose -- the loan has two because its CREATE
 also seeds a rate row, and the interest door's
 every-field-optional shape needs a "required when configuring for the first
 time" branch that restates the NOT NULL rule the database already holds.  The
-effective date and the five NOT NULL terms are REQUIRED, ``cashback_rate``
+effective date, the two statement dates and the three other NOT NULL terms are
+REQUIRED, ``cashback_rate``
 among them: the form renders it pre-filled with ``0.00`` for a card with no
 terms, so a browser always posts a value, and a submit that carries none is a
 crafted or truncated POST rather than a choice -- refused, never silently
@@ -43,10 +47,10 @@ task#5578).
 
 from decimal import Decimal
 
-from marshmallow import fields, pre_load, validate
+from marshmallow import ValidationError, fields, post_load, pre_load, validate
 
+from app.exceptions import StatementDatesRefused
 from app.schemas.validation._helpers import (
-    _DAY_OF_MONTH_RANGE,
     _EFFECTIVE_DATE_RANGE,
     _NON_NEGATIVE_MONETARY,
     _RATE_FRACTION_RANGE,
@@ -55,6 +59,7 @@ from app.schemas.validation._helpers import (
     _normalize_percent_fields,
 )
 from app.services.card_payoff import PAYMENT_CHOICES
+from app.services.card_statement import terms_printed_on
 from app.services.card_statement_payment import CHOICES as STATEMENT_PAYMENT_CHOICES
 
 #: A stored dollar figure that must be a real amount: above zero, under the
@@ -74,13 +79,27 @@ _SIGNED_MONETARY = validate.Range(
 )
 
 
+#: What each blank or unreadable statement date is answered with, naming the
+#: control as the form labels it.  Marshmallow's own words ("Missing data for
+#: required field.") would be flashed with no control named.
+_CLOSING_DATE_MISSING = (
+    "Enter the last day of the billing cycle from your latest card statement."
+)
+_DUE_DATE_MISSING = (
+    "Enter the payment due date from your latest card statement."
+)
+
+
 class CreditCardTermsSchema(BaseSchema):
     """Validates the card terms form: one whole version of the card's terms.
 
-    Every field maps to a column of
+    What it loads maps to the columns of
     :class:`~app.models.credit_card_params.CreditCardParams` by name, so the
     door hands ``effective_date`` and the seven terms to
-    :func:`~app.services.card_terms.set_terms` as they load.  The effective
+    :func:`~app.services.card_terms.set_terms` as they load.  Two of the seven
+    are not controls: the form posts the two statement dates, and
+    :meth:`read_the_statement_dates` puts the two terms they say in their
+    place.  The effective
     date is bounded to the calendar window every effective-dated field holds,
     so a four-digit-year typo cannot become the series' earliest version
     (which governs every day before it).  ``places`` mirrors each
@@ -96,19 +115,45 @@ class CreditCardTermsSchema(BaseSchema):
         """Normalize empty inputs, then convert percent fields to fractions.
 
         An empty ``auto_redeem_threshold`` or ``credit_limit`` becomes ``None``
-        (their "not set" state); an empty required control -- the effective
-        date or one of the five NOT NULL terms -- is dropped so the field's
-        own "Missing data for required field." names it.
+        (their "not set" state); an empty required control is dropped so the
+        field's own missing-data message names it.
         """
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
 
+    @post_load
+    def read_the_statement_dates(self, data, **kwargs):
+        """Replace the two statement dates with the two terms they say.
+
+        Both dates are consumed: neither is stored (Decision 5), and a door
+        that could still read one could write a date beside the rule it came
+        from.
+
+        Raises:
+            ValidationError: On the control at fault, in the sentence
+                :func:`~app.services.card_statement.terms_printed_on` gives
+                (Decisions 6 and 8).
+        """
+        try:
+            terms = terms_printed_on(
+                data.pop("statement_closes_on"), data.pop("payment_due_on"),
+            )
+        except StatementDatesRefused as refused:
+            raise ValidationError(str(refused), field_name=refused.field) from refused
+        return {**data, **terms}
+
     effective_date = fields.Date(required=True, validate=_EFFECTIVE_DATE_RANGE)
-    statement_close_day = fields.Integer(
-        required=True, validate=_DAY_OF_MONTH_RANGE,
+    statement_closes_on = fields.Date(
+        required=True,
+        error_messages={
+            "required": _CLOSING_DATE_MISSING, "invalid": _CLOSING_DATE_MISSING,
+        },
     )
-    payment_due_day = fields.Integer(
-        required=True, validate=_DAY_OF_MONTH_RANGE,
+    payment_due_on = fields.Date(
+        required=True,
+        error_messages={
+            "required": _DUE_DATE_MISSING, "invalid": _DUE_DATE_MISSING,
+        },
     )
     min_payment_percent = fields.Decimal(
         required=True, places=4, as_string=True, validate=_RATE_FRACTION_RANGE,

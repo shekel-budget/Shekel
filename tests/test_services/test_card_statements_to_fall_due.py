@@ -204,11 +204,12 @@ class TestATermsChange:
     def test_a_due_date_pays_the_statement_falling_due_on_it(
         self, seed_user, seed_periods,
     ):
-        """Close 5 due 27, then close 20 due 15 from Jan 10: Jan 27 lists Jan 5.
+        """Due the 27th, 22 days, then the 15th, 26 days, from Jan 10: Jan 27 lists Jan 5.
 
-        The Jan 20 statement has closed since Jan 5, but it falls due Feb 15,
-        so a payment dated Jan 27 pays the Jan 5 one, the last to close before
-        Jan 27 being Jan 20.  Then each 20th falls due the 15th after it.
+        The Jan 20 statement (Feb 15 less 26) has closed since Jan 5, but it
+        falls due Feb 15, so a payment dated Jan 27 pays the Jan 5 one, the last
+        to close before Jan 27 being Jan 20.  Then Mar 15, Apr 15 and May 15 less
+        26 days are Feb 17, Mar 20 and Apr 19.
 
         With no payment, $800 bought Jan 3 and $100 Jan 12: the Jan 5
         statement holds ``800.00``, all of it still to pay by Jan 27, though
@@ -216,7 +217,7 @@ class TestATermsChange:
         + 100.00 = 900.00``.
         """
         card = _card(seed_user)
-        set_terms(card.id, card.user_id, date(2026, 1, 10), _terms(20, 15))
+        set_terms(card.id, card.user_id, date(2026, 1, 10), _terms(15, 26))
         db.session.commit()
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _spend(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 12))
@@ -226,9 +227,9 @@ class TestATermsChange:
         assert [(s.closes, s.due_on) for s in statements] == [
             (_JAN_5, _JAN_27),
             (_JAN_20, date(2026, 2, 15)),
-            (date(2026, 2, 20), date(2026, 3, 15)),
+            (date(2026, 2, 17), date(2026, 3, 15)),
             (date(2026, 3, 20), date(2026, 4, 15)),
-            (date(2026, 4, 20), date(2026, 5, 15)),
+            (date(2026, 4, 19), date(2026, 5, 15)),
         ]
         jan_27, feb_15 = statements[:2]
         assert jan_27.balance == Decimal("800.00")
@@ -240,21 +241,22 @@ class TestATermsChange:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_later_statement_already_due_is_the_one_paid(self, seed_user):
-        """Close 20 due 19, then close 5 due 6 from Mar 1: Mar 19 lists Mar 5.
+        """Due the 19th, 27 days, then the 6th, 1 day, from Mar 1: Mar 19 lists Mar 5.
 
+        Jan 19 and Feb 19 less 27 days are Dec 23 and Jan 23.
         Feb 20 falls due Mar 19, but Mar 5 closed after it and fell due Mar 6,
         holding all of Feb 20's balance, so a payment dated Mar 19 pays the
         Mar 5 statement, which is listed under Mar 6 and Mar 19 both.
         """
-        card = _card(seed_user, close_day=20, due_day=19)
-        set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 6))
+        card = _card(seed_user, due_day=19, days=27)
+        set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(6, 1))
         db.session.commit()
 
         statements = _statements(card)
 
         assert [(s.closes, s.due_on) for s in statements] == [
-            (date(2025, 12, 20), date(2026, 1, 19)),
-            (_JAN_20, date(2026, 2, 19)),
+            (date(2025, 12, 23), date(2026, 1, 19)),
+            (date(2026, 1, 23), date(2026, 2, 19)),
             (date(2026, 3, 5), date(2026, 3, 6)),
             (date(2026, 3, 5), date(2026, 3, 19)),
             (date(2026, 4, 5), date(2026, 4, 6)),

@@ -86,10 +86,10 @@ pays the last to close strictly before its day, its date being only the paycheck
 Every other row is dated by a deadline, so it pays the statement falling due next on
 that day, or one that closed later and has already fallen due, whose balance holds it
 (:func:`app.services.card_statement.close_of_statement_paid_on`).  The two part only
-where a change of terms moves a due date or cuts a cycle: close 5 due 27, then close
-20 due 15 from Jan 10, and Jan 27's row pays the Jan 5 statement though Jan 20 has
-closed since.  A due day equal to the close day makes the row's day itself a close,
-and the row pays the statement before it.
+where a change of terms moves a due date or cuts a cycle: due the 27th, 22 days after
+the close, then due the 15th, 26 days, from Jan 10, and Jan 27's row pays the Jan 5
+statement though Jan 20 has closed since.  Due the 31st, 28 days, Jan 31 is itself a
+close, and its row pays the statement before it, Jan 3's.
 
 **A row is priced in date order off the running total WITHOUT worked-out rows**,
 and each priced row then joins what the next one reads.  That order is sound
@@ -139,9 +139,9 @@ it, which the card's fold holds and hands in
 date order under a change of terms, so each
 date's statement is the one a payment on it pays
 (:func:`app.services.card_statement.close_of_statement_paid_on`), the same as a
-scheduled row's: close 20 due 19, then close 5 due 6 from Mar 1, and Mar 19 pays
-the Mar 5 statement, which holds all of Feb 20's, so that statement is listed
-under Mar 6 and Mar 19 both.
+scheduled row's: due the 19th, 27 days after the close, then due the 6th, 1 day,
+from Mar 1, and Mar 19 pays the Mar 5 statement, which holds all of Feb 20's, so
+that statement is listed under Mar 6 and Mar 19 both.
 
 **What a statement offers to pay is what pays it in full** (task#4185,
 ruling#4195): :meth:`CardPayments.choices_toward`.  A payment planned
@@ -149,7 +149,7 @@ toward a statement is money into the card like any other, so each worked-out
 row that counts it drops by as much (R-CC22), and a figure still to pay would
 plan less than its label says.  So each amount is offered at the least one-time
 payment dated the due date that, once planned, leaves that amount's figure at
-$0.00, the card's own rows priced again around it.  Close 5 due 27, $800 bought
+$0.00, the card's own rows priced again around it.  Closed Jan 5, due Jan 27, $800 bought
 Jan 3, the minimum scheduled on each due date: $775.00 of the statement is left,
 the $25.00 row paying the rest, but planned, $775 drops that row to $0.00, so
 the statement balance is offered at $800.00.  Payoff rows each payday and $500
@@ -183,7 +183,7 @@ after one, lowers nothing.  A payment recorded, or one planned at the owner's
 own figure and dated by the true-up, is inside that correction, so it lowers
 nothing.  A worked-out payment row is not, as above: money the bank took for
 one still unmarked is named until the row is marked, and on a statement that
-row has paid in full, though the page draws only a short one.  Close 5 due 27,
+row has paid in full, though the page draws only a short one.  Closed Jan 5, due Jan 27,
 $800 bought Jan 3, nothing paid, the card trued up to $300 on Jan 20: the Jan
 5 statement still asks its $25.00 minimum, and names $500.00 lowered by Jan
 20.  Trued up to $300 on Jan 10 and back to $800 on Jan 20, it names nothing.

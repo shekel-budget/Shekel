@@ -67,13 +67,6 @@ _PERCENT_INPUT_RANGE = validate.Range(
 # reported at that step as a sweep rather than made in it.
 _RATE_FRACTION_RANGE = validate.Range(min=Decimal("0"), max=Decimal("1"))
 
-# A day of the month as a rule MEANS it, 1..31 before any month-end clamp;
-# the clamp is the reader's (``app.utils.dates.clamped_day``), never the
-# form's, so a rule meaning the 31st keeps meaning it (ruling R-R3).  The
-# three inline spellings (``loans.py`` 2, ``templates.py`` 1) are the same
-# sweep's.
-_DAY_OF_MONTH_RANGE = validate.Range(min=1, max=31)
-
 # The app's range for a non-negative money INPUT, where the DB CHECK is
 # ``>= 0``.  10,000,000 is generous: it accommodates very large W-4
 # adjustments while still rejecting an obvious typo (extra digit) on

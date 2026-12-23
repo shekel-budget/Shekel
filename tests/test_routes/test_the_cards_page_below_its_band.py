@@ -280,15 +280,18 @@ class TestTheTermsSummary:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_terms_in_force_and_the_apr_since_its_day(self, auth_client, seed_user):
-        """Read Jan 8: the Dec 1 terms (close 5 due 27), the 28.990% APR from Dec 15.
+        """Read Jan 8: the Dec 1 terms, the next statement, the 28.990% APR from Dec 15.
 
-        A second version, from Jan 10 (close 20 due 15, a $5,000.00 limit), is
-        not in force yet, so the summary is the Dec 1 terms': 2% with a $25.00
-        floor, no limit, 1.50% cash back redeemed by hand.  Two APR rows: 24.990%
-        from Nov 1 and 28.990% from Dec 15, the one in effect.
+        A second version, from Jan 10 (due the 15th, 26 days, a $5,000.00
+        limit), is not in force yet, so the summary is the Dec 1 terms': 2% with
+        a $25.00 floor, no limit, 1.50% cash back redeemed by hand.  The open
+        statement is dated by the version in force the day it closes, which is
+        the second: Feb 15 less 26 is Jan 20, where the Dec 1 terms alone would
+        have closed it Feb 5.  Two APR rows: 24.990% from Nov 1 and 28.990% from
+        Dec 15, the one in effect.
         """
         card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15,
+        _terms_from(card, date(2026, 1, 10), due_day=15, days=26,
                     credit_limit=Decimal("5000.00"))
         set_apr(card.id, date(2025, 11, 1), Decimal("0.2499"))
         set_apr(card.id, date(2025, 12, 15), Decimal("0.2899"))
@@ -297,7 +300,7 @@ class TestTheTermsSummary:
         page = _page(auth_client, card)
 
         assert _summary(page) == [
-            ("Statement", "closes the 5th, due the 27th"),
+            ("Statement", "next closes Jan 20, 2026, due Feb 15, 2026"),
             ("Minimum", "2.00%, at least $25.00"),
             ("Credit limit", "not tracked"),
             ("APR", "28.990% since Dec 15, 2025"),
@@ -310,12 +313,13 @@ class TestTheTermsSummary:
     def test_a_limit_and_an_automatic_redemption(self, auth_client, seed_user):
         """Terms with a $5,000.00 limit redeemed at $25.00; an APR only from next month.
 
+        Due the 27th, 22 days, read Jan 8: the open statement closes Feb 5.
         The one APR row is dated Feb 1, after today: none is in effect, and
         the summary says so rather than "none recorded"; its history holds it.
         """
         card = _dormant_card(seed_user)
         set_terms(card.id, card.user_id, _TERMS_FROM, {
-            "statement_close_day": 5, "payment_due_day": 27,
+            "payment_due_day": 27, "days_from_close_to_due": 22,
             "min_payment_percent": Decimal("0.0250"),
             "min_payment_floor": Decimal("35.00"),
             "cashback_rate": Decimal("0.0200"),
@@ -328,7 +332,7 @@ class TestTheTermsSummary:
         page = _page(auth_client, card)
 
         assert _summary(page) == [
-            ("Statement", "closes the 5th, due the 27th"),
+            ("Statement", "next closes Feb 5, 2026, due Feb 27, 2026"),
             ("Minimum", "2.50%, at least $35.00"),
             ("Credit limit", "$5,000.00"),
             ("APR", "none in effect today"),
@@ -346,7 +350,7 @@ class TestTheTermsSummary:
         ``card_terms.js`` opens).  APR history opens the rates.
         """
         card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15)
+        _terms_from(card, date(2026, 1, 10), due_day=15, days=26)
         set_apr(card.id, date(2025, 12, 15), Decimal("0.2899"))
         db.session.commit()
 

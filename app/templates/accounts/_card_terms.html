@@ -13,9 +13,11 @@
      this box.  No APR section: every card feature gates on the card having
      terms (design 3.4), and the doors refuse the same way.
    * **Configured**: a summary whose Edit button opens the form (ruling#5674):
-     the terms in force on the page's day (the statement's close and due
-     days, the minimum, the credit limit, the cash back and how it is
-     redeemed) and the APR in effect with the day it took effect.  The forms
+     the terms in force on the page's day (when the open statement closes
+     and falls due, the minimum, the credit limit, the cash back and how it
+     is redeemed) and the APR in effect with the day it took effect.  The
+     dates are the ones the owner's latest statement prints as upcoming, so
+     they can check them against it.  The forms
      and the two dated series are folded (a Bootstrap collapse, the house
      idiom) until the owner asks: Edit opens the terms form and the APR's,
      and "Terms history (N)" and "APR history (N)" open their lists.  No APR
@@ -45,7 +47,9 @@
 
    Context: account, card_terms (the CreditCardParams version in force on
    the page's day, or None), card_term_versions (CreditCardParams rows,
-   newest first; empty for a dormant card), card_aprs (CardApr rows, newest
+   newest first; empty for a dormant card), card_next_statement (the open
+   statement's StatementDates, or None) and form_statement (the StatementDates
+   the terms form starts from, or None), card_aprs (CardApr rows, newest
    first; empty for a dormant card), card_apr_today (the CardApr in effect on
    the page's day, or None).
 
@@ -73,7 +77,7 @@
     <dl class="small mb-2" id="card-terms-summary">
       <div class="d-flex justify-content-between gap-3 py-1">
         <dt class="fw-normal text-body-secondary">Statement</dt>
-        <dd class="mb-0 text-end">closes the {{ card_terms.statement_close_day|ordinal }}, due the {{ card_terms.payment_due_day|ordinal }}</dd>
+        <dd class="mb-0 text-end">next closes {{ card_next_statement.closes.strftime('%b %-d, %Y') }}, due {{ card_next_statement.due.strftime('%b %-d, %Y') }}</dd>
       </div>
       <div class="d-flex justify-content-between gap-3 py-1">
         <dt class="fw-normal text-body-secondary">Minimum</dt>
@@ -176,7 +180,7 @@
             </div>
           </div>
           <div class="small text-muted">
-            Closes on the {{ version.statement_close_day|ordinal }}, due on the {{ version.payment_due_day|ordinal }};
+            Payment due on the {{ version.payment_due_day|ordinal }}, statement closes {{ version.days_from_close_to_due }} day{{ '' if version.days_from_close_to_due == 1 else 's' }} before;
             minimum {{ "%.2f"|format(version.min_payment_percent|to_percent) }}%, at least {{ money(version.min_payment_floor) }};
             cash back {{ "%.2f"|format(version.cashback_rate|to_percent) }}%;
             {% if version.auto_redeem_threshold is not none %}auto-redeem at {{ money(version.auto_redeem_threshold) }}{% else %}redeem by hand{% endif %};

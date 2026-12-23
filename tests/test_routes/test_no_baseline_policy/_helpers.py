@@ -333,7 +333,7 @@ def _build_baseline_less_owner(db):
     # every day.  Made-up terms.
     card_terms = CreditCardParams(
         account_id=card.id, user_id=user.id, effective_date=anchor.start_date,
-        statement_close_day=20, payment_due_day=15,
+        payment_due_day=15, days_from_close_to_due=25,
         min_payment_percent=Decimal("0.0200"),
         min_payment_floor=Decimal("25.00"), cashback_rate=Decimal("0.0150"),
     )

@@ -93,10 +93,10 @@ def _bought(seed_user, card, seed_periods):
     _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
 
 
-def _terms_from(card, effective_date, close_day, due_day, credit_limit=None):
+def _terms_from(card, effective_date, due_day, days, credit_limit=None):
     """State *card*'s terms in force from *effective_date*, flushed."""
     set_terms(card.id, card.user_id, effective_date, {
-        **_terms(close_day, due_day), "credit_limit": credit_limit,
+        **_terms(due_day, days), "credit_limit": credit_limit,
     })
     db.session.flush()
 
@@ -263,16 +263,17 @@ class TestTheLatestStatement:
         assert latest.grace_kept is False
 
     def test_the_transitional_cycle(self, seed_user, seed_periods):
-        """Close 5 due 27, then close 20 due 15 from Jan 10; read Jan 22.
+        """Due the 27th, 22 days, then the 15th, 26 days, from Jan 10; read Jan 22.
 
-        The latest statement is the short transitional cycle ``[Jan 5, Jan
-        20)``, due Feb 15 under the terms in force at its close.  It holds the
-        Jan 5 statement's unpaid $800 and the $100 of Jan 12: $900.00, its
-        minimum 2% of $900 = $18.00, below the $25.00 floor.  Nothing is paid,
-        so all of it is left and grace is lost.  The next close is Feb 20.
+        The latest statement is the short transitional cycle, Jan 6 to Jan 20
+        (Feb 15 less 26), due Feb 15 under the terms in force at its close.  It
+        holds the Jan 5 statement's unpaid $800 and the $100 of Jan 12: $900.00,
+        its minimum 2% of $900 = $18.00, below the $25.00 floor.  Nothing is
+        paid, so all of it is left and grace is lost.  The next close is Feb 17
+        (Mar 15 less 26).
         """
         card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15)
+        _terms_from(card, date(2026, 1, 10), due_day=15, days=26)
         _bought(seed_user, card, seed_periods)
 
         statement = _figures(card, date(2026, 1, 22)).statement
@@ -288,12 +289,12 @@ class TestTheLatestStatement:
             _CARD: Decimal("900.00"),
         }
         assert latest.grace_kept is False
-        assert statement.purchases.cycle == CycleWindow(date(2026, 1, 20), date(2026, 2, 20))
+        assert statement.purchases.cycle == CycleWindow(date(2026, 1, 20), date(2026, 2, 17))
 
     def test_a_later_statement_due_the_same_day_holds_it(
         self, seed_user, seed_periods,
     ):
-        """Close 20 due 15, then close 5 from Mar 1; read Mar 3, before Mar 5 closes.
+        """Due the 15th, 23 days then 10 from Mar 1; read Mar 3, before Mar 5 closes.
 
         Feb 20 and Mar 5 both fall due Mar 15, and the listing names Mar 15
         once, for the Mar 5 statement that holds Feb 20's.  The page names the
@@ -302,8 +303,8 @@ class TestTheLatestStatement:
         payment that day pays, the Mar 5 statement: $800 + $100 (Feb 25) =
         $900.00, its minimum 2% of $900 = $18.00, so $25.00.
         """
-        card = _card(seed_user, close_day=20, due_day=15)
-        _terms_from(card, date(2026, 3, 1), close_day=5, due_day=15)
+        card = _card(seed_user, due_day=15, days=23)
+        _terms_from(card, date(2026, 3, 1), due_day=15, days=10)
         _spend(seed_user, card, seed_periods[2], "800.00", date(2026, 2, 10))
         _spend(seed_user, card, seed_periods[3], "100.00", date(2026, 2, 25))
         ctx = BalanceContext.build(card.user_id, as_of=date(2026, 3, 3))
@@ -465,7 +466,7 @@ class TestCreditUsed:
         900 / 5,000 = 0.18.
         """
         card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 5, 27, credit_limit=Decimal("5000.00"))
+        _terms_from(card, _TERMS_FROM, 27, 22, credit_limit=Decimal("5000.00"))
         _bought(seed_user, card, seed_periods)
 
         assert _figures(card, _JAN_8).statement.credit_used == CreditUsed(
@@ -480,8 +481,8 @@ class TestCreditUsed:
         900 / 2,000 = 45.00% used.
         """
         card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 5, 27, credit_limit=Decimal("5000.00"))
-        _terms_from(card, date(2026, 1, 10), 5, 27, credit_limit=Decimal("2000.00"))
+        _terms_from(card, _TERMS_FROM, 27, 22, credit_limit=Decimal("5000.00"))
+        _terms_from(card, date(2026, 1, 10), 27, 22, credit_limit=Decimal("2000.00"))
         _bought(seed_user, card, seed_periods)
 
         used = _figures(card, _JAN_8).statement.credit_used
@@ -494,7 +495,7 @@ class TestCreditUsed:
     def test_a_card_in_credit_uses_none(self, seed_user):
         """Trued up to a $50.00 credit: $5,050.00 left, 0% used."""
         card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 5, 27, credit_limit=Decimal("5000.00"))
+        _terms_from(card, _TERMS_FROM, 27, 22, credit_limit=Decimal("5000.00"))
         _true_up(card, "-50.00", _JAN_4)
 
         used = _figures(card, _JAN_8).statement.credit_used
@@ -565,13 +566,13 @@ class TestTheDayPath:
     def test_an_earlier_statement_due_after_the_close_is_marked(
         self, seed_user, seed_periods,
     ):
-        """Close 5 due 27, then close 20 due 15 from Jan 10; read Jan 22.
+        """Due the 27th, 22 days, then the 15th, 26 days, from Jan 10; read Jan 22.
 
         The latest statement closed Jan 20, due Feb 15, and the Jan 5 one is
         still due Jan 27: the path runs Jan 20 to Feb 15 and marks both.
         """
         card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15)
+        _terms_from(card, date(2026, 1, 10), due_day=15, days=26)
         _bought(seed_user, card, seed_periods)
 
         path = _figures(card, date(2026, 1, 22)).statement.day_path
@@ -806,14 +807,14 @@ class TestThisCyclesPurchases:
         ] == [(_JAN_5, _ZERO), (date(2026, 2, 5), Decimal("800.00"))]
 
     def test_the_transitional_cycle(self, seed_user, seed_periods):
-        """Close 5 due 27, then close 20 due 15 from Jan 10; read Jan 12.
+        """Due the 27th, 22 days, then the 15th, 26 days, from Jan 10; read Jan 12.
 
         The open cycle is the short one from Jan 6 to Jan 20: Groceries, $100
         Jan 12, and Books, $20 Jan 20, its closing day.  Dinner, $30 on Jan 21,
         is the next cycle's, and Jan 3's $800 the last one's.
         """
         card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15)
+        _terms_from(card, date(2026, 1, 10), due_day=15, days=26)
         _bought(seed_user, card, seed_periods)
         _bill(seed_user, card, seed_periods[1], _Item("Books", "20.00", date(2026, 1, 20)))
         _bill(seed_user, card, seed_periods[1], _Item("Dinner", "30.00", date(2026, 1, 21)))
@@ -835,14 +836,16 @@ class TestThisCyclesPurchases:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_past_the_last_saved_paycheck_the_estimate(self, seed_user):
-        """Close 20 due 15, a $100 Phone bill on the 10th; read May 21, the last saved day.
+        """Due the 15th, 26 days, a $100 Phone bill on the 10th; read May 21, the last saved day.
 
-        The open cycle runs May 21 to Jun 20, past the last saved paycheck (May
+        The latest statement closed May 20 (Jun 15 less 26) and the next closes
+        Jun 19 (Jul 15 less 26).
+        The open cycle runs May 21 to Jun 19, past the last saved paycheck (May
         21), and no row answers Jun 10's Phone yet: it is listed from the
         estimate, on Jun 10, not recorded.  The day path steps on it too: $500.00
         owed Jun 9 (the saved Jan 10 to May 10 bills, 5 x $100), $600.00 Jun 10.
         """
-        card = _card(seed_user, close_day=20, due_day=15)
+        card = _card(seed_user, due_day=15, days=26)
         _bill_on_the_10th(seed_user, card)
 
         statement = _figures(card, date(2026, 5, 21)).statement

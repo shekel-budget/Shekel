@@ -39,7 +39,9 @@ from app.routes.card._helpers import back_to_card, load_card_or_404
 from app.routes.card._payments_follow import PaymentsDoor, follow_the_terms_or_ask
 from app.schemas.validation import CreditCardTermsSchema
 from app.services import card_terms
+from app.services.card_statement import statement_to_copy
 from app.utils.auth_helpers import require_owner
+from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +115,8 @@ def edit_terms(account_id, row_id):
     (``accounts/_card_terms_form.html``), filled with THAT version's seven
     terms and its date, so a save on that date corrects only what the owner
     changed, and a save on another date adds a version starting from them.
+    Two of the terms are shown as the two statement dates that say them
+    (:func:`~app.services.card_statement.statement_to_copy`).
 
     Gated by :func:`~app.routes.card._helpers.load_card_or_404` (404 for
     not-found, not-yours and not-a-card alike); the version is found among
@@ -124,14 +128,14 @@ def edit_terms(account_id, row_id):
     if not request.headers.get("HX-Request"):
         return back_to_card(account_id).to_response()
     account = load_card_or_404(account_id)
-    version = card_terms.version_with_id(
-        card_terms.load_card_term_versions(account.id), row_id,
-    )
+    versions = card_terms.load_card_term_versions(account.id)
+    version = card_terms.version_with_id(versions, row_id)
     if version is None:
         abort(404)
     return render_template(
         "accounts/_card_terms_form.html",
         account=account, form_terms=version, editing=True,
+        form_statement=statement_to_copy(versions, version, display_today()),
     )
 
 

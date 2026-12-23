@@ -228,9 +228,10 @@ def _day_path(
     (:meth:`~app.services.card_statement.DueDateSchedule.on_or_after`): the
     later of the two.  They differ before *latest*'s due date only under a
     change of terms that cuts a cycle, where an earlier statement can fall due
-    after *latest* closes (close 5 due 27, then close 20 due 15 from Jan 10:
-    read Jan 22, the Jan 20 statement falls due Feb 15 and the Jan 5 one Jan
-    27), and the path runs to *latest*'s with the earlier one marked.
+    after *latest* closes (due the 27th, 22 days after the close, then the 15th,
+    26 days, from Jan 10: read Jan 22, the Jan 20 statement falls due Feb 15 and
+    the Jan 5 one Jan 27), and the path runs to *latest*'s with the earlier one
+    marked.
 
     Args:
         card: The card.

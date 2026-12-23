@@ -8,7 +8,13 @@ is pinned:
   domain (E-28), quantized to the column's four places -- the tree's
   convention for every rate field, stated here so the rounding is a documented
   behaviour rather than a surprise;
-* the effective date and the five NOT NULL terms are required -- the date
+* the last day of the billing cycle and the payment due date, copied off one
+  statement (**ruling#6321**), load as the two terms they say, the due day and
+  the days from the close to it, and neither date is kept (step#6149; every
+  pair the rule takes and refuses is ``test_the_two_statement_dates.py``'s,
+  this module that the schema asks it and names the control it refuses);
+* the effective date, those two dates and the three other NOT NULL terms are
+  required -- the date
   because a submit is one version of the terms FOR a date (step#2331,
   **ruling#2333**), ``cashback_rate`` so a rate the owner stated is never
   silently rewritten as zero by a submit that carries no value -- each named
@@ -30,11 +36,13 @@ from marshmallow import ValidationError
 
 from app.schemas.validation import CreditCardTermsSchema
 
-#: A whole valid form, as the browser posts it (every control, as strings).
+#: A whole valid form, as the browser posts it (every control, as strings).  Its
+#: statement closed Feb 20 and is due Mar 15: 8 days left of February and 15 of
+#: March, 23.
 _FORM = {
     "effective_date": "2026-03-01",
-    "statement_close_day": "20",
-    "payment_due_day": "15",
+    "statement_closes_on": "2026-02-20",
+    "payment_due_on": "2026-03-15",
     "min_payment_percent": "2.5",
     "min_payment_floor": "25.00",
     "cashback_rate": "1.5",
@@ -42,10 +50,22 @@ _FORM = {
     "credit_limit": "5000.00",
 }
 
-_REQUIRED = (
-    "effective_date", "statement_close_day", "payment_due_day",
-    "min_payment_percent", "min_payment_floor", "cashback_rate",
-)
+#: Each required control, and what a form without it is answered with.
+_NOT_THERE = "Missing data for required field."
+_REQUIRED = [
+    ("effective_date", _NOT_THERE),
+    (
+        "statement_closes_on",
+        "Enter the last day of the billing cycle from your latest card statement.",
+    ),
+    (
+        "payment_due_on",
+        "Enter the payment due date from your latest card statement.",
+    ),
+    ("min_payment_percent", _NOT_THERE),
+    ("min_payment_floor", _NOT_THERE),
+    ("cashback_rate", _NOT_THERE),
+]
 
 
 def _load(**overrides):
@@ -66,12 +86,12 @@ class TestTheWholeRowLoads:
     """A full form loads as the row the model stores."""
 
     def test_the_valid_form_loads_every_column(self):
-        """Percents become fractions; days become ints; dollars keep two places."""
+        """Percents become fractions; the two dates become two terms; dollars keep two places."""
         data = _load()
         assert data == {
             "effective_date": date(2026, 3, 1),
-            "statement_close_day": 20,
             "payment_due_day": 15,
+            "days_from_close_to_due": 23,
             "min_payment_percent": Decimal("0.0250"),
             "min_payment_floor": Decimal("25.00"),
             "cashback_rate": Decimal("0.0150"),
@@ -92,20 +112,26 @@ class TestTheWholeRowLoads:
         assert data["min_payment_percent"] == Decimal("0.0188")
 
     def test_the_bounds_of_each_domain_are_admitted(self):
-        """0% and 100% for both rates, day 1 and 31, a zero floor, a one-cent limit."""
+        """0% and 100% for both rates, 1 day and the 31st, a zero floor, a one-cent limit."""
         data = _load(
-            statement_close_day="1", payment_due_day="31",
+            statement_closes_on="2026-03-30", payment_due_on="2026-03-31",
             min_payment_percent="100", cashback_rate="0",
             min_payment_floor="0", auto_redeem_threshold="0.01",
             credit_limit="0.01",
         )
-        assert data["statement_close_day"] == 1
         assert data["payment_due_day"] == 31
+        assert data["days_from_close_to_due"] == 1
         assert data["min_payment_percent"] == Decimal("1")
         assert data["cashback_rate"] == Decimal("0")
         assert data["min_payment_floor"] == Decimal("0")
         assert data["auto_redeem_threshold"] == Decimal("0.01")
         assert data["credit_limit"] == Decimal("0.01")
+
+    def test_the_first_and_the_most_days_are_admitted(self):
+        """Closed Mar 4, due Apr 1: 27 days left of March and 1 of April, 28."""
+        data = _load(statement_closes_on="2026-03-04", payment_due_on="2026-04-01")
+        assert data["payment_due_day"] == 1
+        assert data["days_from_close_to_due"] == 28
 
     @pytest.mark.parametrize("stated, loaded", [
         ("2000-01-01", date(2000, 1, 1)),
@@ -128,19 +154,19 @@ class TestTheWholeRowLoads:
 class TestRequiredAndEmpty:
     """What an absent or empty control means, field by field."""
 
-    @pytest.mark.parametrize("field", _REQUIRED)
-    def test_an_absent_required_field_is_named(self, field):
+    @pytest.mark.parametrize("field, answer", _REQUIRED)
+    def test_an_absent_required_field_is_named(self, field, answer):
         """Dropping *field* refuses the load naming it and nothing else."""
         errors = _errors(**{field: None})
         assert set(errors) == {field}
-        assert errors[field] == ["Missing data for required field."]
+        assert errors[field] == [answer]
 
-    @pytest.mark.parametrize("field", _REQUIRED)
-    def test_an_empty_required_control_reads_as_missing(self, field):
+    @pytest.mark.parametrize("field, answer", _REQUIRED)
+    def test_an_empty_required_control_reads_as_missing(self, field, answer):
         """A browser posts ``""`` for an untouched box; it is the same refusal."""
         errors = _errors(**{field: ""})
         assert set(errors) == {field}
-        assert errors[field] == ["Missing data for required field."]
+        assert errors[field] == [answer]
 
     @pytest.mark.parametrize("field", ("auto_redeem_threshold", "credit_limit"))
     def test_an_empty_nullable_control_loads_as_none(self, field):
@@ -164,10 +190,10 @@ class TestTheBoundsAreRefused:
     """Every CHECK the model states is a schema refusal first."""
 
     @pytest.mark.parametrize("field, value", [
-        ("statement_close_day", "0"),
-        ("statement_close_day", "32"),
-        ("payment_due_day", "0"),
-        ("payment_due_day", "32"),
+        # 0 days, 29 days, and a due date that could be the 28th or the 31st.
+        ("statement_closes_on", "2026-03-15"),
+        ("statement_closes_on", "2026-02-14"),
+        ("payment_due_on", "2026-02-28"),
         ("min_payment_percent", "100.01"),
         ("min_payment_percent", "-0.01"),
         ("cashback_rate", "100.01"),
@@ -199,8 +225,8 @@ class TestTheBoundsAreRefused:
         errors = _errors(**{field: "two"})
         assert errors == {field: ["Not a valid number."]}
 
-    @pytest.mark.parametrize("field", ("statement_close_day", "payment_due_day"))
-    def test_a_fractional_day_is_refused(self, field):
-        """A day of the month is an integer."""
-        errors = _errors(**{field: "15.5"})
-        assert set(errors) == {field}
+    @pytest.mark.parametrize("field, answer", _REQUIRED[1:3])
+    def test_an_unreadable_statement_date_says_what_to_enter(self, field, answer):
+        """The 30th of February is no date: the control's own sentence, not a 500."""
+        errors = _errors(**{field: "2026-02-30"})
+        assert errors == {field: [answer]}

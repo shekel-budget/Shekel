@@ -12,8 +12,8 @@ repeat walks; these cases pin what it yields:
   due before the long one ahead of it), and one date where two statements
   fall due on one day;
 * the same dates as a brute-force reading of
-  :func:`~app.services.card_statement.statement_sequence`, over every close
-  day and due day and across a change of both, which is what grades the
+  :func:`~app.services.card_statement.statement_sequence`, over every due day
+  and number of days and across a change of both, which is what grades the
   walk's start (``_LONGEST_DUE_AFTER_CLOSE``) and its holding of dates;
 * stopping at the calendar's last day, and refusing an empty schedule;
 * which statement a payment dated on a day pays
@@ -40,12 +40,12 @@ from app.services.card_statement import (
 from app.utils.dates import CALENDAR_DATE_MAX
 
 
-def _version(effective_date, close_day, due_day):
-    """One terms version carrying the columns the due dates read."""
+def _version(effective_date, due_day, days):
+    """One terms version: due on *due_day*, closing *days* before it."""
     return SimpleNamespace(
         effective_date=effective_date,
-        statement_close_day=close_day,
         payment_due_day=due_day,
+        days_from_close_to_due=days,
     )
 
 
@@ -68,21 +68,20 @@ def _brute_force(versions, day, last):
 class TestTheDueDatesInDateOrder:
     """What one card's schedule yields."""
 
-    def test_each_statement_falls_due_on_the_due_day_after_its_close(self):
-        """Close 20, due 15: each statement closing the 20th is due next month's 15th.
+    def test_each_statement_falls_due_on_the_due_day(self):
+        """Due the 15th, 25 days: the statement closing Nov 20 is due Dec 15.
 
-        Statements close Nov 20, Dec 20, Jan 20, so from Dec 1 the due dates
-        are Dec 15, Jan 15 and Feb 15 (R-CC26: the first due day strictly
-        after the close).
+        The next two close Dec 21 and Jan 21 (Jan 15 and Feb 15 less 25), so
+        from Dec 1 the due dates are Dec 15, Jan 15 and Feb 15.
         """
-        schedule = DueDateSchedule.of([_version(date(2026, 1, 1), 20, 15)])
+        schedule = DueDateSchedule.of([_version(date(2026, 1, 1), 15, 25)])
 
         assert list(islice(schedule.on_or_after(date(2026, 12, 1)), 3)) == [
             date(2026, 12, 15), date(2027, 1, 15), date(2027, 2, 15),
         ]
 
     def test_a_short_transitional_cycle_falling_due_first_is_yielded_first(self):
-        """Close 20 due 19, then close 5 due 6 from Mar 1: Mar 6 before Mar 19.
+        """Due the 19th, 27 days, then the 6th, 1 day, from Mar 1: Mar 6 before Mar 19.
 
         The Feb 20 statement (old terms) is due Mar 19; the Mar 5 statement
         (new terms, a 13-day transitional cycle) is due Mar 6.  In close
@@ -91,8 +90,8 @@ class TestTheDueDatesInDateOrder:
         refused date), so Mar 6 comes first.
         """
         schedule = DueDateSchedule.of([
-            _version(date(2026, 1, 1), 20, 19),
-            _version(date(2027, 3, 1), 5, 6),
+            _version(date(2026, 1, 1), 19, 27),
+            _version(date(2027, 3, 1), 6, 1),
         ])
 
         assert list(islice(schedule.on_or_after(date(2027, 2, 1)), 4)) == [
@@ -101,7 +100,7 @@ class TestTheDueDatesInDateOrder:
         ]
 
     def test_two_statements_due_on_one_day_are_one_date(self):
-        """Close 20 due 19, then close 5 due 19 from Mar 1: Mar 19 once.
+        """Due the 19th throughout, 27 days and then 14 from Mar 1: Mar 19 once.
 
         The Feb 20 statement is due Mar 19 under the old terms, and the Mar 5
         statement is due Mar 19 under the new ones.  One payment answers
@@ -110,8 +109,8 @@ class TestTheDueDatesInDateOrder:
         apart by nothing.
         """
         schedule = DueDateSchedule.of([
-            _version(date(2026, 1, 1), 20, 19),
-            _version(date(2027, 3, 1), 5, 19),
+            _version(date(2026, 1, 1), 19, 27),
+            _version(date(2027, 3, 1), 19, 14),
         ])
 
         assert list(islice(schedule.on_or_after(date(2027, 3, 1)), 3)) == [
@@ -125,8 +124,8 @@ class TestTheDueDatesInDateOrder:
         schedule is read again from the corrected terms, so the statement
         closing Nov 20 falls due Dec 15 and a walk from Dec 4 keeps it.
         """
-        typed = DueDateSchedule.of([_version(date(2026, 1, 1), 20, 25)])
-        corrected = DueDateSchedule.of([_version(date(2026, 1, 1), 20, 15)])
+        typed = DueDateSchedule.of([_version(date(2026, 1, 1), 25, 25)])
+        corrected = DueDateSchedule.of([_version(date(2026, 1, 1), 15, 25)])
 
         assert next(typed.on_or_after(date(2026, 12, 4))) == date(2026, 12, 25)
         assert next(corrected.on_or_after(date(2026, 12, 4))) == date(
@@ -135,7 +134,7 @@ class TestTheDueDatesInDateOrder:
 
     def test_a_due_date_on_the_day_asked_from_is_yielded(self):
         """On or after: a walk from Dec 15 yields Dec 15 itself."""
-        schedule = DueDateSchedule.of([_version(date(2026, 1, 1), 20, 15)])
+        schedule = DueDateSchedule.of([_version(date(2026, 1, 1), 15, 25)])
 
         assert next(schedule.on_or_after(date(2026, 12, 15))) == date(
             2026, 12, 15,
@@ -148,34 +147,34 @@ class TestTheDueDatesInDateOrder:
 class TestTheWalkIsTheStatementSequence:
     """The lazy walk against the brute-force reading of the same terms."""
 
-    @pytest.mark.parametrize("close_day", range(1, 32))
-    def test_every_close_day_and_due_day_agrees(self, close_day):
-        """Every (close, due) pair, from several start days, over two years.
+    @pytest.mark.parametrize("due_day", range(1, 32))
+    def test_every_due_day_and_number_of_days_agrees(self, due_day):
+        """Every (due day, days) pair, from several start days, over two years.
 
         A start day mid-month and on a month's last day, so a statement whose
-        due date trails its close by the most (a close on the 31st, due on
-        the 31st of the next month) is reached from both sides of the start.
+        due date trails its close by the most, 28 days, is reached from both
+        sides of the start.
         """
-        for due_day in range(1, 32):
-            versions = [_version(date(2025, 1, 1), close_day, due_day)]
+        for days in range(1, 29):
+            versions = [_version(date(2025, 1, 1), due_day, days)]
             schedule = DueDateSchedule.of(versions)
             for day in (date(2026, 1, 31), date(2026, 2, 14), date(2026, 3, 1)):
                 last = day + timedelta(days=730)
                 walked = list(_take_through(schedule.on_or_after(day), last))
 
                 assert walked == _brute_force(versions, day, last), (
-                    close_day, due_day, day,
+                    due_day, days, day,
                 )
 
     @pytest.mark.parametrize(
         ("before", "after"),
-        [((20, 19), (5, 6)), ((31, 30), (1, 2)), ((5, 28), (28, 5)),
-         ((15, 14), (16, 15)), ((28, 1), (2, 31))],
+        [((19, 27), (6, 1)), ((30, 28), (2, 1)), ((28, 23), (5, 7)),
+         ((14, 28), (15, 28)), ((1, 1), (31, 28)), ((19, 27), (19, 14))],
     )
-    def test_a_change_of_close_and_due_day_agrees(self, before, after):
-        """Across a change of both days, from start days around the change.
+    def test_a_change_of_due_day_and_days_agrees(self, before, after):
+        """Across a change of terms, from start days around the change.
 
-        Each pair moves the close day far enough to cut a short or a long
+        Each pair moves the closes far enough to cut a short or a long
         transitional cycle, which is where close order and date order part.
         """
         versions = [
@@ -192,7 +191,7 @@ class TestTheWalkIsTheStatementSequence:
 
     def test_the_walk_stops_at_the_calendars_last_day(self):
         """Nothing past ``CALENDAR_DATE_MAX``, and the last date before it is kept."""
-        schedule = DueDateSchedule.of([_version(date(2026, 1, 1), 20, 15)])
+        schedule = DueDateSchedule.of([_version(date(2026, 1, 1), 15, 25)])
 
         tail = list(schedule.on_or_after(date(2100, 10, 1)))
 
@@ -206,8 +205,8 @@ class TestTheScheduleIsAValue:
 
     def test_two_reads_of_one_terms_series_are_equal_in_any_order(self):
         """Equal and hashed alike, whatever order the versions arrive in."""
-        first = _version(date(2026, 1, 1), 20, 15)
-        second = _version(date(2026, 6, 1), 5, 28)
+        first = _version(date(2026, 1, 1), 15, 25)
+        second = _version(date(2026, 6, 1), 28, 23)
 
         one = DueDateSchedule.of([first, second])
         other = DueDateSchedule.of([second, first])
@@ -215,15 +214,15 @@ class TestTheScheduleIsAValue:
         assert one == other
         assert hash(one) == hash(other)
         assert one.terms == (
-            DueDateTerms(date(2026, 1, 1), 20, 15),
-            DueDateTerms(date(2026, 6, 1), 5, 28),
+            DueDateTerms(date(2026, 1, 1), 15, 25),
+            DueDateTerms(date(2026, 6, 1), 28, 23),
         )
 
     def test_a_change_of_terms_is_a_different_value(self):
-        """A corrected due day reads as a different schedule."""
-        assert DueDateSchedule.of([_version(date(2026, 1, 1), 20, 15)]) != (
-            DueDateSchedule.of([_version(date(2026, 1, 1), 20, 25)])
-        )
+        """A corrected due day reads as a different schedule, and so do corrected days."""
+        stated = DueDateSchedule.of([_version(date(2026, 1, 1), 15, 25)])
+        assert stated != DueDateSchedule.of([_version(date(2026, 1, 1), 25, 25)])
+        assert stated != DueDateSchedule.of([_version(date(2026, 1, 1), 15, 24)])
 
     def test_an_empty_schedule_is_refused(self):
         """A dormant card has no statements, so it has no schedule."""
@@ -243,8 +242,8 @@ class TestTheStatementAPaymentPays:
     """The statement a payment dated on a day pays, each case by hand."""
 
     def test_a_due_date_and_the_next_close_day_pay_one_statement(self):
-        """Close 5 due 27: Jan 27 pays Jan 5, and Feb 5 itself still pays Jan 5."""
-        versions = [_version(date(2026, 1, 1), 5, 27)]
+        """Due the 27th, 22 days: Jan 27 pays Jan 5, and Feb 5 itself still pays Jan 5."""
+        versions = [_version(date(2026, 1, 1), 27, 22)]
 
         assert close_of_statement_paid_on(versions, date(2026, 1, 27)) == date(
             2026, 1, 5,
@@ -254,30 +253,35 @@ class TestTheStatementAPaymentPays:
         )
 
     def test_a_due_date_in_the_next_month(self):
-        """Close 20 due 15: Feb 15 pays Jan 20, not Dec 20 (due Jan 15, past)."""
-        versions = [_version(date(2025, 11, 1), 20, 15)]
+        """Due the 15th, 26 days: Feb 15 pays Jan 20, not Dec 20 (due Jan 15, past)."""
+        versions = [_version(date(2025, 11, 1), 15, 26)]
 
         assert close_of_statement_paid_on(versions, date(2026, 2, 15)) == date(
             2026, 1, 20,
         )
 
-    def test_a_due_day_equal_to_the_close_day_pays_the_statement_before(self):
-        """Close 5 due 5: Feb 5 is a close and a due date, and pays Jan 5."""
-        versions = [_version(date(2025, 11, 1), 5, 5)]
+    def test_a_due_date_that_is_a_closing_day_pays_the_statement_before(self):
+        """Due the 31st, 28 days: Jan 31 is a close and a due date, and pays Jan 3.
 
-        assert close_of_statement_paid_on(versions, date(2026, 2, 5)) == date(
-            2026, 1, 5,
+        The statement closing Jan 31 is due Feb 28; the one closing Jan 3 is due
+        Jan 31.
+        """
+        versions = [_version(date(2025, 11, 1), 31, 28)]
+
+        assert last_close_before(versions, date(2026, 2, 1)) == date(2026, 1, 31)
+        assert close_of_statement_paid_on(versions, date(2026, 1, 31)) == date(
+            2026, 1, 3,
         )
 
     def test_a_transitional_cycle_leaves_the_earlier_statement_due(self):
-        """Close 5 due 27, then close 20 due 15 from Jan 10.
+        """Due the 27th, 22 days, then the 15th, 26 days, from Jan 10.
 
         Jan 5 falls due Jan 27 and Jan 20 falls due Feb 15, so Jan 27 pays Jan 5
         though Jan 20 has closed since, and Feb 15 pays Jan 20.
         """
         versions = [
-            _version(date(2025, 11, 1), 5, 27),
-            _version(date(2026, 1, 10), 20, 15),
+            _version(date(2025, 11, 1), 27, 22),
+            _version(date(2026, 1, 10), 15, 26),
         ]
 
         assert close_of_statement_paid_on(versions, date(2026, 1, 27)) == date(
@@ -288,7 +292,7 @@ class TestTheStatementAPaymentPays:
         )
 
     def test_a_short_cycle_falling_due_first_holds_the_earlier_statement(self):
-        """Close 20 due 19, then close 5 due 6 from Mar 1: due dates out of close order.
+        """Due the 19th, 27 days, then the 6th, 1 day, from Mar 1: out of close order.
 
         Feb 20 falls due Mar 19 and Mar 5 falls due Mar 6.  Mar 6 pays Mar 5, the
         statement due that day, though the Feb 20 statement before it is not yet
@@ -296,8 +300,8 @@ class TestTheStatementAPaymentPays:
         due, so its balance holds all of Feb 20's.
         """
         versions = [
-            _version(date(2025, 11, 1), 20, 19),
-            _version(date(2026, 3, 1), 5, 6),
+            _version(date(2025, 11, 1), 19, 27),
+            _version(date(2026, 3, 1), 6, 1),
         ]
 
         for day in (date(2026, 3, 6), date(2026, 3, 7), date(2026, 3, 19)):
@@ -306,8 +310,8 @@ class TestTheStatementAPaymentPays:
     def test_before_the_short_cycle_closes_the_earlier_statement_stands(self):
         """The same terms on Mar 5: the short cycle has not closed, so Feb 20, due next."""
         versions = [
-            _version(date(2025, 11, 1), 20, 19),
-            _version(date(2026, 3, 1), 5, 6),
+            _version(date(2025, 11, 1), 19, 27),
+            _version(date(2026, 3, 1), 6, 1),
         ]
 
         assert close_of_statement_paid_on(versions, date(2026, 3, 5)) == date(
@@ -315,14 +319,14 @@ class TestTheStatementAPaymentPays:
         )
 
     def test_an_earlier_statement_still_falling_due_after_a_later_one_fell_due(self):
-        """Close 5 due 27, then close 20 due 21 from Jan 10: Jan 20 falls due Jan 21.
+        """Due the 27th, 22 days, then the 21st, 1 day, from Jan 10: Jan 20 is due Jan 21.
 
         Jan 5 is not due until Jan 27.  A payment moved to Jan 23 falls between, and
         pays Jan 20, overdue and holding all of Jan 5's.
         """
         versions = [
-            _version(date(2025, 11, 1), 5, 27),
-            _version(date(2026, 1, 10), 20, 21),
+            _version(date(2025, 11, 1), 27, 22),
+            _version(date(2026, 1, 10), 21, 1),
         ]
 
         assert close_of_statement_paid_on(versions, date(2026, 1, 23)) == date(
@@ -330,28 +334,32 @@ class TestTheStatementAPaymentPays:
         )
 
     def test_two_statements_due_on_one_day_pay_the_later(self):
-        """Close 28 due 29: Feb 28 and Mar 28 both fall due Mar 29, which pays Mar 28.
+        """Due the 19th, 27 days and then 14 from Mar 1: Mar 19 pays Mar 5.
 
-        February has no 29th in 2026, so the Feb 28 statement's first due day
-        strictly after its close is Mar 29, the Mar 28 statement's too.  The later
-        balance holds the earlier one's unpaid balance, so one payment answers both.
+        The Feb 20 statement (Mar 19 less 27) and the Mar 5 one (Mar 19 less 14)
+        both fall due Mar 19.  The later balance holds the earlier one's unpaid
+        balance, so one payment answers both.  Only a change of terms does this:
+        one version's due dates are each one statement's.
         """
-        versions = [_version(date(2025, 11, 1), 28, 29)]
+        versions = [
+            _version(date(2025, 11, 1), 19, 27),
+            _version(date(2026, 3, 1), 19, 14),
+        ]
 
-        assert due_date_for(versions, date(2026, 2, 28)) == date(2026, 3, 29)
-        assert due_date_for(versions, date(2026, 3, 28)) == date(2026, 3, 29)
-        assert close_of_statement_paid_on(versions, date(2026, 3, 29)) == date(
-            2026, 3, 28,
+        assert due_date_for(versions, date(2026, 2, 20)) == date(2026, 3, 19)
+        assert due_date_for(versions, date(2026, 3, 5)) == date(2026, 3, 19)
+        assert close_of_statement_paid_on(versions, date(2026, 3, 19)) == date(
+            2026, 3, 5,
         )
 
     def test_a_day_no_statement_falls_due_pays_the_next_to_fall_due(self):
-        """Close 5 due 27, then close 20 due 15 from Jan 10: a payment moved to Jan 26.
+        """Due the 27th, 22 days, then the 15th, 26 days, from Jan 10: moved to Jan 26.
 
         Jan 5 falls due the next day and Jan 20 not until Feb 15, so it pays Jan 5.
         """
         versions = [
-            _version(date(2025, 11, 1), 5, 27),
-            _version(date(2026, 1, 10), 20, 15),
+            _version(date(2025, 11, 1), 27, 22),
+            _version(date(2026, 1, 10), 15, 26),
         ]
 
         assert close_of_statement_paid_on(versions, date(2026, 1, 26)) == date(
@@ -359,22 +367,22 @@ class TestTheStatementAPaymentPays:
         )
 
     def test_with_every_statement_past_due_it_pays_the_last_to_close(self):
-        """Close 5 due 27: Feb 1 is past Jan 27, and nothing closed since Jan 5."""
-        versions = [_version(date(2025, 11, 1), 5, 27)]
+        """Due the 27th, 22 days: Feb 1 is past Jan 27, and nothing closed since Jan 5."""
+        versions = [_version(date(2025, 11, 1), 27, 22)]
 
         assert close_of_statement_paid_on(versions, date(2026, 2, 1)) == date(
             2026, 1, 5,
         )
 
     def test_a_long_cycle_reaches_back_past_the_longest_due_date(self):
-        """Close 5 due 27, then close 20 due 15 from Jan 21: nothing closes until Feb 20.
+        """22 days before the 27th, then 7 from Jan 21: nothing closes until Feb 20.
 
         Feb 19 is 45 days after the Jan 5 close, which fell due Jan 27.  No
         statement is ahead, so it pays the last to close, Jan 5.
         """
         versions = [
-            _version(date(2025, 11, 1), 5, 27),
-            _version(date(2026, 1, 21), 20, 15),
+            _version(date(2025, 11, 1), 27, 22),
+            _version(date(2026, 1, 21), 27, 7),
         ]
 
         assert close_of_statement_paid_on(versions, date(2026, 2, 19)) == date(
@@ -382,19 +390,19 @@ class TestTheStatementAPaymentPays:
         )
 
     def test_a_statement_falling_due_the_longest_time_after_its_close(self):
-        """Close 31 due 31, then close 20 due 5 from Jan 10: Dec 31 is due 31 days on.
+        """Due the 31st, 28 days, then the 5th, 16 days, from Jan 10: Jan 3 is due 28 on.
 
-        Dec 31 falls due Jan 31 and Jan 20 falls due Feb 5, so Jan 31 pays Dec 31,
+        Jan 3 falls due Jan 31 and Jan 20 falls due Feb 5, so Jan 31 pays Jan 3,
         at the very edge of how far back a statement can still be due.
         """
         versions = [
-            _version(date(2025, 11, 1), 31, 31),
-            _version(date(2026, 1, 10), 20, 5),
+            _version(date(2025, 11, 1), 31, 28),
+            _version(date(2026, 1, 10), 5, 16),
         ]
 
-        assert due_date_for(versions, date(2025, 12, 31)) == date(2026, 1, 31)
+        assert due_date_for(versions, date(2026, 1, 3)) == date(2026, 1, 31)
         assert close_of_statement_paid_on(versions, date(2026, 1, 31)) == date(
-            2025, 12, 31,
+            2026, 1, 3,
         )
 
     def test_an_empty_series_is_refused(self):
@@ -428,40 +436,40 @@ def _paid_by_brute_force(versions, day):
 class TestTheStatementAPaymentPaysByBruteForce:
     """Every day against the brute-force reading of the same terms."""
 
-    @pytest.mark.parametrize("close_day", range(1, 32))
-    def test_every_close_day_and_due_day_agrees(self, close_day):
-        """Every (close, due) pair, each day of a stretch holding a short February."""
-        for due_day in range(1, 32):
-            versions = [_version(date(2025, 1, 1), close_day, due_day)]
+    @pytest.mark.parametrize("due_day", range(1, 32))
+    def test_every_due_day_and_number_of_days_agrees(self, due_day):
+        """Every (due day, days) pair, each day of a stretch holding a short February."""
+        for days in range(1, 29):
+            versions = [_version(date(2025, 1, 1), due_day, days)]
             for offset in range(75):
                 day = date(2026, 1, 25) + timedelta(days=offset)
 
                 assert close_of_statement_paid_on(
                     versions, day,
                 ) == _paid_by_brute_force(versions, day), (
-                    close_day, due_day, day,
+                    due_day, days, day,
                 )
 
-    @pytest.mark.parametrize("close_day", range(1, 32))
-    def test_with_one_terms_version_it_is_always_the_last_close(self, close_day):
+    @pytest.mark.parametrize("due_day", range(1, 32))
+    def test_with_one_terms_version_it_is_always_the_last_close(self, due_day):
         """Terms that never change never move the answer off the last close before it."""
-        for due_day in range(1, 32):
-            versions = [_version(date(2025, 1, 1), close_day, due_day)]
+        for days in range(1, 29):
+            versions = [_version(date(2025, 1, 1), due_day, days)]
             for offset in range(75):
                 day = date(2026, 1, 25) + timedelta(days=offset)
 
                 assert close_of_statement_paid_on(versions, day) == last_close_before(
                     versions, day,
-                ), (close_day, due_day, day)
+                ), (due_day, days, day)
 
     @pytest.mark.parametrize(
         ("before", "after"),
-        [((20, 19), (5, 6)), ((31, 30), (1, 2)), ((5, 28), (28, 5)),
-         ((15, 14), (16, 15)), ((28, 1), (2, 31)), ((5, 27), (20, 15)),
-         ((31, 31), (20, 5))],
+        [((19, 27), (6, 1)), ((30, 28), (2, 1)), ((28, 23), (5, 7)),
+         ((14, 28), (15, 28)), ((1, 1), (31, 28)), ((27, 22), (15, 26)),
+         ((31, 28), (5, 16)), ((19, 27), (19, 14))],
     )
-    def test_a_change_of_close_and_due_day_agrees(self, before, after):
-        """Across a change of both days, from every day around the change."""
+    def test_a_change_of_due_day_and_days_agrees(self, before, after):
+        """Across a change of terms, from every day around the change."""
         for changes_on in (date(2026, 1, 10), date(2026, 1, 21), date(2026, 3, 1)):
             versions = [
                 _version(date(2025, 1, 1), *before),
@@ -478,8 +486,8 @@ class TestTheStatementAPaymentPaysByBruteForce:
 
     @pytest.mark.parametrize(
         ("before", "after"),
-        [((20, 19), (5, 6)), ((31, 30), (1, 2)), ((5, 28), (28, 5)),
-         ((15, 14), (16, 15)), ((28, 29), (28, 29)), ((5, 27), (20, 15))],
+        [((19, 27), (6, 1)), ((30, 28), (2, 1)), ((28, 23), (5, 7)),
+         ((14, 28), (15, 28)), ((19, 27), (19, 14)), ((27, 22), (15, 26))],
     )
     def test_every_due_date_leaves_no_statement_due_by_it_uncovered(self, before, after):
         """Each date the schedule yields pays the last to close of all due by that date.

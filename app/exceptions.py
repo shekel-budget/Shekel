@@ -735,3 +735,26 @@ class CardTermsRemovalRefused(ValidationError):
             f"one set. To change their date, save the terms again dated the "
             f"right day, then remove these."
         )
+
+
+class StatementDatesRefused(ValidationError):
+    """Two dates copied off a card statement do not say when it closes (step#6149).
+
+    Raised by :func:`app.services.card_statement.terms_printed_on` for dates
+    that are not one statement's, and for a due date that could mean two days of
+    the month.  The terms form takes the dates (**ruling#6321**), so the schema
+    turns this into a refusal of the control it names, whose sentence the owner
+    reads.
+
+    Args:
+        field: The control the refusal belongs to.
+        message: What is wrong and which date to look for.
+
+    Attributes:
+        field: As above.
+    """
+
+    def __init__(self, field: str, message: str) -> None:
+        """Keep the control's name beside the sentence."""
+        self.field = field
+        super().__init__(message)

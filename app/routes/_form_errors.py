@@ -131,6 +131,10 @@ FormRefusal = Callable[[str], Response]
 #:   R-SAL22): unanswered on a recurring raise, a year missing where the
 #:   answer asks one, an end before the start, or an end year on a one-time
 #:   raise.  No other schema this loader serves declares either name.
+#: * ``statement_closes_on`` / ``payment_due_on`` -- the card terms form's two
+#:   dates copied off a statement (step#6149, **ruling#6321**): a blank one, two
+#:   that are not one statement's, and a due date that could mean two days of
+#:   the month.  Every message under either is authored, the blank box's too.
 #: * :data:`~marshmallow.exceptions.SCHEMA` -- marshmallow's WHOLE-FORM key
 #:   (``"_schema"``), where a cross-field rule that belongs to no one control
 #:   lands (ruling#3135): the raise's percentage-or-flat-amount rule, its
@@ -157,6 +161,8 @@ ACTIONABLE_FLASH_FIELDS: tuple[str, ...] = (
     "target_account_id",
     "raise_end_mode",
     "terminal_year",
+    "statement_closes_on",
+    "payment_due_on",
     SCHEMA,
 )
 

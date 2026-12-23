@@ -419,7 +419,7 @@ class TestThePaymentLinesOnThePaychecksLastDay:
         at the end of today is not net of it: one line, no payment above it.
         """
         card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 5, 29)
+        _terms_from(card, _TERMS_FROM, 29, 24)
         _scheduled(seed_user, card)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
@@ -630,7 +630,7 @@ class TestTheCreditUsedChip:
     def _limited(self, seed_user, seed_periods, limit):
         """A card with a *limit* credit limit, $800 Jan 3 and $100 Jan 12 on it."""
         card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 5, 27, credit_limit=Decimal(limit))
+        _terms_from(card, _TERMS_FROM, 27, 22, credit_limit=Decimal(limit))
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
         return card

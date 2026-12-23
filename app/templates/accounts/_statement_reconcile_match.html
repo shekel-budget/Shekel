@@ -162,6 +162,17 @@
        hx-swap="outerHTML"
        hx-disabled-elt="unset">
 
+    {% if opened.is_cash_back %}
+    {# WHY THE LIST IS SHORT (task#6256): this line is offered the card's
+       redemptions alone, so every sentence below that speaks of what is left
+       to pick has a wording of its own.  "No row is still unexplained" would
+       be false beside an income row this line may not be matched to. #}
+    <p class="small text-body-secondary mb-2">
+      This card's statement calls this line cash back, so only cash back
+      already recorded for this card is listed.
+    </p>
+    {% endif %}
+
     {% if opened.proposal %}
     {# WHAT A TIER PROPOSED, TICKED (R-HS).  Rendered INSIDE the trigger
        wrapper, which is the whole reason these rows live in this fragment
@@ -193,12 +204,12 @@
     {% if opened.re_fetches %}
     <label class="form-label small text-body-secondary mb-1"
            for="q-{{ opened.line.line_id }}">
-      Search your rows for this account
+      {% if opened.is_cash_back %}Search the cash back recorded for this card{% else %}Search your rows for this account{% endif %}
     </label>
     <input class="form-control form-control-sm mb-2" type="search"
            id="q-{{ opened.line.line_id }}" name="q-{{ opened.line.line_id }}"
            value="{{ opened.query }}" autocomplete="off"
-           placeholder="name or figure -- searches every unexplained row">
+           placeholder="name or figure -- searches every {% if opened.is_cash_back %}one with no bank line{% else %}unexplained row{% endif %}">
     {% endif %}
 
   {% if opened.rows %}
@@ -207,6 +218,18 @@
     {{ pick(opened, row, "row") }}
     {% endfor %}
   </div>
+  {% elif opened.is_cash_back %}
+  <p class="small text-body-secondary mb-2">
+    {% if opened.query %}
+    No cash back with no bank line yet matches that. Clear the box to see what
+    is recorded in this line's own pay period.
+    {% elif opened.re_fetches %}
+    No cash back recorded in this line's pay period is left to pick. Search
+    above to reach the rest.
+    {% else %}
+    No cash back recorded for this card is left to pick.
+    {% endif %}
+  </p>
   {% elif opened.query %}
   <p class="small text-body-secondary mb-2">
     No unexplained row on this account matches that. Clear the box to see the

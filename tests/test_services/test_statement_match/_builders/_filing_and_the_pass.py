@@ -33,6 +33,7 @@ from app.services.statement_match import (
     as_reviewed,
 )
 from app.services.statement_match._accounts import PassAccounts
+from app.services.statement_match._cash_back_lines import CashBackLines
 from app.services.statement_match._vocabulary import FiledMerchants
 from app.services.statement_match._offers import (  # pylint: disable=protected-access
     day_made,
@@ -150,7 +151,7 @@ def filed_by(seed_user, line, envelope, *, by_rule, adds=None):
 
     **The one fact under test in several places is ``by_rule``** (ruling
     **bank_import:R-GT**): it decides which settled tab holds the act, and it
-    is what the hero's *N filed by rules* counts.  Staged through the real
+    is what the hero's *N filed at import* counts.  Staged through the real
     create door rather than by writing the two rows, so a case cannot pass
     against a shape the door would never produce.
 
@@ -188,7 +189,7 @@ def filed_by(seed_user, line, envelope, *, by_rule, adds=None):
     """
     if adds is None:
         adds = AddPass.after_the_matches(
-            a_scope(seed_user), applied_by_rule=by_rule,
+            a_scope(seed_user), filed_at_import=by_rule,
         )
     return statement_match.create_purchase_from_line(
         PurchaseCreation(
@@ -262,7 +263,7 @@ def filed_acts(seed_user, how_many, *, by_rule):
     # ONE derivation for all of them, which is what the app does and what
     # keeps this affordable -- see :func:`filed_by`.
     adds = AddPass.after_the_matches(
-        a_scope(seed_user), applied_by_rule=by_rule,
+        a_scope(seed_user), filed_at_import=by_rule,
     )
     purchases = [
         filed_by(seed_user, line, pot, by_rule=by_rule, adds=adds)
@@ -451,6 +452,17 @@ def no_bars():
     )
 
 
+def no_cash_back():
+    """Return the cash-back rule of a statement with no such line.
+
+    Returns:
+        A :class:`~app.services.statement_match._cash_back_lines.CashBackLines`
+        under which every line may be matched to every row.  It never reads
+        its account's item, since no line of it is cash back.
+    """
+    return CashBackLines(filed=no_bars().filed, account_id=0)
+
+
 def nothing_said():
     """Return the answers of an owner who has given none, over :func:`no_bars`.
 
@@ -519,7 +531,7 @@ def a_purchase_in_a_minted_envelope(seed_user, amount="-25.00", statement=None):
             ),
             reviewed_line=as_shown(line),
         ),
-        AddPass.after_the_matches(a_scope(seed_user), applied_by_rule=False),
+        AddPass.after_the_matches(a_scope(seed_user), filed_at_import=False),
         MintedEnvelopes.none_yet(),
     )
     db.session.flush()

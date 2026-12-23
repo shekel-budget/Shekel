@@ -127,7 +127,7 @@ class TestABalancedMatchIsRecorded:
 
         This is the reviewed-pass door: a row here exists because a person read
         a proposal and pressed Apply, which is the whole of ruling **R-FP**'s
-        surviving half.  ``applied_by_rule`` is NOT NULL with no default, so
+        surviving half.  ``filed_at_import`` is NOT NULL with no default, so
         the fact is stated at the call site or nothing is written at all -- and
         what it must state HERE is ``False``.  Plan step ``bank_import:X-ge``
         builds the door that states ``True``; measured on the developer's dev
@@ -141,7 +141,7 @@ class TestABalancedMatchIsRecorded:
 
         assert db.session.get(
             StatementMatch, accepted.match_id,
-        ).applied_by_rule is False
+        ).filed_at_import is False
 
 
 class TestTheGroupMustSum:

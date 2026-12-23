@@ -194,6 +194,9 @@ def _build_partial_context(
         "budgets": budgets,
         "settled": settled,
         "retained": retained,
+        # No marker to draw: only a transfer's side can carry one (a card's
+        # payment, ruling#5805), and the companion is shown no transfer.
+        "redemption_notes": {},
         "entry_sums": entry_sums,
         "entry_lists": entry_lists,
         # The USER's civil day, never the process's.  This reaches

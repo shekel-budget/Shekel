@@ -281,7 +281,7 @@ def for_placement(placement: Placement) -> "tuple[Span, ...]":
 
     **The NAME span is** :attr:`~._placement.Placement.home_name` **on every
     arm** (plan step ``bank_import:X-f6b-2``): the third reader arrived --
-    :class:`~._already_held.EnvelopeHome` names the home the rule
+    :class:`~._homes.EnvelopeHome` names the home the rule
     would file into -- and the three per-arm name reads that lived here
     became that property, so the sentence and the safeguard cannot name two
     different homes.  The arms survive for what differs between them: the
@@ -547,7 +547,7 @@ def for_skip() -> "tuple[Span, ...]":
 def for_accepted(group: "AcceptedGroup") -> "tuple[Span, ...]":
     """Return the past-tense sentence for an act that has already landed.
 
-    The Explained and Filed-by-rules tabs render the SAME card as the inbox
+    The Explained and Filed at import tabs render the SAME card as the inbox
     with the sentence one tense over, which is what makes the five tabs one
     list rather than five screens.
 

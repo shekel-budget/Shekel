@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from app.enums import StatementBalanceEvidenceEnum
 from app.services.statement_import import DayFinding
+from app.services.statement_match import Tab
 
 
 @dataclass(frozen=True)
@@ -449,96 +450,143 @@ def _counted(reasons: "list[str]") -> str:
     )
 
 
+def _rules_sentence(filing) -> str:
+    """Return what the receipt says the owner's standing rules filed.
+
+    **The DIRECTIONS are named separately, and none is assumed** (ruling
+    **R-HT(a)**, plan step ``bank_import:X-gj-2a``).  This read "filed N of
+    them as purchases worth X" while a rule could only ever file spending; a
+    rule also files a DEPOSIT a standing income answer covers (**R-HT(a)**)
+    and a merchant CREDIT (ruling **bank_import:R-II**, plan step
+    ``bank_import:X-gj-2b-3``), and the flat sentence called each of those a
+    purchase.  The figure is stated as a net rather than as spending, because
+    a pass carrying several can come to any sign.
+
+    **A card's cash back is not among them** (step#1038, ruling#5675): no
+    rule files it, so it is :func:`_cash_back_sentence`'s, with its own
+    figure, and this sentence's is :attr:`~app.services.statement_match
+    .ImportFiling.rules_total`, which leaves it out.
+
+    Args:
+        filing: The :class:`~app.services.statement_match.ImportFiling`.
+
+    Returns:
+        The sentence, or the empty string where the rules filed nothing.
+    """
+    outcome = filing.outcome
+    classes = []
+    if outcome.recorded_count:
+        classes.append(f"{outcome.recorded_count} as purchases")
+    if outcome.refunded_count:
+        classes.append(f"{outcome.refunded_count} as refunds")
+    if outcome.deposited_count:
+        classes.append(f"{outcome.deposited_count} as income")
+    if not classes:
+        return ""
+    # Only a rule mints an envelope (a NEW-ENVELOPE answer), so the clause
+    # rides this sentence and never the cash back's.
+    envelopes = (
+        f", creating {outcome.envelopes_created} budget line(s) to hold them"
+        if outcome.envelopes_created else ""
+    )
+    return (
+        f"  Your standing rules filed {' and '.join(classes)}, "
+        f"{filing.rules_total:+,.2f} in total{envelopes}."
+    )
+
+
+def _cash_back_sentence(filing) -> str:
+    """Return what the receipt says of the card's cash back the import recorded.
+
+    Step#1038, ruling#5675: a line the card's statement calls cash back is
+    recorded with no rule of the owner's, so the sentence names what did it
+    and where the money went -- the card's Cash back item, by the name the
+    income door wrote it under -- and its own figure
+    (:attr:`~app.services.statement_match.ImportFiling.redeemed_total`).
+
+    Args:
+        filing: The :class:`~app.services.statement_match.ImportFiling`.
+
+    Returns:
+        The sentence, or the empty string where the import recorded no cash
+        back.
+    """
+    item = filing.outcome.cash_back_item
+    if item is None:
+        return ""
+    return (
+        f"  Recorded {filing.outcome.redeemed_count} line(s) of this card's "
+        f"cash back under its {item} item, "
+        f"{filing.redeemed_total:+,.2f} in total."
+    )
+
+
 def filing_sentence(filing) -> str:
-    """Return what the import receipt says about the owner's standing rules.
+    """Return what the import receipt says it filed with no press.
 
     **It names MONEY and not only a count** (ruling **R-GD(a)**'s rule, on the
     one act in this app nobody presses): a receipt for work the owner did not
     ask for in this request has to say what it moved, or it is a consent to an
     amount nobody stated.
 
+    **What the owner's rules filed and the card's cash back are two
+    sentences** (step#1038, ruling#5726), each with its own figure, because
+    no rule files the cash back (ruling#5675): one sentence over both said
+    *your standing rules filed* of a card holding no rule.  Both figures are
+    read off the acts that landed (:attr:`~app.services.statement_match
+    .ImportFiling.rules_total` and ``redeemed_total``), never tallied beside
+    them.
+
     **It says what was WITHHELD in the same breath**, because a bound that
     says nothing about what it dropped reads as a clean sweep -- the sentence
     :class:`~app.services.statement_match.ReviewBounds` is built around.  A
-    line a rule answers for and this pass would not file is not a silence: it
-    is the difference between *your rules ran* and *your rules ran on some of
-    it*.
+    line this pass would file and did not is not a silence: it is the
+    difference between *the import filed it* and *the import filed some of
+    it*.  The withheld and refused lead-ins are true of a rule's line and of
+    cash back alike; each reason says which it was (``_filing._held_back``).
 
     Args:
-        filing: The :class:`~app.services.statement_match.RuleFiling`.
+        filing: The :class:`~app.services.statement_match.ImportFiling`.
 
     Returns:
         One or more sentences, or the empty string for a pass with nothing to
         report -- which is every re-import of an overlapping span, because it
-        records no fresh line and a rule fires on nothing else (**R-GI**).
+        records no fresh line and nothing is filed but a fresh one (**R-GI**).
     """
     if filing.says_nothing:
         return ""
     if filing.unavailable is not None:
-        return f"  Your standing rules did not run: {filing.unavailable}."
+        # **"Filing at import", not "your standing rules"** (step#1038): a
+        # card's cash back is filed by the same pass with no rule, so the
+        # sentence is true of a card holding none.
+        return f"  Filing at import did not run: {filing.unavailable}."
+    listed = Tab.FILED_AT_IMPORT.label
     parts = []
     if filing.outcome.applied:
-        envelopes = (
-            f", creating {filing.outcome.envelopes_created} budget line(s) to "
-            f"hold them"
-            if filing.outcome.envelopes_created else ""
-        )
+        parts.append(_rules_sentence(filing))
+        parts.append(_cash_back_sentence(filing))
         # **The card below is BOUNDED and this sentence may not promise it is
         # not.**  A first version read "each one is listed under 'Filed by your
         # rules' below and can be undone there", which the step's own
         # measurement makes false by 60 on the developer's first real import:
         # 80 lines file and ``RECEIPT_LIMIT`` shows 20.  The place every act is
-        # listed without a bound is the REGISTER's accepted list -- and only
-        # behind its own *show everything* link, the tab itself rendering the
-        # newest 50 (ruling **bank_import:R-GX**) -- so the TAB is where the
-        # sentence sends an owner who wants all of them.  It said "the review
-        # screen" until plan step ``bank_import:X-gf-2`` moved those acts off
-        # it, at which point the sentence named a page listing none of them;
-        # and it said "the page of what you have already decided" -- the
-        # register -- until ``bank_import:X-gj-1c`` split those acts into two
-        # TABS by who agreed to them (**R-GT**).  The acts this receipt is
-        # about are the ones nobody pressed, so the tab that holds all of them
-        # is *Filed by rules* and the other one holds none.  Twice now the
-        # destination has moved and the sentence has had to move with it,
-        # which is why it names a place rather than describing one.
-        # **The two DIRECTIONS are named separately, and neither is assumed**
-        # (ruling **R-HT(a)**, plan step ``bank_import:X-gj-2a``).  This read
-        # "filed N of them as purchases worth X" while a rule could only ever
-        # file spending; a rule now also files a DEPOSIT a standing income
-        # answer covers, so the flat sentence would have called income a
-        # purchase and -- because ``filed_count`` then read ``recorded_count``
-        # alone -- reported "0" for a pass that filed only deposits.  The net
-        # figure is stated as a net rather than as spending, because a pass
-        # carrying both can come to any sign.
-        # **A THIRD direction since plan step ``bank_import:X-gj-2b-3``**
-        # (ruling **bank_import:R-II**): a rule also files a merchant CREDIT,
-        # which this sentence would have called a purchase.  Named separately
-        # for the reason the paragraph above names the second: the flat
-        # sentence describes an act half its members did not perform.
-        classes = []
-        if filing.outcome.recorded_count:
-            classes.append(
-                f"{filing.outcome.recorded_count} as purchases"
-            )
-        if filing.outcome.refunded_count:
-            classes.append(
-                f"{filing.outcome.refunded_count} as refunds"
-            )
-        if filing.outcome.deposited_count:
-            classes.append(
-                f"{filing.outcome.deposited_count} as income"
-            )
+        # listed without a bound is the Reconcile screen's tab (ruling
+        # **bank_import:R-GX** bounds the tab itself at its newest 50, behind
+        # its own *show everything* link), so the TAB is where the sentence
+        # sends an owner who wants all of them.  Twice the destination moved
+        # and the sentence had to move with it (``bank_import:X-gf-2``,
+        # ``X-gj-1c``), which is why it names a place rather than describing
+        # one -- and since step#1038 it reads the place's name from the tab
+        # itself, the one name the list has on both pages (ruling#5726).
         parts.append(
-            f"  Your standing rules filed {' and '.join(classes)}, "
-            f"{filing.filed_total:+,.2f} in total{envelopes}.  The most "
-            f"recent are under 'Filed by your rules' below, each with an undo; "
-            f"every one of them is on the Filed by rules tab of the "
-            f"Reconcile screen."
+            f"  The most recent are under '{listed}' below, each with an "
+            f"undo; every one of them is on the {listed} tab of the Reconcile "
+            f"screen."
         )
     if filing.withheld:
         parts.append(
-            f"  {len(filing.withheld)} line(s) your rules answer for were "
-            f"left for you to review instead: "
+            f"  {len(filing.withheld)} line(s) this import would have filed "
+            f"were left for you to review instead: "
             f"{_counted([item.reason for item in filing.withheld])}."
         )
         # What to do about a row on another account, each thing once however
@@ -549,8 +597,8 @@ def filing_sentence(filing) -> str:
         ))
     if filing.outcome.refused:
         parts.append(
-            f"  {filing.outcome.refused_count} line(s) your rules answer for "
-            f"could not be filed: "
+            f"  {filing.outcome.refused_count} line(s) this import tried to "
+            f"file were refused: "
             f"{_counted([item.reason for item in filing.outcome.refused])}."
         )
     return "".join(parts)

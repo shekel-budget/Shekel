@@ -30,7 +30,10 @@ only still-UNPAID rows while the balance counted the anchor plus the same rows
 -- an identity that held only because neither side could see a settled row at
 all, and that broke on 8 of 59 real period pairs (worst ``$2,505.17``) the
 moment the balance became a fold (finding N-41).  Reading one row set grouped
-two ways makes the identity a property of the object the template reads.
+two ways makes the identity a property of the object the template reads.  A card
+that redeems its cash back by itself is the one account whose balance moves by
+more than these terms, by ruling
+(:class:`~app.services.balance_at._cash_periods.CashPeriodFigures`).
 
 **The subtotals are the BALANCE ACCOUNT's own: what leaves it and what comes
 in** (developer ruling#2926, 2026-11-05: "the grid's totals show what
@@ -461,7 +464,9 @@ def grid_balance_view(
                + contribution[p] + accrual[p]
 
     is a property of the construction rather than an invariant a test polices
-    across three independent producer passes (finding N-48).
+    across three independent producer passes (finding N-48); a card's automatic
+    redemptions alone are in the balance and on no row (ruling#5802,
+    :class:`._cash_periods.CashPeriodFigures`).
 
     **It takes the ACCOUNT, as it did before plan step CC-4-1**
     (task#2932).  From CC-4-1 it took the owner's cash-flow set, because the

@@ -1,0 +1,114 @@
+{# The card's cash back (step#1038, task#5576): what it has earned and not yet
+   redeemed, the next redemption the card makes by itself and the check
+   against the card company, all drawn by accounts/_card_rewards_figures.html
+   in a region redrawn on balanceChanged.  Between the Payment and Card terms
+   cards on the card's own page (card/dashboard.html, step#1035), which draws
+   the column, so this box carries no width or margin of its own, and draws
+   it only for a card with terms: a dormant card derives no cash back, which
+   its terms card says.
+
+   Its two forms are folded (a Bootstrap collapse, the house idiom), as the
+   Payment and Card terms forms are (ruling#5674), and sit outside that
+   region, so a redraw closes neither and drops nothing typed in one.
+
+   The Redeem button opens the Redeem form (task#5577, ruling#5568: "a Redeem
+   button adds one by hand"): an amount and the day it was redeemed, the day
+   starting at the owner's today and no later (a redemption is recorded once
+   made, the clock and the bound of a purchase's own date), posted to
+   card.redeem_cash_back, which records an entry under the card's Cash back
+   item on that day and says in a flash what it did or why it would not.  It
+   carries a one-time key, new each time the page is drawn, so the same form
+   sent twice records one redemption (task#6169).  The browser never refills
+   the form (autocomplete="off" on the whole of it): a page reached by Back is
+   drawn fresh, its figures moved by the redemption just recorded and its key
+   a new one.
+
+   "Record a reading" opens the reading's form (task#5578), posted to
+   card.record_cash_back_reading, which stores what the card company's site
+   showed on a day.
+
+   Context: accounts/_card_rewards_figures.html's, card_redeem_today (the
+   owner's today, a date) and card_redeem_form_key (the Redeem form's key). #}
+<div class="card" id="card-rewards">
+  <div class="card-header d-flex justify-content-between align-items-center gap-2">
+    <h6 class="mb-0"><i class="bi bi-piggy-bank" aria-hidden="true"></i> Cash back</h6>
+    <button type="button" class="btn btn-sm btn-outline-secondary"
+            data-bs-toggle="collapse" data-bs-target="#card-rewards-redeem-panel"
+            aria-expanded="false" aria-controls="card-rewards-redeem-panel">
+      Redeem
+    </button>
+  </div>
+  <div class="card-body">
+    <div class="collapse" id="card-rewards-redeem-panel">
+      <form method="POST" class="mb-3 pb-3 border-bottom" id="card-rewards-redeem" autocomplete="off"
+            action="{{ url_for('card.redeem_cash_back', account_id=account.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="form_key" value="{{ card_redeem_form_key }}">
+        <fieldset>
+          <legend class="form-label fs-6 mb-2">Redeem by hand</legend>
+          <div class="row g-2">
+            <div class="col-6">
+              <label for="card-rewards-amount" class="form-label small mb-1">Amount</label>
+              <div class="input-group input-group-sm">
+                <span class="input-group-text">$</span>
+                <input type="number" class="form-control" id="card-rewards-amount" name="amount"
+                       step="0.01" min="0.01" required>
+              </div>
+            </div>
+            <div class="col-6">
+              <label for="card-rewards-redeems-on" class="form-label small mb-1">Redeemed on</label>
+              <input type="date" class="form-control form-control-sm" id="card-rewards-redeems-on"
+                     name="redeems_on" value="{{ card_redeem_today.isoformat() }}"
+                     max="{{ card_redeem_today.isoformat() }}" required>
+            </div>
+          </div>
+        </fieldset>
+        <p class="small text-muted mt-2 mb-2" id="card-rewards-redeem-help">
+          Redeemed some on the card company's site? Record it here, dated the day you redeemed it.
+          It lowers what the card owes from that day, and when you import the statement, its cash back line
+          is offered as its match.
+        </p>
+        <button type="submit" class="btn btn-outline-primary btn-sm" aria-describedby="card-rewards-redeem-help">
+          <i class="bi bi-cash-coin" aria-hidden="true"></i> Redeem
+        </button>
+      </form>
+    </div>
+    <div id="card-rewards-region"
+         hx-get="{{ url_for('card.cash_back', account_id=account.id) }}"
+         hx-trigger="balanceChanged from:body"
+         hx-swap="innerHTML">
+      {% include "accounts/_card_rewards_figures.html" %}
+    </div>
+    <div class="small">
+      <a href="#card-rewards-reading-panel" data-bs-toggle="collapse" role="button"
+         aria-expanded="false" aria-controls="card-rewards-reading-panel">Record a reading</a>
+    </div>
+    <div class="collapse" id="card-rewards-reading-panel">
+      <form method="POST" class="mt-2" id="card-rewards-reading"
+            action="{{ url_for('card.record_cash_back_reading', account_id=account.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <fieldset>
+          <legend class="visually-hidden">Record a reading</legend>
+          <div class="row g-2">
+            <div class="col-6">
+              <label for="card-rewards-reading-cash-back" class="form-label small mb-1">Cash back shown</label>
+              <div class="input-group input-group-sm">
+                <span class="input-group-text">$</span>
+                <input type="number" class="form-control" id="card-rewards-reading-cash-back" name="cash_back"
+                       step="0.01" autocomplete="off" required>
+              </div>
+            </div>
+            <div class="col-6">
+              <label for="card-rewards-reading-read-on" class="form-label small mb-1">Read on</label>
+              <input type="date" class="form-control form-control-sm" id="card-rewards-reading-read-on"
+                     name="read_on" value="{{ card_rewards.as_of.isoformat() }}" required>
+            </div>
+          </div>
+        </fieldset>
+        <button type="submit" class="btn btn-outline-secondary btn-sm mt-2">
+          <i class="bi bi-clipboard-check" aria-hidden="true"></i> Record reading
+        </button>
+      </form>
+    </div>
+  </div>
+</div>

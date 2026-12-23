@@ -236,7 +236,7 @@ class Placement:
         ``CREATE_NEW``, and the definition's wherever one is named
         (:attr:`definition`).  **The ONE spelling of the home's
         name**: :func:`~._sentence.for_placement` prints it on each arm and
-        :class:`~._already_held.EnvelopeHome` names it in the
+        :class:`~._homes.EnvelopeHome` names it in the
         safeguard's clause, so the card and the sentence the automatic door
         withholds on cannot name two different homes (a first draft read the
         three arms here AND there, and agreement is not the test).

@@ -32,6 +32,11 @@ _NEXT = f"{DATABASE}-next"
 #: A disk one kilobyte short of three times the old major's files.
 _NO_ROOM = {"FAKE_ROOM": "98000\n293999"}
 
+#: What the dump loads, a row of it changed, and what the copy in the volume holds, the same.
+_LOADED_WRONG = {"FAKE_LOADED": ROWS.replace("aaaa", "bbbb")}
+_COPIED_WRONG = {"FAKE_COPIED": "table public.alembic_version 1 rows 0002\n"
+                                + ROWS.replace("aaaa", "bbbb")}
+
 
 def _clusters(stack) -> list[str]:
     """Every entry of the database's volume, sorted: each a cluster's folder.
@@ -158,7 +163,9 @@ class TestTheDeployMovesTheDatabase:
 
     def test_each_act_follows_the_one_that_makes_it_safe(self, stack):
         """The app is stopped before the dump, 18 only once 19 has been loaded and compared, and
-        18's files are deleted only once 19 has been started from the volume it stays in."""
+        18's files are deleted only once 19 has been started from the volume it stays in.  The copy
+        is on the disk before it is given 19's place, and that place before 18's files are deleted,
+        so a power cut leaves 19 there only when it is whole, and 18 whole until then."""
         result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
         calls = stack.invocations
         said = _said(result, calls)
@@ -169,9 +176,9 @@ class TestTheDeployMovesTheDatabase:
             f"exec --env POSTGRES_DB=shekel {_NEXT} /docker-entrypoint-initdb.d/",
             f"exec -i {_NEXT} psql", f"exec -i {DATABASE} psql", f"exec -i {_NEXT} psql",
             f"stop -t 60 {_NEXT}", f"stop -t 60 {DATABASE}",
-            "cp -a /next/19 /var/lib/postgresql/incoming",
+            "cp -a /next/19 /var/lib/postgresql/incoming", "on the disk: 18 incoming",
             "PGDATA=/var/lib/postgresql/incoming/docker db", f"exec -i {_NEXT} psql",
-            "mv /var/lib/postgresql/incoming /var/lib/postgresql/19",
+            "mv /var/lib/postgresql/incoming /var/lib/postgresql/19", "on the disk: 18 19",
             "rm -rf /var/lib/postgresql/18", "compose up -d",
         ):
             at = _first(calls, part, said, at)
@@ -265,14 +272,14 @@ class TestAFailureBringsTheOldDatabaseBack:
         {"FAKE_FAILS": "exec --env POSTGRES_DB"},
         {"FAKE_FAILS": f"exec -i {DATABASE} psql"},
         {"FAKE_READS_NOTHING": "1"},
-        {"FAKE_LOADED": ROWS.replace("aaaa", "bbbb")},
+        _LOADED_WRONG,
         {"FAKE_LOADED": ROWS.replace("_seq 3", "_seq 2")},
         {"FAKE_LOADED": ""},
         {"FAKE_ROLES": "role made_by_hand\nrole shekel_app\n"},
         {"FAKE_WRITTEN_DURING_THE_LOAD": "table budget.accounts 1 rows cccc"},
         {"FAKE_FAILS": f"exec -i {_NEXT} psql", "FAKE_FAILS_ON": "5"},
         {"FAKE_FAILS": f"stop -t 60 {DATABASE}", "FAKE_FAILS_ON": "2"},
-        {"FAKE_FAILS": "cp -a"},
+        {"FAKE_FAILS": "cp -a"}, _COPIED_WRONG,
         {"FAKE_FAILS": "compose run --detach", "FAKE_FAILS_ON": "2"},
         {"FAKE_FAILS": f"exec -i {_NEXT} psql", "FAKE_FAILS_ON": "6"},
         {"FAKE_FAILS": f"exec -i {_NEXT} psql", "FAKE_FAILS_ON": "9"},
@@ -282,7 +289,7 @@ class TestAFailureBringsTheOldDatabaseBack:
         "19-stops-as-it-starts", "19-never-answers", "the-load", "the-logins",
         "18-cannot-be-read", "two-reads-that-found-nothing", "a-row-differs", "a-sequence-differs",
         "a-table-is-missing", "a-role-is-missing", "written-during-the-load",
-        "19-cannot-be-closed-to-clients", "18-does-not-stop", "the-copy",
+        "19-cannot-be-closed-to-clients", "18-does-not-stop", "the-copy", "the-copy-differs",
         "19-does-not-start-in-the-volume",
         "19-cannot-be-read-in-the-volume", "19-cannot-be-opened-again", "the-rename",
     ])
@@ -302,10 +309,24 @@ class TestAFailureBringsTheOldDatabaseBack:
         assert again.returncode == 0, said
         assert _clusters(stack) == ["19"], said
 
+    @pytest.mark.parametrize("differs, where, stopped", [
+        (_LOADED_WRONG, "loaded from the dump", False),
+        (_COPIED_WRONG, "in the volume it will run from", True),
+    ], ids=["loaded", "copied"])
+    def test_a_difference_stops_the_move_at_the_first_check_that_can_see_it(
+            self, stack, differs, where, stopped):
+        """What was loaded is compared while 18 still runs, so a difference there never stops it.
+        The copy is compared in the volume, the last check before 18's files are deleted."""
+        result = stack.run(answers={**_TO_19, **differs}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert f"PostgreSQL 19 does not hold what 18 does, {where}:" in result.stderr, said
+        assert (f"stop -t 60 {DATABASE}" in stack.invocations) is stopped, said
+        assert not [call for call in stack.invocations
+                    if "rm -rf /var/lib/postgresql/18" in call], said
+
     def test_a_difference_is_named(self, stack):
         """The refusal prints the line of each side that differs, and no line that agrees."""
-        result = stack.run(answers={**_TO_19, "FAKE_LOADED": ROWS.replace("aaaa", "bbbb")},
-                           **_NO_MIGRATIONS)
+        result = stack.run(answers={**_TO_19, **_LOADED_WRONG}, **_NO_MIGRATIONS)
         said = _said(result, stack.invocations)
         assert "-shekel: table budget.transactions 3 rows aaaa" in result.stderr, said
         assert "+shekel: table budget.transactions 3 rows bbbb" in result.stderr, said
@@ -355,12 +376,15 @@ class TestAFailureBringsTheOldDatabaseBack:
     @pytest.mark.parametrize("stalls", [
         {"FAKE_LOAD_STALLS": "1"}, {"FAKE_STOP_STALLS": DATABASE},
         {"FAKE_VOLUME_STALLS": "cp -a"}, {"FAKE_VOLUME_STALLS": "mv "},
+        {"FAKE_VOLUME_ENDS_LATE": "mv "},
         {"FAKE_VOLUME_STALLS": "cp -a", "FAKE_ENDS_BY_ITSELF": "1"},
     ], ids=["while-the-dump-loads", "while-18-is-stopping", "while-19-is-copied",
-            "while-19-is-put-in-its-place", "as-the-copy-ends"])
+            "while-19-is-put-in-its-place", "with-19-in-its-place-unsaid", "as-the-copy-ends"])
     def test_a_signal_brings_it_back(self, stack, stalls):
         """The daemon goes on with what the run was waiting for: stopping 18, which the way back
-        waits for, or a copy or a rename in the volume, whose container it removes first."""
+        waits for, or a copy or a rename in the volume, whose container it removes first.  Once the
+        rename is done and before the run has said so, 19 is in its place and still goes: 18 runs
+        again beside it, and the next ``up`` would start 19 without the rows written since."""
         settings, alerts = _alerts(stack)
         result = _stopped_while_it_stalls(stack, answers={**_TO_19, **stalls}, settings=settings,
                                           **_NO_MIGRATIONS)

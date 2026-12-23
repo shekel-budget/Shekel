@@ -85,13 +85,16 @@ services:
       # Mounting the named volume at the parent /var/lib/postgresql lets
       # each major's directory live inside the volume.  The path survives
       # a major move and the data does not: a new major cannot read
-      # another's files, and its image refuses to start while another
-      # major's files sit in the volume (measured 2026-12-21: 19.0 on 18's
-      # volume exits 1, "there appears to be PostgreSQL data in:
-      # /var/lib/postgresql/18/docker").  So a major move carries the data
-      # across, by the old major's dump: production's deploy does it by
-      # itself (deploy/_shekel_deploy_major.sh).  docker-compose.dev.yml
-      # mounts dev's database the same way.
+      # another's files.  Its image refuses to start on them while its own
+      # major's folder is absent (measured 2026-12-21: 19.0 on 18's volume
+      # exits 1, "there appears to be PostgreSQL data in:
+      # /var/lib/postgresql/18/docker").  Once that folder is there it
+      # starts from it, whatever other major's files sit beside it
+      # (measured 2026-12-22).  So a major move carries the data across, by
+      # the old major's dump, and gives the new major's folder its place
+      # only once it is whole: production's deploy does it by itself
+      # (deploy/_shekel_deploy_major.sh).  docker-compose.dev.yml mounts
+      # dev's database the same way.
       - shekel-prod-pgdata:/var/lib/postgresql
       # The logins' provisioning script, as the image's first-boot hook: the
       # image runs it once, when it makes the cluster on an empty volume, and

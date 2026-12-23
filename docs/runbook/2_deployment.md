@@ -529,8 +529,9 @@ subsection is history, and the next change to this section deletes it.
 The database's container makes the exporter's login, `postgres_exporter`, from a password file the
 exporter reads too (ruling#5627, `docs/runbook_secrets.md`). Both steps are the developer's.
 
-**1. The password file**, before the install. Docker starts no database container while a declared
-secret's file is missing, so a deploy without it fails:
+**1. The password file**, before the dry run, and so before the install. Docker starts no database
+container while a declared secret's file is missing, so once the new files are installed a deploy
+without it fails:
 
 ```bash
 python3 -I -c 'import secrets; print(secrets.token_urlsafe(32), end="")' \
@@ -783,7 +784,7 @@ commands.
   and once they were: Shekel started with every row, and the next deploy finished. In the last three
   the command was the one that `sudo ls` called for, and that deploy left 19's files alone in the
   volume and no `shekel-prod-db-next`. Cut before 18's files were deleted, the journal had lost the
-  line that said 19 was in place, both times it was tried.
+  line that said 19 was in place, all three times it was tried.
 - **A failure after 19 is in place**: a migration that failed, and `systemctl stop` as 18's files
   were deleted, left the previous version running on 19 with every row. After the stop, the next
   deploy deleted the copy it had left. A release that migrated and then did not start was refused

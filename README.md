@@ -204,11 +204,11 @@ same there is nothing to do here. For a move, `.env` must hold what the new file
 [Updating](#updating) step 2 first, and add step 4's `OWNER_ROLE_PASSWORD` where it is missing.
 Then:
 
-1. Stop the app, so nothing is written after the dump. The first command prints the image you are
-   leaving and the commit it was built from. Note both, as the way back needs them:
+1. Stop the app, so nothing is written after the dump. The first command prints the commit of the
+   release you are leaving. Note it, as the way back needs it:
 
    ```bash
-   docker image inspect --format '{{.RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$(docker inspect --format '{{.Image}}' shekel-prod-app)"
+   docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' shekel-prod-app
    docker stop shekel-prod-app
    ```
 
@@ -248,18 +248,32 @@ Then:
 **If you started the new release first**, the database does not start, and
 `docker logs shekel-prod-db` says `there appears to be PostgreSQL data in:` with a path such as
 `/var/lib/postgresql/18/docker`. Nothing is lost. Start the old major on its files again, by the
-number in that path, then follow the steps above from step 2:
+number in that path:
 
 ```bash
 docker rm -f shekel-prod-db
 docker run -d --name shekel-prod-db -v shekel-prod-pgdata:/var/lib/postgresql postgres:18-alpine
 ```
 
+Then follow the steps above from step 1, but do not note the commit its first command prints: the
+app's container is the new release's by now. This lists the commit of each release you have pulled,
+newest first:
+
+```bash
+docker image ls -aq --filter label=org.opencontainers.image.title=Shekel \
+    | xargs docker image inspect --format '{{.Created}} {{index .Config.Labels "org.opencontainers.image.revision"}}' \
+    | sort -ru
+```
+
+The commit at the top is the new release's. Note the next one that differs from it: that is the
+release you left.
+
 **To go back** to the release you left, load the same dump into the old major. Everything written
 since the dump is lost. Run `docker stop shekel-prod-app`, then the `mkdir`, `curl` and `chmod`
 lines of [step 2](#2-download-configuration-files)'s block after `REV=` and the commit you noted,
-and set `SHEKEL_IMAGE` in `.env` to the image you noted. Then run steps 3 and 4 above, and
-`docker compose up -d`.
+and set `SHEKEL_IMAGE` in `.env` to `ghcr.io/shekel-budget/shekel:sha-` followed by that commit's
+first seven characters, such as `ghcr.io/shekel-budget/shekel:sha-3cced6c`. The registry holds the
+releases from December 15, 2026 on. Then run steps 3 and 4 above, and `docker compose up -d`.
 
 ### Stopping and Removing
 
@@ -282,7 +296,7 @@ docker volume rm shekel-prod-pgdata
 | `POSTGRES_PASSWORD`, `OWNER_ROLE_PASSWORD` or `APP_ROLE_PASSWORD` error on startup | Set it in your `.env` file (step 3's table). |
 | `bind source path does not exist` naming `deploy/postgres/provision_roles.sh` | The database's provisioning script was not downloaded. Run the block of [step 2](#2-download-configuration-files) again, its `chmod` included. |
 | The app container stays `Created` and never starts | The deploy failed, so the app was never started. Run `docker compose logs migrate`: its last lines name the step that failed. A database from before the `migrate` service has no owner login until [Updating](#updating) step 4 runs. |
-| `there appears to be PostgreSQL data in:` in `docker compose logs db`, and the database keeps restarting | The release brings another PostgreSQL major than your database's files. Nothing is lost: follow [Moving to Another PostgreSQL Major](#moving-to-another-postgresql-major). |
+| `there appears to be PostgreSQL data in:` in `docker compose logs db`, and the database keeps restarting | The release brings another PostgreSQL major than your database's files. Nothing is lost: follow "If you started the new release first" in [Moving to Another PostgreSQL Major](#moving-to-another-postgresql-major). |
 | `SECRET_KEY` error on startup | Set `SECRET_KEY` in your `.env` file. Run `openssl rand -hex 32` to generate one. |
 | `shekel-prod-pgdata ... not found` on first run | Run `docker volume create shekel-prod-pgdata` before `docker compose up`. |
 | Two-factor setup says "The server administrator must set TOTP_ENCRYPTION_KEY" | Set `TOTP_ENCRYPTION_KEY` in `.env`. See [MFA Setup](#mfa-setup) for generation instructions. |

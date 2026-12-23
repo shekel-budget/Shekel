@@ -521,6 +521,8 @@ class _Stack:
             "FAKE_LOAD_STALLS": "",
             "FAKE_STOP_STALLS": "",
             "FAKE_VOLUME_STALLS": "",
+            "FAKE_VOLUME_ENDS_LATE": "",
+            "FAKE_COPIED": "",
             "FAKE_UP_STALLS": "",
             "FAKE_HEALTH_STALLS": "",
             "FAKE_PAUSES": "",

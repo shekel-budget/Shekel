@@ -7,10 +7,13 @@ the postgres image lays one out, holding ``PG_VERSION``, ``contents``, what a re
 ``shekel`` prints, a ``contents.<name>`` for each other database, and ``auto.conf``, the settings
 ``ALTER SYSTEM`` has left it.  A command the deploy runs in the volume is run for real on that
 folder, in a container that is gone once it ends and stays at work when the ``docker compose run``
-waiting on it is stopped, as docker's does (measured 2026-12-23).  A container is a file under
-``databases/``: its image's major, whether it runs, and the cluster it runs on or the volume it
-holds.  A file under ``places/`` is a name still on the network with its container gone, as one that
-ended on a full disk leaves it, and no container of that name starts.
+waiting on it is stopped, as docker's does (measured 2026-12-23).  Its ``sync`` is the stub's own:
+it writes nothing to a disk, and logs what the volume holds by then, which is what a power cut
+after it leaves (``on the disk: 18 incoming``).
+
+A container is a file under ``databases/``: its image's major, whether it runs, and the cluster it
+runs on or the volume it holds.  A file under ``places/`` is a name still on the network with its
+container gone, as one that ended on a full disk leaves it, and no container of that name starts.
 
 The image's own rule at a start is kept (measured 2026-12-22 on the 18 and 19 pins): a cluster in
 its own place is started; where there is none and another major's is in the volume it refuses,
@@ -50,6 +53,15 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
         bin_dir: The folder the stack's programs are in.
     """
     root = bin_dir.parent
+    sync = bin_dir / "sync"
+    sync.write_text(textwrap.dedent(f"""\
+        #!/usr/bin/env bash
+        # `sync`, as a command run in the database's volume finds it.
+        cd "{root}/volumes/{VOLUME}" || exit 1
+        held=$(echo *)
+        printf 'on the disk: %s\\n' "$held" >>"$FAKE_LOG"
+        """), encoding="utf-8")
+    sync.chmod(0o755)
     (bin_dir / FAKE_DATABASE).write_text(textwrap.dedent(f"""\
         # Sourced by the stub docker once its answers are read and its call logged.
         volumes="{root}/volumes"
@@ -201,8 +213,13 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             put_database "$name" "$FAKE_PINNED_MAJOR" running "${{next:-$volume}}/"
             [ -z "$FAKE_VOLUME_STALLS" ] || [[ "$last" != *"$FAKE_VOLUME_STALLS"* ]] || stall
             command="${{last//\\/var\\/lib\\/postgresql/$volume}}"
-            /bin/sh -c "${{command//\\/next\\//$next/}}"
+            PATH="{bin_dir}:$PATH" /bin/sh -c "${{command//\\/next\\//$next/}}"
             ended=$?
+            # A copy that came out other than what was copied.
+            [ -z "$FAKE_COPIED" ] || [[ "$last" != *"cp -a"* ]] \\
+                || printf '%s' "$FAKE_COPIED" >"$volume/incoming/docker/contents"
+            # A command that has done its work in a container still there.
+            [ -z "$FAKE_VOLUME_ENDS_LATE" ] || [[ "$last" != *"$FAKE_VOLUME_ENDS_LATE"* ]] || stall
             rm "${{databases:?}}/${{name:?}}"
             exit "$ended"
             ;;

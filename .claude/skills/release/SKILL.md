@@ -722,9 +722,10 @@ install runs again.
 
 ## 11. Deploy, verify, read main's CI
 
-**Host steps first.** `shekel-deploy` re-pins the image and nothing else, and its rollback restores
-the image alone. A step that needs root is Josh's: ask him as step 5 asks for one before the merge.
-For each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds
+**Host steps first.** `shekel-deploy` moves the image's pin, and the database where the installed
+files pin another PostgreSQL major (`docs/runbook/2_deployment.md` 2.7), and nothing else. Its
+rollback restores the image alone. A step that needs root is Josh's: ask him as step 5 asks for one
+before the merge. For each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds
 host steps for, run them as 2.6 orders them around the block below, each block a call of its own
 opening with the source line, its output into `$R/host_<card>_<step>.txt`, and append the snapshot
 path a step prints for its rollback to `current.sh` as `HS`. A step, deploy or verify that fails

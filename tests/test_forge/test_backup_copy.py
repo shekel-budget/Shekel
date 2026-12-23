@@ -114,6 +114,22 @@ def test_the_set_is_the_one_gitea_runs_by(forge):
     assert pathlib.Path(forge.one()["set"]) == after
 
 
+def test_a_gitea_made_through_the_link_is_copied_with_the_set_it_names(forge):
+    """compose given ``sets/current`` by hand writes that path on Gitea's container. The copy holds
+    the set the link names, never the link, which would lead nowhere from the copy."""
+    containers = forge.containers()
+    for one in containers.values():
+        one["set"] = str(forge.sets / "current")
+    forge.stand(containers)
+
+    done = forge.run("backup.sh")
+
+    assert done.returncode == 0, done.stderr
+    [copy] = _named(forge)
+    assert not (copy / "set").is_symlink()
+    assert held(copy / "set") == held(forge.current())
+
+
 def test_a_gitea_that_runs_from_no_frozen_set_is_not_copied(forge):
     """A Gitea made from another folder, as one no bring-up has made, is left as it is: a set
     copied from there is one nobody froze."""

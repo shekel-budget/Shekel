@@ -121,10 +121,13 @@ images() {
 
 # runs_by: print the frozen set Gitea's container was made from, as compose wrote it there.
 # sets/current can be another: a bring-up or a put-back killed at its last step leaves it so.
+# compose given that link by hand wrote the link's own path, so it is followed: a copy would else
+# hold the link and no set (measured 2026-12-23).
 runs_by() {
-    local set
-    set=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' gitea)
-    [[ $set == "$sets"/* ]] || fail "Gitea runs by $set, which is no frozen set."
+    local made_from set
+    made_from=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' gitea)
+    set=$(readlink -e "$made_from") || set=
+    [[ $set == "$sets"/* ]] || fail "Gitea runs by $made_from, which is no frozen set."
     printf '%s\n' "$set"
 }
 

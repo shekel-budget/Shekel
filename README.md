@@ -140,7 +140,11 @@ together, so an update takes both. From your `shekel` directory:
    names its store itself, the bundled Valkey, so if `.env` sets `RATELIMIT_STORAGE_URI`, delete the
    line: nothing reads it, and a store of your own is no longer supported.
 
-3. Once, for an install from before the deploy moved into the `migrate` service: its database has no
+3. When the release pins another PostgreSQL major than your database runs, move the database by
+   [Moving to Another PostgreSQL Major](#moving-to-another-postgresql-major) before the next step.
+   Its first block says which each is. The database does not start on another major's files.
+
+4. Once, for an install from before the deploy moved into the `migrate` service: its database has no
    owner login yet. Add `OWNER_ROLE_PASSWORD` to `.env` (step 3's table), then make the database
    container again with its new settings and run its provisioning script in it, which makes the
    owner's login and hands it every table, changing no row:
@@ -150,13 +154,13 @@ together, so an update takes both. From your `shekel` directory:
    docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
    ```
 
-4. If `.env` still sets `SEED_USER_EMAIL`, remove the `SEED_USER_` lines, as [Security](#security)
+5. If `.env` still sets `SEED_USER_EMAIL`, remove the `SEED_USER_` lines, as [Security](#security)
    step 5 says. An update from a release whose app ran as uid 1000 (below) makes a new
    `app-state-65520` volume, which holds no record of the first user's seed, so the seed runs again:
    it creates no user, as yours exists, but a `SEED_USER_PASSWORD` under 12 characters, or
    `.env.example`'s, stops the update.
 
-5. Start the new release:
+6. Start the new release:
 
    ```bash
    docker compose pull && docker compose up -d --remove-orphans
@@ -183,6 +187,80 @@ nothing it reads, and `docker compose down -v` does not remove them; remove them
 docker volume rm shekel-prod_static_files shekel-prod_shekel-prod-app-state shekel-prod_valkey-socket
 ```
 
+### Moving to Another PostgreSQL Major
+
+A PostgreSQL major is the first number of its version. Each major keeps its database's files in a
+form of its own, and a release may bring a newer major. The data then crosses in a dump, which the
+old major writes and the new one loads. With the new release's files downloaded, from your `shekel`
+directory, see which major each is:
+
+```bash
+grep 'image: postgres:' docker-compose.yml
+docker exec shekel-prod-db postgres --version
+```
+
+`postgres:19-alpine` beside `postgres (PostgreSQL) 18.6` is a move. Where the first numbers are the
+same there is nothing to do here. For a move, `.env` must hold what the new files need, so do
+[Updating](#updating) step 2 first, and add step 4's `OWNER_ROLE_PASSWORD` where it is missing.
+Then:
+
+1. Stop the app, so nothing is written after the dump. The first command prints the image you are
+   leaving and the commit it was built from. Note both, as the way back needs them:
+
+   ```bash
+   docker image inspect --format '{{.RepoDigests}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$(docker inspect --format '{{.Image}}' shekel-prod-app)"
+   docker stop shekel-prod-app
+   ```
+
+2. Dump the database, and read the dump back:
+
+   ```bash
+   docker exec shekel-prod-db pg_dump -U shekel_user -Fc shekel > before-the-move.dump \
+       && docker exec -i shekel-prod-db pg_restore -f /dev/null < before-the-move.dump \
+       && echo "The dump is whole."
+   ```
+
+   Go on only if it prints `The dump is whole.`, and copy `before-the-move.dump` to another disk
+   first: the next step deletes the old database, and the dump is then the only copy of your data.
+
+3. Empty the database's volume, and start the new major on it:
+
+   ```bash
+   docker rm -f shekel-prod-db \
+       && docker volume rm shekel-prod-pgdata && docker volume create shekel-prod-pgdata \
+       && docker compose up -d --wait db \
+       && until docker exec shekel-prod-db pg_isready -q -h 127.0.0.1 -U shekel_user; do sleep 1; done
+   ```
+
+4. Load the dump, which goes in whole or not at all, and give every table to the owner's login:
+
+   ```bash
+   docker exec -i shekel-prod-db pg_restore -U shekel_user -d shekel --single-transaction < before-the-move.dump \
+       && docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh \
+       && docker exec shekel-prod-db psql -U shekel_user -d shekel -c ANALYZE \
+       && echo "The database has moved."
+   ```
+
+   Once it prints `The database has moved.`, go on with [Updating](#updating) step 4. If it does
+   not, the error above says why, and the dump is still whole: put that right and run steps 3 and 4
+   again, or go back.
+
+**If you started the new release first**, the database does not start, and
+`docker logs shekel-prod-db` says `there appears to be PostgreSQL data in:` with a path such as
+`/var/lib/postgresql/18/docker`. Nothing is lost. Start the old major on its files again, by the
+number in that path, then follow the steps above from step 2:
+
+```bash
+docker rm -f shekel-prod-db
+docker run -d --name shekel-prod-db -v shekel-prod-pgdata:/var/lib/postgresql postgres:18-alpine
+```
+
+**To go back** to the release you left, load the same dump into the old major. Everything written
+since the dump is lost. Run `docker stop shekel-prod-app`, then the `mkdir`, `curl` and `chmod`
+lines of [step 2](#2-download-configuration-files)'s block after `REV=` and the commit you noted,
+and set `SHEKEL_IMAGE` in `.env` to the image you noted. Then run steps 3 and 4 above, and
+`docker compose up -d`.
+
 ### Stopping and Removing
 
 ```bash
@@ -203,7 +281,8 @@ docker volume rm shekel-prod-pgdata
 |---|---|
 | `POSTGRES_PASSWORD`, `OWNER_ROLE_PASSWORD` or `APP_ROLE_PASSWORD` error on startup | Set it in your `.env` file (step 3's table). |
 | `bind source path does not exist` naming `deploy/postgres/provision_roles.sh` | The database's provisioning script was not downloaded. Run the block of [step 2](#2-download-configuration-files) again, its `chmod` included. |
-| The app container stays `Created` and never starts | The deploy failed, so the app was never started. Run `docker compose logs migrate`: its last lines name the step that failed. A database from before the `migrate` service has no owner login until [Updating](#updating) step 3 runs. |
+| The app container stays `Created` and never starts | The deploy failed, so the app was never started. Run `docker compose logs migrate`: its last lines name the step that failed. A database from before the `migrate` service has no owner login until [Updating](#updating) step 4 runs. |
+| `there appears to be PostgreSQL data in:` in `docker compose logs db`, and the database keeps restarting | The release brings another PostgreSQL major than your database's files. Nothing is lost: follow [Moving to Another PostgreSQL Major](#moving-to-another-postgresql-major). |
 | `SECRET_KEY` error on startup | Set `SECRET_KEY` in your `.env` file. Run `openssl rand -hex 32` to generate one. |
 | `shekel-prod-pgdata ... not found` on first run | Run `docker volume create shekel-prod-pgdata` before `docker compose up`. |
 | Two-factor setup says "The server administrator must set TOTP_ENCRYPTION_KEY" | Set `TOTP_ENCRYPTION_KEY` in `.env`. See [MFA Setup](#mfa-setup) for generation instructions. |

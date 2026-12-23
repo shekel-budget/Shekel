@@ -1,5 +1,7 @@
 """Whose figures are read, on which days, and the browser their pages are read with."""
 
+from collections.abc import Callable
+from contextvars import Context
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -66,6 +68,17 @@ def signed_in_owner(app: Flask, user_id: int) -> Owner:
     return Owner(user_id=user_id, client=client)
 
 
+def on_its_own[Answer](call: "Callable[..., Answer]", *args: object, **named: object) -> Answer:
+    """Return ``call(*args, **named)``, run with no app context of the caller's to be found.
+
+    A family is read inside an app context, and Flask runs a request made there in that same
+    one, where Flask-Login keeps the first user it finds: every later browser is then answered as
+    that user (``tests/_per_request_globals.py``).  Run by this, a request gets a context of its
+    own, as each does in production.
+    """
+    return Context().run(call, *args, **named)
+
+
 def accounts_of(user_id: int) -> "list[Account]":
     """Return every account of *user_id*, archived ones too, by id."""
     return (
@@ -86,6 +99,21 @@ def saved_paychecks(ctx: BalanceContext) -> PeriodWindow:
     if not saved:
         raise NothingMeasured(f"user {ctx.user_id} holds a scenario and no paycheck")
     return saved
+
+
+def grid_window(ctx: BalanceContext) -> "dict[str, int]":
+    """Return the ``periods`` and ``offset`` with which ``/grid`` draws every saved paycheck.
+
+    Raises:
+        NothingMeasured: Today is in none of them, so the grid draws no table.
+    """
+    saved = saved_paychecks(ctx)
+    current = ctx.calendar().period_containing(ctx.as_of)
+    if current is None:
+        raise NothingMeasured(f"no saved paycheck of user {ctx.user_id} covers {ctx.as_of}")
+    return {
+        "periods": len(saved), "offset": saved[0].period_index - current.period_index,
+    }
 
 
 def paydays(ctx: BalanceContext) -> "dict[int, date]":

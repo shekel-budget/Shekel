@@ -13,12 +13,11 @@ sentence a screen reader is given: the name, the amounts to the cent, the status
 from collections.abc import Iterator
 from datetime import date, datetime
 
-from app.extensions import db
 from app.services.account_resolver import list_grid_accounts
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests.figures.names import NothingMeasured, plan_name
-from tests.figures.owners import Owner, saved_paychecks
+from tests.figures.owners import Owner, grid_window, on_its_own, saved_paychecks
 from tests.figures.page import Element, parsed
 
 
@@ -30,29 +29,21 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[int, date, str, str], str]]":
             not be told or a paycheck would go unread.
     """
     ctx = BalanceContext.build(owner.user_id)
-    saved = saved_paychecks(ctx)
-    current = ctx.calendar().period_containing(ctx.as_of)
-    if current is None:
-        raise NothingMeasured(f"no saved paycheck of user {owner.user_id} covers {ctx.as_of}")
-    paydays = [period.start_date for period in saved]
-    window = {
-        "periods": len(saved),
-        "offset": saved[0].period_index - current.period_index,
-    }
-    account_ids = [account.id for account in list_grid_accounts(owner.user_id)]
-    # A request ends the transaction it finds open, so nothing read above is used below.
-    db.session.rollback()
-    for account_id in account_ids:
-        answer = owner.client.get("/grid", query_string={"account_id": account_id, **window})
+    window = grid_window(ctx)
+    paydays = [period.start_date for period in saved_paychecks(ctx)]
+    for account in list_grid_accounts(owner.user_id):
+        answer = on_its_own(
+            owner.client.get, "/grid", query_string={"account_id": account.id, **window},
+        )
         page = parsed(answer.get_data(as_text=True))
         drawn = [_payday(header) for header in page.inside("period-header")]
         if drawn != paydays:
             raise NothingMeasured(
-                f"/grid for account {account_id} answered {answer.status_code} and drew "
+                f"/grid for account {account.id} answered {answer.status_code} and drew "
                 f"{len(drawn)} paychecks, not the {len(paydays)} saved"
             )
         for payday, plan, part, words in _cells(page, paydays):
-            yield (account_id, payday, plan, part), words
+            yield (account.id, payday, plan, part), words
 
 
 def _payday(header: Element) -> date:

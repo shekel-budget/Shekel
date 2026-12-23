@@ -12,7 +12,7 @@ from datetime import date
 
 from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import ChartKey, worked_out_lines
-from tests.figures.names import figure_text
+from tests.figures.names import figures_text
 from tests.figures.owners import Owner, paydays
 
 _NO_PAYCHECK = "no-paycheck"
@@ -34,7 +34,7 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, date, date | str], str]]":
         )
         amounts[chart_name(line.key), line.entry_date, budgeted_in].append(line.amount)
     for parts, several in amounts.items():
-        yield parts, ", ".join(figure_text(amount) for amount in sorted(several))
+        yield parts, figures_text(sorted(several))
 
 
 def chart_name(key: ChartKey) -> str:

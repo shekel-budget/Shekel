@@ -7,9 +7,13 @@ from flask import Flask
 from tests.figures import (
     balances,
     bank,
+    cards,
     grid_cells,
     lines,
     loan_payments,
+    outstanding,
+    pages,
+    past_days,
     paychecks,
     plans,
     spending,
@@ -34,6 +38,10 @@ FAMILIES: "Mapping[str, Family]" = {
     "plan": plans.read,
     "bank": bank.read,
     "spending": spending.read,
+    "past": past_days.read,
+    "outstanding": outstanding.read,
+    "card": cards.read,
+    "page": pages.read,
 }
 
 

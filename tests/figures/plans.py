@@ -34,9 +34,9 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
     Each is asked of the function that answers it for a whole set, once, on one amount basis.
     """
     ctx = BalanceContext.build(owner.user_id)
-    rows, basis = _planned(Transaction, ctx), ctx.amounts()
+    rows, basis = planned(Transaction, ctx), ctx.amounts()
     items: "list[PlanItem]" = [
-        *rows, *(side for transfer in _planned(Transfer, ctx) for side in side_legs(transfer)),
+        *rows, *(side for transfer in planned(Transfer, ctx) for side in side_legs(transfer)),
     ]
     budgeted = cash_ledger.amounts_by_key(items, basis)
     counts = cash_ledger.contributions_by_key(items, basis)
@@ -45,15 +45,20 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
             yield (plan_name(key), figure), amount
     for item, amount in cash_ledger.planned_deltas(items, basis).items():
         yield (plan_name(cell_key(item)), "held"), amount
-    for key, carries in cash_ledger.carries_by_key(items, basis).items():
-        for carry in carries:
-            yield (plan_name(key), f"carried-from-{plan_name(carry.source.id)}"), carry.amount
+    yield from _carried(cash_ledger.carries_by_key(items, basis))
     for row_id, purchases in entry_service.build_entry_sums_dict(rows, budgeted).items():
         for figure, called in _PURCHASES.items():
             yield (plan_name(row_id), figure), purchases[called]
 
 
-def _planned(
+def _carried(carries_by_key: "dict") -> "Iterator[tuple[tuple[str, str], Decimal]]":
+    """Yield what each envelope before a plan left it."""
+    for key, carries in carries_by_key.items():
+        for carry in carries:
+            yield (plan_name(key), f"carried-from-{plan_name(carry.source.id)}"), carry.amount
+
+
+def planned(
     model: "type[Transaction] | type[Transfer]", ctx: BalanceContext,
 ) -> "list[Transaction] | list[Transfer]":
     """Return the owner's rows of *model* in the scenario *ctx* reads, none deleted, by id."""

@@ -1,9 +1,10 @@
 """What a figure is called and how its value is written: the form two versions are compared in."""
 
-from collections.abc import Iterator
-from dataclasses import fields
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import fields, is_dataclass
 from datetime import date
 from decimal import Decimal
+from enum import Enum
 from urllib.parse import quote
 
 #: What separates a name's parts, so no part may hold it.
@@ -57,27 +58,52 @@ def owners_words(words: str) -> str:
     return quote(words, safe=" !\"#$&'()*+,-.:;<=>?@[]^_`{|}~")
 
 
-def fact(value: "Decimal | str | int | None") -> "Decimal | str":
-    """Return *value* as a figure where it may be no amount: a count, a yes or no, or unknown.
+def fact(value: "Decimal | str | int | date | Enum | None") -> "Decimal | str":
+    """Return *value* as a figure where it may be no amount: a count, a yes or no, a day, a kind.
 
     An amount the app says it does not know is ``None``, so it is read as that and never left
     out.  A ``float`` is passed on, for :func:`figure_text` to refuse.
     """
-    return str(value) if value is None or isinstance(value, int) else value
+    if isinstance(value, Enum):
+        return value.name
+    return str(value) if value is None or isinstance(value, (int, date)) else value
 
 
 def fields_of(record: object, *not_figures: str) -> "Iterator[tuple[str, Decimal | str]]":
-    """Yield the name and the :func:`fact` of each field of a dataclass the app answers with.
-
-    Whatever the fields are, so one a later step adds is read without a change here.
+    """Yield the name and the :func:`fact` of each field of a dataclass that holds no other.
 
     Args:
         record: The dataclass instance.
         not_figures: The fields that are no figure: what the figure is named by, or a label.
     """
-    for field in fields(record):
-        if field.name not in not_figures:
-            yield field.name, fact(getattr(record, field.name))
+    for (name,), value in facts_in(record, *not_figures):
+        yield name, value
+
+
+def facts_in(
+    held: object, *not_figures: str,
+) -> "Iterator[tuple[tuple[str, ...], Decimal | str]]":
+    """Yield each :func:`fact` inside what the app answers with, by the fields that lead to it.
+
+    Whatever the fields are, so one a later step adds is read without a change here.  A record
+    inside a record is gone into, and so is a mapping by the members of an enum.  Anything else
+    is one fact, with no name of its own.
+
+    Args:
+        held: The record, or a value that may be ``None`` in place of one.
+        not_figures: The fields of *held* itself to leave out.
+    """
+    if is_dataclass(held):
+        inside = {field.name: getattr(held, field.name) for field in fields(held)}
+    elif isinstance(held, Mapping):
+        inside = {member.name: value for member, value in held.items()}
+    else:
+        yield (), fact(held)
+        return
+    for name, value in inside.items():
+        if name not in not_figures:
+            for parts, figure in facts_in(value):
+                yield (name, *parts), figure
 
 
 def figure_text(value: "Decimal | str") -> str:
@@ -103,3 +129,11 @@ def figure_text(value: "Decimal | str") -> str:
     whole, _, fraction = f"{value.copy_abs():f}".partition(".")
     sign = "-" if value < 0 else ""
     return f"{sign}{whole}.{fraction.rstrip('0').ljust(_CENT_DIGITS, '0')}"
+
+
+def figures_text(amounts: "Iterable[Decimal]") -> str:
+    """Return several amounts as one figure: each as :func:`figure_text` has it, in order.
+
+    An amount holds no comma, so the text says where one ends and the next begins.
+    """
+    return ", ".join(figure_text(amount) for amount in amounts)

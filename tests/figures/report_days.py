@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 
 from app.services.balance_at import BalanceContext
+from app.services.pay_calendar import PeriodWindow
 from tests.figures.owners import accounts_of, civil_days, saved_paychecks
 
 
@@ -15,15 +16,24 @@ def windows(ctx: BalanceContext) -> "Iterator[tuple[str, dict[str, int | str]]]"
     """Yield each window a report is read over: its name, and the fields that select it.
 
     Every saved paycheck, then every calendar month and every year the daily figures touch
-    (:func:`tests.figures.owners.civil_days`).  The fields are those of both
+    (:func:`tests.figures.owners.civil_days`).
+    """
+    yield from windows_over(saved_paychecks(ctx), civil_days(ctx, accounts_of(ctx.user_id)))
+
+
+def windows_over(
+    saved: PeriodWindow, days: "list[date]",
+) -> "Iterator[tuple[str, dict[str, int | str]]]":
+    """Yield each paycheck of *saved*, then each month and each year *days* touch.
+
+    Each is a name and the fields that select it, which are those of both
     ``ledger_report_service.StatementWindow`` and ``spending_report_service.SpendingWindow``.
     """
-    for period in saved_paychecks(ctx):
+    for period in saved:
         yield (
             f"paycheck-{period.start_date}",
             {"window_type": "pay_period", "period_id": period.period_id},
         )
-    days = civil_days(ctx, accounts_of(ctx.user_id))
     for year, month in sorted({(day.year, day.month) for day in days}):
         yield (
             f"month-{year}-{month:02d}",

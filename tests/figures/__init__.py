@@ -31,7 +31,11 @@ otherwise read as equal.  Nothing here catches an error to record it as a value.
 * ``loan``: how each loan payment was split (:mod:`.loan_payments`);
 * ``plan``: what is spent and what is left on each plan (:mod:`.plans`);
 * ``bank``: the books beside the bank's record, day by day (:mod:`.bank`);
-* ``spending``: the spending report of every window (:mod:`.spending`).
+* ``spending``: the spending report of every window (:mod:`.spending`);
+* ``past``: what each past day said of the days after it (:mod:`.past_days`);
+* ``outstanding``: what has not reached the bank yet (:mod:`.outstanding`);
+* ``card``: every figure of each credit card's page (:mod:`.cards`);
+* ``page``: every amount on every page, in order (:mod:`.pages`).
 
 ``owner/<user id>/scenario`` says of each user whether they hold a scenario.  One who does not
 has no figures to read: the balance seam refuses them by design.

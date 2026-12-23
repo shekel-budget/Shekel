@@ -1,7 +1,7 @@
 """What the small owner has recorded beside :class:`tests.test_figures._world.World`.
 
-A loan that is paid, an envelope carried forward and a bank file, each on accounts of its own, so
-every figure worked from ``World`` alone stands: only its savings pays the loan.
+A loan that is paid, an envelope carried forward, a bank file and a card, each on accounts of its
+own, so every figure worked from ``World`` alone stands: only its savings pays the loan.
 """
 
 from dataclasses import dataclass
@@ -12,6 +12,7 @@ from app.models.account import Account
 from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
 from app.utils.dates import add_months
+from tests._cards import add_card
 from tests._test_helpers import (
     add_entry,
     add_escrow_line,
@@ -40,6 +41,7 @@ class Records:
         closed: An envelope of 100.00 on it in the fourth paycheck that spent 60.00, and was
             carried into :attr:`open`.
         open: The same envelope in the fifth, today's, with a purchase of 50.00.
+        card: A credit card that owes nothing and has no terms.
     """
 
     car_loan: int
@@ -47,6 +49,7 @@ class Records:
     bills: int
     closed: int
     open: int
+    card: int
 
 
 def add_records(db, seed_user, periods, world) -> Records:
@@ -58,10 +61,11 @@ def add_records(db, seed_user, periods, world) -> Records:
     )
     _import_a_bank_file(db, seed_user, periods[2], bills)
     closed, still_open = _carry_an_envelope(db, seed_user, periods, bills)
+    card = add_card(seed_user)
     db.session.commit()
     return Records(
         car_loan=installment.car_loan, installment=installment.day, bills=bills.id,
-        closed=closed, open=still_open,
+        closed=closed, open=still_open, card=card.id,
     )
 
 

@@ -38,7 +38,8 @@
 #   slot.sh source SLOT SOURCE IMAGE BUILDER
 #                        an image build's step in place of register: the
 #                        machine builds SOURCE, a file `git archive` wrote, as
-#                        IMAGE, its provenance naming the URI BUILDER
+#                        IMAGE, its provenance naming the URI BUILDER; prints
+#                        the path of the drive it will leave the image on
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -485,8 +486,9 @@ cmd_register() {
 # The machine that builds the app image is prepared as a slot's is, and this
 # hands it the source in place of a registration, so it has no runner and
 # nothing secret (step#4380).  The source, a tar archive, is whole 512-byte
-# sectors too.  The machine leaves the image in the jail's ARCHIVE_FILE, which
-# its caller reads once the machine has ended and before `clean` deletes it.
+# sectors too.  The machine leaves the image in the jail's ARCHIVE_FILE, whose
+# path is printed: the caller, root's builder (forge/app-image/), reads it once
+# the machine has ended and before `clean` deletes it.
 cmd_source() {
     need_root
     local slot=$1 source=$2 image=$3 builder=$4 account jail
@@ -503,6 +505,7 @@ cmd_source() {
     attach_drive "${jail}" "${ARCHIVE_FILE}" false shekel.archive
     jq --arg said " shekel.image=${image} shekel.builder=${builder}" \
         '.["boot-source"].boot_args += $said' "${jail}/machine.json" | save_config "${jail}"
+    printf '%s\n' "${jail}/${ARCHIVE_FILE}"
 }
 
 # The jailer moves Firecracker into the cgroup --parent-cgroup names, when no

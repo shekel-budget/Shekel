@@ -685,8 +685,9 @@ registration, so the scratch repository lists one runner for it.
 ## Building the app image
 
 A machine builds the app image with no runner, no registration and nothing secret, so this host can
-make a release's image itself (step#4380). Slot 6 is its own: CI's six are 0 to 5. The same steps
-run it, with `source` in the place of `register`:
+make a release's image itself (step#4380). Root's unit `shekel-build.service` runs it, from `main`
+alone (`forge/app-image/shekel_build.py`), on slot 6, which is its own: CI's six are 0 to 5. The
+steps are a slot's, with `source` in the place of `register`:
 
 ```bash
 sudo shekel-ci-slot prepare 6
@@ -696,8 +697,8 @@ sudo shekel-ci-slot clean 6
 ```
 
 `SOURCE.tar` is what `git archive COMMIT` writes, `IMAGE:TAG` the image's name, and `BUILDER` the
-URI its provenance record names as its builder. `source` puts the source on a read-only drive and
-adds a blank one, `image.tar` in the jail. In the machine, `app-image.sh`:
+URI its provenance record names as its builder. `source` puts the source on a read-only drive, adds
+a blank one, `image.tar` in the jail, and prints that file's path. In the machine, `app-image.sh`:
 
 1. reads the commit from the archive, where `git archive` writes it, for the image's revision label;
 2. builds the image by the source's own recipe, `scripts/build_app_image.sh`, its downloads coming
@@ -707,9 +708,10 @@ adds a blank one, `image.tar` in the jail. In the machine, `app-image.sh`:
 4. writes the image to the blank drive, as `docker save` does, and powers off.
 
 A build that fails says why on the console and powers off, with the drive still blank, or holding an
-archive that is not whole if it failed while writing. So read what comes back as a stranger's: from
-the drive itself, never by mounting a filesystem the machine wrote, and checking each part against
-its digest. The drive's zeros after the archive's end are no part of it.
+archive that is not whole if it failed while writing. So root reads what comes back as a stranger's:
+from the drive itself, never by mounting a filesystem the machine wrote, and checking each part
+against its digest (`forge/app-image/image_archive.py`). The drive's zeros after the archive's end
+are no part of it.
 
 A build took 58 to 80 seconds from boot to power-off, the longer with this host busy. Its archive
 was 108 MB, and its scratch disk grew to 1.3 GB (measured 2026-12-23 without the jailer, the slice

@@ -21,7 +21,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -37,7 +37,7 @@ from ._statements_due import NextCardPayment
 
 @dataclass(frozen=True)
 class _Credit:
-    """Money into the card, and the two days the rule reads of it.
+    """Money into the card, and the days the rule reads of it.
 
     Attributes:
         dated_on: The day it counts from: by the last day a payment counts
@@ -58,6 +58,9 @@ class _Credit:
             planned beside the plan, which has no row.  A refund or a
             redemption is none: it lowers what is owed, but a minimum counts
             payments alone (ruling#4258).
+        recorded: Whether the card has been recorded taking it in, so that
+            :attr:`held_from` is the day it really arrived.  ``False`` for
+            money planned, worked out or estimated.
     """
 
     dated_on: date
@@ -65,6 +68,22 @@ class _Credit:
     amount: Decimal
     transfer_id: "int | None"
     is_payment: bool
+    recorded: bool
+
+    @property
+    def arrived_on(self) -> date:
+        """The day it reached the card, so whether it was in by a due date (finding#6106).
+
+        Recorded, the day the card's balance took it in, which is after
+        :attr:`dated_on` for a row paid late.  Not recorded, no such day is
+        known, so it is the day it is dated: an overdue row not yet marked reads
+        as planned, never as late.
+        """
+        return self.held_from if self.recorded else self.dated_on
+
+    def as_arrived(self) -> "_Credit":
+        """Return the same money, counted from the day it arrived (:attr:`arrived_on`)."""
+        return replace(self, dated_on=self.arrived_on)
 
 
 def _is_own(credit: _Credit, own: "int | None") -> bool:
@@ -277,6 +296,7 @@ def _recorded_credits(
             amount=fact.delta,
             transfer_id=fact.transfer_id,
             is_payment=fact.transfer_id is not None,
+            recorded=True,
         )
         for fact in walk.source_facts
         if fact.delta > ZERO
@@ -311,6 +331,7 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
                 else None
             ),
             is_payment=isinstance(held.item, TransferLeg),
+            recorded=False,
         )
         for held in plan.held
         if held.net > ZERO

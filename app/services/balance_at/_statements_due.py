@@ -175,7 +175,9 @@ class PaidWith:
 
     Attributes:
         payments: The transfers into the card dated after its balance was
-            taken and by its due date.
+            taken and by its due date; once that has passed, those that
+            arrived then (:attr:`~._card_credits._Credit.arrived_on`), as
+            every figure here.
         credits: The other money into the card in that window, a refund or a
             redemption, which lowers what is owed, and so the statement
             balance's and the card's figures, but is no payment toward the
@@ -250,10 +252,15 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
         left_by_due_date: What was left to pay of it at the end of
             :attr:`due_on`, by amount (ruling#5785): the same rule read on
             the earlier of the pass's day and :attr:`due_on`.  So until then
-            it is :attr:`still_to_pay` itself, and after it a payment,
-            refund or true-up dated by :attr:`due_on` counts and a payment
-            dated later never does.  :attr:`minimum_met`, :attr:`grace_kept`
-            and :attr:`shortfall` read it.
+            it is :attr:`still_to_pay` itself.  After it a true-up dated by
+            :attr:`due_on` counts, and a payment or refund that had reached the
+            card by then, whatever day its row is dated (finding#6106,
+            :attr:`~._card_credits._Credit.arrived_on`); one that arrived later
+            never does.  :attr:`balance` still goes by the row's day, so a
+            payment dated by the close that arrived after :attr:`due_on` is off
+            the balance and leaves the statement unpaid here.
+            :attr:`minimum_met`, :attr:`grace_kept` and :attr:`shortfall` read
+            it.
         lowered_by_true_ups: What the true-ups dated after its balance was
             taken, and by the last day the rule reads one for a payment dated
             :attr:`due_on`, lowered what the card owes by, added up
@@ -293,8 +300,9 @@ class StatementToFallDue:  # pylint: disable=too-many-instance-attributes
 
         Ruling **R-CC2**'s test, as ruling#5785 reads it: none of the
         statement balance's figure left then (:attr:`left_by_due_date`).
-        Payments, refunds and true-ups dated by then count, as each lowers
-        what is owed, and a payment made late never does.  A true-up that
+        Payments and refunds in by then and true-ups dated by then count, as
+        each lowers what is owed, and a payment that arrived late never does,
+        though its row was dated in time (finding#6106).  A true-up that
         cleared the card keeps it: owing nothing, no interest is charged,
         whether the drop was a payment or a statement entered too high.
         Before the due date, the plan's answer.  The card's page states it of

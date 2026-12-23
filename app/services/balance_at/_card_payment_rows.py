@@ -88,5 +88,6 @@ def rows_from(
             amount=plan.deltas[item],
             transfer_id=transfer_id,
             is_payment=True,
+            recorded=False,
         ))
     return rows

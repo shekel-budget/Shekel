@@ -151,7 +151,7 @@ from app.services.definition_unarchive import (
     unarchive_scope,
     unarchive_scope_on,
 )
-from app.services.generation_schedule import GenerationSchedule
+from app.services.generation_schedule import GenerationSchedule, an_edits_reach
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import (
     RecurrenceGenerationError,
@@ -215,7 +215,9 @@ class SaveRegeneration(NamedTuple):
 
     Attributes:
         preview_fn: The engine's ``preview_regeneration_for_template``.
-        effective_from: The date the save's regeneration maintains from.
+        effective_from: The date the save takes effect, as typed, or today: how far back
+            its regeneration reaches is worked out from it
+            (:func:`~app.services.generation_schedule.an_edits_reach`).
         comes_on: What the save says of the rows it adds to a card
             (:func:`~app.services.recurring_definition.rows_an_edit_adds`),
             which the regeneration is handed too.
@@ -887,8 +889,9 @@ def definition_edit_refusal(
     **The state the save leaves includes its own regeneration** (the round-7
     review's M1, :func:`_stranded_by`), read off that pass's OWN decision
     (*regeneration*'s preview), never a second spelling of its window: the
-    rows asked as stored are exactly those it leaves alone -- paychecks
-    ending before the effective date, other scenarios, its conflicts.
+    rows asked as stored are exactly those it leaves alone -- paychecks out of
+    its reach, one its schedule names before the edit takes effect, other
+    scenarios, its conflicts.
 
     **Asked after the edit is applied and before regeneration**, so the
     rule, the floor and the envelope flag are the save's own, all through
@@ -925,8 +928,12 @@ def definition_edit_refusal(
     if ctx.scenario is not None:
         save_pass = regeneration.preview_fn(
             template,
-            GenerationSchedule.for_pass(ctx, comes_on=regeneration.comes_on),
-            ctx.scenario_id, effective_from=regeneration.effective_from,
+            GenerationSchedule.for_pass(
+                ctx, comes_on=regeneration.comes_on,
+                takes_effect_on=regeneration.effective_from,
+            ),
+            ctx.scenario_id,
+            effective_from=an_edits_reach(template, ctx, regeneration.effective_from),
         )
     row = first_row_below_the_books(ctx.calendar(), (DefinitionWalk(
         resolved, template, restorable, save_pass=save_pass,

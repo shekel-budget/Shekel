@@ -152,15 +152,16 @@ class SaveQuestions:
     """What a definition's save asks about its rows changed by hand.
 
     Attributes:
-        price: Whether the edit changed the price history, so every row held back is
-            asked whether it keeps its amount.
+        priced: The ids of the rows asked whether they keep their amount: every row held
+            back in a paycheck the edit's own day reaches when it changed the price
+            history, and none when it did not.
         taken_off: The ids of the rows this save takes off the schedule, each asked
             whether it stays (task#6204, **ruling#5684**).
         account: :func:`~app.routes._recurrence_account_question.account_question`'s
             answer (**ruling#3230**); ``None`` when the edit moved no bill.
     """
 
-    price: bool
+    priced: frozenset[int]
     taken_off: frozenset[int]
     account: AccountQuestion | None
 
@@ -606,10 +607,9 @@ def choices_asked(
 ) -> list[ConflictChoice]:
     """Return the chooser's rows for a definition's edit: what it asks of each.
 
-    When the edit stated a new price, every conflicted row is listed, for its amount or
-    for its place on the schedule; when it did not, only the rows this save takes off the
-    schedule and the rows the account question is asked of are.  Each row the account
-    question is asked of carries its :class:`AskedAccount`.
+    Listed are the rows asked about their price, those this save takes off the schedule and
+    those the account question is asked of, each of which carries its
+    :class:`AskedAccount`.
 
     **A deleted row the schedule no longer names is never listed** (task#6204): the pass
     would remove one brought back, so either answer leaves it gone.
@@ -624,10 +624,12 @@ def choices_asked(
         The rows, oldest due date first; none when the save has nothing to ask.
     """
     on_account = {} if questions.account is None else questions.account.asked
-    asked = {*on_account, *questions.taken_off}
+    follows = questions.priced | questions.taken_off
+    asked = {*on_account, *follows}
     # Only a row the page may ask about is priced.
-    listed = conflict if questions.price else RecurrenceConflict(
+    listed = RecurrenceConflict(
         overridden=[row_id for row_id in conflict.overridden if row_id in asked],
+        deleted=[row_id for row_id in conflict.deleted if row_id in asked],
         retained=conflict.retained, off_schedule=conflict.off_schedule,
     )
     choices = []
@@ -635,9 +637,9 @@ def choices_asked(
         if choice.is_deleted_conflict and choice.row_id in conflict.off_schedule:
             continue
         account = on_account.get(choice.row_id)
-        asks_follow = questions.price or choice.row_id in questions.taken_off
         choices.append(replace(
-            choice, account=account, follow=choice.follow if asks_follow else None,
+            choice, account=account,
+            follow=choice.follow if choice.row_id in follows else None,
         ))
     return choices
 

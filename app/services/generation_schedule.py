@@ -43,10 +43,12 @@ from datetime import date
 
 from app.exceptions import RecurrenceWindowError
 from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import DerivedPeriod, PayCalendar
-from app.services.recurrence import RowsComeOn
+from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
+from app.services.recurrence import RowsComeOn, definition_recurs
 
 
 @dataclass(frozen=True)
@@ -185,12 +187,19 @@ class GenerationSchedule:
               hold the date its line now gives it
               (:attr:`~app.services._line_dates.LineDates.inside_the_books`).  An edit
               moves it there and its door refuses the save (ruling **R-PC91**).
+        takes_effect_on: The day an owner's save says its account, category and type take
+            effect, the form's "Amount effective from"; ``None`` for a pass that is no
+            such save, which gives every row it keeps the definition's.  **It is not how
+            far back the schedule is worked out** (:func:`an_edits_reach`): a row in an
+            earlier paycheck is still removed when the schedule names it no more, and is
+            otherwise left as it is (:meth:`is_before_the_edit`).
     """
 
     ctx: BalanceContext
     write_period_ids: frozenset[int]
     comes_on: RowsComeOn | None = None
     is_an_edit: bool = True
+    takes_effect_on: date | None = None
 
     @property
     def calendar(self) -> PayCalendar:
@@ -318,6 +327,21 @@ class GenerationSchedule:
             return day < self.calendar.opening_bound()
         return not self.writes_into(own, effective_from)
 
+    def is_before_the_edit(self, row: Transaction | Transfer) -> bool:
+        """Whether *row* is in a paycheck that ends before the save this pass is takes effect.
+
+        Args:
+            row: A row of the definition in a saved paycheck of :attr:`calendar`.
+
+        Returns:
+            ``True`` for one the save's account, category and type do not reach, and whose
+            price it does not change.  Always ``False`` for a pass that states no day.
+        """
+        if self.takes_effect_on is None:
+            return False
+        period = self.calendar.require_period(FiledRow.for_row(row))
+        return not self.writes_into(period, self.takes_effect_on)
+
     def __post_init__(self) -> None:
         """Refuse a window naming a period this owner's calendar does not hold.
 
@@ -375,7 +399,7 @@ class GenerationSchedule:
     @classmethod
     def for_pass(
         cls, ctx: BalanceContext, *, comes_on: RowsComeOn | None = None,
-        is_an_edit: bool = True,
+        is_an_edit: bool = True, takes_effect_on: date | None = None,
     ) -> "GenerationSchedule":
         """Open EVERY period of *ctx*'s calendar for writing.
 
@@ -398,6 +422,7 @@ class GenerationSchedule:
             comes_on: See :attr:`comes_on`.  Only a save's pass has one, so
                 :meth:`for_period_ids`' narrowed windows take none.
             is_an_edit: See :attr:`is_an_edit`.
+            takes_effect_on: See :attr:`takes_effect_on`.
 
         Returns:
             The schedule, its window covering every materialised period.
@@ -415,6 +440,7 @@ class GenerationSchedule:
             ),
             comes_on=comes_on,
             is_an_edit=is_an_edit,
+            takes_effect_on=takes_effect_on,
         )
 
     @classmethod
@@ -445,4 +471,33 @@ class GenerationSchedule:
         return cls(ctx=ctx, write_period_ids=frozenset(period_ids))
 
 
-__all__ = ["GenerationSchedule"]
+def an_edits_reach(
+    template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
+    takes_effect_on: date,
+) -> date:
+    """Return the day an owner's save works *template*'s schedule out from: its pass's bound.
+
+    **The earlier of today and the date typed as "Amount effective from"** (step#5216, its
+    task#6205).  That date says when an amount and an account take effect, and it bounded
+    the schedule too: rent made to repeat every paycheck on Dec 10, its amount from Mar 1,
+    left the old schedule's Jan 1 and Feb 1 due and wrote none of the new one's Jan 9,
+    Jan 23 and Feb 6.
+
+    **A save that stops the repeat keeps the date typed.**  It has no first date and no end
+    to state, so that date is the one thing it says from when.
+
+    Args:
+        template: The edited definition, its rule applied.
+        ctx: The save's read pass, which pins the owner's day.
+        takes_effect_on: The date typed, or today where it was left blank.
+
+    Returns:
+        The first day whose paycheck the pass writes into
+        (:meth:`GenerationSchedule.writes_into`).
+    """
+    if not definition_recurs(template):
+        return takes_effect_on
+    return min(ctx.as_of, takes_effect_on)
+
+
+__all__ = ["GenerationSchedule", "an_edits_reach"]

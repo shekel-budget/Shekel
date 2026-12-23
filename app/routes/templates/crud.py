@@ -533,7 +533,7 @@ def update_template(template_id):
     # occurrence its books drop, or sitting inside the books of the account
     # it sits on, whatever field changed (rulings R-PC90 / R-PC91 / R-PC99),
     # which is refused first: the edit is whole now, and the regeneration
-    # (from ``effective_from``) is part of the state the save leaves, so the
+    # is part of the state the save leaves, so the
     # refusal reads that pass's own preview of it.  The chooser's answers are
     # part of it too, so the refusal is handed in to be asked after them
     # (task#4809).

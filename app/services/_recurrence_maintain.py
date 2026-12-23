@@ -195,12 +195,18 @@ class NamedOccurrences(NamedTuple):
             rows move to the date their place now has
             (:attr:`MaintainWork.re_dated`); ``None`` for a definition that repeats
             no more, whose rows move nowhere.
+        before_the_edit: The ids of the rows in a paycheck that ends before the day the
+            save takes effect
+            (:meth:`~app.services.generation_schedule.GenerationSchedule.is_before_the_edit`):
+            one the schedule still names is left as it is.  Empty for a pass that is no
+            owner's save.
     """
 
     placements: tuple
     kept: dict
     line: tuple
     dates: object
+    before_the_edit: frozenset
 
 
 class ReDatedRow(NamedTuple):
@@ -582,14 +588,20 @@ def classify_maintain_work(
         # the owner's records, so this restores that prompt rather than
         # inventing one.  It reports without blocking: ``_pass`` writes the
         # creates and updates, then raises.
+        #
+        # One before the save takes effect is not reported: what the save says of a
+        # row is not said of it yet, so nothing was refused.
         if row.occurs_on is None:
-            work.retained_ids.append(row.id)
+            if row.id not in named.before_the_edit:
+                work.retained_ids.append(row.id)
             continue
         if row.id not in named.kept:
             if row.id in with_records:
                 work.retained_ids.append(row.id)
             else:
                 work.retire.append(row)
+            continue
+        if row.id in named.before_the_edit:
             continue
         if row.id in reattributed and row.id in with_records:
             work.retained_ids.append(row.id)

@@ -58,7 +58,7 @@ from app.routes._retained_notice import flash_retained_notice
 from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import DefinitionDay, stated_prices
-from app.services.generation_schedule import GenerationSchedule
+from app.services.generation_schedule import GenerationSchedule, an_edits_reach
 from app.services.period_population import retained_by_the_unedited_pass
 from app.services.recurrence import RowsComeOn, definition_recurs
 from app.utils.dates import display_today
@@ -129,9 +129,52 @@ class PreEditTemplateState:
     by_hand_on_schedule: frozenset[int]
 
 
-def _schedule_to_regenerate(
-    template: Any, before: PreEditTemplateState,
-) -> GenerationSchedule | None:
+class _EditPass(NamedTuple):
+    """The pass an edit's regeneration runs in.
+
+    Attributes:
+        schedule: Its :class:`~app.services.generation_schedule.GenerationSchedule`, told the
+            day the edit takes effect.
+        reach: The first day whose paycheck it writes into
+            (:func:`~app.services.generation_schedule.an_edits_reach`), which every act of
+            the pass is bounded by: its preview, the answers and the regeneration.
+    """
+
+    schedule: GenerationSchedule
+    reach: date
+
+    @property
+    def ctx(self) -> BalanceContext:
+        """The read pass, whose scenario, calendar and prices the page reads."""
+        return self.schedule.ctx
+
+    def reached(self, model: Any, held: RecurrenceConflict) -> frozenset[int]:
+        """Return which rows changed by hand the edit's own day reaches.
+
+        **The only ones asked about a price or an account** (step#5216, its task#6205): the
+        edit changes neither for a row in a paycheck that ends before the day it takes
+        effect.  The pass holds such a row back all the same, since the edit may take it off
+        the schedule.
+
+        Args:
+            model: The row model *held*'s ids name.
+            held: What the pass holds back.
+
+        Returns:
+            Their ids, live and deleted ones alike; a vanished id is left out.
+        """
+        rows = (
+            db.session.get(model, row_id) for row_id in (*held.overridden, *held.deleted)
+        )
+        return frozenset(
+            row.id for row in rows
+            if row is not None and not self.schedule.is_before_the_edit(row)
+        )
+
+
+def _pass_of(
+    template: Any, before: PreEditTemplateState, effective_from: date,
+) -> _EditPass | None:
     """Open the read pass an edit's regeneration runs in, or ``None`` where it runs none.
 
     ONE read pass: it pins the owner, the day and the baseline scenario, and its
@@ -142,17 +185,23 @@ def _schedule_to_regenerate(
     Args:
         template: See :func:`regenerate_or_conflict_chooser`.
         before: The template's pre-edit state.
+        effective_from: The edit's effective date.
 
     Returns:
-        The schedule, or ``None`` for an owner with no baseline scenario, and for
-        a template that neither has nor had a recurrence rule.
+        The :class:`_EditPass`, or ``None`` for an owner with no baseline scenario, and
+        for a template that neither has nor had a recurrence rule.
     """
     ctx = BalanceContext.build(current_user.id)
     if ctx.scenario is None:
         return None
     if not template.recurs and not before.had_recurrence_rule:
         return None
-    return GenerationSchedule.for_pass(ctx, comes_on=before.comes_on)
+    return _EditPass(
+        GenerationSchedule.for_pass(
+            ctx, comes_on=before.comes_on, takes_effect_on=effective_from,
+        ),
+        reach=an_edits_reach(template, ctx, effective_from),
+    )
 
 
 def _apply_the_answers(
@@ -177,26 +226,30 @@ def _apply_the_answers(
     Returns:
         :func:`apply_conflict_decisions`' sentence, or ``None``.
     """
-    schedule = _schedule_to_regenerate(template, before)
-    if schedule is None:
+    edit = _pass_of(template, before, effective_from)
+    if edit is None:
         return None
-    ctx = schedule.ctx
+    ctx = edit.ctx
     preview = kind.preview_fn(
-        template, schedule, ctx.scenario_id, effective_from=effective_from,
+        template, edit.schedule, ctx.scenario_id, effective_from=edit.reach,
     )
     held = preview.held
+    reached = edit.reached(kind.model, held)
     move_the_rows_asked(
         kind,
         account_question(
             template, before.account_id,
-            {row_id: preview.rewrites.get(row_id) for row_id in held.overridden},
+            {
+                row_id: preview.rewrites.get(row_id)
+                for row_id in held.overridden if row_id in reached
+            },
             kind.model, ctx,
         ),
         parse_account_decisions(request.form), ctx,
     )
     return apply_conflict_decisions(
         kind=kind, allowed={*held.overridden, *held.deleted},
-        decisions=decisions, ctx=ctx, effective_from=effective_from,
+        decisions=decisions, ctx=ctx, effective_from=edit.reach,
     )
 
 
@@ -232,15 +285,15 @@ def _stated_from(template, effective_from: date) -> Decimal:
 
 
 class _Held(NamedTuple):
-    """What a pass held back, and the read pass it ran in.
+    """What a pass held back, and the pass that did.
 
     Attributes:
         conflict: The regeneration's :class:`~app.exceptions.RecurrenceConflict`.
-        ctx: The pass's :class:`~app.services.balance_at.BalanceContext`.
+        edit: The :class:`_EditPass` it ran in.
     """
 
     conflict: RecurrenceConflict
-    ctx: BalanceContext
+    edit: _EditPass
 
 
 def _asked_or_none(
@@ -271,12 +324,16 @@ def _asked_or_none(
     Returns:
         The page, the pending edit not yet rolled back, or ``None``.
     """
-    conflict, ctx = held
+    conflict, edit = held
+    ctx = edit.ctx
+    reached = edit.reached(kind.model, conflict)
+    price_changed = template_amount_service.series_image(template) != before.series
     questions = SaveQuestions(
-        price=template_amount_service.series_image(template) != before.series,
+        priced=reached if price_changed else frozenset(),
         taken_off=before.by_hand_on_schedule & conflict.goes_if_followed,
         account=account_question(
-            template, before.account_id, dict.fromkeys(conflict.overridden),
+            template, before.account_id,
+            dict.fromkeys(row_id for row_id in conflict.overridden if row_id in reached),
             kind.model, ctx,
         ),
     )
@@ -288,7 +345,7 @@ def _asked_or_none(
             choices=choices,
             template_name=template.name,
             new_amount=(
-                _stated_from(template, effective_from) if questions.price else None
+                _stated_from(template, effective_from) if price_changed else None
             ),
             moved_to=(
                 None if questions.account is None else questions.account.moved_to.name
@@ -437,7 +494,9 @@ def regenerate_or_conflict_chooser(
             (:class:`PreEditTemplateState`) -- its price history and whether
             it named a recurrence rule.  Both are already overwritten on
             *template* by the time this runs.
-        effective_from: The edit's effective date.
+        effective_from: The day the edit takes effect, as typed, or today: the price and
+            the account wait for it, and the schedule does not
+            (:func:`~app.services.generation_schedule.an_edits_reach`).
         kind: The per-kind config (:class:`RecurrenceConflictKind`).
         refuse: The door's refusal of the state the save would leave
             (``_recurrence_form_refusals.refuse_stranding_save``), asked once the
@@ -461,19 +520,18 @@ def regenerate_or_conflict_chooser(
     refused = refuse()
     if refused is not None:
         return refused
-    schedule = _schedule_to_regenerate(template, before)
-    if schedule is None:
+    edit = _pass_of(template, before, effective_from)
+    if edit is None:
         return None
-    ctx = schedule.ctx
     try:
         kind.regenerate_fn(
-            template, schedule, ctx.scenario_id, effective_from=effective_from,
+            template, edit.schedule, edit.ctx.scenario_id, effective_from=edit.reach,
         )
     except RecurrenceConflict as conflict:
         # An Apply has its answers, so it asks nothing.
         if decisions is None and definition_recurs(template):
             chooser = _asked_or_none(
-                template, before, effective_from, kind, _Held(conflict, ctx),
+                template, before, effective_from, kind, _Held(conflict, edit),
             )
             if chooser is not None:
                 # No retained notice on this path: the rollback discards the whole

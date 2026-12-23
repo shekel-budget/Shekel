@@ -795,8 +795,8 @@ def refuse_stranding_save(
     the account it sits on (ruling **R-PC99**), WHATEVER field changed -- an
     account moved onto books that open later, the envelope box unticked, a
     funding switch -- because a maintain pass reaching a dropped row
-    retires it (the save's own regeneration, for a paycheck ending on or
-    after the edit's effective date; a later pass for an older one), and a
+    retires it (the save's own regeneration, for a paycheck it reaches,
+    ``generation_schedule.an_edits_reach``; a later pass for an older one), and a
     row inside the books is counted twice.  The state the save leaves is
     read with that regeneration applied: a row it rewrites is asked where
     the rewrite moves it (*kind*'s ``preview_fn``, the round-7 review's M1).
@@ -830,8 +830,8 @@ def refuse_stranding_save(
         kind: The door's
             :class:`~app.routes._recurrence_conflict_chooser.RecurrenceConflictKind`,
             whose engine regenerates the save next.
-        effective_from: The edit's effective date, from which that
-            regeneration maintains.
+        effective_from: The edit's effective date, which that regeneration's
+            reach is worked out from.
 
     Returns:
         The edit form with the refusal flashed and the edit rolled back, or

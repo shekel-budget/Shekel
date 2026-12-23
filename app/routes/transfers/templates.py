@@ -847,7 +847,7 @@ def _regenerate_and_commit_template(
     step ``pay_calendar:C18-a``, rulings **R-PC90** / **R-PC91**;
     :func:`app.services.planned_rows_books.definition_edit_refusal`), because
     a maintain pass reaching a dropped transfer retires it -- the one below,
-    for a paycheck ending on or after *effective_from* -- and one inside the
+    for a paycheck it reaches (``an_edits_reach``) -- and one inside the
     books is counted twice.  The regeneration below is part of the state
     the save leaves, so the refusal reads that pass's own preview
     (:data:`~app.routes._transfer_creation_helpers.TRANSFER_TEMPLATE_KIND`'s
@@ -875,7 +875,7 @@ def _regenerate_and_commit_template(
             -- its price history gates the chooser and its
             ``had_recurrence_rule`` gates the sweep; see
             :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`.
-        effective_from: Date from which regeneration applies.
+        effective_from: The day the edit takes effect, as typed, or today.
         line: The template's payments and their dates before the edit
             (:class:`~app.services.line_places.DefinitionLine`), or ``None`` where
             it named none.

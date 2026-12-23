@@ -294,6 +294,9 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
     return NamedOccurrences(
         placements=placements, kept=kept, line=() if plan is None else plan.line,
         dates=dates,
+        before_the_edit=frozenset(
+            row.id for row in existing if schedule.is_before_the_edit(row)
+        ),
     )
 
 

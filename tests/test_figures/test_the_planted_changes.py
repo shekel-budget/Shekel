@@ -274,8 +274,24 @@ class TestACard:
         }
         assert planted.after == planted.must
 
+    def test_a_limit_stated_where_the_terms_left_it_out(
+        self, plant_and_read, charged, db, seed_user,
+    ):
+        """100.00 of the 1,000.00 is 10.00%, with 900.00 left."""
+        card, _, _ = charged
+        set_terms(card.id, seed_user["user"].id, _TERMS_FROM, _terms(close_day=5, due_day=27))
+        db.session.commit()
+        planted = plant_and_read("card_limit", "card")
+        used = f"card/{card.id}/credit_used"
+        assert planted.moves == {
+            used: ("None", None), f"{used}/limit": (None, "1000.00"),
+            f"{used}/owed": (None, "100.00"), f"{used}/left": (None, "900.00"),
+            f"{used}/percent": (None, "10.00"),
+        }
+        assert planted.after == planted.must
+
     @pytest.mark.usefixtures("charged")
-    def test_a_card_that_states_no_limit_takes_none(self, plant_and_read):
+    def test_a_card_with_no_terms_has_no_limit_to_change(self, plant_and_read):
         """The module says it cannot be planted, and nothing is read for it."""
         assert plant_and_read("card_limit", "card").must is None
 

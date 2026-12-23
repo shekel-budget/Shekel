@@ -12,15 +12,17 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.utils.dates import display_today
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
-from tests._test_helpers import enable_mfa
+from tests._test_helpers import enable_mfa, rebuild_calendar
 from tests.figures.families import FAMILIES
 from tools.ci.exit_status import NOTHING_MEASURED
 
-#: How many runs share the families, the pages apart, so that none nears the suite's time limit.
-_SHARES = 3
-_BUT_THE_PAGES = [word for word in FAMILIES if word != "page"]
+#: Every family but the pages, by the run that reads it: the long ones apart, so that none nears
+#: the suite's time limit.
+_LONG = (("past",), ("balance", "spending"))
+_RUNS = (*_LONG, tuple(word for word in FAMILIES if word not in ("page", *sum(_LONG, ()))))
 
 #: Freeze the clock, refuse ``pytest``, then run the script as ``python read.py OUT`` has it.
 _CHILD = """
@@ -49,13 +51,13 @@ def _read(db, written, *words):
 
 
 @pytest.mark.usefixtures("records")
-@pytest.mark.parametrize("share", range(_SHARES))
-def test_it_writes_the_families_it_is_asked_for(db, tmp_path, share):
-    """Exit 0, and the file holds each: over the shares, every family but the pages.
+@pytest.mark.parametrize("words", _RUNS, ids=" ".join)
+def test_it_writes_the_families_it_is_asked_for(db, tmp_path, words):
+    """Exit 0, and the file holds each: over the runs, every family but the pages.
 
     ``test_a_companions_page_is_asked_for_as_the_companion`` reads those.
     """
-    written, words = tmp_path / "figures.json", _BUT_THE_PAGES[share::_SHARES]
+    written = tmp_path / "figures.json"
     done = _read(db, written, *words)
     assert done.returncode == 0, done.stderr
     figures = json.loads(written.read_text(encoding="utf-8"))
@@ -92,15 +94,18 @@ def test_asked_for_none_it_reads_every_family(db, tmp_path):
     assert "NothingMeasured: the family loan found no figure" in done.stderr
 
 
-@pytest.mark.usefixtures("world")
-def test_a_companions_page_is_asked_for_as_the_companion(db, seed_companion, tmp_path):
+def test_a_companions_page_is_asked_for_as_the_companion(
+    db, seed_user, seed_companion, tmp_path,
+):
     """Theirs opens, and says nothing: no plan is shared with them.
 
     Read as the owner, whose requests came before, it would send them to the grid.  Only a run
     of its own shows this: the suite's client gives each request its own ``g``
-    (``tests/_per_request_globals.py``).
+    (``tests/_per_request_globals.py``).  Every page of the owner is read, so they have two
+    paychecks and no more.
     """
     companion = seed_companion["user"].id
+    rebuild_calendar(seed_user["user"].id, display_today(), 2, 14)
     enable_mfa(db.session, companion)
     written = tmp_path / "figures.json"
     done = _read(db, written, "page")

@@ -24,7 +24,7 @@ where e.covers_settlement and e.settled_on is not null and e.transaction_id is n
 \echo == entered days: given against written, all accounts
 select e.account_id, case when e.settled_on=(e.created_at at time zone 'America/New_York')::date then 'same' when e.settled_on<(e.created_at at time zone 'America/New_York')::date then 'day before press' else 'after press' end rel, count(*)
 from budget.transaction_entries e join ref.settled_day_bases b on b.id=e.settled_day_basis_id where b.name='entered' and e.covers_settlement group by 1,2 order by 1,2;
-\echo == entered on an account with imports: dated inside a covered span and unmatched?
+\echo == payment records entered or asserted, by account: how many, and how many dated inside a span an import covers
 select e.account_id, count(*) n, count(*) filter (where exists (select 1 from budget.statement_imports i where i.account_id=e.account_id and e.settled_on between i.declared_start and i.declared_end)) inside_span
 from budget.transaction_entries e join ref.settled_day_bases b on b.id=e.settled_day_basis_id where b.name in ('entered','asserted') and e.covers_settlement group by 1 order by 1;
 \echo == groups: movements per match

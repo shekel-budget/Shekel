@@ -17,7 +17,7 @@ from tests.figures import balances, grid_cells
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.names import NothingMeasured
 from tests.figures.page import parsed
-from tests.test_figures._world import LOAN_OPENED, family
+from tests.test_figures._world import family
 
 #: The families this file works by hand; ``test_the_money_families.py`` has the others.
 _DAILY = {word: FAMILIES[word] for word in ("balance", "paycheck", "cell")}
@@ -48,7 +48,7 @@ class TestDailyBalances:
         and closes 366 days past the last saved paycheck's last day.
         """
         days = days_in_range(
-            LOAN_OPENED - timedelta(days=1), world.last_day + timedelta(days=366),
+            world.loan_opened - timedelta(days=1), world.last_day + timedelta(days=366),
         )
         assert set(family(figures, "balance")) == {
             f"{account}/{day}"
@@ -64,7 +64,7 @@ class TestDailyBalances:
         balance = family(figures, "balance")
         assert [
             balance[f"{world.checking}/{on}"] for on in (
-                LOAN_OPENED, paid_on - day, paid_on, rent_on - day, rent_on,
+                world.loan_opened, paid_on - day, paid_on, rent_on - day, rent_on,
                 world.moves_on - day, world.moves_on, world.last_day + 366 * day,
             )
         ] == [
@@ -81,8 +81,8 @@ class TestDailyBalances:
     def test_a_loan_is_read_from_before_it_opened(self, figures, world):
         """Nothing is owed the day before; the 12,000.00 is, as a negative, on the day."""
         balance = family(figures, "balance")
-        assert balance[f"{world.loan}/{LOAN_OPENED - timedelta(days=1)}"] == "0.00"
-        assert balance[f"{world.loan}/{LOAN_OPENED}"] == "-12000.00"
+        assert balance[f"{world.loan}/{world.loan_opened - timedelta(days=1)}"] == "0.00"
+        assert balance[f"{world.loan}/{world.loan_opened}"] == "-12000.00"
 
 
 class TestPaycheckTotals:
@@ -201,12 +201,11 @@ class TestWhoIsRead:
 class TestARunThatCannotReadEnds:
     """A figure that cannot be read is raised, never written down as a value."""
 
-    @pytest.mark.usefixtures("world")
-    def test_what_a_producer_raises_is_raised(self, app, monkeypatch):
+    def test_what_a_producer_raises_is_raised(self, app, monkeypatch, world):
         """The balance seam failing on one day ends the whole read."""
         def _refuses(_account, _ctx, day):
             """Answer every day but one."""
-            if day == date(2024, 2, 29):
+            if day == world.moves_on:
                 raise ZeroDivisionError("a producer that fails")
             return Decimal("1.00")
 

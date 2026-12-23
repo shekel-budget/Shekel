@@ -16,7 +16,7 @@ from app.utils.dates import days_in_range, display_today
 from tests._test_helpers import create_settled_cash_transaction
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.names import NothingMeasured
-from tests.test_figures._world import LOAN_OPENED, family
+from tests.test_figures._world import family
 
 _DAY = timedelta(days=1)
 
@@ -50,10 +50,9 @@ class TestLedgerLines:
     def test_an_opening_is_in_no_paycheck(self, read, world):
         """The loan's 12,000.00, owed from its first day, against what it opened with."""
         lines = read("line")
-        assert lines[f"linked-Liability-{world.loan}/{LOAN_OPENED}/no-paycheck"] == "-12000.00"
-        assert lines[f"equity_opening-Equity-{world.loan}/{LOAN_OPENED}/no-paycheck"] == (
-            "12000.00"
-        )
+        opened = f"{world.loan}/{world.loan_opened}/no-paycheck"
+        assert lines[f"linked-Liability-{opened}"] == "-12000.00"
+        assert lines[f"equity_opening-Equity-{opened}"] == "12000.00"
 
     def test_lines_in_one_place_are_each_counted(self, read, world, db, seed_user, periods):
         """Two alike beside the 40.00, on its account, day and paycheck: all three are read."""
@@ -91,7 +90,7 @@ class TestIncomeStatements:
     def test_every_paycheck_month_and_year_is_read(self, read, world):
         """All ten paychecks, and each month and year from the day before the loan opened to
         366 days past the last paycheck."""
-        days = days_in_range(LOAN_OPENED - _DAY, world.last_day + 366 * _DAY)
+        days = days_in_range(world.loan_opened - _DAY, world.last_day + 366 * _DAY)
         assert {name.partition("/")[0] for name in read("income")} == {
             *(f"paycheck-{payday}" for payday in world.paydays),
             *(f"month-{day:%Y-%m}" for day in days),
@@ -128,11 +127,12 @@ class TestBalanceSheets:
     def test_the_days_that_are_read(self, read, world):
         """Every day from the day before the first paycheck to today, and the month ends before.
 
-        The earliest is the day before the loan opened, 31 May 2023, itself a month's last.
+        The earliest is the day before the loan opened on the first of a month, so itself a
+        month's last.
         """
         daily_from = world.paydays[0] - _DAY
         month_ends = {
-            day - _DAY for day in days_in_range(LOAN_OPENED, daily_from) if day.day == 1
+            day - _DAY for day in days_in_range(world.loan_opened, daily_from) if day.day == 1
         }
         assert {name.partition("/")[0] for name in read("sheet")} == {
             str(day) for day in month_ends | set(days_in_range(daily_from, display_today()))

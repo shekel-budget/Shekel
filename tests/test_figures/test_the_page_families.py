@@ -33,7 +33,7 @@ from tests._test_helpers import (
 from tests.figures import pages
 from tests.figures.addresses import LEFT_OUT, WINDOWS, Address, addresses
 from tests.figures.families import FAMILIES, read_figures
-from tests.figures.names import NothingMeasured
+from tests.figures.names import NothingMeasured, figure_name
 from tests.figures.page import parsed
 from tests.test_figures._world import family
 from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _scheduled
@@ -46,6 +46,8 @@ from tests.test_services.test_card_payment_price import (
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 _DAY = timedelta(days=1)
+#: How many cases share the pages of one owner, so that none nears the suite's time limit.
+_SHARES = 3
 
 
 @pytest.fixture(name="read")
@@ -279,8 +281,24 @@ class TestCards:
 class TestPages:
     """``page/<path>/<window>``."""
 
-    def test_what_the_pages_say(self, read, world, seed_user, seed_companion):
+    @pytest.fixture(name="ask_a_share", params=range(_SHARES))
+    def _ask_a_share(self, app, request, monkeypatch):
+        """Have the family read one share of an owner's addresses."""
+        def ask(user_id):
+            """The name of every address of theirs, and of each in this case's share."""
+            every = addresses(app, BalanceContext.build(user_id))
+            share = every[request.param::_SHARES]
+            monkeypatch.setattr(pages, "addresses", lambda _app, _ctx: share)
+            return tuple(
+                {figure_name(*address.name) for address in asked} for asked in (every, share))
+        return ask
+
+    def test_what_the_pages_say(
+        self, read, world, seed_user, seed_companion, ask_a_share,
+    ):
         """The amounts of the plainest pages, in order, and what an answer without any reads.
+
+        Over the shares every page is read, each once, and each is a figure.
 
         A cell says its amount aloud, on a hover and in its text; a form holds it in its box and
         in what it was drawn with.  Checking's records hold 960.00, 960.00 more than the 0.00
@@ -299,14 +317,20 @@ class TestPages:
             f"accounts/{world.loan}/details": "answered 404",
             f"companion/period/{world.paydays[1]}/as-{companion}": "no amount",
         }
+        db.session.commit()
+        named, share = ask_a_share(world.user_id)
+        terms = f"accounts/{card}/card/terms/{_TERMS_FROM}/edit"
+        assert {terms, *said} <= named
+        _the_windows_are_all_there(named, world, job)
         page = read("page")
-        assert {name: page[name] for name in said} == said
-        assert not page[f"accounts/{card}/card/terms/{_TERMS_FROM}/edit"].startswith("answered")
-        _the_windows_are_all_there(page, world, job)
+        assert page.keys() == share
+        assert {name: page[name] for name in said if name in page} == {
+            name: amounts for name, amounts in said.items() if name in page}
+        assert not page.get(terms, "").startswith("answered")
 
 
-def _the_windows_are_all_there(page, world, job):
-    """Each page that shows one window at a time was read in every one of them."""
+def _the_windows_are_all_there(named, world, job):
+    """Each page that shows one window at a time is asked for in every one of them."""
     days = days_in_range(world.paydays[0], world.last_day)
     months = {f"month-{day:%Y-%m}" for day in days}
     years = {f"year-{day:%Y}" for day in days}
@@ -331,7 +355,7 @@ def _the_windows_are_all_there(page, world, job):
         "settings": {"general", "pay-periods", "tax"},
     }.items():
         assert {
-            name.rpartition("/")[2] for name in page if name.rpartition("/")[0] == path
+            name.rpartition("/")[2] for name in named if name.rpartition("/")[0] == path
         } >= windows, path
 
 

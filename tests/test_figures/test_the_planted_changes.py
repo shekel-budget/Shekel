@@ -15,9 +15,14 @@ import psycopg
 import pytest
 
 from app.enums import WithholdingKindEnum
+from app.models.account import Account
+from app.models.statement_import import BankStatementLine
+from app.models.statement_match import StatementMatchMember
+from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
 from app.services.card_terms import set_terms
+from app.services.statement_match import accept_match
 from app.utils.dates import days_in_range
 from tests._cards import add_card
 from tests._repo_root import REPO_ROOT
@@ -32,14 +37,18 @@ from tests._test_helpers import (
     make_expense_template,
     record_test_pay_stub_year_to_date,
 )
-from tests.figures import pages, plant
+from tests.figures import pages, past_days, plant, spending
 from tests.figures.controls import paid_estimate
 from tests.figures.families import FAMILIES, read_figures
+from tests.figures.report_days import windows
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 from tests.test_services.test_statement_import._placement_builder import _seed_import
+from tests.test_services.test_statement_match._builders import a_scope, a_submission
 
 _DAY = timedelta(days=1)
 _CONTROLS = REPO_ROOT / "tests" / "figures" / "controls"
+#: The families a purchase's bank day moves, ``past`` apart.
+_BY_ITS_DAY = ("balance", "line", "sheet", "bank")
 
 
 @dataclass(frozen=True)
@@ -49,6 +58,13 @@ class _Planted:
     before: "dict[str, str]"
     must: "dict[str, str] | None"
     after: "dict[str, str]"
+
+    @property
+    def read(self) -> "dict[str, str]":
+        """What the module says of the families that were read again."""
+        again = {name.partition("/")[0] for name in self.after}
+        return {name: value for name, value in self.must.items()
+                if name.partition("/")[0] in again}
 
     @property
     def moves(self) -> "dict[str, tuple[str | None, str | None]]":
@@ -64,10 +80,14 @@ class _Planted:
 
 @pytest.fixture(name="plant_and_read")
 def _plant_and_read(app, db, monkeypatch, tmp_path):
-    """Read *families*, make one control's change, and read those it speaks for again."""
-    def planted(control, *families):
+    """Read *families*, make one control's change, and read those it speaks for again.
+
+    ``beside`` holds figures of families not read, worked by hand: a change is stated from them
+    as from the rest, so one that speaks for many families is held to them a few at a time.
+    """
+    def planted(control, *families, beside=()):
         """The three readings, the last none where nothing was planted."""
-        before = read_figures(app, {word: FAMILIES[word] for word in families})
+        before = dict(beside) | read_figures(app, {word: FAMILIES[word] for word in families})
         reading, written = tmp_path / "reading.json", tmp_path / "must.json"
         reading.write_text(json.dumps(before), encoding="utf-8")
         monkeypatch.setenv(
@@ -83,6 +103,26 @@ def _plant_and_read(app, db, monkeypatch, tmp_path):
         })
         return _Planted(before, must, after)
     return planted
+
+
+@pytest.fixture(name="read_near")
+def _read_near(monkeypatch):
+    """Read the past days within a week of a day, and the spending of windows within a month.
+
+    Each reading is made twice here, and every past day and window is most of what one takes.
+    ``test_the_page_families.py`` and ``test_the_money_families.py`` read them all.
+    """
+    def near(on):
+        """Leave out every other past day and window."""
+        named = {
+            f"{kind}-{day:{form}}" for day in days_in_range(on - 31 * _DAY, on + 31 * _DAY)
+            for kind, form in (("paycheck", "%Y-%m-%d"), ("month", "%Y-%m"), ("year", "%Y"))
+        }
+        monkeypatch.setattr(spending, "windows", lambda ctx: [
+            window for window in windows(ctx) if window[0] in named])
+        monkeypatch.setattr(past_days, "days_in_range", lambda first, last: [
+            day for day in days_in_range(first, last) if abs(day - on) <= 7 * _DAY])
+    return near
 
 
 @dataclass(frozen=True)
@@ -131,19 +171,22 @@ def _shop(db, seed_user, periods, world):  # pylint: disable=unused-argument
     )
 
 
-def test_a_purchase_the_bank_took_a_day_later(plant_and_read, shop, world):
+@pytest.mark.parametrize("families", [
+    _BY_ITS_DAY, ("past",),
+    tuple(word for word in FAMILIES
+          if word not in (*_BY_ITS_DAY, "past", "page", "loan", "card")),
+], ids=["what its day moves", "what a past day said", "what it leaves alone"])
+def test_a_purchase_the_bank_took_a_day_later(plant_and_read, read_near, shop, families):
     """995.00 that day becomes 1,000.00, and the day after is 995.00 still.
 
     Held that day: 960.00, 500.00, 25.00 and the shop's 995.00, so 2,480.00, against 12,000.00
     owed: equity of -9,520.00, 40.00 and 5.00 of it spent.  The books were 2.00 above the bank;
-    with the 5.00 still in them they are 7.00 above, and the day after it is the books' alone.
+    with the 5.00 still in them they are 7.00 above, and the day after it is the books' alone,
+    which end that day 2.00 above the bank either way.
     """
-    planted = plant_and_read(
-        "purchase_bank_day", *(word for word in FAMILIES if word not in ("page", "loan", "card")),
-    )
     account, day, later = shop.account, shop.day, shop.day + _DAY
     books = f"line/linked-Asset-{account}", f"line/category-Expense-{shop.category}"
-    assert planted.moves == {
+    moves = {
         f"balance/{account}/{day}": ("995.00", "1000.00"),
         f"{books[0]}/{day}/{shop.payday}": ("-5.00", None),
         f"{books[0]}/{later}/{shop.payday}": (None, "-5.00"),
@@ -166,9 +209,15 @@ def test_a_purchase_the_bank_took_a_day_later(plant_and_read, shop, world):
         f"bank/{account}/in-all/bank_ahead": ("0.00", "5.00"),
         f"past/{account}/{day - _DAY}/next-day": ("995.00", "1000.00"),
     }
-    assert planted.after == planted.must
-    assert {name.partition("/")[0] for name in planted.must} >= {"spending", "plan", "income"}
-    assert f"balance/{world.checking}/{day}" in planted.must
+    worked = {name: before for name, (before, _) in moves.items() if before is not None} | {
+        f"bank/{account}/{later}/{figure}": value for figure, value in (
+            ("app_balance", "995.00"), ("gap", "2.00"), ("off_by", "2.00"))}
+    read_near(day)
+    planted = plant_and_read("purchase_bank_day", *families, beside=worked)
+    assert worked.items() <= planted.before.items()
+    assert planted.moves == moves
+    assert planted.after == planted.read
+    assert {name.partition("/")[0] for name in planted.after} == {"owner", *families}
 
 
 def test_a_planned_bill_a_dollar_more(plant_and_read, world):
@@ -320,9 +369,12 @@ class TestAPaidPlan:
         db.session.commit()
         return repair.id
 
-    def test_planned_a_dollar_further_from_its_cost(self, plant_and_read, repair, periods):
+    def test_planned_a_dollar_further_from_its_cost(
+        self, plant_and_read, read_near, repair, periods,
+    ):
         """49.00 planned, so 11.00 over, in its paycheck, its month and its year."""
         day = periods[1].start_date
+        read_near(day)
         assert (planted := plant_and_read("paid_estimate", "spending")).moves == {
             f"spending/{window}/surprises/{figure}": moved
             for window in (f"paycheck-{day}", f"month-{day:%Y-%m}", f"year-{day:%Y}")
@@ -380,17 +432,38 @@ def test_an_earlier_pay_stub_s_gross_a_dollar_more(plant_and_read, monkeypatch, 
     assert len([name for name in planted.after if name.startswith("page/")]) > 2
 
 
-def test_every_movement_is_renumbered_in_its_order(plant_and_read, records, db):
-    """None keeps its id, and in the order of the new ones each is the one it was."""
+def test_every_movement_is_renumbered_in_its_order(plant_and_read, records, db, seed_user):
+    """None keeps its id, and in the order of the new ones each is the one it was.
+
+    The bank's 30.00 is matched to the water it paid, and names that payment still.
+    """
+    scope = a_scope(seed_user, db.session.get(Account, records.bills))
+    accept_match(a_submission(
+        scope,
+        lines=[db.session.query(BankStatementLine).filter_by(
+            account_id=records.bills, amount=Decimal("-30.00")).one()],
+        transactions=[db.session.query(Transaction).filter_by(name="Water").one()],
+    ), scope)
+    db.session.commit()
+
     def held():
         """Every movement, by id."""
         db.session.rollback()
         return [(row.id, row.transaction_id, row.expense_transfer_id, row.income_transfer_id,
                  row.amount, row.version_id)
                 for row in db.session.query(TransactionEntry).order_by(TransactionEntry.id)]
-    before = held()
+
+    def matched():
+        """The payment each match names, by what it paid."""
+        return db.session.query(
+            StatementMatchMember.match_id, TransactionEntry.transaction_id,
+        ).join(
+            TransactionEntry, TransactionEntry.id == StatementMatchMember.transaction_entry_id,
+        ).all()
+    before, named = held(), matched()
     plant_and_read("loan_payment", "loan")
     after = held()
+    assert len(named) == 1 and matched() == named
     assert len(before) > 5 and records.car_loan
     assert [row[1:] for row in after] == [row[1:] for row in before]
     assert min(row[0] for row in after) > max(row[0] for row in before)

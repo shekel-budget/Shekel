@@ -6,31 +6,36 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.utils.dates import add_months
 from tests._test_helpers import (
     create_loan_account,
     create_savings_account,
     create_settled_cash_transaction,
     create_transfer,
     one_off_row_of,
+    restate_account_opening,
 )
 
-#: The loan's origination: the first day any of the owner's accounts opened.
-LOAN_OPENED = date(2023, 6, 1)
+#: How many months before the first paycheck's the loan opened, and checking's books with it.
+#: Counted from the paychecks and never a day of its own: a read covers every month from the
+#: first opening on, so one that stood still would make each test here slower every month.
+_LOAN_MONTHS_BEFORE = 3
 
 
 @dataclass(frozen=True)
 class World:  # pylint: disable=too-many-instance-attributes
     """The ids and days the assertions name.
 
-    Pylint: ``too-many-instance-attributes`` (11/7) -- a flat record of a seeded world, each
+    Pylint: ``too-many-instance-attributes`` (12/7) -- a flat record of a seeded world, each
     field one id or day a test names; nesting them would say nothing.
 
     Attributes:
         user_id: The owner.
-        checking: Opened at 1,000.00.
+        checking: Opened at 1,000.00 the day the loan did.
         savings: Opened at 500.00 the day before the first paycheck.
         archived: An archived savings account, opened at 25.00.
-        loan: A 12,000.00 loan of :data:`LOAN_OPENED`.
+        loan: A 12,000.00 loan.
+        loan_opened: Its origination, the first of a month and the first day any account opened.
         paydays: The ten saved paydays, today in the fifth paycheck.
         last_day: The last saved paycheck's last day.
         groceries: 40.00 out of checking, paid two days into the second paycheck.
@@ -44,6 +49,7 @@ class World:  # pylint: disable=too-many-instance-attributes
     savings: int
     archived: int
     loan: int
+    loan_opened: date
     paydays: "tuple[date, ...]"
     last_day: date
     groceries: int
@@ -71,8 +77,10 @@ def build_world(db, seed_user, periods) -> World:
         seed_user, db.session, "Old Savings", Decimal("25.00"), observed_on=first,
     )
     archived.is_active = False
+    loan_opened = add_months(first.replace(day=1), -_LOAN_MONTHS_BEFORE)
+    restate_account_opening(db.session, checking, loan_opened)
     loan = create_loan_account(
-        seed_user, db.session, principal=Decimal("12000.00"), origination_date=LOAN_OPENED,
+        seed_user, db.session, principal=Decimal("12000.00"), origination_date=loan_opened,
     )
     groceries = create_settled_cash_transaction(
         seed_user, periods[1], Decimal("40.00"), category=categories["Groceries"],
@@ -91,7 +99,7 @@ def build_world(db, seed_user, periods) -> World:
     db.session.commit()
     return World(
         user_id=seed_user["user"].id, checking=checking.id, savings=savings.id,
-        archived=archived.id, loan=loan.id,
+        archived=archived.id, loan=loan.id, loan_opened=loan_opened,
         paydays=tuple(period.start_date for period in periods),
         last_day=periods[-1].start_date + timedelta(days=13),
         groceries=groceries.id, rent=rent.id, transfer=transfer.id, moves_on=moves_on,

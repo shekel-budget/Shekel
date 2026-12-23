@@ -11,6 +11,6 @@ select count(*) transfers, count(after_balance_id) with_after_balance from budge
 select count(*) scenarios from budget.scenarios;
 \echo == deleted rows holding movements
 select count(*) from budget.transaction_entries e join budget.transactions t on t.id=e.transaction_id where t.is_deleted;
-\echo == open plans past their paycheck still holding purchases / closed envelopes still under plan
+\echo == movements dated on or before the day their account was opened
 select count(*) from budget.transaction_entries e where e.settled_on is not null and e.settled_on <= (select max(o.opened_on) from budget.account_openings o where o.account_id=e.account_id);
 ROLLBACK;

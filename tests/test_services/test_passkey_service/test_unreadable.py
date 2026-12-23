@@ -13,7 +13,6 @@ The sign-in is public, so these are a stranger's bytes.  Two kinds of case:
 """
 
 import json
-import struct
 
 import pytest
 
@@ -174,9 +173,9 @@ class TestWhatFido2Raises:
     """Each class the service catches from fido2, made to fire."""
 
     @pytest.mark.parametrize("extension, raised", [
-        (b"", IndexError),                       # ends before an item's first byte
+        (b"", ValueError),                       # ends before an item's first byte
         (b"\xc0\x00", KeyError),                 # a tag (major type 6)
-        (b"\x19\x01", struct.error),             # ends inside a two-byte length
+        (b"\x19\x01", ValueError),               # ends inside a two-byte length
         (b"\x1c", ValueError),                   # reserved additional information
         (b"\xa1\xa0\x00", TypeError),            # a map keyed by a map
         # Nested past recursion yet inside the 1,024-byte cap: each level is

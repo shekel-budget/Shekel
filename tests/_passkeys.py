@@ -186,11 +186,26 @@ def padding(length: int) -> bytes:
     raise ValueError(f"no padding is {length} bytes long")
 
 
-def client_data(kind: str, challenge: str, origin: str) -> bytes:
-    """Return ``clientDataJSON`` as a browser writes it."""
+#: What a browser's client data says of the frame a ceremony ran in, for a page
+#: that is not inside another site's (Web Authentication Level 3, 5.8.1).
+_NO_FRAME = {"crossOrigin": False}
+
+
+def client_data(
+    kind: str, challenge: str, origin: str, frame: dict[str, object] | None = None,
+) -> bytes:
+    """Return ``clientDataJSON`` as a browser writes it.
+
+    Args:
+        kind: The ceremony's ``type``.
+        challenge: The challenge, as base64url text.
+        origin: The page's origin.
+        frame: The ``crossOrigin`` and ``topOrigin`` members, or ``None`` for
+            a page inside no other site's frame.
+    """
     return json.dumps({
         "type": kind, "challenge": challenge, "origin": origin,
-        "crossOrigin": False,
+        **(_NO_FRAME if frame is None else frame),
     }, separators=(",", ":")).encode("utf-8")
 
 
@@ -294,7 +309,7 @@ class SoftwareAuthenticator:
         self, options: dict[str, object], *, origin: str = ORIGIN, rp_id: str = RP_ID,
         flags: int = UP | UV | AT, kind: str = "webauthn.create",
         cose_key: bytes | None = None, raw_id: bytes | None = None,
-        extensions: bytes = b"",
+        extensions: bytes = b"", frame: dict[str, object] | None = None,
     ) -> dict[str, object]:
         """Answer *options* (``registration_options``'s) with a new credential.
 
@@ -309,6 +324,8 @@ class SoftwareAuthenticator:
                 credential's own.
             extensions: Encoded CBOR to append as extension outputs; when
                 given, the ED flag is set.
+            frame: What the client data says of the frame it ran in
+                (:func:`client_data`).
 
         Returns:
             The registration response's JSON, as a dict.
@@ -325,7 +342,7 @@ class SoftwareAuthenticator:
             + extensions
         )
         return self.registration(
-            client_data(kind, public["challenge"], origin),
+            client_data(kind, public["challenge"], origin, frame),
             attestation_object(auth_data),
             raw_id=raw_id,
         )
@@ -350,7 +367,7 @@ class SoftwareAuthenticator:
         self, options: dict[str, object], *, origin: str = ORIGIN, rp_id: str = RP_ID,
         flags: int = UP | UV, kind: str = "webauthn.get",
         user_handle: bytes | None | str = "kept", counter: int | None = None,
-        extensions: bytes = b"",
+        extensions: bytes = b"", frame: dict[str, object] | None = None,
     ) -> dict[str, object]:
         """Answer *options* (a sign-in's or a re-confirm's) with a signature.
 
@@ -365,11 +382,13 @@ class SoftwareAuthenticator:
             counter: The counter to report, or ``None`` for the next one.
             extensions: Encoded CBOR to append as extension outputs; when
                 given, the ED flag is set.
+            frame: What the client data says of the frame it ran in
+                (:func:`client_data`).
 
         Returns:
             The authentication response's JSON, as a dict.
         """
-        client_data_json = client_data(kind, options["publicKey"]["challenge"], origin)
+        client_data_json = client_data(kind, options["publicKey"]["challenge"], origin, frame)
         auth_data = hashlib.sha256(rp_id.encode("ascii")).digest() + struct.pack(
             ">BI", flags | (ED if extensions else 0),
             self._next_counter() if counter is None else counter,

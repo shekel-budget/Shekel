@@ -19,16 +19,18 @@ sign-in is step#3542, and :func:`passkey_held_by` is the one statement
 of "holds a passkey" it will close the password sign-in by.
 
 **The ceremonies' checks are fido2's** (ruling#3475): the signature, the
-challenge, the relying party's hash, user presence and user verification,
-through :class:`fido2.server.Fido2Server`.  This package adds what that server
-leaves to its caller, each a step of the Web Authentication specification:
+challenge, the relying party's hash, user presence, user verification and a
+new key's algorithm, through :class:`fido2.server.Fido2Server`.  This package
+adds what that server leaves to its caller, each a step of the Web
+Authentication specification:
 
 * **The origin, exactly.**  fido2's default accepts any subdomain of the
   relying party; this server accepts the one origin configuration names and
   nothing else.  The relying party id is that origin's host
   (:func:`app.utils.passkey_origin.relying_party_id`), from configuration and
   never from the request's ``Host`` header, so a request that names another
-  host still gets this site's ceremony.
+  host still gets this site's ceremony.  An answer made inside another site's
+  frame, which fido2 2.3's default accepts, is refused.
 * **The credential.**  A sign-in finds it by its id and its user by it; a
   re-confirm finds it only among the signed-in user's own.  The user handle
   the authenticator returns must be the one :func:`._ceremony.user_handle`
@@ -43,9 +45,9 @@ leaves to its caller, each a step of the Web Authentication specification:
   :data:`CHALLENGE_LIFETIME`.
 * **Adding.**  Up to :data:`MAX_PASSKEYS` per account (ruling#3472),
   every one already added excluded so the device says so rather than making a
-  second, a credential id no account holds yet, and a public key of an
-  algorithm the options offered that loads as a key: no attestation is asked
-  for, so nothing at registration has checked it.
+  second, a credential id no account holds yet, and a public key that loads
+  as a key: no attestation is asked for, so nothing at registration has
+  checked it.
 * **A new passkey signs in once before it is kept** (ruling#3525), so
   adding is two ceremonies: :func:`complete_registration` keeps nothing and
   asks the device to sign in with the new passkey as a sign-in does, and
@@ -89,8 +91,9 @@ and the checks every assertion meets.  :mod:`._adding` holds the add's three
 acts, and whether a refused add's passkey may be one an account keeps
 (:func:`may_be_kept`); this module, the sign-in and the re-confirm, listing,
 removing and holding a passkey, and a reset's removal of every one.
-:mod:`._responses` reads what the browser sent, and
-:mod:`._refusals` names each refusal.
+:mod:`._keys` holds the key algorithms offered and the trimmed key kept,
+:mod:`._responses` reads what the browser sent, and :mod:`._refusals` names
+each refusal.
 
 Architecture:
   - No Flask imports.  Takes plain ids, strings and the response's JSON text;

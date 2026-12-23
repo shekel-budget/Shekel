@@ -148,7 +148,7 @@ class TestTheOptions:
         )
 
     def test_the_options_offer_these_ten_algorithms(self, user, clock):
-        """fido2's list, pinned: the add keeps a key of each, trimmed (``TestTheKey``)."""
+        """The list, pinned, in order: the add keeps a key of each, trimmed (``TestTheKey``)."""
         options, _ = passkey_service.registration_options(user, origin=ORIGIN)
         assert [
             each["alg"] for each in options["publicKey"]["pubKeyCredParams"]
@@ -341,9 +341,12 @@ class TestTheCeremony:
         ({"flags": UP | AT}, "User verification required, but User Verified flag not set."),
         ({"flags": UV | AT}, "User Present flag not set."),
         ({"kind": "webauthn.get"}, "Incorrect type in CollectedClientData."),
+        ({"frame": {"crossOrigin": True}}, "Invalid top origin in CollectedClientData."),
+        ({"frame": {"crossOrigin": True, "topOrigin": "https://evil.test"}},
+         "Invalid top origin in CollectedClientData."),
     ])
     def test_a_wrong_answer_is_not_verified(self, user, clock, change, cause):
-        """Each wrong origin, relying party, flag or type: refused, nothing kept."""
+        """Each wrong origin, relying party, flag, type or frame: refused, nothing kept."""
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         refusal = _refusal(user, SoftwareAuthenticator().create(options, **change), state=state)
         assert refusal.refusal is PasskeyRefusal.NOT_VERIFIED
@@ -355,12 +358,16 @@ class TestTheKey:
     """The key the device made must at least load as one a sign-in could verify by."""
 
     def test_an_algorithm_the_options_never_offered_is_refused(self, user, clock):
-        """An EC key labelled RS1 (SHA-1 RSA), which fido2 knows but Shekel never offers."""
+        """An EC key labelled RS1 (SHA-1 RSA), which fido2 knows but Shekel never offers.
+
+        fido2's check, against the algorithms Shekel's server offers.
+        """
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         response = authenticator.create(options, cose_key=authenticator.cose_key(alg=RS1))
         refusal = _refusal(user, response, state=state)
-        assert refusal.refusal is PasskeyRefusal.UNOFFERED_ALGORITHM
+        assert refusal.refusal is PasskeyRefusal.NOT_VERIFIED
+        assert str(refusal.__cause__) == "Credential algorithm was not offered for registration."
 
     @pytest.mark.parametrize("algorithm", [
         b"\x81\x26",                                     # the array [-7]
@@ -368,7 +375,7 @@ class TestTheKey:
         cbor_text("ES256"),
     ])
     def test_an_algorithm_that_is_not_a_number_is_refused(self, user, clock, algorithm):
-        """A COSE alg that is an array, a map or text: refused, never a set's TypeError."""
+        """A COSE alg that is an array, a map or text: refused, never a server error."""
         authenticator = SoftwareAuthenticator()
         numbers = authenticator.public_numbers()
         key = cbor_map([
@@ -379,7 +386,8 @@ class TestTheKey:
         ])
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         refusal = _refusal(user, authenticator.create(options, cose_key=key), state=state)
-        assert refusal.refusal is PasskeyRefusal.UNOFFERED_ALGORITHM
+        assert refusal.refusal is PasskeyRefusal.NOT_VERIFIED
+        assert str(refusal.__cause__) == "Credential algorithm was not offered for registration."
 
     def test_a_point_off_the_curve_is_refused(self, user, clock):
         """An ES256 key whose y is not the curve's at x: it would fail every sign-in."""

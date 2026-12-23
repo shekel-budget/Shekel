@@ -32,8 +32,9 @@ class PasskeyRefusal(Enum):
     #: The response is not a credential the service can read.
     MALFORMED = "malformed"
     #: fido2 refused it: the wrong type of ceremony, the wrong origin or
-    #: challenge, another relying party's hash, no user presence or
-    #: verification, or a signature that does not verify.
+    #: another site's frame, the wrong challenge, another relying party's
+    #: hash, no user presence or verification, a new key of an algorithm the
+    #: options never offered, or a signature that does not verify.
     NOT_VERIFIED = "not_verified"
     #: No passkey has this id, or not one of the account's.
     UNKNOWN_CREDENTIAL = "unknown_credential"
@@ -49,8 +50,6 @@ class PasskeyRefusal(Enum):
     WRONG_ACCOUNT = "wrong_account"
     #: An add's sign-in answered by a passkey other than the one it made.
     NOT_THE_NEW_PASSKEY = "not_the_new_passkey"
-    #: The new key's algorithm is not one the options offered.
-    UNOFFERED_ALGORITHM = "unoffered_algorithm"
     #: The new key cannot verify a signature.
     UNUSABLE_KEY = "unusable_key"
     #: An account already holds this credential.

@@ -40,9 +40,9 @@ row is deleted by the next add any account begins (:func:`_delete_dead_adds`,
 ruling#3578), so a dead add lasts only until anyone's next add.
 
 **The key is trimmed** (ruling#3543) before it is held or kept
-(:func:`_kept_key`): re-encoded with its key type, its algorithm and that key
-type's public members alone, so ``auth.passkeys.public_key`` is what a
-sign-in verifies by and no more, whatever else the authenticator put in it.
+(:func:`._keys.kept_key`): re-encoded with its key type, its algorithm and
+that key type's public members alone, so ``auth.passkeys.public_key`` is what
+a sign-in verifies by and no more, whatever else the authenticator put in it.
 
 **Asked early, bound late.**  The cap is asked at all three acts, and a
 credential id any account holds at the registration's completion, so the
@@ -67,9 +67,6 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import NamedTuple
 
-from cryptography.exceptions import InvalidSignature
-from fido2 import cbor
-from fido2.cose import CoseKey
 from fido2.utils import websafe_decode, websafe_encode
 from fido2.webauthn import (
     PublicKeyCredentialUserEntity,
@@ -86,13 +83,13 @@ from app.models.passkey_add import PasskeyAdd
 from app.models.user import User
 from app.services.passkey_service import _ceremony
 from app.services.passkey_service._ceremony import Ceremony, Issued
+from app.services.passkey_service._keys import kept_key
 from app.services.passkey_service._refusals import (
     MAX_PASSKEYS,
     PasskeyRefusal,
     PasskeyRefused,
 )
 from app.services.passkey_service._responses import (
-    UNREADABLE,
     read_assertion,
     read_credential,
     read_registration,
@@ -102,51 +99,13 @@ from app.services.passkey_service._responses import (
 # ``auth.passkey_adds``, the one thing the route keeps of it.
 _STATE_ADD = "add"
 
-# A COSE key's two members every key type has (RFC 9052, section 7.1).
-_KEY_TYPE = 1
-_ALGORITHM = 3
-
-# The COSE key types (IANA's COSE Key Types registry).
-_OKP = 1
-_EC2 = 2
-_RSA = 3
-_AKP = 7
-
-#: The key type of each algorithm the registration options offer (fido2's
-#: default list, ``CoseKey.supported_algorithms``), by IANA's COSE Algorithms
-#: registry.  ``test_adding`` adds a key of every algorithm the options offer,
-#: so one the options offer and this map lacks fails it.
-_KEY_TYPE_OF = {
-    -8: _OKP,     # EdDSA (Ed25519)
-    -7: _EC2,     # ES256
-    -35: _EC2,    # ES384
-    -36: _EC2,    # ES512
-    -47: _EC2,    # ES256K
-    -37: _RSA,    # PS256
-    -257: _RSA,   # RS256
-    -48: _AKP,    # ML-DSA-44
-    -49: _AKP,    # ML-DSA-65
-    -50: _AKP,    # ML-DSA-87
-}
-
-#: The labels of each key type's public members: what a sign-in verifies a
-#: signature by (RFC 9053, 7.1 and 7.2; RFC 8230, 4; and the ML-DSA draft's
-#: AKP type, draft-ietf-cose-dilithium).  A private member, a key id and
-#: anything else an authenticator adds is none of these, and is dropped.
-_PUBLIC_MEMBERS = {
-    _OKP: (-1, -2),       # crv, x
-    _EC2: (-1, -2, -3),   # crv, x, y
-    _RSA: (-1, -2),       # n, e
-    _AKP: (-1,),          # pub
-}
-
 
 class _Made(NamedTuple):
     """The passkey a registration made, checked, as the add's row will hold it.
 
     Attributes:
         credential_id: Its id.
-        public_key: Its key, trimmed and encoded (:func:`_kept_key`).
+        public_key: Its key, trimmed and encoded (:func:`._keys.kept_key`).
         sign_count: The counter its registration reported.
     """
 
@@ -436,58 +395,12 @@ def _checked_name(name: str) -> str:
     return kept
 
 
-def _kept_key(public_key: CoseKey, offered: set[int]) -> bytes:
-    """Return the new passkey's key as held and kept, refusing one no sign-in could verify by.
-
-    Its algorithm must be one the options offered, an integer (a CBOR array
-    there is no algorithm, and no set can hold one), and its key type that
-    algorithm's.  The key is then trimmed (ruling#3543): re-encoded with
-    its key type, its algorithm and that type's public members alone
-    (:data:`_PUBLIC_MEMBERS`), so what is held and kept is what a sign-in
-    verifies by and no more.  The trimmed key must load: asked to verify an
-    empty signature over an empty message, a key that loads refuses the
-    signature (``InvalidSignature``), and a malformed one raises while it is
-    built, a member missing among them.  Loading is all this proves; that
-    the key verifies is proven by the add's sign-in (ruling#3525), which
-    is checked against this trimmed key, and which this check keeps a key
-    that cannot load from reaching: fido2 would raise on one there as no
-    refusal at all.
-
-    Args:
-        public_key: The key the authenticator made, as fido2 read it.
-        offered: The algorithm ids the registration options offered.
-
-    Returns:
-        The trimmed key, CBOR-encoded as the tables keep it.
-
-    Raises:
-        PasskeyRefused: ``UNOFFERED_ALGORITHM`` or ``UNUSABLE_KEY``.
-    """
-    algorithm = public_key.get(_ALGORITHM)
-    if not isinstance(algorithm, int) or algorithm not in offered:
-        raise PasskeyRefused(PasskeyRefusal.UNOFFERED_ALGORITHM)
-    key_type = _KEY_TYPE_OF[algorithm]
-    if public_key.get(_KEY_TYPE) != key_type:
-        raise PasskeyRefused(PasskeyRefusal.UNUSABLE_KEY)
-    try:
-        trimmed = CoseKey.parse(
-            {_KEY_TYPE: key_type, _ALGORITHM: algorithm}
-            | {label: public_key[label] for label in _PUBLIC_MEMBERS[key_type]}
-        )
-        trimmed.verify(b"", b"")
-    except InvalidSignature:
-        return cbor.encode(trimmed)
-    except UNREADABLE as error:
-        raise PasskeyRefused(PasskeyRefusal.UNUSABLE_KEY) from error
-    raise PasskeyRefused(PasskeyRefusal.UNUSABLE_KEY)
-
-
 def _registered(add: PasskeyAdd, response_json: str, *, origin: str) -> _Made:
     """Return the passkey the registration *response_json* made, answering *add*.
 
-    The registration's checks, in order: fido2's, the key
-    (:func:`_kept_key`), the credential id's length, and an id no account
-    holds yet.
+    The registration's checks, in order: fido2's, an algorithm the options
+    offered among them; the key (:func:`._keys.kept_key`); the credential id's
+    length; and an id no account holds yet.
 
     Args:
         add: The add whose registration it answers, its row locked.
@@ -499,22 +412,18 @@ def _registered(add: PasskeyAdd, response_json: str, *, origin: str) -> _Made:
         The passkey made, its key trimmed.
 
     Raises:
-        PasskeyRefused: ``MALFORMED``; ``NOT_VERIFIED``;
-            ``UNOFFERED_ALGORITHM``; ``UNUSABLE_KEY``; ``ALREADY_ADDED``.
+        PasskeyRefused: ``MALFORMED``; ``NOT_VERIFIED``; ``UNUSABLE_KEY``;
+            ``ALREADY_ADDED``.
     """
     registration = read_registration(response_json)
-    ceremonies = _ceremony.server(origin)
     try:
-        auth_data = ceremonies.register_complete(
+        auth_data = _ceremony.server(origin).register_complete(
             _ceremony.fido_state(_issued(add)), registration,
         )
     except ValueError as error:
         raise PasskeyRefused(PasskeyRefusal.NOT_VERIFIED) from error
     credential_data = auth_data.credential_data
-    public_key = _kept_key(
-        credential_data.public_key,
-        {parameters.alg for parameters in ceremonies.allowed_algorithms},
-    )
+    public_key = kept_key(credential_data.public_key)
     if not 0 < len(credential_data.credential_id) <= CREDENTIAL_ID_MAX_BYTES:
         raise PasskeyRefused(PasskeyRefusal.MALFORMED)
     _refuse_a_held_credential(credential_data.credential_id)
@@ -583,7 +492,7 @@ def complete_registration(
     naming no passkey (:func:`._ceremony.sign_in_ceremony`), so the device
     must find it on its own.  The add's row moves on to that sign-in: its
     challenge and moment, and the passkey made, its key trimmed
-    (:func:`_kept_key`), which :func:`add_passkey` keeps it from.  Every
+    (:func:`._keys.kept_key`), which :func:`add_passkey` keeps it from.  Every
     refusal the add can make before that sign-in is made here, so the device
     is not asked to sign in with a passkey Shekel already knows it would
     refuse (one another account keeps meanwhile is refused at the keeping).
@@ -606,8 +515,7 @@ def complete_registration(
         ValidationError: The name (:func:`_checked_name`).
         PasskeyRefused: ``EXPIRED``; ``WRONG_ACCOUNT`` for an add begun by
             another account in this browser; ``TOO_MANY``; ``MALFORMED``;
-            ``NOT_VERIFIED``; ``UNOFFERED_ALGORITHM``; ``UNUSABLE_KEY``;
-            ``ALREADY_ADDED``.
+            ``NOT_VERIFIED``; ``UNUSABLE_KEY``; ``ALREADY_ADDED``.
     """
     kept_name = _checked_name(name)
     moment = _ceremony.now()

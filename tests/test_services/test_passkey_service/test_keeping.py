@@ -256,9 +256,12 @@ class TestTheSignInIsChecked:
         ({"flags": UP}, "User verification required, but user verified flag not set."),
         ({"flags": UV}, "User Present flag not set."),
         ({"kind": "webauthn.create"}, "Incorrect type in CollectedClientData."),
+        ({"frame": {"crossOrigin": True}}, "Invalid top origin in CollectedClientData."),
+        ({"frame": {"crossOrigin": True, "topOrigin": "https://evil.test"}},
+         "Invalid top origin in CollectedClientData."),
     ])
     def test_a_wrong_answer_is_not_verified(self, user, clock, change, cause):
-        """Each wrong origin, relying party, flag or type: refused, nothing kept."""
+        """Each wrong origin, relying party, flag, type or frame: refused, nothing kept."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
         refusal = _refusal(user, authenticator.get(options, **change), state=state)

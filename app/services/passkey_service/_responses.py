@@ -4,7 +4,7 @@ Shekel Budget App -- Reading what the browser sent, before fido2 sees it.
 The passkey sign-in is public, so this is the boundary every stranger's bytes
 cross.  fido2 turns a value it expects to be binary into bytes with
 ``bytes(value)``, and ``bytes`` of a number is that many zero bytes: measured
-on fido2 2.2.1, a credential JSON of ``{"rawId": 50000000}`` allocated 50 MB
+on fido2 2.3.0, a credential JSON of ``{"rawId": 50000000}`` allocated 50 MB
 before the parse refused it, and a client data ``challenge`` of 99999999999
 raised ``MemoryError``.  So :func:`read_credential` admits only a JSON object
 whose every binary field is base64url text, :func:`_client_data` only client
@@ -12,15 +12,10 @@ data whose members are text, the attestation object's authenticator data must
 be a byte string, and fido2 is handed bytes this module decoded.  What fido2
 still raises on bytes it cannot read is :data:`UNREADABLE`, and each is a
 refusal here, ``MALFORMED``, never a server error.
-
-Client data's ``crossOrigin`` is not asked: Shekel's pages refuse every frame
-(``frame-ancestors 'none'``, ``app/__init__.py``), so no browser runs a
-ceremony of Shekel's inside another site.
 """
 
 import json
 import string
-import struct
 
 from fido2 import cbor
 from fido2.utils import websafe_decode
@@ -52,8 +47,8 @@ _FLAGS_OFFSET = 32
 #: The longest authenticator data an assertion may carry, in bytes, and the
 #: longest attestation object a registration may: read before any CBOR is
 #: decoded, because fido2's decoder copies the rest of its buffer at every
-#: item, so its time grows with the square of the length (measured by plan
-#: #3482's review: 0.63 s of CPU for 380 KB).  An assertion with no extension
+#: item, so its time grows with the square of the length (measured on
+#: fido2 2.3.0: 0.58 s of CPU for 380 KB).  An assertion with no extension
 #: is 37 bytes, and Shekel asks for none; the largest registration a real
 #: authenticator sends Shekel is about 3.7 KB (a 1,023-byte credential id and
 #: an ML-DSA-87 key of 2,592 bytes), and Shekel asks for no attestation
@@ -61,30 +56,27 @@ _FLAGS_OFFSET = 32
 _AUTHENTICATOR_DATA_MAX_BYTES = 1024
 _ATTESTATION_OBJECT_MAX_BYTES = 8 * 1024
 
-#: What fido2 2.2's parsers, and a malformed public key's ``verify``, raise on
+#: What fido2 2.3's parsers, and a malformed public key's ``verify``, raise on
 #: bytes they cannot read, once :func:`read_credential` and
 #: :func:`_client_data` have checked the JSON's shape.  Each is here because a
 #: test in ``tests/test_services/test_passkey_service`` makes it fire through
 #: the service:
 #:
 #: * ``ValueError`` -- authenticator data too short or too long for its
-#:   fields, base64url of a length no encoding has, CBOR's reserved
-#:   additional-information values, a public key's point off its curve.
+#:   fields, base64url of a length no encoding has, CBOR that ends early,
+#:   CBOR's reserved additional-information values, a public key's point off
+#:   its curve.
 #: * ``TypeError`` -- a CBOR map keyed by a map, a public key's coordinate
 #:   that is not a byte string.
 #: * ``KeyError`` -- an attestation object or a public key missing a member,
 #:   and CBOR's tagged items (major type 6), which fido2 does not decode.
-#: * ``IndexError`` -- CBOR that ends before an item's first byte.
 #: * ``AttributeError`` -- a credential public key that is not a CBOR map.
-#: * ``struct.error`` -- CBOR that ends inside an item's length.
 #: * ``RecursionError`` -- CBOR nested deeper than the interpreter recurses.
 UNREADABLE = (
     ValueError,
     TypeError,
     KeyError,
-    IndexError,
     AttributeError,
-    struct.error,
     RecursionError,
 )
 

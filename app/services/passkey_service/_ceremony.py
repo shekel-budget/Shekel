@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 from fido2 import cbor
 from fido2.cose import CoseKey
-from fido2.server import Fido2Server
+from fido2.server import Fido2Server, reject_cross_origin
 from fido2.webauthn import (
     Aaguid,
     AttestedCredentialData,
@@ -35,6 +35,7 @@ from sqlalchemy import ColumnElement, select
 from app.extensions import db
 from app.models.passkey import Passkey
 from app.models.user import User
+from app.services.passkey_service._keys import OFFERED_ALGORITHMS
 from app.services.passkey_service._refusals import PasskeyRefusal, PasskeyRefused
 from app.utils.passkey_origin import relying_party_id
 
@@ -111,26 +112,32 @@ def now() -> datetime:
 def server(origin: str) -> Fido2Server:
     """Return the ceremony server for *origin*, which accepts that origin alone.
 
+    An answer made inside another site's frame is refused: Shekel's pages
+    refuse every frame (``frame-ancestors 'none'``, ``app/__init__.py``), so
+    no such answer is one Shekel asked for.
+
     Args:
         origin: The site's origin (:func:`relying_party_id` says which form).
 
     Returns:
-        A :class:`~fido2.server.Fido2Server` for *origin*'s host, telling the
-        browser to give up after :data:`_BROWSER_TIMEOUT`.
+        A :class:`~fido2.server.Fido2Server` for *origin*'s host, offering a
+        new passkey :data:`._keys.OFFERED_ALGORITHMS`, and telling the browser
+        to give up after :data:`_BROWSER_TIMEOUT`.
     """
 
     def is_this_site(candidate: str) -> bool:
         """Return whether the client data's *candidate* origin is *origin*."""
         return candidate == origin
 
-    ceremonies = Fido2Server(
+    return Fido2Server(
         PublicKeyCredentialRpEntity(
             name=_RELYING_PARTY_NAME, id=relying_party_id(origin),
         ),
         verify_origin=is_this_site,
+        verify_top_origin=reject_cross_origin,
+        timeout=_BROWSER_TIMEOUT // timedelta(milliseconds=1),
+        allowed_algorithms=OFFERED_ALGORITHMS,
     )
-    ceremonies.timeout = _BROWSER_TIMEOUT // timedelta(milliseconds=1)
-    return ceremonies
 
 
 def user_handle(user_id: int) -> bytes:
@@ -269,18 +276,21 @@ def read_state(
 def fido_state(issued: Issued) -> dict[str, object]:
     """Return the state fido2's completion checks against, user verification required.
 
-    Built here rather than kept, so the requirement is this package's at
+    Built here rather than kept, so each requirement is this package's at
     every completion and never a value read back from a session.
 
     Args:
         issued: The ceremony being completed.
 
     Returns:
-        fido2's state: the challenge, and user verification required.
+        fido2's state: the challenge, user verification required, and the
+        algorithms a new key may be of, which only a registration's
+        completion reads.
     """
     return {
         "challenge": issued.challenge,
         "user_verification": UserVerificationRequirement.REQUIRED,
+        "allowed_algorithms": OFFERED_ALGORITHMS,
     }
 
 
@@ -347,9 +357,9 @@ def verify_signature(
     """Refuse *assertion* unless *credential* signed it, answering *issued*, here.
 
     fido2's checks, which every assertion meets, a sign-in's, a re-confirm's
-    and the add's own sign-in: the ceremony's type, this site's origin, the
-    challenge, the relying party's hash, the person present and verified, and
-    the signature.
+    and the add's own sign-in: the ceremony's type, this site's origin and no
+    other site's frame, the challenge, the relying party's hash, the person
+    present and verified, and the signature.
 
     Args:
         assertion: The answer, as :func:`._responses.read_assertion` read it.

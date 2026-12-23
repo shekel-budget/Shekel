@@ -188,9 +188,12 @@ class TestTheCeremony:
         ({"flags": UP}, "User verification required, but user verified flag not set."),
         ({"flags": UV}, "User Present flag not set."),
         ({"kind": "webauthn.create"}, "Incorrect type in CollectedClientData."),
+        ({"frame": {"crossOrigin": True}}, "Invalid top origin in CollectedClientData."),
+        ({"frame": {"crossOrigin": True, "topOrigin": "https://evil.test"}},
+         "Invalid top origin in CollectedClientData."),
     ])
     def test_a_wrong_answer_is_not_verified(self, user, clock, change, cause):
-        """Each wrong origin, relying party, flag or type: refused, its use unrecorded."""
+        """Each wrong origin, relying party, flag, type or frame: refused, its use unrecorded."""
         passkey, authenticator = add(clock, user)
         options, state = passkey_service.sign_in_options(origin=ORIGIN)
         refusal = _refused(user, authenticator.get(options, **change), state=state)

@@ -2,7 +2,7 @@
 
 * ``owed`` and ``owed_on``, and the payments stated under them, ``pays_it`` and ``taken_off``;
 * ``latest``: the last statement, what pays it and what is left of it;
-* ``credit_used``, and ``cycle``, the days the open cycle runs;
+* ``credit_used``, and ``cycle``, the open cycle's first day and its last;
 * ``charged/<day>/<recorded or planned>``: every charge of the cycle on that day, smallest first;
 * ``owes/<day>``: what is owed at the end of each day of the page's path, and ``closes`` and
   ``due_dates``, the days marked on it.
@@ -52,8 +52,9 @@ def _figures(page: CardPageFigures) -> "Iterator[_Figure]":
 def _of_its_terms(statement: CardStatementFigures) -> "Iterator[_Figure]":
     """Yield the last statement, the open cycle and its charges, and the path day by day."""
     yield from facts_in(statement, "purchases", "day_path")
-    for parts, value in facts_in(statement.purchases.cycle):
-        yield ("cycle", *parts), value
+    cycle = statement.purchases.cycle
+    yield ("cycle", "opens"), fact(cycle.opens)
+    yield ("cycle", "closes"), fact(cycle.closes)
     charged = defaultdict(list)
     for charge in statement.purchases.charges:
         charged[charge.on, "recorded" if charge.recorded else "planned"].append(charge.owed)

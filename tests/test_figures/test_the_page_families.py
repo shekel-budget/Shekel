@@ -198,17 +198,19 @@ class TestNotAtTheBank:
 class TestCards:
     """``card/<account>/...``, in January 2026.
 
-    Paydays are every 14 days from Jan 2.  The card closes on the 5th and falls due on the 27th,
-    its minimum 2% of the balance and at least 25.00.
+    Paydays are every 14 days from Jan 2.  The card falls due on the 27th and closes 22 days
+    before, on the 5th, the last day of its cycle.  Its minimum is 2% of the balance and at least
+    25.00.
     """
 
     def test_every_figure_of_its_page(self, read, monkeypatch, seed_user, seed_periods):
         """On Jan 8: 800.00 bought Jan 3, 40.00 posted Jan 6, 100.00 and 20.00 for Jan 12.
 
         So 800.00 is owed, then 840.00, then 960.00, which the payday of Jan 16 pays.  The
-        statement of Jan 5 holds the 800.00.  Its 2% is 16.00, so its minimum is 25.00.  The
-        960.00 is paid by its due date, which leaves nothing: not of the statement, nor for a
-        payment after it to pay.
+        statement of Jan 5 holds the 800.00, the path starts on that day, and the open cycle on
+        the next.  The statement's 2% is 16.00, so its minimum is 25.00.  The 960.00 is paid by
+        its due date, which leaves nothing: not of the statement, nor for a payment after it to
+        pay.
         """
         freeze_today(monkeypatch, date(2026, 1, 8))
         card = _card(seed_user)
@@ -225,7 +227,7 @@ class TestCards:
         }
         assert owes == {
             f"2026-01-{day:02}": amount for days, amount in (
-                (range(4, 6), "800.00"), (range(6, 12), "840.00"), (range(12, 16), "960.00"),
+                (range(5, 6), "800.00"), (range(6, 12), "840.00"), (range(12, 16), "960.00"),
                 (range(16, 28), "0.00"),
             ) for day in days
         }
@@ -242,7 +244,7 @@ class TestCards:
                 for mode in ("CARD_BALANCE", "STATEMENT_BALANCE", "MINIMUM_PAYMENT")
             },
             "due_date_passed": "False", "credit_used": "None",
-            "cycle/opens": "2026-01-05", "cycle/closes": "2026-02-05",
+            "cycle/opens": "2026-01-06", "cycle/closes": "2026-02-05",
             "charged/2026-01-06/recorded": "40.00",
             "charged/2026-01-12/planned": "20.00, 100.00",
             "closes": "2026-01-05", "due_dates": "2026-01-27",
@@ -311,7 +313,8 @@ class TestPages:
         """
         companion = seed_companion["user"].id
         job, card = make_salary_profile(seed_user, db.session).id, add_card(seed_user).id
-        set_terms(card, world.user_id, _TERMS_FROM, _terms(close_day=5, due_day=27))
+        for begin in (None, _TERMS_FROM):
+            set_terms(card, world.user_id, begin, _terms(due_day=27, days=22))
         enable_mfa(db.session, companion)
         said = {
             f"transactions/row-{world.groceries}/cell": "40.00, 40.00, 40.00",
@@ -324,14 +327,14 @@ class TestPages:
         }
         db.session.commit()
         named, share = ask_a_share(world.user_id)
-        terms = f"accounts/{card}/card/terms/{_TERMS_FROM}/edit"
-        assert {terms, *said} <= named
+        terms = {f"accounts/{card}/card/terms/{begin}/edit" for begin in ("starting", _TERMS_FROM)}
+        assert terms | said.keys() <= named
         _the_windows_are_all_there(named, world, job)
         page = read("page")
         assert page.keys() == share
         assert {name: page[name] for name in said if name in page} == {
             name: amounts for name, amounts in said.items() if name in page}
-        assert not page.get(terms, "").startswith("answered")
+        assert not any(page.get(name, "").startswith("answered") for name in terms)
 
 
 def _the_windows_are_all_there(named, world, job):

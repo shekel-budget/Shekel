@@ -13,11 +13,11 @@ _DOLLAR = Decimal(1)
 #: What is stated where the terms state no limit.
 _STATED = Decimal(1000)
 
-#: The terms of every card, the newest first: their id, the card, the day they begin and the
-#: limit, which they can leave out.
+#: The terms of every card, the newest first: their id, the card, the day they begin, which a
+#: card's starting terms do not have, and the limit, which any can leave out.
 _TERMS = """
 SELECT id, account_id, effective_date, credit_limit FROM budget.credit_card_params
-ORDER BY account_id, effective_date DESC
+ORDER BY account_id, effective_date DESC NULLS LAST
 """
 _LIMIT = "UPDATE budget.credit_card_params SET credit_limit = %s WHERE id = %s"
 
@@ -26,7 +26,7 @@ def planted(figures, records):
     """Change the limit in force on the day the first card with terms says what it owes."""
     for terms, card, begin, limit in records.execute(_TERMS):
         page = f"card/{card}"
-        if begin.isoformat() > figures[f"{page}/owed_on"]:
+        if begin is not None and begin.isoformat() > figures[f"{page}/owed_on"]:
             continue
         becomes = of_families(figures, "card")
         if limit is None:

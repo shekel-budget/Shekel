@@ -23,7 +23,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
-from app.utils.dates import days_in_range, display_today
+from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     add_entry,
@@ -341,7 +341,7 @@ class TestACard:
     ):
         """Its statement and its path follow from the terms: the limit speaks for them."""
         _an_envelope(db, seed_user, periods[5], "Rent")
-        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(close_day=5, due_day=27))
+        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(due_day=27, days=22))
         db.session.commit()
         planted = plant_and_read(
             "card_charge", "income", "outstanding", "card", beside=_read_today())
@@ -349,11 +349,25 @@ class TestACard:
             "owner", "income", "outstanding"}
         assert planted.after == planted.must
 
-    def test_a_limit_a_dollar_more(self, plant_and_read, charged, db, seed_user):
-        """100.00 of 500.00 is 20.00%; of 501.00 it is 19.96%, with 401.00 left."""
-        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, {
-            **_terms(close_day=5, due_day=27), "credit_limit": Decimal("500.00"),
-        })
+    @pytest.mark.parametrize("limits", [
+        {_TERMS_FROM: "500.00"}, {None: "500.00"},
+        {None: "400.00", _TERMS_FROM: "500.00"}, {None: "500.00", CALENDAR_DATE_MAX: "400.00"},
+    ], ids=["terms from a day", "starting terms", "changed since", "to change later"])
+    def test_a_limit_a_dollar_more(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, plant_and_read, charged, db, seed_user, limits,
+    ):
+        """100.00 of 500.00 is 20.00%; of 501.00 it is 19.96%, with 401.00 left.
+
+        The 500.00 is the limit in force, whether its terms say the day they began or are the
+        ones the card started with, which say none.
+
+        Pylint: ``too-many-arguments`` / ``too-many-positional-arguments`` -- one is the case
+        and four the fixtures it is made of.
+        """
+        for begin, limit in limits.items():
+            set_terms(charged.id, seed_user["user"].id, begin, {
+                **_terms(due_day=27, days=22), "credit_limit": Decimal(limit),
+            })
         db.session.commit()
         planted = plant_and_read("card_limit", "card")
         used = f"card/{charged.id}/credit_used"
@@ -367,7 +381,7 @@ class TestACard:
         self, plant_and_read, charged, db, seed_user,
     ):
         """100.00 of the 1,000.00 is 10.00%, with 900.00 left."""
-        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(close_day=5, due_day=27))
+        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(due_day=27, days=22))
         db.session.commit()
         planted = plant_and_read("card_limit", "card")
         used = f"card/{charged.id}/credit_used"

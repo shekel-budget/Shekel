@@ -55,6 +55,8 @@ LEFT_OUT: "Mapping[str, str]" = {
     "/transactions/new/quick": "it is a blank form for a plan not made yet",
 }
 
+#: What a name calls the one version of a card's terms that has no date, as its page does.
+_STARTING = "starting"
 #: A part of an address's name.
 _Part = int | str | date
 #: What goes in an address for the ids its route takes: the ids, and what a name calls each.
@@ -131,7 +133,7 @@ def _ids(ctx: BalanceContext) -> "dict[tuple[str, ...], list[_Filled]]":
     return {
         ("account_id",): [((row.id,), (row.id,)) for row in accounts_of(owner)],
         ("account_id", "row_id"): [
-            ((row.account_id, row.id), (row.account_id, row.effective_date))
+            ((row.account_id, row.id), (row.account_id, row.effective_date or _STARTING))
             for row in _owned(CreditCardParams, owner)
         ],
         ("period_id",): [

@@ -15,7 +15,7 @@ runbook. Until then:
 - That runbook's "Take a change that landed in `dev`" is not run. `dev` no longer holds the scripts
   the clone's nightly copy runs, nor files the clone's Gitea can start from.
 
-Step#6275 takes this note out.
+Step#6275 moves it, by the steps in `CUTOVER.md`, and takes this note out.
 
 ## How a change reaches it
 

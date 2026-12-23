@@ -1,4 +1,4 @@
-"""Production's package, ``packages/shekel-prod`` (step#5223, task#5418, task#5459): built by
+"""Production's package, ``packages/homelab-shekel`` (step#5223, task#5418, task#5459): built by
 homelab-apply's own build, what it installs and as what.
 
 The package is built as ``shekel-install`` builds one (step#5337, ruling#5413): this checkout's

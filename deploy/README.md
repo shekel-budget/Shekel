@@ -156,7 +156,7 @@ sudo shekel-install <commit>   # the compose files, valkey/, postgres/provision_
 sudo shekel-deploy             # the image; refuses files of another commit, or changed since
 ```
 
-The files are production's package's, `packages/shekel-prod`, and go to `/etc/shekel`. When each
+The files are production's package's, `packages/homelab-shekel`, and go to `/etc/shekel`. When each
 reaches the running containers, the copy of `nginx-shared/`'s two files, the check that the host
 matches the repository, and the way back are 2.5 there. A change that needs more than its files (a
 renamed `.env` variable, a new file under `secrets/`, a file there given another group or mode, as
@@ -234,7 +234,7 @@ deploy printed as its `current pin:`. The host's `.env` holds only the current p
 ## See Also
 
 - `docs/runbook.md` -- full operational runbook (deploy, restart, rollback, troubleshooting).
-- `packages/shekel-prod/PKGBUILD` -- every file production's package installs, and where.
+- `packages/homelab-shekel/PKGBUILD` -- every file production's package installs, and where.
 - `forge/host/README.md` -- how `shekel-install` works.
 - `shekel-audits/security-2026-04-15/scans/` -- audit-window snapshots of the on-host configs,
   retained as historical evidence and to verify that the runtime config has not drifted further

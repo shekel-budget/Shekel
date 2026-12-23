@@ -26,7 +26,7 @@
 #     sudo ./scripts/generate_pg_cert.sh [OPTIONS]
 #
 # Production's package installs this script as
-# /etc/shekel/scripts/generate_pg_cert.sh (packages/shekel-prod), so root
+# /etc/shekel/scripts/generate_pg_cert.sh (packages/homelab-shekel), so root
 # runs its own copy, never one a checkout's owner can edit, and its
 # default output folder is production's, /etc/shekel/deploy/postgres:
 #     sudo /etc/shekel/scripts/generate_pg_cert.sh [OPTIONS]

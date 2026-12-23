@@ -16,7 +16,7 @@ from tests._repo_root import REPO_ROOT
 from tests.test_deploy._repository import DEPLOY_SCRIPT
 
 #: Production's package's folder, whose two files beside its PKGBUILD make the group and folders.
-PACKAGE = REPO_ROOT / "packages" / "shekel-prod"
+PACKAGE = REPO_ROOT / "packages" / "homelab-shekel"
 
 #: The group that alone may read production's dumps (ruling#5487).
 DUMPS_GROUP = "shekel-dumps"
@@ -46,7 +46,7 @@ def test_the_package_makes_each_folder_the_deploy_writes_into() -> None:
     dumps = _default("BACKUP_DIR", "SHEKEL_BACKUP_DIR")
     record = _default("CHECKED_VERSIONS", "SHEKEL_CHECKED_VERSIONS")
     record_folder = record.rsplit("/", 1)[0]
-    assert _entries("shekel-prod.tmpfiles") == [
+    assert _entries("homelab-shekel.tmpfiles") == [
         ["d", record_folder, "0755", "root", "root", "-"],
         ["d", dumps, "0750", "root", DUMPS_GROUP, "-"],
     ]
@@ -55,4 +55,4 @@ def test_the_package_makes_each_folder_the_deploy_writes_into() -> None:
 def test_the_package_makes_the_dumps_group() -> None:
     """The group the dumps folder names is one the package makes, a system group of its own.
     The package makes the sudo rule's group too (ruling#5828), which its own test holds."""
-    assert ["g", DUMPS_GROUP, "-"] in _entries("shekel-prod.sysusers")
+    assert ["g", DUMPS_GROUP, "-"] in _entries("homelab-shekel.sysusers")

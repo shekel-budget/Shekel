@@ -24,8 +24,8 @@ only on the developer's word (ruling#5295).
 A self-hosted install runs the image CI builds and signs, and updates by 2.2. Development is
 `docker-compose.dev.yml`.
 
-**The install** puts production's package, `packages/shekel-prod`, in place: the compose files, the
-deploy and restore, `deploy/valkey/` and the other files its `PKGBUILD` lists. It takes only a
+**The install** puts production's package, `packages/homelab-shekel`, in place: the compose files,
+the deploy and restore, `deploy/valkey/` and the other files its `PKGBUILD` lists. It takes only a
 commit `main` holds, which root fetches itself, asks for nothing, and prints each file it changes.
 Exit 0 is installed, and so is exit 1 with `is installed, but:`, which lists what a step after the
 install found (`forge/host/README.md`, "shekel-install: production's package"). It starts and
@@ -367,9 +367,9 @@ byte; drift between them is a deployment-integrity bug (security-2026-04-15 find
 | `deploy/nginx-shared/conf.d/shekel.conf` | `/opt/docker/nginx/conf.d/shekel.conf` | a copy by hand |
 
 `shekel-install` puts more in place than the stack reads, the deploy and the nightly audit cleanup
-among it: `packages/shekel-prod/PKGBUILD` lists every file. What no package holds is the host's own,
-root's, in `/etc/shekel`: `.env`, `secrets/` (`docs/runbook_secrets.md`), and postgres's certificate
-and key in `deploy/postgres/` (4.12).
+among it: `packages/homelab-shekel/PKGBUILD` lists every file. What no package holds is the host's
+own, root's, in `/etc/shekel`: `.env`, `secrets/` (`docs/runbook_secrets.md`), and postgres's
+certificate and key in `deploy/postgres/` (4.12).
 
 #### A change to the stack's files
 
@@ -378,7 +378,7 @@ reaches production by a release, which installs the files of the image's own com
 deploys the image (2.1). Never edit an installed file: the deploy refuses while one has changed.
 Undoing the edit by hand does not end that, since pacman compares each file's time too (measured
 2026-12-22, pacman 7.1.0); installing again does, `sudo shekel-install <the installed commit>`,
-which `pacman -Q shekel-prod` names.
+which `pacman -Q homelab-shekel` names.
 
 An install restarts no container. When the new text reaches the running stack:
 
@@ -430,8 +430,8 @@ The package's files are checked against what its install wrote, and its version 
 they are from; the Nginx's two against the main checkout, at that commit:
 
 ```bash
-pacman -Q shekel-prod
-sudo pacman -Qkk shekel-prod; echo "exit=$?"
+pacman -Q homelab-shekel
+sudo pacman -Qkk homelab-shekel; echo "exit=$?"
 diff -u ~/projects/Shekel/deploy/nginx-shared/nginx.conf         /opt/docker/nginx/nginx.conf
 diff -u ~/projects/Shekel/deploy/nginx-shared/conf.d/shekel.conf /opt/docker/nginx/conf.d/shekel.conf
 ```
@@ -497,10 +497,10 @@ its subsection is history, and the next change to this section deletes it.
 
 The release carrying step#5223 takes production's files out of `/opt/docker/shekel` into root's own
 folders (ruling#5292), and its deploy from the main checkout's script to production's package,
-`shekel-prod`, which `sudo shekel-install` installs from a commit of `main` (ruling#5413). Nothing
-in the database changes. The release deploys first, by today's command from today's folder. The
-cutover then moves the version that is running, and changes no image, so each of its steps is undone
-without undoing the release.
+`homelab-shekel`, which `sudo shekel-install` installs from a commit of `main` (ruling#5413).
+Nothing in the database changes. The release deploys first, by today's command from today's folder.
+The cutover then moves the version that is running, and changes no image, so each of its steps is
+undone without undoing the release.
 
 - **Why the release goes first.** The new deploy refuses an image whose commit is not the installed
   package's (ruling#5433), and after a failure it returns only to a version in root's record
@@ -542,7 +542,16 @@ To go back, run the ways back of the steps done, the last one first.
   the deploy, by that card's own steps. The package brings the same file at step 2.
 
 **1. The installer** (the developer's), before the merge into `main`. `shekel-install` is part of
-`homelab-apply`, installed from a commit of `dev` that holds this card: the release's cut.
+`homelab-apply`, installed from a commit of `dev` that holds this card: the release's cut. First,
+the line that has an upgrade leave the homelab's packages alone, without which `homelab-apply` does
+not run:
+
+```bash
+pacman-conf IgnorePkg
+```
+
+It must print `homelab-*`. If it does not, `forge/host/README.md`, "The line in pacman.conf", has
+the command that adds it. Then:
 
 ```bash
 pacman -Q homelab-apply
@@ -575,7 +584,7 @@ The first line must print `/opt/docker/scripts/shekel-deploy.sh`. The install li
 new, and ends as step 1's did. Then:
 
 ```bash
-sudo pacman -Qkk shekel-prod; echo "exit=$?"
+sudo pacman -Qkk homelab-shekel; echo "exit=$?"
 stat -c '%a %U:%G %n' /var/lib/shekel /var/lib/shekel/dumps
 ```
 
@@ -585,11 +594,11 @@ cleanup, whose units in `/etc/systemd/system` come before the package's. The way
 pacman asks `Do you want to remove these packages?`, answered `y`:
 
 ```bash
-sudo pacman -R shekel-prod \
+sudo pacman -R homelab-shekel \
     && sudo ln -s /opt/docker/scripts/shekel-deploy.sh /usr/local/bin/shekel-deploy
 ```
 
-Where the install itself stopped, there is no package to remove (`target not found: shekel-prod`)
+Where the install itself stopped, there is no package to remove (`target not found: homelab-shekel`)
 and the old command's link is already gone, so the way back is the `sudo ln -s` alone.
 
 **3. The host's own files** (the developer's): the pin, the secrets, postgres's certificate and key,
@@ -675,7 +684,7 @@ sudo shekel-deploy "${D##*@}"; echo "exit=$?"
 echo "$D"; cat /var/lib/shekel/checked-versions
 ```
 
-It must print, among its lines, `installed files: shekel-prod` with `C` in the version,
+It must print, among its lines, `installed files: homelab-shekel` with `C` in the version,
 `cosign verify OK.`, `added to the record of checked versions:` and
 `already at target; nothing to do.`, then `exit=0` and the same reference twice. A refusal names
 what it found and has changed nothing. The way back is `sudo rm /var/lib/shekel/checked-versions`.

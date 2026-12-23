@@ -3,7 +3,7 @@ from a commit ``main`` takes, with no typed characters and no terminal (ruling#5
 ruling#5295).
 
 Each case's sources name Shekel's ``dev``, installing alpha, and its ``main``, installing beta, as
-the tree's own sources file names ``homelab-apply`` and ``shekel-prod`` (``sources.toml``).  No
+the tree's own sources file names ``homelab-apply`` and ``homelab-shekel`` (``sources.toml``).  No
 case gives the apply a terminal: its path is a file that does not exist, so any case that opened
 one would be refused.
 """
@@ -20,9 +20,9 @@ import homelab_apply
 from homelab_apply import SHEKEL_INSTALL, install_production
 from machine import Machine
 from mirror import Mirror, installed
-from refusal import Refusal
+from refusal import Refusal, Unfinished
 from sources import Source
-from throwaway import NAMED, Repository, host, told
+from throwaway import NAMED, Repository, host, not_ignoring, told
 
 HERE = Path(__file__).resolve().parent
 
@@ -140,6 +140,23 @@ def test_another_source_out_of_reach_stops_nothing(
         _with_homelab(shekel, tmp_path / "no repository")), machine)
     assert machine.installed() == {"homelab-beta"}
     assert [mirror.name for mirror in (tmp_path / "mirrors").iterdir()] == ["shekel.git"]
+
+
+def test_it_installs_without_the_line_an_apply_refuses_to_run_without(
+        shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
+        tmp_path: Path) -> None:
+    """pacman.conf lacks the line that has an upgrade leave the homelab's packages alone: beta is
+    installed and recorded all the same, so no release waits for the line, and the check that ends
+    the install finds it missing."""
+    not_ignoring(machine)
+    commit = _released(shekel, NAMED)
+    with pytest.raises(Unfinished, match=(
+            rf"^{commit} is installed, but:\nroot-inputs-check finds 1:\n/etc/pacman\.conf has no "
+            r"line IgnorePkg = homelab-\* under \[options\]: yay would replace a homelab package "
+            r"with one of its name that anyone publishes in the AUR$")):
+        _installed_production(commit, tmp_path, write_sources(_sources(shekel)), machine)
+    assert machine.installed() == {"homelab-beta"}
+    assert _recorded(tmp_path, "main") == commit
 
 
 def test_a_commit_holding_none_of_mains_packages_is_refused(

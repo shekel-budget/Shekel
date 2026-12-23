@@ -25,7 +25,7 @@ his phone (step#5226).
    sources are `sources.toml`, beside the program (`sources.py`). Today it names one, Shekel, with
    two branches, each of which takes a commit it holds, so only what landed past CI is installed:
    `dev`, which may install `homelab-apply` alone, and `main`, which may install production's
-   package, `shekel-prod`, alone.
+   package, `homelab-shekel`, alone.
 3. Of the packages the commit holds (`packages/NAME/PKGBUILD`, `convention.py`), it builds those the
    branch taking the commit names, and says why it leaves out each other. Every chosen package is
    built and installed at every apply, so the machine matches the commit, not only where the commit
@@ -106,10 +106,11 @@ pacman-conf IgnorePkg
 ```
 
 The second command prints `homelab-*`. `homelab-apply` refuses to run without the line, and
-`root-inputs-check` finds it missing each night, as when a `pacman.conf.pacnew` is taken whole. It
-changes nothing for a package of any other name. An upgrade offered one of these says so in one
-line, `ignoring package upgrade`, and goes on. Were a repository's package ever to need a newer
-version of one, pacman would ask whether to leave that package out.
+`root-inputs-check` finds it missing at the end of each `shekel-install`, which runs without it, and
+each night, as when a `pacman.conf.pacnew` is taken whole. The line changes nothing for a package of
+any other name. An upgrade offered one of these says so in one line, `ignoring package upgrade`, and
+goes on. Were a repository's package ever to need a newer version of one, pacman would ask whether
+to leave that package out.
 
 ## Installing it the first time
 
@@ -166,12 +167,15 @@ approved change is never undone silently, and root moves the branch to each comm
 ## shekel-install: production's package
 
 `shekel-install COMMIT` is the same program, started by its second name (`homelab_apply.py`). It
-installs production's package, `shekel-prod` (`packages/shekel-prod`), and nothing else, from a
-commit of Shekel's `main`, so a release's files reach the machine as its image does: every release
+installs production's package, `homelab-shekel` (`packages/homelab-shekel`), and nothing else, from
+a commit of Shekel's `main`, so a release's files reach the machine as its image does: every release
 is `sudo shekel-install COMMIT`, then `sudo shekel-deploy` (ruling#5433). It is an apply's steps,
 but for these:
 
 - It opens no terminal and asks for no characters: Josh's word is the approval (ruling#5295).
+- It installs though `/etc/pacman.conf` lacks the line `IgnorePkg = homelab-*` (above), and the
+  check that ends it finds the line missing. The package installed before it was as exposed, so a
+  refusal would protect nothing, and a release would wait for a line only Josh's password adds.
 - It fetches Shekel's source alone, so another source that cannot be reached never stops a release.
 - It takes only a commit `main` takes, and builds, installs and records only what `main` installs.
   `dev`, which holds every commit of `main`, takes the commit too; shekel-install says it leaves out
@@ -190,14 +194,14 @@ The deploy, the emergency command and the restores hold the same lock as every i
 whole run, from before they read a file of their tree: the launcher
 (`deploy/shekel-deploy-launcher.sh`) starts each by `homelab-apply-hold`, which takes the lock and
 becomes it. So an install never replaces a file under a run, and a run never starts during an
-install. Each refuses while the other runs, saying so. `shekel-prod` depends on `homelab-apply` for
-that program, so pacman refuses production's package on a machine without it.
+install. Each refuses while the other runs, saying so. `homelab-shekel` depends on `homelab-apply`
+for that program, so pacman refuses production's package on a machine without it.
 
 ### The first install of production's package
 
 Once `homelab-apply` is installed from a commit of `dev` that holds `shekel-install`, Josh installs
 production's package by the command itself, with the full id of a commit of `main` that holds
-`packages/shekel-prod`:
+`packages/homelab-shekel`:
 
 ```bash
 sudo shekel-install COMMIT

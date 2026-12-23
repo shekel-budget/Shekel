@@ -3,7 +3,7 @@ Shekel Budget App -- Audit Log Retention Cleanup
 
 Deletes audit_log rows older than the configured retention period.
 Runs daily, in production by the timer production's package installs
-(packages/shekel-prod/shekel-audit-cleanup.timer; docs/runbook.md 1,
+(packages/homelab-shekel/shekel-audit-cleanup.timer; docs/runbook.md 1,
 Schedule).
 
 Usage:
@@ -22,7 +22,7 @@ Examples:
 
 Production invocation: a one-shot container of the migrate service, the
 one that logs in as the database owner, run in production's stack by the
-service the timer starts (packages/shekel-prod/shekel-audit-cleanup.service,
+service the timer starts (packages/homelab-shekel/shekel-audit-cleanup.service,
 which holds the command).  Its entrypoint (scripts/owner_entrypoint.sh)
 loads the owner's password and builds the owner's DATABASE_URL, and
 ``--no-deps`` runs no deploy first.

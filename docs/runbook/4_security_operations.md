@@ -420,7 +420,7 @@ While that edit stands the deploy refuses, naming the changed file. Put the over
 the underlying issue is resolved, by installing the version that is installed again (2.5):
 
 ```bash
-pacman -Q shekel-prod          # prints: shekel-prod r<count>.<commit>-1
+pacman -Q homelab-shekel       # prints: homelab-shekel r<count>.<commit>-1
 sudo shekel-install <that commit>
 cd /etc/shekel && sudo docker compose up -d --force-recreate db app
 ```

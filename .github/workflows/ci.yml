@@ -236,8 +236,8 @@ jobs:
 
       # ``forge/host``'s tests build and install Arch packages as homelab-apply
       # does on the host (step#5337), and production's package's test
-      # (packages/shekel-prod) builds its package through homelab-apply's build
-      # (task#5459), both with the Ubuntu packages
+      # (packages/homelab-shekel) builds its package through homelab-apply's
+      # build (task#5459), both with the Ubuntu packages
       # forge/ci-runner/forge-host-test-packages lists, which says why each.
       # CI's machines carry them on their root disk and have no sudo; GitHub's
       # image lacks some.  So the step installs only those the runner lacks,
@@ -279,9 +279,9 @@ jobs:
       # step#5337) and ``forge/scheduled-checks`` (the daily read of the two
       # scheduled checks' runs on Gitea, and the daily workflow audit's runner
       # and units; step#4378).  Then production's package,
-      # ``packages/shekel-prod``, whose test builds it through homelab-apply's
-      # build (task#5459).  A job of its own, beside lint and the shards
-      # rather than ahead of them.  ``yaml`` (PyYAML, in the lock's dev group)
+      # ``packages/homelab-shekel``, whose test builds it through
+      # homelab-apply's build (task#5459).  A job of its own, beside lint and
+      # the shards rather than ahead of them.  ``yaml`` (PyYAML, in the lock's dev group)
       # is what ``tools/ci/test_ci_workflow.py`` reads THIS file with, which is
       # why the step follows the install.
       #
@@ -310,8 +310,8 @@ jobs:
           pytest forge/host -c /dev/null -q
           pylint forge/scheduled-checks/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest forge/scheduled-checks -c /dev/null -q
-          pylint packages/shekel-prod/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest packages/shekel-prod -c /dev/null -q
+          pylint packages/homelab-shekel/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest packages/homelab-shekel -c /dev/null -q
 
   tax-law:
     runs-on: ubuntu-26.04

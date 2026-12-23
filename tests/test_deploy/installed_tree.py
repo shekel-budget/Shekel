@@ -1,6 +1,6 @@
 """The deploy's files as an installed tree lays them out, by their paths below the tree's root.
 
-Production's package installs them so under ``/etc/shekel`` (``packages/shekel-prod``, whose
+Production's package installs them so under ``/etc/shekel`` (``packages/homelab-shekel``, whose
 test holds the package to this layout), and the deploy's behaviour tests copy them so into each
 tree they run (``test_shekel_deploy_behaviour``), so a deploy the behaviour tests pass is one
 that runs from the files the package installs.  The layout is the deploy script's header's

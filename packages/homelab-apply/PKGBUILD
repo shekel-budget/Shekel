@@ -32,7 +32,8 @@
 #                                        lock every install holds and becomes
 #                                        the program it is given, which
 #                                        production's deploy is started by
-#                                        (packages/shekel-prod depends on it)
+#                                        (packages/homelab-shekel depends on
+#                                        it)
 #   /usr/lib/systemd/system/root-inputs-check.service
 #   /usr/lib/systemd/system/root-inputs-check.timer
 #                                        the check each night

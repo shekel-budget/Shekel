@@ -55,7 +55,7 @@ The examples assume the collector labels each stream with the Docker container n
 `scripts/audit_cleanup.py` deletes `system.audit_log` rows older than `AUDIT_RETENTION_DAYS`
 (default 365). It is NOT run automatically by the app -- the operator must schedule it. The deployed
 schedule is the `shekel-audit-cleanup.timer` systemd unit, installed by production's package
-(`packages/shekel-prod`), daily at 03:30, deliberately after the backup window so pruned rows are
+(`packages/homelab-shekel`), daily at 03:30, deliberately after the backup window so pruned rows are
 always in that night's snapshots. Its service runs this as root:
 
 ```bash

@@ -1,7 +1,7 @@
 """The files a deploy runs with are its target's own (step#5223, ruling#5295, ruling#5433).
 
 Production's files, the deploy's tree and the compose files among them, are one package,
-``shekel-prod``, whose version names the commit it was built from, whole (ruling#5434).  A
+``homelab-shekel``, whose version names the commit it was built from, whole (ruling#5434).  A
 deploy and its dry run refuse while pacman says the package installed was built from another
 commit than the one the target's ``org.opencontainers.image.revision`` label names, or that a
 file of it is changed or missing since, and name ``sudo shekel-install`` with the target's
@@ -33,8 +33,8 @@ _LABEL = "org.opencontainers.image.revision"
 
 #: What pacman says of a file of the package changed since its install.
 _CHANGED = (
-    "warning: shekel-prod: /etc/shekel/deploy/shekel-deploy.sh (Modification time mismatch)\n"
-    "warning: shekel-prod: /etc/shekel/deploy/shekel-deploy.sh (SHA256 checksum mismatch)"
+    "warning: homelab-shekel: /etc/shekel/deploy/shekel-deploy.sh (Modification time mismatch)\n"
+    "warning: homelab-shekel: /etc/shekel/deploy/shekel-deploy.sh (SHA256 checksum mismatch)"
 )
 
 #: A commit no image in a run was built from.
@@ -85,12 +85,12 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
-        assert stack.pacman_calls == ["-Q shekel-prod", "-Qkk shekel-prod"], (
+        assert stack.pacman_calls == ["-Q homelab-shekel", "-Qkk homelab-shekel"], (
             _said(result, calls))
         assert f'image inspect --format {{{{index .Config.Labels "{_LABEL}"}}}} {_NEW}' in calls, (
             _said(result, calls))
         assert (
-            f"installed files: shekel-prod {_version(_commit(_NEW))}, of the commit {_NEW} "
+            f"installed files: homelab-shekel {_version(_commit(_NEW))}, of the commit {_NEW} "
             "was built from, unchanged since their install."
         ) in _as_read(result.stdout), _said(result, calls)
 
@@ -101,13 +101,13 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
         result = stack.run(health="healthy", installed=_version(_ELSEWHERE), **_NO_MIGRATIONS)
         _refused_with_nothing_changed(
             stack, result,
-            f"they are commit {_ELSEWHERE}'s (shekel-prod {_version(_ELSEWHERE)}), and {_NEW} was "
-            f"built from {_commit(_NEW)}.")
+            f"they are commit {_ELSEWHERE}'s (homelab-shekel {_version(_ELSEWHERE)}), and {_NEW} "
+            f"was built from {_commit(_NEW)}.")
         assert _install_line(_commit(_NEW)) in _as_read(result.stderr), (
             _said(result, stack.invocations))
         assert [call[-1] for call in _verifies(stack.cosign_log)] == [_NEW], (
             _said(result, stack.invocations))
-        assert stack.pacman_calls == ["-Q shekel-prod"], _said(result, stack.invocations)
+        assert stack.pacman_calls == ["-Q homelab-shekel"], _said(result, stack.invocations)
 
     def test_the_first_12_characters_of_the_target_s_commit_are_refused(self, stack):
         """A version naming only the commit's first 12 characters is another commit's: the two
@@ -115,7 +115,7 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
         short = _commit(_NEW)[:12]
         result = stack.run(health="healthy", installed=f"r8641.{short}-1", **_NO_MIGRATIONS)
         _refused_with_nothing_changed(
-            stack, result, f"they are commit {short}'s (shekel-prod r8641.{short}-1)")
+            stack, result, f"they are commit {short}'s (homelab-shekel r8641.{short}-1)")
 
     def test_the_dry_run_refuses_too(self, stack):
         """The release's dry run says so before the deploy would."""
@@ -131,13 +131,14 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
         assert _verifies(stack.cosign_log) == [], _said(result, stack.invocations)
 
     def test_no_installed_package_is_refused(self, stack):
-        """No ``shekel-prod`` at all: pacman's own error, then the refusal naming the
+        """No ``homelab-shekel`` at all: pacman's own error, then the refusal naming the
         install."""
         result = stack.run(health="healthy", installed="", **_NO_MIGRATIONS)
         _refused_with_nothing_changed(
             stack, result,
-            f"pacman names no installed shekel-prod, and {_NEW} was built from {_commit(_NEW)}.")
-        assert "error: package 'shekel-prod' was not found" in result.stderr, (
+            f"pacman names no installed homelab-shekel, and {_NEW} was built from "
+            f"{_commit(_NEW)}.")
+        assert "error: package 'homelab-shekel' was not found" in result.stderr, (
             _said(result, stack.invocations))
         assert _install_line(_commit(_NEW)) in _as_read(result.stderr), (
             _said(result, stack.invocations))
@@ -146,7 +147,8 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
         """A version not of the shape the installer writes names no commit to compare."""
         result = stack.run(health="healthy", installed="2.0-1", **_NO_MIGRATIONS)
         _refused_with_nothing_changed(
-            stack, result, "pacman's line for shekel-prod, 'shekel-prod 2.0-1', names no commit")
+            stack, result,
+            "pacman's line for homelab-shekel, 'homelab-shekel 2.0-1', names no commit")
 
     def test_a_file_changed_since_the_install_is_refused(self, stack):
         """The target's commit's package, a file of it changed since: refused, with pacman's

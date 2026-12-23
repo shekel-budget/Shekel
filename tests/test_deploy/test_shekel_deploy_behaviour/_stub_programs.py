@@ -433,8 +433,8 @@ def _write_fake_pacman(bin_dir: pathlib.Path) -> None:
     """Install a scripted ``pacman`` stub where the stack's settings name it.
 
     It answers the two questions the deploy asks of production's package, as pacman 7.1 answers
-    them (measured 2026-12-21 on a throwaway root): ``-Q shekel-prod``, its name and version on
-    one line, and ``-Qkk shekel-prod``, a line on stderr for each change to a file of it and
+    them (measured 2026-12-21 on a throwaway root): ``-Q homelab-shekel``, its name and version on
+    one line, and ``-Qkk homelab-shekel``, a line on stderr for each change to a file of it and
     exit 1 when there is any.  A package it does not hold is refused in pacman's words, exit 1.
     Each call's arguments are logged, a line a call, in ``pacman.log`` beside its folder.
 
@@ -452,20 +452,20 @@ def _write_fake_pacman(bin_dir: pathlib.Path) -> None:
             printf 'stub pacman: unexpected arguments: %s\\n' "$*" >&2
             exit 2
         fi
-        if [ "$2" != shekel-prod ] || [ -z "$FAKE_INSTALLED_VERSION" ]; then
+        if [ "$2" != homelab-shekel ] || [ -z "$FAKE_INSTALLED_VERSION" ]; then
             printf "error: package '%s' was not found\\n" "$2" >&2
             exit 1
         fi
         if [ "$1" = -Q ]; then
-            printf 'shekel-prod %s\\n' "$FAKE_INSTALLED_VERSION"
+            printf 'homelab-shekel %s\\n' "$FAKE_INSTALLED_VERSION"
             exit 0
         fi
         if [ -z "$FAKE_FILES_CHANGED" ]; then
-            printf 'shekel-prod: 12 total files, 0 altered files\\n'
+            printf 'homelab-shekel: 12 total files, 0 altered files\\n'
             exit 0
         fi
         printf '%s\\n' "$FAKE_FILES_CHANGED" >&2
-        printf 'shekel-prod: 12 total files, 1 altered file\\n'
+        printf 'homelab-shekel: 12 total files, 1 altered file\\n'
         exit 1
         """), encoding="utf-8")
     stub.chmod(0o755)

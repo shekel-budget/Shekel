@@ -503,7 +503,7 @@ REFERENCE_SHAPE='^[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}$'
 # release build records an image's commit in, a whole commit id.  Read from no
 # variable: what is checked is production's package, and nothing points the
 # check at another.
-PRODUCTION_PACKAGE="shekel-prod"
+PRODUCTION_PACKAGE="homelab-shekel"
 REVISION_LABEL="org.opencontainers.image.revision"
 COMMIT_SHAPE='^[0-9a-f]{40}$'
 

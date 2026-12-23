@@ -13,7 +13,8 @@ Every piece root runs is a local Arch package (ruling#5333), built from the comm
   ``yay -Syu`` would offer the AUR's package of the name over the approved one, whose version
   ranks below every numeric one.  Josh adds the line by hand, since the file is the package
   pacman's (``README.md``).  homelab-apply installs nothing without it, and root-inputs-check
-  finds it missing (``unprotected``).  An apply's own ``pacman -U`` is no upgrade to it.
+  finds it missing (``unprotected``), at the end of shekel-install too, which goes on without it.
+  An apply's own ``pacman -U`` is no upgrade to it.
 - **Which:** an apply builds and installs, of the packages the commit holds, those named by a
   branch of its source that takes the commit (``select``, ``sources.py``), and leaves out the
   rest, saying why.

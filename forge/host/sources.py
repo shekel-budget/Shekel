@@ -13,7 +13,7 @@ repository, and each table under its ``branches`` one branch it installs from (r
 
     [shekel.branches.main]
     rule = "reachable from branch"
-    packages = ["homelab-prod"]
+    packages = ["homelab-shekel"]
 
     [homelab]
     url = "ssh://git@github.com/OWNER/homelab.git"

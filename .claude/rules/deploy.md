@@ -45,7 +45,7 @@ without each one it requires (`${VAR:?...}`).
 
 Production's copy of the shared-mode override `deploy/docker-compose.prod.yml` is
 `/etc/shekel/docker-compose.override.yml`, root's, installed with the base file by
-production's package (`packages/shekel-prod`) from the commit its image was built
+production's package (`packages/homelab-shekel`) from the commit its image was built
 from. The deploy refuses while the installed files are another commit's or have
 changed, so the copy is never edited or synced by hand, but for the retired key's
 mount during a TOTP key rotation (`docs/runbook_secrets.md`), which a second

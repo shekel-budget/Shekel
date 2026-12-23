@@ -661,9 +661,9 @@ deploys exactly the image it checked, and a rebuild newer than it waits for the 
 
 - `current pin` is production's image now, its full reference; `target pin` must end `@$DIGEST`, at
   the address the deploy script builds from its `REPOSITORY` line.
-- `installed files: shekel-prod <version>` must name `$M`. A line saying the previous version is not
-  in root's record means the deploy would have no automatic rollback (`docs/runbook/2_deployment.md`
-  2.1, "The emergency command"): STOP and tell Josh.
+- `installed files: homelab-shekel <version>` must name `$M`. A line saying the previous version is
+  not in root's record means the deploy would have no automatic rollback
+  (`docs/runbook/2_deployment.md` 2.1, "The emergency command"): STOP and tell Josh.
 - The stamp line, `database is stamped at: <revision>`, is a real check. With `ADDED` migrations:
   `plan.txt` lists them in PATH order, not chain order, so take the one whose `down_revision`
   (`git show "$CUT":<its path>`) is not itself an `ADDED` revision; the stamp must be that

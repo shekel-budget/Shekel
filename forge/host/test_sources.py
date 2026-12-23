@@ -18,7 +18,7 @@ packages = ["homelab-apply", "homelab-forge"]
 
 [shekel.branches.main]
 rule = "reachable from branch"
-packages = ["homelab-prod"]
+packages = ["homelab-shekel"]
 
 [homelab]
 url = "ssh://git@example.invalid/homelab.git"
@@ -35,7 +35,7 @@ def test_each_source_and_branch_is_read_in_the_order_the_file_names_it(
     assert read_sources(write_sources(BOTH)) == [
         Source("shekel", "https://example.invalid/shekel.git",
                (Branch("dev", REACHABLE, ("homelab-apply", "homelab-forge")),
-                Branch("main", REACHABLE, ("homelab-prod",)))),
+                Branch("main", REACHABLE, ("homelab-shekel",)))),
         Source("homelab", "ssh://git@example.invalid/homelab.git",
                (Branch("main", DESCENDS, ()),))]
 
@@ -119,7 +119,7 @@ def test_a_package_not_named_as_the_homelabs_is_refused(
 
 @pytest.mark.parametrize(("packages", "refused"), [
     ('["homelab-forge"]', "under shekel's dev and homelab's main"),
-    ('["homelab-prod"]', "under shekel's main and homelab's main"),
+    ('["homelab-shekel"]', "under shekel's main and homelab's main"),
     ('["homelab-backup", "homelab-backup"]', "under homelab's main and homelab's main"),
 ])
 def test_a_package_named_twice_is_refused(

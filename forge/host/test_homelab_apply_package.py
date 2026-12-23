@@ -93,7 +93,7 @@ def test_this_trees_sources_file_installs_the_package_from_dev() -> None:
     assert read_sources(SOURCES) == [
         Source("shekel", "https://github.com/shekel-budget/Shekel.git",
                (Branch("dev", REACHABLE, (_NAME,)),
-                Branch("main", REACHABLE, ("shekel-prod",))))]
+                Branch("main", REACHABLE, ("homelab-shekel",))))]
 
 
 @pytest.mark.parametrize("command", ["homelab-apply", "shekel-install", "root-inputs-check"])

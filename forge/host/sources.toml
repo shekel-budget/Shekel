@@ -15,4 +15,4 @@ packages = ["homelab-apply"]
 # commit only dev holds never installs them.
 [shekel.branches.main]
 rule = "reachable from branch"
-packages = ["shekel-prod"]
+packages = ["homelab-shekel"]

@@ -1,4 +1,4 @@
-# packages/shekel-prod/shekel-audit-cleanup.timer -- starts
+# packages/homelab-shekel/shekel-audit-cleanup.timer -- starts
 # shekel-audit-cleanup.service each night, installed by production's package
 # (ruling#5827) as /usr/lib/systemd/system/shekel-audit-cleanup.timer.  The
 # package enables it with its own link in timers.target.wants/, so it has no

@@ -1,4 +1,5 @@
-# packages/shekel-prod/PKGBUILD -- production's files, one local Arch package.
+# packages/homelab-shekel/PKGBUILD -- production's files, one local Arch
+# package.
 #
 # Production's deploy and the repository's files production's stack reads,
 # installed root's under /etc/shekel, which root alone writes (step#5223,
@@ -48,9 +49,9 @@
 #   /usr/local/bin/shekel-restore-unchecked  command, by the third, the restore,
 #                                            or by the fourth, the restore
 #                                            asking no record
-#   /usr/lib/sysusers.d/shekel-prod.conf     the groups shekel-dumps and
+#   /usr/lib/sysusers.d/homelab-shekel.conf  the groups shekel-dumps and
 #                                            shekel-deployers, and
-#   /usr/lib/tmpfiles.d/shekel-prod.conf     /var/lib/shekel and its dumps
+#   /usr/lib/tmpfiles.d/homelab-shekel.conf  /var/lib/shekel and its dumps
 #                                            folder, which pacman's hooks make
 #                                            at the install (ruling#5487),
 #                                            from the two files beside this one
@@ -63,7 +64,7 @@
 #                                            its timer, enabled by this
 #                                            package's own link, as
 #                                            homelab-apply's convention says
-#   /etc/sudoers.d/shekel-prod               the sudo rule for the group
+#   /etc/sudoers.d/homelab-shekel            the sudo rule for the group
 #                                            shekel-deployers (ruling#5828),
 #                                            0440 in a folder 0750, the modes
 #                                            Arch's sudo package gives them:
@@ -85,7 +86,7 @@
 # what a deploy writes there is no package's.
 
 # shellcheck shell=bash disable=SC2034,SC2154 # makepkg sources this file with bash, reads the package's variables below and sets startdir and pkgdir for package().
-pkgname=shekel-prod
+pkgname=homelab-shekel
 pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"
 pkgrel=1
 pkgdesc="Shekel production's deploy and its stack's files, root's"

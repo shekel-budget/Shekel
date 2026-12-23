@@ -85,7 +85,7 @@ class _Launch:
     """An installed layout around a tree's launcher, with a stub ``systemd-run`` and a stub
     deploy.
 
-    The layout is production's (``packages/shekel-prod``): the tree, and a link to its launcher
+    The layout is production's (``packages/homelab-shekel``): the tree, and a link to its launcher
     by the command's name, ``shekel-deploy``, the emergency command ``shekel-deploy-unchecked``
     or a restore, ``shekel-restore`` or ``shekel-restore-unchecked``.
     """

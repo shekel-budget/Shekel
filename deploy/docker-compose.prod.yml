@@ -8,7 +8,7 @@
 #
 # Runtime path:    /etc/shekel/docker-compose.override.yml, root's,
 #                  installed by production's package
-#                  (packages/shekel-prod/PKGBUILD).
+#                  (packages/homelab-shekel/PKGBUILD).
 # Compose project: shekel-prod (set by the base docker-compose.yml).
 #
 # Renamed from "docker-compose.override.yml" to "docker-compose.prod.yml"

@@ -103,7 +103,7 @@ def _version(commit: str) -> str:
 
 def _write_tree(root: pathlib.Path, *, leave_out: tuple[pathlib.Path, ...] = ()) -> pathlib.Path:
     """Copy the deploy's files and links into a tree at *root*, laid out as production's package
-    installs them (``installed_tree``, which ``packages/shekel-prod``'s test holds the package
+    installs them (``installed_tree``, which ``packages/homelab-shekel``'s test holds the package
     to).  The stack writes its settings file beside the script.
 
     Args:
@@ -388,11 +388,11 @@ class _Stack:
                 image without the label.  Defaults to the TARGET's own
                 (:func:`_commit`); every other image's label is its own.
             label_rc: Exit status for every read of an image's label.
-            installed: The version ``pacman -Q shekel-prod`` prints;
+            installed: The version ``pacman -Q homelab-shekel`` prints;
                 ``""`` for no such package.  Defaults to the version built
                 from the TARGET's commit (:func:`_version`), so the installed
                 files are its own.
-            files_changed: What ``pacman -Qkk shekel-prod`` writes to stderr
+            files_changed: What ``pacman -Qkk homelab-shekel`` writes to stderr
                 of files changed since their install, which then exits 1;
                 ``""`` for none.
             repin_compose_rc: Exit status for every later ``docker compose

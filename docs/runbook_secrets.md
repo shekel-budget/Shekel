@@ -389,7 +389,7 @@ The full rotation has four steps and one optional cleanup deploy:
      (`docs/runbook/2_deployment.md` 2.5), and delete the retired-key file:
 
      ```bash
-     pacman -Q shekel-prod          # prints: shekel-prod r<count>.<commit>-1
+     pacman -Q homelab-shekel       # prints: homelab-shekel r<count>.<commit>-1
      sudo shekel-install <that commit>
      sudo rm /etc/shekel/secrets/totp_encryption_key_old
      ```

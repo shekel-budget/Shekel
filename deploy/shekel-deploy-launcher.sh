@@ -59,7 +59,7 @@
 # What runs is that entry beside this file, found through `readlink -f` of it,
 # so a command linking to this file runs the deploy of the tree it is in:
 # production's, /etc/shekel/deploy, which its package installs
-# (packages/shekel-prod).  `systemd-run` is started with no environment at
+# (packages/homelab-shekel).  `systemd-run` is started with no environment at
 # all, so nothing of the caller's that `sudo` keeps reaches it either.
 #
 # The lock (step#5223, task#5299, task#6014).  An install replaces the tree's

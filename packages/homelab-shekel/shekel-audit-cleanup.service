@@ -1,4 +1,4 @@
-# packages/shekel-prod/shekel-audit-cleanup.service -- the audit log's
+# packages/homelab-shekel/shekel-audit-cleanup.service -- the audit log's
 # nightly retention cleanup, installed by production's package
 # (ruling#5827) as /usr/lib/systemd/system/shekel-audit-cleanup.service and
 # started by shekel-audit-cleanup.timer beside it.

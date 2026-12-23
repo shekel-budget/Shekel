@@ -17,9 +17,10 @@ code by a second name (ruling#5413): it takes only a commit Shekel's ``main`` ta
 records only what ``main`` may, refuses a commit that holds none of that, and asks for no typed
 characters, opening no terminal, so a session may run it on Josh's word until his approval
 reaches his phone (ruling#5295).  It fetches Shekel's source alone, so no other source being out
-of reach stops a release.  It shows what it changes as an apply does.  The ``sudo`` rule
-names it, never homelab-apply.  The name is the file the kernel started, which ``sudo`` resolves,
-never an argument.
+of reach stops a release; nor does pacman.conf lacking the line homelab-apply refuses to run
+without, which the check that ends every install finds missing.  It shows what it changes as an
+apply does.  The ``sudo`` rule names it, never homelab-apply.  The name is the file the kernel
+started, which ``sudo`` resolves, never an argument.
 
 Its sources are the file ``sources.toml`` beside the program, which its own package installs
 (``packages/homelab-apply``), so the homelab-apply installed, never the commit it applies, says

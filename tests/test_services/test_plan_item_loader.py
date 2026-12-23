@@ -121,8 +121,9 @@ class TestEveryScopePartOnBothTables:
         """Seed checking's set with an item of each kind in and out of every part.
 
         Inside (period 0, baseline, live, on checking): a projected expense,
-        a Paid expense, a cancelled expense, a credit expense and a projected
-        income row; a projected transfer out to savings, a projected one in
+        a Paid expense, a cancelled expense and a projected income row (a
+        row stored in Credit stood beside them until step#1034, no row
+        storing Credit since, ruling#5552); a projected transfer out to savings, a projected one in
         from savings, a Paid one out and a cancelled one out.  Outside, one of
         each table per part: period 2, the what-if scenario, soft-deleted, on
         savings (not a member).  Amounts differ so no two ad-hoc transfers
@@ -147,7 +148,6 @@ class TestEveryScopePartOnBothTables:
                 "cancelled": _row(
                     seed_user, here, "Cancelled", status=StatusEnum.CANCELLED,
                 ),
-                "credit": _row(seed_user, here, "Credit", status=StatusEnum.CREDIT),
                 "income": _row(seed_user, here, "Income", is_income=True),
             }
             deleted_row = _row(seed_user, here, "Deleted")
@@ -208,7 +208,7 @@ class TestEveryScopePartOnBothTables:
         [
             (
                 StatusBand.EVERY, False,
-                ["projected", "paid", "cancelled", "credit", "income"],
+                ["projected", "paid", "cancelled", "income"],
                 ["out", "in", "paid", "cancelled"],
             ),
             (

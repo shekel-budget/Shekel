@@ -18,7 +18,6 @@ from app.services.statement_match import (
     make_transfer_from_line,
     review_set,
 )
-from app.utils.dates import display_today
 from tests._test_helpers import create_account_of_type, restate_account_opening
 
 from .._builders import a_bank_line, a_scope, an_import
@@ -110,7 +109,7 @@ def a_line(
 
 
 def make(
-    seed_user, line, other, *, account=None, made_on=None,
+    seed_user, line, other, *, account=None,
     separate_from=frozenset(), loan_month=None,
 ):
     """Press TRANSFER on *line*, naming *other*, through the door itself.
@@ -125,7 +124,6 @@ def make(
         line: The bank line.
         other: The account at the other end, or its id.
         account: Whose statement the line is on; Checking by default.
-        made_on: The day of the press; the app's today by default.
         separate_from: The transfers the owner said the line is not, each
             as the page showed it (``as_reviewed``); none by default.
         loan_month: Which month a payment into a loan pays
@@ -139,7 +137,6 @@ def make(
     return make_transfer_from_line(
         TransferCreation(
             line_id=line.id, other_account_id=other_id,
-            made_on=made_on or display_today(),
             separate_from=separate_from, loan_month=loan_month,
         ),
         scope,

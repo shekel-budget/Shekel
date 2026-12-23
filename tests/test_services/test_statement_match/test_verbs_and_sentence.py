@@ -68,11 +68,11 @@ from app.services.statement_match._verbs import (
 _HUGGING_MARKS = ",:;."
 
 
-def _a_row(label="Data Manager", amount="-100.00", row_id=1):
+def _a_row(name="Data Manager", amount="-100.00", row_id=1):
     """Return one candidate row for a proposal to name.
 
     Args:
-        label: What the screen calls it.
+        name: Its own name, which is all a screen calls a row on its own account.
         amount: Its signed cash effect.
         row_id: Its id.
 
@@ -80,9 +80,9 @@ def _a_row(label="Data Manager", amount="-100.00", row_id=1):
         The :class:`~app.services.statement_match.CandidateRow`.
     """
     return CandidateRow(
-        kind=RowKind.TRANSACTION, row_id=row_id, label=label,
+        kind=RowKind.TRANSACTION, row_id=row_id, name=name,
         cash_amount=Decimal(amount), settled_on=date(2026, 8, 21),
-        is_settled=True, states_own_figure=False, version_id=1,
+        is_settled=True, version_id=1,
     )
 
 
@@ -316,10 +316,10 @@ class TestASpanCarriesWordsOrAFigureAndNeverBoth:
                 amount=Decimal("-100.05"), description="D",
             ),),
             rows=(CandidateRow(
-                kind=RowKind.TRANSACTION, row_id=1, label="Data Manager",
+                kind=RowKind.TRANSACTION, row_id=1, name="Data Manager",
                 cash_amount=Decimal("-100.00"),
                 settled_on=date(2026, 8, 21), is_settled=True,
-                states_own_figure=False, version_id=1,
+                version_id=1,
             ),),
             day_gap=0,
         )),
@@ -364,7 +364,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
     def test_a_group_states_how_many_and_names_them(self):
         """Ruling **R-GD**'s group, as the reader needs to check it."""
         rows = tuple(
-            _a_row(label=name, row_id=index)
+            _a_row(name=name, row_id=index)
             for index, name in enumerate(
                 ("Data Manager", "Health Insurance Allowance"),
             )
@@ -379,7 +379,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
     def test_the_rows_it_could_not_name_are_COUNTED_and_not_dropped(self):
         """Past the limit the sentence says how many it did not name."""
         rows = tuple(
-            _a_row(label=f"Row {index}", row_id=index)
+            _a_row(name=f"Row {index}", row_id=index)
             for index in range(NAMED_ROW_LIMIT + 2)
         )
         spans = for_proposal(MatchProposal(

@@ -16,7 +16,8 @@ asked and what it did, sits beside it: a purchase, a deposit, and since
 task#5268 a transfer (:class:`TransferCreation`, :class:`MadeTransfer`).
 
 **The split is a line cap made useful rather than worked around.**  Adding the
-fact a scored near miss needs (:attr:`~._subjects.CandidateRow.states_own_figure`)
+fact a scored near miss then needed (``CandidateRow.states_own_figure``, which
+went at step#1034's task#5717 with the rows whose figure was not their own)
 took :mod:`._offers` past this project's 1,000-line module bound, and the two
 honest answers to that are to cut the record or to cut the module.  Nothing
 here changed on the way across.
@@ -783,12 +784,6 @@ class TransferCreation:
         other_account_id: The owner's account at the other end of the
             movement, as submitted.  The door proves it the owner's, live and
             not the line's own before anything is written.
-        made_on: The owner's civil day the press was made, which the
-            transfer's one price version is stated from
-            (:func:`~app.services.one_time_transfer.place_one_time_transfer`'s
-            ``today``).  **Read off the app's clock by the door that builds
-            this** (``app.utils.dates.display_today``), never off the wire:
-            the doors below it read no clock.
         separate_from: The rows the owner was shown that the line could be,
             and said it is none of (ruling#5258, ruling#5461,
             :func:`~._held_transfers.reject_unanswered`): each as the page
@@ -803,7 +798,6 @@ class TransferCreation:
 
     line_id: int
     other_account_id: int
-    made_on: date
     separate_from: "frozenset[ReviewedRow]" = frozenset()
     loan_month: LoanMonthAnswer | None = None
 

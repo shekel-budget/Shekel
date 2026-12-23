@@ -143,17 +143,14 @@ class TestWhatEachRuleAnswers:
         assert txn.pay_period.start_date < _PRICE_FELL_ON <= txn.due_date
         assert _resolve(seed_user, txn) == _NEW_PRICE
 
-    def test_a_row_older_than_the_series_holds_at_the_earliest_price(
+    def test_a_row_older_than_every_change_reads_the_first_price(
         self, app, db, seed_user,
     ):
-        """Before the first version the series holds FLAT (ruling R-I's shape).
+        """The first price has no date, so a row in a historical period reads it.
 
-        The arm that makes the resolver total for a row generated into a
-        historical period; 23 rows on the production clone are due before their
-        template's earliest version.  The seeded calendar opens the day after
-        the series does, so the row's paycheck comes from a calendar rebuilt
-        to open in 2025 -- BEFORE the definition is built, because an
-        every-paycheck rule's first occurrence is the calendar's opening day.
+        The row's paycheck comes from a calendar rebuilt to open in 2025, over a
+        year before the only change -- BEFORE the definition is built, because
+        an every-paycheck rule's first occurrence is the calendar's opening day.
         """
         periods = rebuild_calendar(
             seed_user["user"].id, _CALENDAR_OPENING_BEFORE_THE_SERIES, 4, 14,
@@ -405,7 +402,7 @@ class TestEveryRefusalFires:
         """
         template = _seriesless_template(seed_user)
         txn = _template_row(seed_periods[0], template)
-        with pytest.raises(AmountUnresolvable, match="series is EMPTY"):
+        with pytest.raises(AmountUnresolvable, match="holds NO FIRST PRICE"):
             _resolve(seed_user, txn)
 
     def test_a_row_whose_template_was_deleted_in_session_is_refused(
@@ -471,7 +468,7 @@ class TestEveryRefusalFires:
         # and nothing can then answer for it.
         make_every_period_rule(db.session, template)
         xfer = generate_transfer_of(template, seed_periods[0])
-        with pytest.raises(AmountUnresolvable, match="series is EMPTY"):
+        with pytest.raises(AmountUnresolvable, match="holds NO FIRST PRICE"):
             _resolve(seed_user, xfer)
 
     def test_an_own_row_carrying_no_figure_is_refused(

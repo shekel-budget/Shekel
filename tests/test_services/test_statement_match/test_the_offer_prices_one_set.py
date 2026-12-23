@@ -45,7 +45,7 @@ def _an_unpriced_bill(seed_user, period):
     """A bill on checking whose definition states no price, its row in *period*.
 
     The definition is written around the price door, so its series is
-    empty and amount rule 3 refuses the row ("series is EMPTY").
+    empty and amount rule 3 refuses the row ("holds NO FIRST PRICE").
     """
     template = TransactionTemplate(
         user_id=seed_user["user"].id,

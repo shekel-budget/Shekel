@@ -16,7 +16,8 @@ from tools.ci.arcs import REPO
 from tools.ci.scratch import commit, commit_files, elsewhere, land, repository, run, with_origin
 from tools.update import gitea_queue, host_teller
 from tools.update.app import mark
-from tools.update.gitea import Credential, Gitea, GiteaError, credential, opened
+from tools.update.gitea import Gitea, GiteaError, opened
+from tools.update.gitea_access import Credential, credential
 from tools.update.gitea_queue import RENOVATE
 from tools.update.judge import REREAD_SECONDS, REREADS
 from tools.update.teller import Untaken

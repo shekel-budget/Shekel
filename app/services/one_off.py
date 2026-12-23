@@ -26,12 +26,16 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
 **What the producer states, and the ruling each clause is.**
 
 * **The price lives on the definition, and a one-off's series holds ONE
-  version dated on the row's due date** (**R-BAL21**).  The row states no
-  figure: it is priced through amount rule 3
+  version, its first price, which has no date** (**R-BAL21**, whose clause
+  dating it on the row's due date step#5313's Decision replaced).  The row
+  states no figure: it is priced through amount rule 3
   (``cash_ledger._amount_source``) by its definition's series as of its own
   due date, exactly as ``X-au-f`` ruled for the one-time transfer.  With one
   version the series is flat on every date, so the row's date can move
-  freely and prices nothing differently.
+  freely and prices nothing differently.  **Dated on the due date, it beat a
+  price stated later**: a $162.25 row due 01-18, made to repeat at $200.00 on
+  12-22, stayed at $162.25, because the first price stood on 01-18 as if the
+  owner had stated a change from that day.
 * **A one-off is due on its placed paycheck's START unless the owner states
   a date** (**R-BAL22**), balance-neutral by construction because
   ``DerivedPeriod.attribution_day`` already budgets an undated item to its
@@ -145,7 +149,7 @@ class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
             .name`` is ``String(200)`` and NOT NULL, as the row's is; the
             bank door cuts its merchant string to fit before building this.
         amount: What it is planned to cost, which becomes the definition's
-            ONE version dated on the row's due date (**R-BAL21**).  ``0.00``
+            first price, its ONE version (**R-BAL21**).  ``0.00``
             is legal -- a bank-born envelope budgets nothing, because
             nothing budgeted it.
         category_id: What the money IS, or ``None`` where nothing can say so
@@ -540,9 +544,8 @@ def place_one_off(
     """Mint a one-off's definition and place its row in *period*.
 
     Three acts, in this order: the definition is written and flushed (the
-    row's key and the series' key both need its id); its series is opened
-    with ONE version dated on the row's due date through the series' one
-    write door (``template_amount_service.set_amount``, **R-BAL21**) --
+    row's key and the series' key both need its id); its first price is
+    stated, undated (``template_amount_service.open_series``, **R-BAL21**) --
     the definition's only price, since plan step X-bp dropped the
     ``default_amount`` copy the constructor had to carry while the column
     was NOT NULL; and the row is placed by :func:`place_row_of`,
@@ -580,9 +583,10 @@ def place_one_off(
     )
     db.session.add(definition)
     db.session.flush()
-    due = due_date_for(due_date, period)
-    template_amount_service.set_amount(definition, spec.amount, effective_on=due)
-    return place_row_of(definition, period, scenario_id=scenario_id, due_date=due)
+    template_amount_service.open_series(definition, spec.amount)
+    return place_row_of(
+        definition, period, scenario_id=scenario_id, due_date=due_date,
+    )
 
 
 __all__ = [

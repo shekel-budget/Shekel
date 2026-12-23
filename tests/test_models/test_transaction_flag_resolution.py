@@ -4,13 +4,9 @@ Shekel Budget App -- Transaction flag-resolution property tests
 Unit tests for ``Transaction.tracks_purchases`` and
 ``Transaction.visible_to_companion``.  Resolution rule: a row's two flags
 are its DEFINITION's (the definition is the single source of truth for
-every row it generates or places), and a row that names no definition
-answers ``False`` (ruling **R-BAL73**).  That row is a CC payback: the
-transfer shadow was the other until plan step ``balance:X-bi-6-4d-2``, where
-the database began refusing a row that names a transfer, and the card
-cutover (``credit_card:CC-7``, rulings **R-CC17** / **R-CC20**) deletes the
-payback, so these two cases go with the ``template_id is None`` arms they
-grade.
+every row it generates or places), and every row names one.  A row naming
+none answered ``False`` (ruling **R-BAL73**) until step#1034 deleted the CC
+payback, the last such row, and that arm with it.
 These properties are the load-bearing abstraction behind F2 (companion
 visibility) and F3 (purchase tracking).
 
@@ -38,7 +34,6 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     one_off_row_of,
-    payback_row_of,
 )
 
 
@@ -69,26 +64,6 @@ def _generated(seed_user, period, *, is_envelope, companion_visible):
     txn = generate_row_of(tpl, period)
     db.session.commit()
     return txn
-
-
-def _payback(seed_user, period):
-    """Return ``(envelope, payback)``: a card purchase's payback and the row it repays.
-
-    The payback names no definition -- its one pricing link is the row it
-    repays, here an envelope -- so it is the link-less shape these cases
-    need.  The envelope's definition states BOTH flags True, so a link-less
-    arm that answered through the payback's link to its envelope would read
-    True where the rule says ``False``.
-    """
-    envelope = _placed(
-        seed_user, period, is_envelope=True, companion_visible=True,
-    )
-    payback = payback_row_of(
-        db.session, seed_user, envelope, Decimal("40.00"), period.start_date,
-    )
-    db.session.commit()
-    assert payback.template_id is None
-    return envelope, payback
 
 
 class TestTracksPurchasesResolution:
@@ -126,21 +101,6 @@ class TestTracksPurchasesResolution:
             assert txn_on.tracks_purchases is True
             assert txn_off.tracks_purchases is False
 
-    def test_a_row_with_no_definition_answers_false(
-        self, app, db, seed_user, seed_periods_today,
-    ):
-        """A card payback tracks no purchases, though its envelope does (ruling R-BAL73).
-
-        There is no definition to ask and no cell of the row's own, so the
-        answer is stated without either.  The envelope it repays tracks
-        purchases, so the payback's ``False`` is not a copy of its envelope's
-        answer.
-        """
-        with app.app_context():
-            envelope, payback = _payback(seed_user, seed_periods_today[0])
-            assert envelope.tracks_purchases is True
-            assert payback.tracks_purchases is False
-
 
 class TestVisibleToCompanionResolution:
     """Resolution of Transaction.visible_to_companion."""
@@ -176,21 +136,6 @@ class TestVisibleToCompanionResolution:
             )
             assert txn_on.visible_to_companion is True
             assert txn_off.visible_to_companion is False
-
-    def test_a_row_with_no_definition_answers_false(
-        self, app, db, seed_user, seed_periods_today,
-    ):
-        """A card payback is not companion-visible, though its envelope is (ruling R-BAL73).
-
-        A SECURITY predicate answered ``False`` where nothing states
-        otherwise: no definition, no cell.  The envelope it repays IS
-        visible, so the payback's ``False`` is not a copy of its envelope's
-        answer.
-        """
-        with app.app_context():
-            envelope, payback = _payback(seed_user, seed_periods_today[0])
-            assert envelope.visible_to_companion is True
-            assert payback.visible_to_companion is False
 
 
 class TestTheRowCarriesNoFlag:

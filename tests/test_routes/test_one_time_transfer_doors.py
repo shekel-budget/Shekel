@@ -644,12 +644,12 @@ class TestTheRestate:
             xfer = db.session.get(Transfer, xfer.id)
             assert xfer.due_date == future[1].start_date
             assert transfer_amount(xfer) == Decimal("325.00")
-            assert sorted(
+            assert [
                 (v.effective_date, v.amount) for v in amount_versions(xfer.template)
-            ) == sorted([
-                (amount_versions(xfer.template)[0].effective_date, Decimal("200.00")),
+            ] == [
+                (None, Decimal("200.00")),
                 (future[1].start_date, Decimal("325.00")),
-            ])
+            ]
 
 
 class TestTheDueDateGate:

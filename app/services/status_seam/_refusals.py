@@ -92,7 +92,7 @@ def reject_settle_day_without_settled_status(
     **One half of the settled-iff-dated invariant, stated once** (plan step
     X-f1, finding **N-183**).  A row carries the civil day its money moved if
     and only if it is in a settled status (Paid or Received), so a day
-    handed in beside a Projected / Credit / Cancelled status is not a value to
+    handed in beside a Projected / Cancelled status is not a value to
     store -- it is a request to record a payment that has not happened.
 
     It is a module-level function rather than an inline check inside
@@ -308,7 +308,7 @@ def reject_settlement_without_settled_status(
     The settlement twin of :func:`reject_settle_day_without_settled_status`, and
     it exists for the same reason on the same rule: a row records what moved if
     and only if it is in a settled status, so a record handed in beside a
-    Projected / Credit / Cancelled status is not a value to store -- it is a
+    Projected / Cancelled status is not a value to store -- it is a
     request to book money that has not moved.
 
     ``None`` is always accepted here and means "no record was offered", which is

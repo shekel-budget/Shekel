@@ -133,7 +133,7 @@ def query_settled_expenses(
     chooses, settled, expenses only -- which
     :func:`~app.services.cash_flow_set.load_plan_items` turns into the rows'
     query and the transfers' alike.  Settled status only (Paid/Received -- so
-    Cancelled and Credit, which are not settled, are excluded), expense type
+    Cancelled, which is not settled, is excluded), expense type
     only, not deleted.  Until that step two loaders, this and
     ``query_settled_expenses_in_span``, each stated every one of those
     filters over both tables and differed only in the window, under a

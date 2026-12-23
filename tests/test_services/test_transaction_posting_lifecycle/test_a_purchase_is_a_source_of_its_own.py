@@ -61,7 +61,7 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
                 seed_user, db.session, seed_periods[0], "Food",
                 Decimal("100.00"),
             )
-            entry = _add_purchase(seed_user, txn, "40.00", is_credit=False)
+            entry = _add_purchase(seed_user, txn, "40.00")
             db.session.commit()
             entry_id = entry.id
 
@@ -99,7 +99,7 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
                 seed_user, db.session, seed_periods[0], "Food",
                 Decimal("100.00"),
             )
-            entry = _add_purchase(seed_user, txn, "40.00", is_credit=False)
+            entry = _add_purchase(seed_user, txn, "40.00")
             db.session.commit()
             entry_service.update_entry(
                 entry.id, user_id, settle_day=an_entered_day(seed_periods[0].start_date),
@@ -142,7 +142,7 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
                 seed_user, db.session, seed_periods[0], "Food",
                 Decimal("100.00"),
             )
-            entry = _add_purchase(seed_user, txn, "40.00", is_credit=False)
+            entry = _add_purchase(seed_user, txn, "40.00")
             db.session.commit()
             entry_id, txn_id = entry.id, txn.id
             entry_service.update_entry(
@@ -183,7 +183,7 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
                 seed_user, db.session, seed_periods[0], "Food",
                 Decimal("100.00"),
             )
-            entry = _add_purchase(seed_user, txn, "40.00", is_credit=False)
+            entry = _add_purchase(seed_user, txn, "40.00")
             db.session.commit()
             entry_id = entry.id
             before = account_net(

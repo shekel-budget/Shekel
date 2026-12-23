@@ -11,21 +11,18 @@ there spams that stack with ephemeral ``shekel-test-*`` container events.
 docker"``, but that only protects runs that go through the wrapper.  This
 conftest is the fail-closed backstop for a *bare* ``pytest`` -- an IDE
 test runner, ``pytest tests/test_deploy`` from muscle memory, or the
-explicit ``PYTEST_MARKER_EXPR=docker`` opt-in: it skips the
-``docker``-marked tests whenever the active Docker endpoint is the host's
-system socket, UNLESS the run is sanctioned.  A run is sanctioned when
-either
+explicit ``PYTEST_MARKER_EXPR=docker`` opt-in.
 
-  * it is CI -- an ephemeral throwaway daemon that no observability stack
-    watches, where these integration tests SHOULD run (this is the case
-    the naive "skip on the system socket" guard would have wrongly
-    stripped from the merge gate); or
-  * ``DOCKER_HOST`` already points at an isolated daemon (a rootless
-    socket, ``tcp://``, ``ssh://`` -- anything other than the default
-    system socket); or
-  * the operator explicitly set ``SHEKEL_ALLOW_HOST_DOCKER=1`` to accept
-    the churn (e.g. a quick local check before rootless isolation is set
-    up).
+**Where these containers may go is the test cluster's rule**
+(``scripts/private_cluster.py``'s ``daemon``), asked here rather than
+copied (finding#4423): a daemon that says it is rootless, or any daemon
+on CI or under ``SHEKEL_ALLOW_HOST_DOCKER=1``.  The copy this replaced
+judged the daemon by its address and took ``CI=false`` for CI.  When the
+rule refuses, every ``docker``-marked test is skipped with its reason,
+which is the one place these tests skip: a test the rule admits never
+skips, so on CI, which the rule always admits, a container that cannot
+start or an image that cannot be had fails the run instead of thinning it
+(finding#4712, finding#1267).
 
 See docs/test-harness-isolation.md.
 """
@@ -35,64 +32,34 @@ import os
 
 import pytest
 
-# ``DOCKER_HOST`` values that resolve to the host's default (system)
-# daemon.  Any other value -- a rootless socket, ``tcp://``, ``ssh://`` --
-# is treated as an isolated endpoint the docker tests may safely use.
-# ``docker context`` is deliberately not consulted: the documented
-# isolation workflow selects the rootless daemon via ``DOCKER_HOST``, and
-# parsing contexts would add cost for a path this project does not use.
-_SYSTEM_DOCKER_ENDPOINTS = frozenset(
-    {
-        "",
-        "unix:///var/run/docker.sock",
-        "unix:///run/docker.sock",
-    }
-)
-
-# Env var an operator sets to deliberately accept running the docker
-# tests against the system daemon.
-_HOST_DOCKER_OVERRIDE_ENV = "SHEKEL_ALLOW_HOST_DOCKER"
+from scripts import private_cluster
 
 
-def _running_against_system_daemon() -> bool:
-    """Return True when the active ``docker`` endpoint is the host's
-    default system daemon rather than an isolated one.
-    """
-    return os.environ.get("DOCKER_HOST", "") in _SYSTEM_DOCKER_ENDPOINTS
-
-
-def _host_docker_allowed() -> bool:
-    """Return True when running the docker tests on the system daemon is
-    sanctioned: either this is CI (its daemon is an ephemeral throwaway
-    that no observability stack watches) or the operator set the override.
-    """
-    if os.environ.get("CI"):
-        return True
-    return os.environ.get(_HOST_DOCKER_OVERRIDE_ENV) == "1"
-
-
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Skip ``docker``-marked tests that would otherwise execute against
-    the host's system Docker daemon.
+    """Admit the ``docker``-marked tests to the daemon the test cluster's
+    rule chooses, or skip each of them with the rule's refusal.
 
-    No-op when the active endpoint is already isolated (a non-default
-    ``DOCKER_HOST``) or when running on the system daemon is sanctioned
-    (CI or the ``SHEKEL_ALLOW_HOST_DOCKER=1`` override).  When it does
-    apply, the tests are marked skipped -- not deselected -- so the reason
-    is visible in the report.
+    Runs after the marker expression and the CI shard have narrowed
+    ``items``, so a run that selected no ``docker``-marked test asks no
+    daemon.  An admitted run's choice is exported as ``DOCKER_HOST``
+    when it names an endpoint: the rule asked that daemon, so every
+    ``docker`` command the tests run must reach it too, where a bare
+    ``pytest`` with ``DOCKER_HOST`` unset would reach docker's default.
+    The tests are marked skipped, not deselected, so the reason is
+    visible in the report.
     """
-    if not _running_against_system_daemon() or _host_docker_allowed():
+    docker_items = [item for item in items if "docker" in item.keywords]
+    if not docker_items:
         return
-    skip_marker = pytest.mark.skip(
-        reason=(
-            "docker-marked test refuses to run against the host system "
-            "Docker daemon (would spawn shekel-test-* containers on the "
-            "production daemon the homelab stack watches). Point "
-            "DOCKER_HOST at an isolated daemon, or export "
-            "SHEKEL_ALLOW_HOST_DOCKER=1 to accept the churn. See "
-            "docs/test-harness-isolation.md."
+    try:
+        named = private_cluster.daemon()
+    except private_cluster.ClusterError as refused:
+        skip_marker = pytest.mark.skip(
+            reason=f"docker-marked tests go where a test cluster may: {refused}"
         )
-    )
-    for item in items:
-        if "docker" in item.keywords:
+        for item in docker_items:
             item.add_marker(skip_marker)
+        return
+    if named:
+        os.environ["DOCKER_HOST"] = named

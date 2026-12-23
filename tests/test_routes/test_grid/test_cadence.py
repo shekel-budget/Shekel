@@ -3,6 +3,7 @@ derived from the owner's cadence.
 """
 
 import re
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -166,9 +167,8 @@ class TestGridInterestAccrual:
         bctx = BalanceContext.build(seed_user["user"].id)
         user_id = seed_user["user"].id
         period = seed_periods_today[2]
-        # NOT the graded figure: the definition is built stating $7.77 (a
-        # version dated TODAY, its newest price), and the $5,000 the assertions
-        # expect is a version dated at the row's own paycheck below -- so a
+        # The $5,000 the assertions expect is the definition's first price, and
+        # its newest is $7.77, from the day after the row is due -- so a
         # producer reading the newest price instead of the series on the row's
         # due date answers a number no assertion here expects (measured
         # 2026-11-02: with ``_stated_amount`` reading the newest version, this
@@ -176,14 +176,14 @@ class TestGridInterestAccrual:
         # set both to $5,000 and an adversarial review of plan step X-au-d
         # showed that makes ``_stated_amount``'s empty-series refusal
         # invisible.  The row is the engine's, on the definition's HYSA (plan
-        # step balance:X-cf-4); its due date is the paycheck's start, which
-        # is where the $5,000 version is in force.
+        # step balance:X-cf-4); its due date is the paycheck's start.
         template = make_income_template(
-            db.session, seed_user, amount="7.77", name="Paycheck",
+            db.session, seed_user, amount="5000.00", name="Paycheck",
             category_key=next(iter(seed_user["categories"])), account=hysa,
         )
         template_amount_service.set_amount(
-            template, Decimal("5000.00"), effective_on=period.start_date,
+            template, Decimal("7.77"),
+            effective_on=period.start_date + timedelta(days=1),
         )
         income = generate_row_of(template, period)
         db.session.commit()

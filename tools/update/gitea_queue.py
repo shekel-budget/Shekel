@@ -58,14 +58,8 @@ from tools.ci.gitcmd import DEV, GitError, git, tracking
 from tools.ci.gitcmd import run as git_run
 from tools.update import host_teller, judge
 from tools.update.app import INTO
-from tools.update.gitea import (
-    CREDENTIALS_VARIABLE,
-    NOT_FOUND,
-    Gitea,
-    GiteaError,
-    credential,
-    opened,
-)
+from tools.update.gitea import NOT_FOUND, Gitea, GiteaError, opened
+from tools.update.gitea_access import CREDENTIALS_VARIABLE, credential
 from tools.update.teller import UPDATE
 
 #: The account Renovate opens its pull requests as (``forge/updates/renovate.yaml``'s

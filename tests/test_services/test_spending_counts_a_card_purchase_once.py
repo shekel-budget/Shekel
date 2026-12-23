@@ -7,7 +7,7 @@ settled row on the card, a member of the owner's cash-flow set, so the report
 reads it at what was bought and in its own category; the card's payment out of
 checking pays it off, and its expense leg is not spending.  task#2890's review
 measured the report counting both, ``$1,600`` for ``$800`` of groceries (its R8);
-today's Credit-and-payback rows read ``$800`` as "Credit Card: Payback" (its R9).
+the Credit-and-payback rows of that day read ``$800`` as "Credit Card: Payback" (its R9).
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16 and Jan 30 2026
 onward.  Every window is January 2026, which holds both paychecks' rows by the

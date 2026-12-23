@@ -141,8 +141,8 @@ EFFECTIVE_DATE_MAX: date = CALENDAR_DATE_MAX
 
 # The same window as the per-control validator every effective-dated form
 # field carries, because an HTML date input accepts a four-digit-year typo and
-# the consequence is permanent (a ``0202-08-11`` became an amount series'
-# EARLIEST version under review).  Declared at plan step credit_card:CC-3 for
+# the form stores what it is given (a ``0202-08-11`` stood as an amount series'
+# change on every day since, under review).  Declared at plan step credit_card:CC-3 for
 # the reason ``_RATE_FRACTION_RANGE`` was at CC-2 -- a bound used by more than
 # one schema has one home -- and the three fields that spelled it inline
 # (``templates.py``, ``transfers.py``, ``_recurrence.py``) read it from here

@@ -425,7 +425,7 @@ def apply_status_change(
             ``display_today()`` on entering a settled status (Paid or
             Received) that has none yet, **preserve an existing one on an
             idempotent re-settle**, and clear it on entering a non-settled
-            status (so a reverted / cancelled / credited row drops its stale
+            status (so a reverted / cancelled row drops its stale
             settle day and the basis that described it, and a carried
             envelope its link, which undoes the carry:
             **ruling#3977**).  A non-``None``

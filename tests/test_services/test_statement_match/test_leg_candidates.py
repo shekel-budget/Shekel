@@ -58,7 +58,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._acts import acts_of, named_rows
 from app.services.statement_match._offers import day_made
-from app.services.statement_match._candidates import (
+from app.services.statement_match._claims import (
     MatchedSubjects,
     unmatched_rows,
 )
@@ -258,9 +258,9 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
         7's leg, which only :attr:`MatchedSubjects.legs` claims.
         """
         leg = CandidateRow(
-            kind=RowKind.LEG, row_id=7, label="Transfer to Savings (transfer leg)",
+            kind=RowKind.LEG, row_id=7, name="Transfer to Savings",
             cash_amount=-_AMOUNT, settled_on=None, is_settled=False,
-            states_own_figure=True, version_id=1, transfer_id=7,
+            version_id=1, transfer_id=7,
         )
         offered = Candidates(
             rows=[leg], unpriceable=(), held_elsewhere=(),

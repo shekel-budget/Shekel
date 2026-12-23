@@ -2,11 +2,14 @@
 # The proof that a job finishes in a sealed machine, and that no client takes an altered input
 # (task#4722).
 #
-# It pushes this checkout's commit to Gitea's scratch repository, waits until the filler has looked
-# at it, puts four altered copies in the store (alter.sh), and has one machine run one job
+# It pushes this checkout's commit to Gitea's scratch repository, which the filler must follow
+# (README.md, "Installing it"), waits until the filler has read it and looked for its inputs, puts
+# four altered copies in the store (alter.sh), and has one machine run one job
 # (../ci-runner/gitea-job.sh).  The job:
 #   - takes its checkout by an action, installs the lock, and builds the tests' database image and
 #     the app's, by this repository's own actions and scripts, as CI's jobs do;
+#   - asks for the tag of that action's release as CI's landing check does (tools/quill/_versions.py),
+#     which must name the commit pinned;
 #   - asks for each altered copy, which the server must serve and the client must refuse, and for
 #     two things the server must refuse (sealed-job.sh).
 # And the server must have refused nothing else but an action's archive, which the runner asks for
@@ -80,6 +83,8 @@ pin() {
 wheel="$(pin file '/flask-[0-9][^/]*[.]whl$')"
 image="$(pin image /library/nginx/)"
 action="$(pin git "^${ACTION}\$")"
+release="$(pin tag "^${ACTION}#")"
+release=${release% *}
 base="$(sed -n 's/^FROM \(python:[^ ]*\).*/\1/p' "${checkout}/Dockerfile" | sort -u)"
 asked="${run_id} ${wheel% *} ${image#* } ${action#* } ${base} ${PACKAGE}"
 
@@ -92,6 +97,9 @@ render_workflow() {
         uses: ${ACTION#https://github.com/}@${action#* }
         with:
           persist-credentials: false
+      - name: The action's release
+        run: |
+          echo "RESULT release \$(git ls-remote ${ACTION} refs/tags/${release#*#} | cut -f1)"
       - name: The lock
         uses: \$/.github/actions/install-lock
         with:
@@ -126,6 +134,11 @@ while ((passed <= pushed_at)); do
     sleep 2
     passed="$(stat -c %Y "${STORE}/passed")"
 done
+# Else the job would run on what other repositories' branches named, and try nothing of the filler.
+read_commit="$(git -c safe.directory='*' -C "${STATE}/repository.git" \
+    for-each-ref --format='%(objectname)' "refs/heads/${REPOSITORY}/${branch}")"
+[[ ${read_commit} == "${commit}" ]] \
+    || die "the filler has not read ${commit}: REPOSITORIES in ${CONF}/filler.env must name ${REPOSITORY}"
 filled="$(journalctl -q -u shekel-ci-filler.service --since "@${pushing_at}" -o cat)"
 unfilled="$(grep -E "^(not stored|nothing is fetched for ${branch} |Debian's packages (not fetched|left out))" \
     <<<"${filled}" || true)"
@@ -140,6 +153,7 @@ await_job "${JOB_SECONDS}"
 # -- verdicts ------------------------------------------------------------------
 read_results machine <<<"${log}"
 judge_job
+check "the commit ${release#*#} names, asked as the landing check does" "${machine[release]:-}" "${action#* }"
 
 echo "the altered copies, each served by the server and refused by its client:"
 said="$(journalctl -q --namespace="${LOG_NAMESPACE}" -u shekel-ci-inputs.service --since "@${began}" -o cat)"

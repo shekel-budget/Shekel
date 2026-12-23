@@ -107,7 +107,7 @@ from app.utils.log_events import (
 )
 
 from ._accept import MatchContent, record_match
-from ._candidates import matched_subjects
+from ._claims import matched_subjects
 from ._card_offers import transfer_waits
 from ._creations import CreatedSubject, MadeTransfer, TransferCreation
 from ._held_transfers import held_for_transfer, reject_unanswered
@@ -454,7 +454,7 @@ class _Movement:
 
 
 def _made(
-    movement: _Movement, scope: ReviewScope, made_on: date,
+    movement: _Movement, scope: ReviewScope,
 ) -> "tuple[Transfer, CandidateRow]":
     """Make and settle the transfer a line is, returning it and what the match names.
 
@@ -468,7 +468,6 @@ def _made(
     Args:
         movement: What to write, as the refusals graded it.
         scope: The pass.
-        made_on: The owner's civil day of the press, the price's day.
 
     Returns:
         ``(transfer, payment)``: the settled
@@ -499,7 +498,6 @@ def _made(
         ),
         movement.period,
         scenario_id=movement.scenario_id,
-        today=made_on,
         due_date=movement.due_on,
     )
     transfer_service.settle_transfer(
@@ -596,8 +594,8 @@ def make_transfer_from_line(
     Does NOT commit -- the caller owns the session boundary.
 
     Args:
-        creation: What the owner submitted: the line, the other account, the
-            day of the press and the rows the owner said it is not
+        creation: What the owner submitted: the line, the other account and
+            the rows the owner said it is not
             (:class:`~._creations.TransferCreation`).
         scope: The pass, the one statement of whose account the line is on.
         review: The review as it stands once the pass's matches have landed
@@ -614,7 +612,7 @@ def make_transfer_from_line(
             an ordinary choice.
     """
     movement = _graded(creation, scope, review)
-    transfer, payment = _made(movement, scope, creation.made_on)
+    transfer, payment = _made(movement, scope)
     accepted = record_match(
         scope,
         MatchContent(

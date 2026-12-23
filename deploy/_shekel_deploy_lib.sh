@@ -6,12 +6,16 @@
 # itself, as it loads scripts/_container_lib.sh (ruling R-BAL254), and refuses
 # to start without it.  It holds the helpers the script's run calls, moved
 # whole from the script so neither file passes the 1,000-line rule
-# (ruling#3544); the script keeps its header, its configuration, its arguments
-# with `usage`, the run's order, and two functions beside what each serves:
-# `_cannot_load`, the refusal it needs before this file is loaded, and
-# `sweep_part_file`, with the `trap ... EXIT` that runs it.  The functions read
-# the configuration and the run's state from the script's globals, so they mean
-# nothing sourced anywhere else.
+# (ruling#3544); the script keeps its header, its settings, its arguments with
+# `usage`, the run up to the dump-only run, and the functions it runs before
+# this file is loaded or beside what each serves: `_cannot_load`, `_untrusted`,
+# `trusted` and `trusted_tree`, which check this file before it is loaded;
+# `docker`, beside the path it runs; and `sweep_part_file`, with the `trap ...
+# EXIT` that runs it.  The refusals a failed deploy ends with, when it will not
+# re-pin the previous image, are _shekel_deploy_refusals.sh's, and the deploy's
+# run from its target to its end is _shekel_deploy_run.sh's, both beside this
+# file.  The functions read the settings and the run's state from the script's
+# globals, so they mean nothing sourced anywhere else.
 # shellcheck shell=bash
 
 log() { printf '[shekel-deploy] %s\n' "$*"; }
@@ -29,7 +33,7 @@ ntfy_notify() {
     fi
     local token
     token=$(tr -d '\r\n' <"$NTFY_TOKEN_FILE")
-    curl -fsS --max-time 10 \
+    "$CURL" -fsS --max-time 10 \
         -H "Authorization: Bearer ${token}" \
         -H "Title: ${title}" \
         -H "Priority: ${prio}" \
@@ -50,7 +54,7 @@ read_env_pin() {
 }
 
 write_env_pin() {
-    # In-place rewrite preserving file perms (.env is mode 600 josh:josh).
+    # In-place rewrite preserving file perms (.env is root's, mode 600).
     # Handed a reference that has passed REFERENCE_SHAPE, so it holds no `|`,
     # `&` or backslash: sed's replacement puts it in place verbatim.
     local new="$1"
@@ -69,30 +73,371 @@ write_env_pin() {
 
 # shellcheck disable=SC2154 ## _self is the script's: the file running,
 # resolved before this file loads.
-report_installed_copy() {
-    # Say which file is executing and whether it is the repository's copy.
-    # MEASURED rather than asserted: this header previously claimed the host
-    # path was a symlink to the repo, and a stale hand-copy made that claim
-    # false while reading as reassurance.  Printing the answer on every run is
-    # what keeps it honest.
-    local running="$_self" canonical canonical_real
-    log "running: ${running}"
-    canonical="${SHEKEL_CANONICAL_COPY:-/home/josh/projects/Shekel/deploy/shekel-deploy.sh}"
-    [ -r "$canonical" ] || return 0
-    canonical_real=$(readlink -f "$canonical")
-    if [ "$running" = "$canonical_real" ]; then
+load_settings() {
+    # load_settings <file>: set each SHEKEL_ variable the settings file names
+    # (deploy/shekel-deploy.sh's Settings block).  A line is blank, a comment
+    # starting `#`, or KEY=value, the value taken as written: no quotes, no
+    # expansion, nothing run.  Refused, before anything is touched: a line of
+    # another shape; a key the script reads no default for, found as its line
+    # spells it, `${KEY:-`, so a key misspelt or retired never goes unnoticed
+    # while the default it was meant to replace stays in force; a key given
+    # twice; and an empty value, which the script's `:-` would read as none.
+    local file="$1" line key value number=0
+    local -A given=()
+    while IFS= read -r line || [ -n "$line" ]; do
+        number=$((number + 1))
+        case "$line" in
+            "" | "#"*) continue ;;
+        esac
+        if ! [[ "$line" =~ ^(SHEKEL_[A-Z0-9_]+)=(.*)$ ]]; then
+            die "${file}, line ${number}, is not KEY=value with a SHEKEL_ key."
+        fi
+        key="${BASH_REMATCH[1]}"
+        value="${BASH_REMATCH[2]}"
+        if ! grep -qF -- "\${${key}:-" "$_self"; then
+            die "${file}, line ${number}, sets ${key}, which ${_self} reads no
+   default for: a key misspelt or no longer read."
+        fi
+        if [ -n "${given[$key]+set}" ]; then
+            die "${file}, line ${number}, sets ${key} a second time."
+        fi
+        if [ -z "$value" ]; then
+            die "${file}, line ${number}, gives ${key} no value."
+        fi
+        given[$key]=1
+        printf -v "$key" '%s' "$value"
+    done <"$file"
+}
+
+signature_holds() {
+    # signature_holds <reference>: 0 when cosign finds, on the image the
+    # reference names, a signature by COSIGN_IDENTITY, the image-build
+    # workflow of REPOSITORY on main (deploy/shekel-deploy.sh's Settings
+    # block); 1 when it does not, or cannot say.  Sets COSIGN_SAID to its
+    # stderr, which says so when it was stopped for taking too long
+    # (`within_limit`): its stdout, the verified payload, is dropped.  On a
+    # refusal it names the identity the signature does carry.  After a move the
+    # release's dry run is that identity's first read (ruling#4384 point 6), and
+    # a bare "FAILED" would leave the operator to run cosign again by hand.
+    log "cosign verify ${1},"
+    log "  signed by ${COSIGN_IDENTITY} ..."
+    COSIGN_SAID=$(within_limit "$COSIGN" verify \
+        --certificate-identity "$COSIGN_IDENTITY" \
+        --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
+        "$1" 2>&1 >/dev/null) || return 1
+    log "cosign verify OK."
+}
+
+check_signature() {
+    # check_signature <reference>: return when the image's signature holds
+    # (`signature_holds`); refuse otherwise, before anything is written.  A
+    # deploy's every new target is checked, and no argument skips it (the
+    # script's header).
+    local reference="$1"
+    if ! [ -x "$COSIGN" ]; then
+        cat >&2 <<EOF
+[shekel-deploy] ERROR: cosign is not installed at ${COSIGN}.
+  Your prod image is keyless-signed by .github/workflows/docker-publish.yml
+  and your audit posture (F-155) requires verification before deploy.
+
+  Install (one-shot, current stable):
+    curl -sSL -o /tmp/cosign \\
+      https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
+    sudo install -m 0755 /tmp/cosign ${COSIGN}
+    ${COSIGN} version
+
+  Then re-run this script.  The emergency command, shekel-deploy-unchecked,
+  deploys without the check (NOT recommended -- it bypasses the supply-chain
+  check).
+EOF
+        exit 1
+    fi
+    # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+    if ! signature_holds "$reference"; then
+        die "cosign verify FAILED for ${reference}. Aborting.
+   cosign said:
+${COSIGN_SAID}"
+    fi
+}
+
+recorded() {
+    # recorded <reference>: 0 when the reference is a line of root's record of
+    # checked versions, CHECKED_VERSIONS, whole: an image that passed the
+    # signature check here and then ran healthy (`record_version`).  No
+    # record yet is a record holding nothing.  One that cannot be read
+    # answers nothing, so the run stops rather than guess either way.
+    local status=0
+    [ -e "$CHECKED_VERSIONS" ] || return 1
+    grep -qxF -- "$1" "$CHECKED_VERSIONS" || status=$?
+    case "$status" in
+        0) return 0 ;;
+        1) return 1 ;;
+        *)
+            die "could not read ${CHECKED_VERSIONS}, the record of checked versions
+   (grep exited ${status}).  It decides what a rollback may run, so this
+   script will not guess it.  Nothing has been changed."
+            ;;
+    esac
+}
+
+# shellcheck disable=SC2154 ## checked is the run's, set by
+# deploy/shekel-deploy.sh from the name it was started by.
+may_return_to() {
+    # may_return_to <reference>: 0 when a rollback, by hand or automatic, may
+    # run the image: one the record holds (ruling#5291).  The signature check
+    # is not asked again there, since after a move it refuses every image
+    # signed before it.  The emergency command consults no record, so any
+    # image may be returned to by it.
+    # shellcheck disable=SC2310 ## recorded stops the run on a record it
+    # cannot read, so its status here is only its answer.
+    ! $checked || recorded "$1"
+}
+
+# shellcheck disable=SC2034 ## the refusals print both, and this file one.
+return_commands() {
+    # return_commands <reference>: set ROLLBACK_COMMAND and RESTORE_COMMAND to
+    # the two commands that return production to the version, as they are typed
+    # (deploy/shekel-deploy.sh, EMERGENCY_COMMAND): the rollback, for a version
+    # that can run on the database as it stands, and the restore, for one that
+    # cannot.  Each is the one that asks the record when the record holds the
+    # version, and else the one that asks none, since the first would refuse it.
+    # A run that itself asks no record names those too, whatever the record
+    # holds.
+    ROLLBACK_COMMAND="$EMERGENCY_COMMAND"
+    RESTORE_COMMAND="$UNCHECKED_RESTORE_COMMAND"
+    # shellcheck disable=SC2310 ## as in may_return_to.
+    if $checked && recorded "$1"; then
+        ROLLBACK_COMMAND="sudo shekel-deploy"
+        RESTORE_COMMAND="sudo shekel-restore"
+    fi
+}
+
+record_version() {
+    # record_version <reference>: add the reference to the record of checked
+    # versions, once, after the run that checked its signature saw both its
+    # containers run it healthy.  Written whole to a file beside the record
+    # and renamed over it, so a run cut short leaves the record as it was,
+    # never a part of a line another reference could match.  A failure warns
+    # and the run goes on, since the deploy it follows has succeeded; the next
+    # deploy's pre-flight then says its previous pin is not in the record.
+    local reference="$1" written=""
+    # shellcheck disable=SC2310 ## as in may_return_to.
+    if recorded "$reference"; then
         return 0
     fi
-    log "WARN: this is NOT the repository's copy (${canonical})."
-    if diff -q "$running" "$canonical" >/dev/null 2>&1; then
-        log "      Contents match today, but nothing keeps them in step."
-    else
-        log "      Contents DIFFER -- the reviewed script is not the one about"
-        log "      to roll production.  Compare them before continuing:"
-        log "        diff '${running}' '${canonical}'"
+    if written=$(mktemp "${CHECKED_VERSIONS}.XXXXXX") \
+        && {
+            if [ -e "$CHECKED_VERSIONS" ]; then
+                cat -- "$CHECKED_VERSIONS"
+            fi
+            printf '%s\n' "$reference"
+        } >"$written" \
+        && chmod 0644 "$written" && mv -- "$written" "$CHECKED_VERSIONS"; then
+        log "added to the record of checked versions: ${reference}"
+        return 0
     fi
-    log "      Install the symlink: sudo ln -sfn '${canonical}' \\"
-    log "        /opt/docker/scripts/shekel-deploy.sh"
+    if [ -n "$written" ]; then
+        rm -f -- "$written"
+    fi
+    log "WARN: could not add ${reference} to ${CHECKED_VERSIONS}:"
+    log "      until a deploy adds it, a rollback to it is refused."
+}
+
+# shellcheck disable=SC2154 ## dryrun, old_ref and old_short are the run's, set
+# by deploy/shekel-deploy.sh before the pre-flight calls this.
+admit_previous() {
+    # Whether the previous version, which the record does not hold, belongs
+    # there, adding it when it does: 0 when the app was seen running it
+    # healthy (OLD_RAN_HEALTHY) and its signature passes the check, the two
+    # things the record says of every version it holds.  A release that came
+    # up only after its own deploy had given up on it, started again by hand,
+    # is such a version, as is one the emergency command left: no run has
+    # added it, and without this the next failure would be refused its
+    # automatic rollback, with nothing wrong with the version it returns to.
+    #
+    # Asked of the version a run leaves, a --rollback's too, never of a
+    # rollback's target, which the record must hold already.  A signature
+    # that is refused, or that cosign cannot reach, stops nothing: the version
+    # stays out and a failure is refused as it was, and the reason is said.  A
+    # dry run checks it, says it would be added, and adds nothing.
+    if ! $OLD_RAN_HEALTHY; then
+        return 1
+    fi
+    log "${old_short}, running healthy here, is not in the record of checked versions;"
+    log "  checking it ..."
+    # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+    if ! signature_holds "$old_ref"; then
+        log "cosign did not verify it, and said:"
+        printf '%s\n' "$COSIGN_SAID" | sed 's/^/    /'
+        return 1
+    fi
+    if $dryrun; then
+        log "dry-run: would add ${old_ref} to the record of checked versions."
+        return 0
+    fi
+    record_version "$old_ref"
+    recorded "$old_ref"
+}
+
+within_limit() {
+    # within_limit <program> <argument>...: run a program that asks another
+    # machine, returning its status, and stop it once NETWORK_TIMEOUT_S have
+    # passed, saying so on stderr: a server that accepts and never answers
+    # would otherwise hold the run, and with it every other deploy, restore
+    # and install, for good.  The program by its path, since `timeout` cannot
+    # run a function.  Only ever before the pin is written, or a restore stops
+    # the app, so stopping it leaves production as it was.
+    local status=0
+    timeout --kill-after=10 "$NETWORK_TIMEOUT_S" "$@" || status=$?
+    case "$status" in
+        124 | 137)
+            printf '%s had not finished after %ss, so it was stopped: the server it\n   asked has stopped answering, or is too slow.\n' \
+                "${1##*/}" "$NETWORK_TIMEOUT_S" >&2
+            ;;
+        *) : ;;
+    esac
+    return "$status"
+}
+
+pull_image() {
+    # pull_image <reference>: pull the image, or refuse with nothing changed.
+    # The one place a run fetches an image: every other docker command that
+    # would fetch one it lacks is told `--pull never` (`compose_up`,
+    # `image_migration_revisions`, `image_holds_program`), so none can wait on
+    # a registry, least of all once the pin is written.
+    # shellcheck disable=SC2310 ## one program, whose status is the branch.
+    if ! within_limit "$DOCKER" pull -q "$1" >/dev/null; then
+        die "docker pull ${1} failed (above).  Nothing has been changed."
+    fi
+}
+
+hold_image() {
+    # hold_image <reference>: return once this machine's docker holds the
+    # image, pulling it when it does not (`pull_image`).
+    # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
+    # is the program's own: errexit being off inside it masks nothing.
+    if ! docker image inspect --format '{{.Id}}' "$1" >/dev/null 2>&1; then
+        log "this machine's docker holds no image ${1}; pulling it ..."
+        pull_image "$1"
+    fi
+}
+
+# shellcheck disable=SC2154 ## old_ref is the run's, set by
+# deploy/shekel-deploy.sh before any run calls this.
+hold_stack_images() {
+    # Hold every image `compose_up`, or a restore's start, would start beside
+    # the version's own: the database's and Valkey's, which the compose files
+    # pin, so files just installed may name one this machine has never run.
+    # Asked before anything is written, or the app is stopped, since neither
+    # start may fetch one.  The pin's own is passed over: a deploy holds it
+    # already (`preflight_migrations`), and a restore is leaving it.
+    local listed image
+    local -a images
+    # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
+    # status is the program's own: errexit being off inside it masks nothing.
+    if ! listed=$(cd "$SHEKEL_DIR" && docker compose config --images "$COMPOSE_SERVICE"); then
+        die "docker compose could not list the images the compose files in
+   ${SHEKEL_DIR} start (its error is above).  Nothing has been changed."
+    fi
+    mapfile -t images <<<"$listed"
+    for image in "${images[@]}"; do
+        if [ "$image" != "$old_ref" ]; then
+            hold_image "$image"
+        fi
+    done
+}
+
+installed_files_differ() {
+    # installed_files_differ <reference>: 0 when production's installed files
+    # are not those of the commit the image was built from, having set
+    # FILES_DIFFER to why and INSTALL_COMMIT to that commit, or to nothing
+    # when the image names none; 1 when they are, having set
+    # INSTALLED_VERSION to the package's version (step#5223, ruling#5433).
+    #
+    # The image's commit is its REVISION_LABEL, a whole commit id.  What is
+    # installed is pacman's answer, the one record of it (ruling#5333):
+    # PRODUCTION_PACKAGE's version, rCOUNT.COMMIT-REL, names the commit it was
+    # built from whole (ruling#5434), compared with the label as one string,
+    # and `pacman -Qkk` exits 1 when a file of it is changed or missing since
+    # its install (measured 2026-12-21, pacman 7.1).  An answer docker or
+    # pacman cannot give is a difference too: what cannot be read cannot be
+    # said to match.  pacman's own error reaches the terminal, above what the
+    # caller prints.
+    local reference="$1" commit version changed
+    FILES_DIFFER=""
+    INSTALL_COMMIT=""
+    INSTALLED_VERSION=""
+    # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
+    # status is the program's own: errexit being off inside it masks nothing.
+    if ! commit=$(docker image inspect \
+        --format "{{index .Config.Labels \"${REVISION_LABEL}\"}}" "$reference"); then
+        FILES_DIFFER="the commit ${reference} was built from could not be read."
+        return 0
+    fi
+    if ! [[ "$commit" =~ $COMMIT_SHAPE ]]; then
+        FILES_DIFFER="${reference} names no commit in its ${REVISION_LABEL}
+label (it holds '${commit}'), so the files it runs with cannot be told."
+        return 0
+    fi
+    INSTALL_COMMIT="$commit"
+    if ! version=$("$PACMAN" -Q "$PRODUCTION_PACKAGE"); then
+        FILES_DIFFER="pacman names no installed ${PRODUCTION_PACKAGE}, and ${reference}
+was built from ${commit}."
+        return 0
+    fi
+    if ! [[ "$version" =~ ^"${PRODUCTION_PACKAGE} "(r[0-9]+\.([0-9a-f]+)-[0-9]+)$ ]]; then
+        FILES_DIFFER="pacman's line for ${PRODUCTION_PACKAGE}, '${version}', names no commit as its
+version, and ${reference} was built from ${commit}."
+        return 0
+    fi
+    if [ "${BASH_REMATCH[2]}" != "$commit" ]; then
+        FILES_DIFFER="they are commit ${BASH_REMATCH[2]}'s
+(${version}), and ${reference} was built from ${commit}."
+        return 0
+    fi
+    INSTALLED_VERSION="${BASH_REMATCH[1]}"
+    if ! changed=$("$PACMAN" -Qkk "$PRODUCTION_PACKAGE" 2>&1); then
+        FILES_DIFFER="they are commit ${commit}'s, ${reference}'s own, and pacman finds
+files of them changed or missing since their install:
+${changed}"
+        return 0
+    fi
+    return 1
+}
+
+check_installed_files() {
+    # check_installed_files <reference> <refuse|warn>: say whether production's
+    # installed files are those of the commit the image was built from
+    # (`installed_files_differ`), so a dry run reports it.  When they are not,
+    # `warn` says how and goes on, and anything else refuses, with nothing
+    # changed: either way naming the install of that commit's files when the
+    # image names one.  A deploy refuses, since it runs the target under the
+    # files of the target's own commit; a rollback, by hand or automatic,
+    # warns, since it returns to an image that ran under its own commit's
+    # files (ruling#5295, ruling#5433).
+    local reference="$1" said line
+    # shellcheck disable=SC2310 ## a predicate: its answer is the branch.
+    if ! installed_files_differ "$reference"; then
+        log "installed files: ${PRODUCTION_PACKAGE} ${INSTALLED_VERSION}, of the commit"
+        log "  ${reference} was built from, unchanged since their install."
+        return 0
+    fi
+    said="$FILES_DIFFER"
+    if [ -n "$INSTALL_COMMIT" ]; then
+        said+=$'\n'"The install that puts that commit's files in place:"
+        said+=$'\n'"  sudo shekel-install ${INSTALL_COMMIT}"
+    fi
+    if [ "$2" != warn ]; then
+        die "production's installed files are not those of the commit
+   ${reference} was built from: ${said//$'\n'/$'\n'   }
+   A deploy runs its target under the files of the target's own commit
+   (ruling#5295).  Nothing has been changed."
+    fi
+    log "WARN: production's installed files are not those of the commit"
+    log "  ${reference} was built from:"
+    while IFS= read -r line; do
+        log "  ${line}"
+    done <<<"$said"
 }
 
 image_migration_revisions() {
@@ -105,11 +450,12 @@ image_migration_revisions() {
     # otherwise indistinguishable from "this image has no migrations" and
     # would silently disable every check built on it.
     #
-    # Handed the pin's or the target's own reference.  docker runs the copy
-    # the daemon holds when it holds one, so the CURRENT image is listed from
-    # this machine even where its address serves it no longer, as after a move.
+    # Handed the pin's or the target's own reference, each held by now
+    # (`hold_image`).  docker runs the copy the daemon holds and pulls nothing,
+    # so the CURRENT image is listed from this machine even where its address
+    # serves it no longer, as after a move.
     local ref="$1"
-    docker run --rm --entrypoint /bin/sh "$ref" -c \
+    docker run --rm --pull never --entrypoint /bin/sh "$ref" -c \
         "ls -1 ${IMAGE_MIGRATIONS_DIR}/*.py | xargs -r -n1 basename | LC_ALL=C sort"
 }
 
@@ -206,6 +552,8 @@ image_resolves_revisions() {
     return 0
 }
 
+# shellcheck disable=SC2034 ## ADDED_REVISIONS is read by
+# deploy/shekel-deploy.sh, where it is declared, and _shekel_deploy_refusals.sh.
 preflight_migrations() {
     # Establish OLD_MIGRATIONS, NEW_MIGRATIONS, STAMPED_REVISIONS and the
     # informational ADDED_REVISIONS, then refuse a target that could not boot
@@ -216,6 +564,9 @@ preflight_migrations() {
     # nothing) as safe when it is precisely the image that cannot resolve
     # today's schema.  The question asked here is direction-free.
     local old="$1" new="$2"
+    # The target is held already.  The current image may not be, as on a
+    # machine whose pin has never run there.
+    hold_image "$old"
     log "pre-flight: reading ${IMAGE_MIGRATIONS_DIR} from both images ..."
     OLD_MIGRATIONS=$(image_listing_or_die "$old" "CURRENT")
     NEW_MIGRATIONS=$(image_listing_or_die "$new" "TARGET")
@@ -244,24 +595,26 @@ preflight_migrations() {
 
     # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
     if ! image_resolves_revisions "$NEW_MIGRATIONS" "$STAMPED_REVISIONS"; then
+        return_commands "$new"
         die "the TARGET image cannot resolve the revision this database is
    stamped at, so its deploy would die at step 3, in the migrate service,
    exactly as the previous image does in finding F-8.  This is what deploying
    an image OLDER than the database looks like.  A genuine downgrade means
-   restoring a dump taken at or before that revision FIRST, then deploying
-   this target."
+   restoring a dump taken at or before that revision FIRST, then running this
+   target on it.  The restore does both, given a dump taken while it ran:
+     ${RESTORE_COMMAND} ${new} ${BACKUP_DIR}/<dump>"
     fi
 }
 
-# shellcheck disable=SC2034 ## OLD_RUNS_HERE is read by
-# deploy/shekel-deploy.sh, where it is declared.
 preflight_layout() {
-    # Whether the compose files in place, the target and the previous image
-    # belong together.  Refuses, with nothing changed, files that hold no
-    # migrate service and a target those files cannot run, and establishes
-    # OLD_RUNS_HERE.  The files are asked first: what is said of either image
-    # below is said of their migrate service.
-    local old="$1" new="$2" services
+    # preflight_layout <target>: whether the compose files in place and the
+    # target belong together.  Refuses, with nothing changed, files that hold
+    # no migrate service and a target those files cannot run.  The files are
+    # asked first: what is said of the target below is said of their migrate
+    # service.  The deploy asks it of its target, and the restore of the
+    # version it returns to; whether the previous image could be re-pinned is
+    # the deploy's own question (`run_deploy`).
+    local target="$1" services
 
     # The image and the compose files reach this host separately (card
     # step#2166): the files of a release by its host steps, the image by this
@@ -287,11 +640,11 @@ preflight_layout() {
     esac
 
     # Whether the target can run under the compose files in place.  --rollback
-    # takes any image this machine holds, one built before card step#2166 among
-    # them: its migrate container could not start, so its `up` would fail once
-    # the app serving now had been replaced.
+    # and the restore take any image the record holds, one built before card
+    # step#2166 among them: its migrate container could not start, so its `up`
+    # would fail once the app serving now had been replaced.
     # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
-    if ! image_runs_this_layout "$new" "TARGET"; then
+    if ! image_runs_this_layout "$target" "TARGET"; then
         die "the TARGET image cannot run under the compose files in place: their
    migrate service runs ${MIGRATE_ENTRYPOINT}, which it does
    not hold, so its deploy could not start and no app would come up.  An image
@@ -299,20 +652,10 @@ preflight_layout() {
    compose files it ran under as well as its reference; this script changes the
    pin alone.  Nothing has been changed."
     fi
-
-    # Whether a re-pin of the previous image could bring anything up under
-    # the compose files in place: asked here, before anything is written, so
-    # the dry-run reports it and a failure is never met by a doomed re-pin.
-    # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
-    if image_runs_this_layout "$old" "CURRENT"; then
-        OLD_RUNS_HERE=true
-    else
-        OLD_RUNS_HERE=false
-    fi
 }
 
-# shellcheck disable=SC2154 ## new_ref and new_short are the run's, set by
-# deploy/shekel-deploy.sh before any failure path can call this.
+# shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
+# run's, set by deploy/shekel-deploy.sh before any failure path can call this.
 stop_failed_container() {
     # Stop what a failed deploy left running, before the stamp is re-read.
     #
@@ -336,21 +679,25 @@ stop_failed_container() {
     # read skips the stop, and that read is then as final as every read was
     # before X-cv.
     #
-    # Then the app container running the TARGET image, so a failed release is
-    # never left serving (ruling#3539): an app that came up unhealthy, or
-    # slower than the health window, is stopped, and a refused rollback leaves
-    # it so.  It runs no migration and cannot move the stamp, so a stop that
-    # fails is a warning, and the decision goes on.  It runs `restart:
-    # unless-stopped`, so a manual stop holds.
+    # Then the app container, unless it runs the PREVIOUS image, so a failed
+    # release is never left serving (ruling#3539): an app that came up
+    # unhealthy, or slower than the health window, is stopped, and a refused
+    # rollback leaves it so.  So is one running an image that is neither, as
+    # a compose file reading its image from anywhere but the pin starts
+    # (`runs_release`, step#5223): that image passed no check here.  It runs
+    # no migration and cannot move the stamp, so a stop that fails is a
+    # warning, and the decision goes on.  It runs `restart: unless-stopped`,
+    # so a manual stop holds.
     #
-    # Only the target image's app, told apart by IMAGE ID, not by the
+    # The previous image's app is told apart by IMAGE ID, not by the
     # reference spelling the compose file happens to use.  On the
     # compose-failure path compose can fail BEFORE replacing the running
     # previous container, which still serves a release that did not fail:
     # stopping it would buy only downtime.  An absent container needs no stop.
-    # A target whose ID cannot be read is no reason to leave a failed release
-    # serving, so the container is stopped then: downtime is the cheaper error.
-    local running target
+    # A previous image whose ID cannot be read is no reason to leave a failed
+    # release serving, so the container is stopped then: downtime is the
+    # cheaper error.
+    local running previous
     # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
     if container_running "$MIGRATE_CONTAINER"; then
         log "stopping ${MIGRATE_CONTAINER}, still running the deploy, so the stamp read is final ..."
@@ -364,12 +711,12 @@ stop_failed_container() {
         log "no ${CONTAINER_NAME} container to stop."
         return 0
     fi
-    target=$(docker image inspect --format '{{.Id}}' "$new_ref" 2>/dev/null || true)
-    if [ -n "$target" ] && [ "$running" != "$target" ]; then
-        log "${CONTAINER_NAME} runs another image than ${new_short}; left running."
+    previous=$(docker image inspect --format '{{.Id}}' "$old_ref" 2>/dev/null || true)
+    if [ -n "$previous" ] && [ "$running" = "$previous" ]; then
+        log "${CONTAINER_NAME} runs ${old_short}, the release before; left running."
         return 0
     fi
-    log "stopping ${CONTAINER_NAME} (running ${new_short}, or an image whose ID could not be read) so the failed release is not left serving ..."
+    log "stopping ${CONTAINER_NAME} (running ${new_short} or another image than ${old_short}, or ${old_short}'s ID could not be read) so the failed release is not left serving ..."
     if ! docker stop "$CONTAINER_NAME" >/dev/null; then
         log "WARN: could not stop ${CONTAINER_NAME}; it may still be serving ${new_short}."
         log "      It runs no migration, so the stamp it cannot move is read as usual."
@@ -433,7 +780,13 @@ take_dump() {
     DUMP_PATH="${BACKUP_DIR}/shekel_prod_${label}_${ts}.dump"
     DUMP_PART="${DUMP_PATH}.part"
 
-    mkdir -p "$BACKUP_DIR" || die "cannot create backup directory $BACKUP_DIR."
+    # The folder is production's package's, readable by one group alone
+    # (ruling#5487).  One this run made would be readable by every account,
+    # so a missing folder is refused, never made.
+    [ -d "$BACKUP_DIR" ] || die "${BACKUP_DIR}, the folder of dumps, does not exist.
+   Production's package makes it, readable by the group shekel-dumps alone
+   (ruling#5487): install the package (sudo shekel-install <a commit of main>)
+   and run this again.  No dump, no deploy; the pin has NOT been touched."
     # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
     if ! container_running "$DB_CONTAINER"; then
         die "database container '$DB_CONTAINER' is not running; no dump, no deploy."
@@ -529,7 +882,7 @@ append_container_log() {
     image=$(docker inspect --format '{{.Config.Image}}' "$container" 2>/dev/null || true)
     {
         printf '# docker logs %s (image: %s)\n' "$container" "${image:-unknown}"
-        timeout 30 docker logs "$container" 2>&1 || status=$?
+        timeout 30 "$DOCKER" logs "$container" 2>&1 || status=$?
         if [ "$status" -ne 0 ]; then
             printf '# docker logs %s exited %s: no log saved\n' "$container" "$status"
         fi
@@ -537,241 +890,22 @@ append_container_log() {
     [ "$status" -eq 0 ]
 }
 
-# shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
-# run's, set by deploy/shekel-deploy.sh before any failure path can call this.
-refuse_to_repin() {
-    # The F-8 failure path: re-pinning the previous image is not known to
-    # recover, so the pin stays at the target and the ways out are named.
-    # `repin_is_safe` leaves one of three states, and each gets only the
-    # claims it can support (finding BAL-535):
-    #
-    #   * STAMPED_REVISIONS holds a stamp the previous image cannot resolve and
-    #     the NEW image can: the new image's step 3 COMMITTED, and the deploy
-    #     failed later (its step 4, the first user's seed, or the health
-    #     check).  Starting it again restores nothing and loses nothing, which
-    #     is the recovery when the failure was transient: a release that was
-    #     only slower than the health check allowed (the container's own
-    #     healthcheck turning unhealthy, or HEALTH_TIMEOUT_S running out)
-    #     reaches here too, stopped by `stop_failed_container` as it came up.
-    #     Going back to the previous image means restoring the dump.
-    #   * STAMPED_REVISIONS holds a stamp NEITHER image can resolve: the new
-    #     image's step 3 cannot have written it, so something other than this
-    #     deploy moved it, and only the dump is named.
-    #   * STAMPED_REVISIONS is EMPTY: the re-read failed, so whether step 3
-    #     committed is unknown and nothing about it is claimed.  Once the
-    #     database answers, the rollback goes through this script's
-    #     --rollback, with the previous pin's full reference, whose pre-flight
-    #     asks the stamp question again before writing anything.
-    #
-    # The failed containers' logs are saved first, as on the re-pin paths: the
-    # restore below ends in a `compose up` that recreates both containers, and
-    # `docker logs` then shows the previous image.
-    #
-    # The restore is scripts/restore.sh of this script's own checkout, which
-    # restores a pre-deploy dump in one transaction that first drops the app's
-    # schemas (ruling#3675): `pg_restore --clean` drops only what the
-    # dump holds, so a table the failed release's migration added made it
-    # refuse (finding#3674).  Its sequence opens with two instructions,
-    # in an order that is not cosmetic.  STOP the app first: a live app
-    # writes, and restore.sh stops the app only after its safety dump, so a
-    # write between the two would be in neither that dump nor the restored
-    # database.  Then put the PIN back: restore.sh ends by starting the app
-    # with a `compose up`, which runs the image .env pins, and the failed
-    # release's image must never start on the restored database; that `up`
-    # runs the previous image's deploy against it before it starts the app.
-    # The app restarting runs no deploy (only an `up` runs the migrate
-    # service, which is `restart: "no"`).  `stop_failed_container` has
-    # usually stopped the app already, but not on every path here -- a daemon
-    # that could not be asked leaves both the container and the stamp unread,
-    # and a stop that failed only warned (ruling#3539) -- so the
-    # instruction stays first and unconditional.
-    local why="$1"
-    local restore_script="${_self%/*/*}/scripts/restore.sh"
-    save_failed_container_log
-    local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
-    log ""
-    log "REFUSING to roll back."
-    log "  ${why}"
-    log ""
-    if [ -z "$STAMPED_REVISIONS" ]; then
-        log "  The stamp could not be re-read after the failure, so whether"
-        log "  ${new_short}'s step 3, in the migrate service, committed its"
-        log "  migrations is UNKNOWN, and re-pinning ${old_short} blind could make a"
-        log "  second dead container.  The pin is left at ${new_short}."
-        log ""
-        log "  Failed containers' logs: ${failed_log}"
-        log ""
-        log "  Once the database answers, roll back through this script, whose"
-        log "  pre-flight reads the stamp and refuses up front, naming the"
-        log "  restore, if ${old_short} cannot resolve it:"
-        log "    docker exec ${DB_CONTAINER} psql -U ${DB_USER} -d ${DB_NAME} \\"
-        log "        -tAc 'SELECT version_num FROM public.alembic_version'"
-        log "    $0 --rollback ${old_ref}"
-        log ""
-        log "  Pre-deploy dump:"
-        log "    ${DUMP_PATH}"
-        ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: shekel-deploy --rollback ${old_ref}. Dump: ${DUMP_PATH}. Failed containers' logs: ${failed_log}"
-        exit 1
-    fi
-    local stamped_line restart_hint=""
-    stamped_line=$(printf '%s' "$STAMPED_REVISIONS" | tr '\n' ' ')
-    log "  Database is now stamped at: ${stamped_line}"
-    log "  ${old_short} has no migration script for that revision, so its deploy"
-    log "  would die at step 3, in the migrate service."
-    # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
-    if image_resolves_revisions "$NEW_MIGRATIONS" "$STAMPED_REVISIONS"; then
-        log "  ${new_short}'s step 3 COMMITTED its migrations, and the deploy then"
-        log "  failed later (its step 4, the first user's seed, or the health check)."
-        log "  The pin is left at ${new_short}."
-        if [ -n "$ADDED_REVISIONS" ]; then
-            log "  Migrations this release added:"
-            printf '%s\n' "$ADDED_REVISIONS" | sed 's/^/    /'
-        fi
-        log ""
-        log "  Read the failed containers' logs first -- the migrate container's"
-        log "  says which deploy step failed:"
-        log "    ${failed_log}"
-        log ""
-        log "  If the log shows a failure a restart can clear -- the release was"
-        log "  only slower than the health check allowed, or a transient error --"
-        log "  start ${new_short} again.  It resolves this stamp, so nothing is"
-        log "  restored and nothing written since the dump is lost:"
-        log "    cd ${SHEKEL_DIR} && docker compose up -d ${COMPOSE_SERVICE}"
-        log ""
-        log "  Otherwise, going back to ${old_short} means restoring the dump."
-        restart_hint=" If the log shows a transient failure, start it again (nothing lost): cd ${SHEKEL_DIR} && docker compose up -d ${COMPOSE_SERVICE}. Otherwise restore."
-    else
-        log "  ${new_short} cannot resolve that revision either, so its step 3"
-        log "  did not write it: something other than this deploy moved the"
-        log "  stamp.  The pin is left at ${new_short}; restoring the dump is the"
-        log "  way back.  The failed containers' logs: ${failed_log}"
-    fi
-    log ""
-    log "  Pre-deploy dump:"
-    log "    ${DUMP_PATH}"
-    log ""
-    log "  DATA LOSS WARNING: restoring that dump discards everything written"
-    log "  since it was taken, a few minutes ago.  In a budgeting app that is"
-    log "  real entries.  The restore keeps the CURRENT state first, as a safety"
-    log "  dump beside the dump, and names it, so the window stays recoverable."
-    log ""
-    log "  To restore and return to ${old_short}, in this order:"
-    log "    cd ${SHEKEL_DIR}"
-    log "    docker compose stop ${COMPOSE_SERVICE}   # FIRST: a live app writes during the restore"
-    log "    sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=${old_ref}|' ${ENV_FILE}"
-    log "    BACKUP_LOCAL_DIR='${BACKUP_DIR}' DB_CONTAINER=${DB_CONTAINER} \\"
-    log "        APP_CONTAINER=${CONTAINER_NAME} PGUSER=${DB_USER} PGDATABASE=${DB_NAME} \\"
-    log "        ${restore_script} '${DUMP_PATH}'"
-    log ""
-    log "  The pin goes back BEFORE the restore: the restore ends by starting the"
-    log "  app with docker compose, which runs the image .env pins, and"
-    log "  ${new_short} must never start on the restored database.  The restore"
-    log "  drops the app's schemas and restores the dump into them in ONE"
-    log "  transaction, so a table the failed migration made goes with them and"
-    log "  a restore that fails part way changes nothing.  It then hands every"
-    log "  object to the owner login and starts ${old_short}, its deploy first."
-
-    ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and ${old_short} cannot resolve the schema the database is now at (${stamped_line}), so re-pinning cannot work. Pin left at ${new_short}. Read the failed containers' logs (${failed_log}) first.${restart_hint} Before any restore, run: docker compose stop ${COMPOSE_SERVICE} (a live app writes during the restore), then put the pin back, then run the restore the output names. Dump: ${DUMP_PATH}"
-    exit 1
-}
-
-refuse_layout() {
-    # The pre-flight found that the previous image cannot run under the
-    # compose files in place (`image_runs_this_layout`): their migrate service
-    # runs an entrypoint it does not hold, so a re-pin would fail its `up` and
-    # leave nothing serving.  The first release of card step#2166 is this
-    # case.  So the pin stays at the target, and the way back is named: the
-    # compose files the previous image ran under as well as its reference, and
-    # this script does not hold those files.  The stamp is re-read as on every
-    # failure path, for the one more thing the way back turns on: whether the
-    # previous image resolves it, or the dump must be restored first.
-    local why="$1" resolved=false stamped_line
-    # shellcheck disable=SC2310 ## the answer selects the text; both continue.
-    if repin_is_safe; then
-        resolved=true
-    fi
-    stamped_line=$(printf '%s' "$STAMPED_REVISIONS" | tr '\n' ' ')
-    save_failed_container_log
-    local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
-    log ""
-    log "REFUSING to roll back."
-    log "  ${why}"
-    log ""
-    log "  ${old_short} cannot run under the compose files in place: their migrate"
-    log "  service runs ${MIGRATE_ENTRYPOINT}, which ${old_short} does not hold,"
-    log "  so re-pinning it would bring nothing up.  The pin is left at ${new_short}."
-    log ""
-    log "  Failed containers' logs: ${failed_log}"
-    log ""
-    log "  Going back to ${old_short} takes the compose files it ran under as well"
-    log "  as its reference, and this script changes the pin alone:"
-    log "    ${old_ref}"
-    if $resolved; then
-        log "  The database is stamped at ${stamped_line}, which ${old_short}"
-        log "  resolves, so it needs no restore."
-    elif [ -z "$STAMPED_REVISIONS" ]; then
-        log "  The stamp could not be re-read, so whether ${old_short} resolves it is"
-        log "  UNKNOWN: read it before going back, and restore the dump first if"
-        log "  ${old_short} has no migration script for it."
-    else
-        log "  The database is stamped at ${stamped_line}, which ${old_short} has no"
-        log "  migration script for, so the dump must be restored before it starts."
-    fi
-    log ""
-    log "  Pre-deploy dump:"
-    log "    ${DUMP_PATH}"
-
-    ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up, and ${old_short} cannot run under the compose files in place (no ${MIGRATE_ENTRYPOINT}), so re-pinning cannot work. Pin left at ${new_short}. Going back takes ${old_short}'s compose files as well as its reference (${old_ref}). Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
-    exit 1
-}
-
-# shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
-# run's, set by deploy/shekel-deploy.sh before any failure path can call this.
-refuse_unstoppable() {
-    # Ruling R-BAL119's refusal: the migrate container, still running the
-    # deploy, could not be stopped, so its step 3 may still commit a
-    # migration and no stamp read is final yet.  Re-pinning on such a read can
-    # produce the F-8 pair of dead containers, so the pin stays and the
-    # operator re-runs the decision once the container is down -- through this
-    # script's --rollback, with the previous pin's full reference, whose
-    # pre-flight is the one place that question is asked before anything is
-    # written, and refuses up front if the previous image cannot resolve the
-    # stamp, naming the restore, or cannot run under the compose files in
-    # place, naming those.  The app container never reaches here: it cannot
-    # move the stamp, so a stop of it that fails is a warning
-    # (ruling#3539, `stop_failed_container`).
-    local why="$1"
-    log ""
-    log "REFUSING to roll back."
-    log "  ${why}"
-    log ""
-    log "  ${MIGRATE_CONTAINER} could not be stopped, and it may be running"
-    log "  ${new_short}'s deploy, whose step 3 may still commit a migration:"
-    log "  the stamp cannot be read as final.  The pin is left at ${new_short}."
-    log ""
-    log "  Stop it, then roll back through this script, whose pre-flight"
-    log "  re-reads the stamp and refuses up front if ${old_short} cannot"
-    log "  resolve it or cannot run under the compose files in place:"
-    log "    docker stop ${MIGRATE_CONTAINER}"
-    log "    $0 --rollback ${old_ref}"
-    log ""
-    log "  Pre-deploy dump:"
-    log "    ${DUMP_PATH}"
-
-    ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and its deploy (${MIGRATE_CONTAINER}) could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${MIGRATE_CONTAINER}, then run: shekel-deploy --rollback ${old_ref}. Dump: ${DUMP_PATH}"
-    exit 1
+app_health() {
+    # Echo what docker reports of the app's health: healthy, unhealthy, which
+    # a stopped container is too, or starting; none for a container with no
+    # health check or one created and never started, as a deploy that failed
+    # in the migrate service leaves it (measured 2026-12-22, docker 29.10);
+    # and missing for no container.
+    docker inspect "$CONTAINER_NAME" \
+        --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
+        2>/dev/null || echo missing
 }
 
 wait_healthy() {
     local elapsed=0 status
     while [ "$elapsed" -lt "$HEALTH_TIMEOUT_S" ]; do
-        status=$(docker inspect "$CONTAINER_NAME" \
-            --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
-            2>/dev/null || echo missing)
+        # shellcheck disable=SC2311 ## it answers `missing` for a failure.
+        status=$(app_health)
         case "$status" in
             healthy)
                 log "container healthy after ${elapsed}s."
@@ -792,5 +926,61 @@ wait_healthy() {
 }
 
 compose_up() {
-    (cd "$SHEKEL_DIR" && docker compose up -d "$COMPOSE_SERVICE")
+    # Start what the pin names, fetching nothing: every image it starts is held
+    # before the pin is written (`hold_stack_images`), and an `up` that waited
+    # on a registry could be stopped at no safe point.
+    (cd "$SHEKEL_DIR" && docker compose up -d --pull never "$COMPOSE_SERVICE")
+}
+
+runs_release() {
+    # runs_release <reference>: 0 when the migrate container and the app's
+    # both run the image the reference names, asked after each `up`
+    # (step#5223): a release is what the containers run, not what the pin
+    # says, and the signature check and the record were of the reference.  A
+    # compose file whose app or migrate service reads its image from anywhere
+    # but the pin would start another image under a pin that names this one.
+    # Each is told apart by image ID, as `stop_failed_container` tells the
+    # app apart; measured on production's daemon 2026-12-21, each container's
+    # `.Image` is the `.Id` its pin's reference inspects to.  The migrate
+    # container has exited by the time `up` returns, and keeps its image.
+    runs_image "$1" "$MIGRATE_CONTAINER" "$CONTAINER_NAME"
+}
+
+runs_healthy() {
+    # runs_healthy <reference>: 0 when production runs the version now: the
+    # app's container runs the image the reference names, and docker reports
+    # it healthy.  Asked of what is found running, before a run starts
+    # anything, and logs what it found instead.  Of the app alone, since the
+    # migrate container has exited by then and may have been removed since.
+    local health
+    # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+    runs_image "$1" "$CONTAINER_NAME" || return 1
+    # shellcheck disable=SC2311 ## as in wait_healthy.
+    health=$(app_health)
+    if [ "$health" != healthy ]; then
+        log "${CONTAINER_NAME} holds ${1},"
+        log "  and its health is '${health}'."
+        return 1
+    fi
+}
+
+runs_image() {
+    # runs_image <reference> <container>...: 0 when each container runs the
+    # image the reference names.  An ID that cannot be read compares with
+    # nothing, so it is a mismatch.
+    local reference="$1" wanted running container
+    shift
+    if ! wanted=$(docker image inspect --format '{{.Id}}' "$reference") || [ -z "$wanted" ]; then
+        log "could not read the image ID of ${reference}, so what the containers run"
+        log "  cannot be compared with it."
+        return 1
+    fi
+    for container in "$@"; do
+        running=$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)
+        if [ "$running" != "$wanted" ]; then
+            log "${container} runs the image ${running:-(none: no container)},"
+            log "  not ${reference}, whose image is ${wanted}."
+            return 1
+        fi
+    done
 }

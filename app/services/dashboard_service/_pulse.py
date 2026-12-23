@@ -857,9 +857,10 @@ def _due_soon(
       * ``day_offset`` -- ``(due_date - current_period.start_date).days``
         for a dated row, so the row sits at the right day on the
         full-width street axis spanning the current period; ``None`` for
-        an undated row.
-      * ``undated`` -- ``True`` when the row has no ``due_date`` (it lands
-        on the "anytime this period" shelf, not a day position).
+        an undated one.
+      * ``undated`` -- ``True`` when the item has no ``due_date``, which only
+        an ad-hoc transfer's leg can lack (it lands on the "anytime this
+        period" shelf, not a day position).
       * ``other_accounts`` -- the NAMES of the accounts the item's money is on
         other than the balance account, each drawn as an account chip: the one
         rule the grid's and the calendar's chips follow

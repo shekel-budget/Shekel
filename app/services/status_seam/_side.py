@@ -333,7 +333,6 @@ def _cover_side(leg: "TransferLeg", day: SettleDay) -> bool:
         owner_id=transfer.user_id,
         # The AUTHOR: the seam records it on the owner's behalf.
         user_id=transfer.user_id,
-        is_credit=False,
         covers_settlement=True,
         description=leg.name,
     )

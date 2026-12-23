@@ -16,7 +16,7 @@ changed on the way across except one field the step's first leaf added
 row this does not return cannot be reached by crafting a request, and a row
 it does return cannot be refused by the write door for being out of scope --
 the property ``reconcile_service`` is built on and
-:func:`~._candidates.matched_subjects` narrows per act.
+:func:`~._claims.matched_subjects` narrows per act.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain
 data in, frozen dataclasses out, no Flask import, no clock read.
@@ -90,7 +90,7 @@ def destinations_for(
       in is not a purchase;
     * it CONTRIBUTES to a balance and is not soft-deleted
       (:func:`~app.utils.balance_predicates.balance_contributing_clause`) -- a
-      Credit or Cancelled row records no cash, so a purchase filed under one
+      Cancelled row records no cash, so a purchase filed under one
       would post nothing (ruling **R-FM**);
     * if it has SETTLED, it holds NO covering movement: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money

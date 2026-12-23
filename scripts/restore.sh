@@ -193,7 +193,7 @@ recovery_guidance() {
                     echo "  A pre-restore safety dump of the PREVIOUS state exists:"
                     echo "      ${SAFETY_DUMP_PATH}"
                     echo "  Recover it with:"
-                    echo "      ./scripts/restore.sh --skip-safety-dump ${SAFETY_DUMP_PATH}"
+                    print_command "$0" --skip-safety-dump "${SAFETY_DUMP_PATH}"
                 else
                     echo "  No safety dump was taken (--skip-safety-dump was set)."
                     echo "  Recover from the most recent nightly backup."

@@ -243,7 +243,6 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             description="ticked on the second reading",
             purchased_on=date(2026, 2, 10),
             **settle_day_columns(date(2026, 2, 10)),
-            is_credit=False,
         )
         db.session.add(entry)
         db.session.flush()

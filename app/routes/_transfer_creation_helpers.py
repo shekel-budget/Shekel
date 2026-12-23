@@ -173,7 +173,7 @@ def build_recurring_transfer_template(
 
     **It takes no amount, since plan step X-bp** dropped the template's
     ``default_amount`` copy (rulings R-IY, R-BAL16): a definition that states
-    its price states it through ``template_amount_service.set_amount``, which
+    its price states it through ``template_amount_service.open_series``, which
     each caller calls, and a loan payment that follows its loan states none.
 
     Args:

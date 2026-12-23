@@ -6,10 +6,7 @@ Shekel Budget App -- Transaction Service: the day money put on a CARD is dated
 due date and the interest (ruling#2910), and a dated bill on the card
 counts from its date, marked or not (ruling#2926), so marking it must
 not move it.  :func:`credit_day` is the day: the row's own date, or today
-while that date is still ahead.  A row with no date takes its paycheck's
-first day, where the card's fold lands it by ruling R-G until it is marked,
-so marking an undated row does move it (task#3453 traces that
-split).  Credit puts a row on the card on it
+while that date is still ahead.  Credit puts a row on the card on it
 (``._credit.mark_as_credit``), and a settle naming no day whose payment lands
 on a card records it too (:func:`settle_day_on_a_card`, asked by the settle
 verb, ``._settle._settle``), so Paid on a bill that lives on the card, with
@@ -22,8 +19,8 @@ the other: ``._credit`` enters the settle verb (``._settle.settle_onto_card``),
 so the verb cannot reach a day that lived in ``._credit`` (rule 14: where a
 layer puts the shared leaf out of reach, move the leaf).
 
-Architecture: no Flask imports; reads the row, the account its payment lands
-on and, for a row with no date, the owner's pay calendar; writes nothing.
+Architecture: no Flask imports; reads the row and the account its payment lands
+on; writes nothing.
 """
 
 from __future__ import annotations
@@ -35,13 +32,12 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.account_projection import is_revolving
-from app.services.pay_calendar import FiledRow, PayCalendar, calendar_for
 from app.services.settle_day import SettleDay
 from app.services.status_seam import booked_tender_id
 from app.utils.dates import display_today
 
 
-def credit_day(txn: Transaction, calendar: PayCalendar | None = None) -> date:
+def credit_day(txn: Transaction) -> date:
     """Return the day money *txn* puts on a card is dated: by Credit, or Paid onto the card.
 
     The row's own date, because the date decides the statement, the due date
@@ -49,33 +45,17 @@ def credit_day(txn: Transaction, calendar: PayCalendar | None = None) -> date:
     the purchase: 20 of the 21 Credit rows on the 2026-11-04 production dump
     were pressed 4 to 22 days after their date.  A date that has not come is
     today, because a settle day cannot be in the future (ruling R-EJ; S10 of
-    the trace).  A row with no date reads its paycheck's first day, today if
-    that has not come either: it has no day of its own, and its paycheck's
-    first day is where its money is budgeted.  A settle whose payment lands
-    on a card reads it too (:func:`settle_day_on_a_card`, ruling#3225).
-
-    The paycheck is read off the owner's one calendar after the row (the read
-    order ``require_period`` asks its callers to state); no destructive pay
-    period door can commit between the two reads, both following the
-    request's owner lock (plan step ``balance:X-bn``).  A caller that has
-    already derived it passes it in (the popover, which shows this day in its
-    "Money moved on" box, task#3056), so one request derives it
-    once.
+    the trace).  A settle whose payment lands on a card reads it too
+    (:func:`settle_day_on_a_card`, ruling#3225), and the popover shows it in
+    its "Money moved on" box (task#3056).
 
     Args:
         txn: The row whose money is about to go on the card.
-        calendar: The row OWNER's calendar, when the caller derived it after
-            reading the row; ``None`` derives it here.
 
     Returns:
         The civil day.
     """
-    own = txn.due_date
-    if own is None:
-        if calendar is None:
-            calendar = calendar_for(txn.user_id)
-        own = calendar.require_period(FiledRow.for_row(txn)).start_date
-    return min(own, display_today())
+    return min(txn.due_date, display_today())
 
 
 def credit_settle_day(txn: Transaction) -> SettleDay:

@@ -23,7 +23,6 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services import (
     category_service,
-    credit_workflow,
     definition_delete,
     movement_account,
     pay_period_service,
@@ -43,7 +42,6 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import FiledRow
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.auth_helpers import require_owner
-from app.utils.balance_predicates import is_credit
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
 from app.routes._period_options import period_move_options
@@ -100,17 +98,6 @@ def get_quick_edit(txn_id):
         # exists to delete, so it may not survive on the edit doors.
         own_budgets=own.own,
         carried_in=own.carried,
-        # **The SECOND render site of an Estimated box**, and it needs the same
-        # withdrawal the full-edit popover got (plan step X-au-j).  An
-        # adversarial review found this one ungated: nothing in
-        # ``app/templates`` or ``app/static/js`` links here any more
-        # (``grid_edit.js`` keeps tier-1 inline editing only for the
-        # empty-cell quick-create), but the route is live behind the login
-        # gate and ``@require_owner``, so an owner reaching it by URL
-        # was offered a control the PATCH door now always rejects. The census
-        # in ``repays_card_spend``'s docstring said "two surfaces"; it was
-        # three.
-        budget_correctable=not transaction_service.repays_card_spend(txn),
     )
 
 
@@ -256,16 +243,6 @@ def render_full_edit(txn, *, page_refusal):
         # asks too, task#3114).  ``None`` for a row holding no
         # payment; a withdrawal freeing nothing renders nothing.
         payment_withdraws=payment_withdraws,
-        # **What leaving Credit would WITHDRAW** -- Undo CC, or Status set
-        # back to Projected, deletes the row's CC payback (plan step
-        # ``credit_card:CC-5-4a-5``, ruling **R-CC80**: *"all three
-        # card-payback buttons name the bank line before you press"*), read
-        # through the doors' own twin over the same payback.  ``None`` for a
-        # row that is not Credit, whose card offers neither press.
-        payback_withdraws=(
-            credit_workflow.pending_for_credit_revert(txn)
-            if is_credit(txn) else None
-        ),
         # **Whether Undo CC takes the row's payment OFF THE CARD**
         # (task#3055): a row put on the card from another account, whose
         # revert moves its payment home and out of every match naming it on
@@ -312,16 +289,16 @@ def render_full_edit(txn, *, page_refusal):
         # Credit is offered at all (``credit_offered``, the one predicate the
         # cell's C key and palette stamps ask too, task#3114); the
         # day it puts the row on the card, in its "Money moved on" box for
-        # the owner to correct (``credit_day``, reading this render's
-        # calendar); the cards it could mean, for the card it names, the
-        # picker it offers with two or more, or the ask to add one with none
+        # the owner to correct (``credit_day``); the cards it could mean, for
+        # the card it names, the picker it offers with two or more, or the ask
+        # to add one with none
         # (``credit_cards``, the producer the press itself asks); and whether
         # it frees a bank line a match names (``credit_frees_a_line``, the
         # producer the C key asks too, over the ``payment_withdraws`` read
         # above), so its caption names those lines and the press posts them
         # (ruling **R-CC127**).
         credit_offered=transaction_service.credit_offered(txn, credit_cards),
-        credit_on=transaction_service.credit_day(txn, calendar),
+        credit_on=transaction_service.credit_day(txn),
         credit_cards=credit_cards,
         credit_frees_a_line=transaction_service.credit_frees_a_line(
             txn, credit_cards, payment_withdraws,
@@ -368,22 +345,6 @@ def render_full_edit(txn, *, page_refusal):
         # branch.  An envelope carrying purchases settles at ``sum(entries)``,
         # so an Actual box beside it would take a figure the settle discards.
         amount_correctable=not transaction_service.settles_from_entries(txn),
-        # **A CC payback's ESTIMATE is not its own to state either**, which is
-        # the same sentence one box over: a payback is worth the card spend of
-        # the row it repays, so you change it by changing what went on the
-        # card.  The box rendered and took a figure until now, and the next
-        # entry mutation on the source silently overwrote it -- finding
-        # **N-252**, ``$58.40`` live on the developer's own payback 2590.
-        # ``transaction_service.repays_card_spend``'s docstring carries the
-        # whole rule, including why a ROW-backed payback needs it for the
-        # opposite reason (nothing overwrites it, so the lie sticks).
-        budget_correctable=not transaction_service.repays_card_spend(txn),
-        # WHICH repair the withdrawn box should name.  The two payback kinds
-        # are corrected by different acts and only one of them involves
-        # purchases -- ``transaction_service.repays_tracked_purchases``'s
-        # docstring carries the fork.  Resolved here rather than in the
-        # template, which displays a decision and never takes one.
-        budget_from_purchases=transaction_service.repays_tracked_purchases(txn),
         # **Why this row may NOT be deleted, or ``None``** (plan step
         # ``bank_import:X-gb``).  The card renders the delete control exactly
         # when this is ``None`` and prints the sentence when it is not, and
@@ -395,17 +356,17 @@ def render_full_edit(txn, *, page_refusal):
             txn, last_row_of_definition=last_row_of_definition,
         ),
         # **What deleting it would take back besides the row itself**
-        # (:class:`~app.services.transaction_service.RowDeletion`): the CC
-        # payback rows that go down with it, and the bank lines whose matches
-        # it would empty.  The dialog NAMES them rather than counting them,
-        # because the control destroys records and *"1 bank line"* over a
-        # `$793.23` ACH payment is the *"Nothing moved."* sentence this arc has
-        # already shipped once.
+        # (:class:`~app.services.transaction_service.RowDeletion`): the bank
+        # lines whose matches it would empty.  The dialog NAMES them rather
+        # than counting them, because the control destroys records and *"1
+        # bank line"* over a `$793.23` ACH payment is the *"Nothing moved."*
+        # sentence this arc has already shipped once.
         #
         # It is the SAME function the door's own verb calls over the SAME row
-        # set -- a draft read the row alone while the press also tore down its
-        # payback chain, and an adversarial review measured a `$200.00` card
-        # payment silently un-explained over a dialog naming no line at all.
+        # -- a draft read the row alone while the press also tore down its
+        # payback chain (until task#5693), and an adversarial review measured
+        # a `$200.00` card payment silently un-explained over a dialog naming
+        # no line at all.
         delete_preview=transaction_service.preview_deletion(
             txn, last_row_of_definition=last_row_of_definition,
         ),

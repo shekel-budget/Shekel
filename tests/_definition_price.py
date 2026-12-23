@@ -47,7 +47,7 @@ def amount_box_payload(template):
     typed amount, so a payload standing in for the browser posts the box only
     where the form renders one.  Where it does, the box is prefilled with
     what the price history states TODAY
-    (``routes/_amount_version_actions.edit_form_amount``), which is what an
+    (``routes/_edit_form_amount.edit_form_amount``), which is what an
     unchanged save posts.
 
     Args:

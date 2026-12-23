@@ -1,17 +1,20 @@
 #!/bin/bash
-# What the proofs that run a job through Gitea share: job-test.sh and
-# ../ci-inputs/job-test.sh source this after proof.sh, and each is run with
-# sudo from the account whose git holds the sessions' token (forge/gitea/).
+# What the proofs that run a job through Gitea share: job-test.sh,
+# registration-test.sh and ../ci-inputs/job-test.sh source this after proof.sh,
+# and each is run with sudo from the account whose git holds the sessions' token
+# (forge/gitea/).
 #
 # It pushes a commit of the proof's own to Gitea's scratch repository as the
-# sessions' account, on a branch of the proof's own, boots one machine by the
-# real slot unit, its register step and all, and reads the job the machine ran.
+# sessions' account, on a branch of the proof's own, boots machines by the real
+# slot unit, its register step and all, and reads the jobs they ran.
 #
 # The slot's registration token is the scratch repository's, which a drop-in in
 # /run, deleted when the proof ends, gives the unit in place of the installed
-# one: so a proof neither needs nor changes the token CI's slots use.  The
-# drop-in also stops the unit from starting a second machine, whose runner would
-# be left in Gitea's list, waiting for a job.
+# one: so a proof neither needs nor changes the token CI's slots use.  The slot
+# keeps the registration it makes with that token, as every slot keeps its own
+# (slot.sh, cmd_register), so the scratch repository lists one runner for it.
+# start_machine's drop-in also stops the unit from starting a second machine:
+# that proof ends with its one job.
 #
 # shellcheck disable=SC2154 # proof.sh assigns proof and unit
 
@@ -104,26 +107,48 @@ push_job() {
     as_user git push --quiet --force "${FORGE}/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
 }
 
-# start_machine: boot one machine on the slot, registered to the scratch
-# repository: runner_name is its runner's.
-start_machine() {
-    local invocation
+# scratch_dropin [LINE]...: the run's drop-in for the slot's unit, LINE by LINE
+# in its [Service] after the line that gives it the scratch repository's
+# registration token, which Gitea makes here.
+scratch_dropin() {
+    local lines=''
     docker exec gitea gitea actions generate-runner-token --scope "${REPOSITORY}" >"${work}/token"
     [[ -s ${work}/token ]] || die "Gitea made no registration token for ${REPOSITORY}"
+    if (($# > 0)); then
+        lines="$(printf '%s\n' "$@")"
+    fi
     write_dropin <<UNIT
 # Written by ${proof}.sh for its run, and deleted when it ends: the slot
-# registers to ${REPOSITORY}, and runs one machine.
+# registers to ${REPOSITORY}.
 [Service]
 LoadCredential=${CREDENTIAL}:${work}/token
-Restart=no
+${lines}
 UNIT
-    echo "starting ${unit}, registered to ${REPOSITORY} ..."
+}
+
+# start_slot: start the slot's unit, or stop with its last lines.
+start_slot() {
     systemctl start "${unit}" || {
         slot_log >&2
         die "${unit} did not start"
     }
-    invocation="$(systemctl show -p InvocationID --value "${unit}")"
-    runner_name="$(slot_account "${SLOT}")-${invocation:0:12}"
+}
+
+# machine_registration: the registration the slot handed its running machine,
+# as the .runner in the run's own folder.  The unit is active only once
+# register has run, so it is in the jail.
+machine_registration() {
+    tar -x -f "${jail}/root/runner.tar" -C "${work}" --no-same-owner .runner
+}
+
+# start_machine: boot one machine on the slot, registered to the scratch
+# repository: work's .runner is its registration, and runner_name its runner's.
+start_machine() {
+    scratch_dropin Restart=no
+    echo "starting ${unit}, registered to ${REPOSITORY} ..."
+    start_slot
+    machine_registration
+    runner_name="$(jq -r .name "${work}/.runner")"
 }
 
 # slot_log: the last lines of the slot's console and unit.
@@ -161,15 +186,19 @@ await_job() {
 
 # judge_job: verdicts that the job succeeded, on the machine's own runner, and
 # that nothing of the machine is left.  The log's first line names the runner:
-# the API cannot, since Gitea deletes a one-job runner as it takes its job.
+# the API cannot, since Gitea deletes a one-job runner as its job ends.
 judge_job() {
     local job_runner left deadline=$((SECONDS + 60))
     # The machine powers off once its runner has reported the job, and the unit
-    # then deletes its jail and tap.
-    while systemctl is-active --quiet "${unit}" && ((SECONDS < deadline)); do
-        sleep 1
-    done
+    # then deletes its jail and tap, deactivating while it does: so the wait is
+    # for a state the unit rests in.  Waiting while it was active alone read
+    # it deactivating, its tap not yet deleted (measured 2026-12-21: the clean
+    # step took 150 ms after Firecracker exited).
     left="$(systemctl show -p ActiveState --value "${unit}")"
+    while [[ ${left} != inactive && ${left} != failed ]] && ((SECONDS < deadline)); do
+        sleep 1
+        left="$(systemctl show -p ActiveState --value "${unit}")"
+    done
     job_runner="$(sed -n '1s/(version:.*//p' <<<"${log}")"
     echo
     echo "the job, run ${run} of ${REPOSITORY}:"

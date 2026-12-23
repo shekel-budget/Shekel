@@ -33,7 +33,7 @@ from app.schemas.validation import (
     EntryUpdateSchema,
     ShownLinesSchema,
 )
-from app.services import entry_credit_workflow, entry_service
+from app.services import entry_service
 from app.services.movement_account import purchase_choices
 from app.services.match_press import NOTHING_SHOWN, OwnerOnly, Press, Shown, Silent
 from app.services.pay_calendar import FiledRow, calendar_for
@@ -43,7 +43,6 @@ from app.utils.auth_helpers import (
     get_accessible_transaction_or_deleted,
 )
 from app.utils.dates import display_today
-from app.utils.db_errors import is_unique_violation
 from app.utils.digit_strings import integer_arg
 from app.utils.error_fragments import (
     INVALID_REFERENCE_MSG,
@@ -61,20 +60,6 @@ _create_schema = EntryCreateSchema()
 _update_schema = EntryUpdateSchema()
 # The X's: a DELETE, so what its confirmation named rides the query string.
 _shown_lines_schema = ShownLinesSchema()
-
-# Name of the partial unique index that backstops the duplicate CC
-# Payback bug closed in commit C-19.  ``entry_service.update_entry`` and
-# ``delete_entry`` funnel through ``entry_credit_workflow.sync_entry_payback``
-# (``create_entry`` did until task#2930), and the request's owner
-# write lock (:mod:`app.db_transaction`, plan step ``balance:X-bn``, which
-# deleted C-19's ``FOR NO KEY UPDATE`` on the parent row) serialises two
-# of them; for a writer that holds no request, and so no owner lock, the
-# partial index rejects the duplicate INSERT and the matching catch below
-# converts the ``IntegrityError`` to idempotent success.  Mirrors the literal in
-# the matching Alembic migration (b3d8f4a01c92) and the
-# ``__table_args__`` declaration on
-# ``app.models.transaction.Transaction``.
-_CREDIT_PAYBACK_UNIQUE_INDEX = "uq_transactions_credit_payback_unique"
 
 # Accepted shape of the ``host`` query param: a short lowercase id-prefix
 # token.  Today the only non-empty value the templates emit is ``tp``
@@ -236,7 +221,7 @@ def _render_entry_list(
     # (ruling R-CC11), so a companion's refresh carries the owner's picker.
     # Through the fragment producer the mobile card and the cell share, so
     # one request's fragments resolve them by one rule.
-    # What each purchase's X and CC un-tick would leave unexplained on the
+    # What each purchase's X and CC tick would leave unexplained on the
     # statement screen, and whether the session's user may be shown it (plan
     # step ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC132**), read
     # off the same row the list is: its purchases ARE ``entries``
@@ -310,10 +295,6 @@ def _refused_entry_response(
     above the CURRENT list -- whose X and CC captions now name what is true
     -- so pressing again goes ahead, where the plain sentence's "Reload the
     page" would send the owner away from a list that is already current.
-    **Except for a press no caption can name**: an edit re-pricing an old
-    flagged line to a card total of exactly zero deletes a payback a match
-    may name, the form named nothing, and the same refusal answers every try
-    (finding **CC-381**, owned by plan step ``credit_card:CC-7``).
 
     Args:
         txn: The parent Transaction whose entry list is re-rendered.
@@ -354,13 +335,10 @@ def _entry_shown(
     Args:
         txn: The purchase's row, on a request the door has already admitted.
         data: The schema-loaded payload; its ``shown_lines`` is taken out.
-        refusal: The companion's sentence -- the X's names the PURCHASE
-            (ruling **R-CC132**'s words); an edit's names the PAYBACK, whose
-            line an old flagged line's un-tick or re-price frees
-            (``entry_credit_workflow.payback_refusal``), and the service
-            rewords it to name the purchase where the CC tick moves one,
-            freeing the purchase's own line
-            (``entry_service._details.move_press``).
+        refusal: The companion's sentence, naming the PURCHASE whose own
+            line the press would free (ruling **R-CC132**'s words): by
+            deleting it, for the X, or by the CC tick moving it onto or off a
+            card, for an edit.
 
     Returns:
         A :class:`~app.services.match_press.Shown` or
@@ -448,37 +426,23 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     return response, 200, {"HX-Trigger": "balanceChanged"}
 
 
-def _credit_payback_idempotent_response(
-    exc: IntegrityError, txn_id: int, log_context: str, host: str,
-) -> ResponseReturnValue:
-    """Translate a credit-payback unique-index violation into a 200.
+def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:
+    """Answer a write the database refused at flush with the list and a 400.
 
-    Shared between :func:`create_entry`, :func:`update_entry`, and
-    :func:`delete_entry`.  The update and delete routes funnel through
-    ``entry_credit_workflow.sync_entry_payback`` (commit C-19); the create
-    route has not since task#2930, so an ``IntegrityError`` there
-    takes the other arm below, the invalid reference.  The
-    request's owner write lock (plan step ``balance:X-bn``, which replaced
-    C-19's lock on the parent row) prevents the duplicate-payback race in
-    normal flow.  This helper is the backstop for a writer that holds no
-    owner lock: the
-    partial unique index ``uq_transactions_credit_payback_unique``
-    rejects the duplicate INSERT, the calling route catches the
-    resulting :class:`IntegrityError`, and this helper either returns
-    the user the refreshed entry list at HTTP 200 (matching what a
-    serialised request would have produced) or returns the standard
-    400 response when the IntegrityError is for some other
-    constraint we should not silently swallow.
+    Shared between :func:`create_entry`, :func:`update_entry` and
+    :func:`delete_entry`: an ``IntegrityError`` there is a reference the
+    database refused, a backstop behind the door's own refusals, never one to
+    swallow.  The list is drawn as it is now with
+    :data:`~app.utils.error_fragments.INVALID_REFERENCE_MSG`.  It also
+    answered a duplicate CC payback at HTTP 200 (commit C-19) until
+    step#1034 deleted the payback sync.
 
     Args:
-        exc: The caught :class:`IntegrityError`.
-        txn_id: Parent transaction ID for re-fetching after rollback.
-        log_context: Short human-readable string describing the route
-            (e.g. ``"create_entry txn_id=42"``) for the structured
-            log line emitted on the idempotent-success path.
-        host: The validated host prefix from :func:`_request_host`,
-            forwarded so the idempotent-success body matches the
-            regular success response for the same surface.
+        txn_id: Parent transaction ID for re-fetching after rollback.  An id
+            the caller held BEFORE its write, never ``txn.id`` read in its
+            ``except`` arm: that read raises ``PendingRollbackError``, a 500
+            (finding#1529).
+        host: The validated host prefix from :func:`_request_host`.
 
     Returns:
         Flask response tuple suitable for direct return from the
@@ -490,19 +454,10 @@ def _credit_payback_idempotent_response(
         session would block subsequent commits.
     """
     db.session.rollback()
-    if not is_unique_violation(exc, _CREDIT_PAYBACK_UNIQUE_INDEX):
-        rejected = get_accessible_transaction(txn_id)
-        if rejected is None:
-            return "Not found", 404
-        return _error_entry_response(rejected, INVALID_REFERENCE_MSG, host)
-    logger.info(
-        "Duplicate CC payback prevented on %s (idempotent success)",
-        log_context,
-    )
-    refreshed = get_accessible_transaction(txn_id)
-    if refreshed is None:
+    rejected = get_accessible_transaction(txn_id)
+    if rejected is None:
         return "Not found", 404
-    return _entry_mutation_response(refreshed, host)
+    return _error_entry_response(rejected, INVALID_REFERENCE_MSG, host)
 
 
 def _stale_entry_response(
@@ -594,8 +549,8 @@ def create_entry(txn_id):
     """Create a new entry and return the updated entry list.
 
     Validates input via EntryCreateSchema, delegates to
-    entry_service.create_entry (a ticked purchase goes on the owner's card,
-    with no CC payback), then commits atomically.
+    entry_service.create_entry (a ticked purchase goes on the owner's card),
+    then commits atomically.
     Returns the refreshed entry list with a balanceChanged trigger
     (plus, on the desktop popover surface, the OOB grid-cell
     re-render -- see :func:`_entry_mutation_response`).
@@ -657,10 +612,8 @@ def create_entry(txn_id):
             records_a_refund=data.pop("direction") == entry_service.REFUND,
         ),
     )
-    # **No press**: an add frees no bank line since task#2930.  It
-    # freed one only by deleting a CC payback (a card refund bringing the card
-    # total to zero), and a purchase the door writes carries no CC flag, so
-    # its tick files it on the card and touches no payback.
+    # **No press**: an add frees no bank line, since no match names the
+    # purchase it writes.
     try:
         entry_service.create_entry(
             transaction_id=txn.id,
@@ -668,13 +621,8 @@ def create_entry(txn_id):
             details=entry_service.EntryDetails(**data),
         )
         db.session.commit()
-    except IntegrityError as exc:
-        # A refused reference is the shared helper's 400 arm; its payback
-        # arm (commit C-19) cannot fire here since task#2930, the add
-        # door syncing no payback.
-        return _credit_payback_idempotent_response(
-            exc, txn.id, f"create_entry txn_id={txn.id}", host,
-        )
+    except IntegrityError:
+        return _refused_reference_response(txn_id, host)
     except NotFoundError as exc:
         # A submitted ``account_id`` that is not the ROW's owner's -- or does
         # not exist -- is the door's 404 (plan step ``credit_card:CC-5-2``;
@@ -698,10 +646,11 @@ def _execute_entry_update(
 ) -> ResponseReturnValue:
     """Run the entry update + commit, translating service outcomes to HTTP.
 
-    ``StaleDataError`` at flush -> 409 conflict entry list; the C-19
-    ``IntegrityError`` backstop -> the idempotent credit-payback response;
-    ``NotFoundError`` / ``ValidationError`` -> 400, a list out of date drawn
-    as it is now (:func:`_refused_entry_response`).  On success, the
+    ``StaleDataError`` at flush -> 409 conflict entry list; an
+    ``IntegrityError`` -> the refused reference's 400
+    (:func:`_refused_reference_response`); ``NotFoundError`` /
+    ``ValidationError`` -> 400, a list out of date drawn as it is now
+    (:func:`_refused_entry_response`).  On success, the
     shared mutation response (refreshed entry list + OOB cell on the
     popover surface + ``balanceChanged``).  Extracted so
     ``update_entry`` keeps only its ownership guards + form validation;
@@ -710,6 +659,9 @@ def _execute_entry_update(
     validated surface prefix from :func:`_request_host`; ``shown`` is what
     the edit form named (:func:`_entry_shown`).
     """
+    # Read before the write: a failed flush expires the row, and the session
+    # answers no read until it is rolled back.
+    txn_id = txn.id
     try:
         with Press(shown) as one_save:
             entry_service.update_entry(
@@ -721,12 +673,8 @@ def _execute_entry_update(
             "Stale-data conflict on update_entry id=%d", entry_id,
         )
         return _stale_entry_response(txn, host)
-    except IntegrityError as exc:
-        # Defensive backstop for commit C-19 -- see
-        # ``_credit_payback_idempotent_response`` docstring.
-        return _credit_payback_idempotent_response(
-            exc, txn.id, f"update_entry id={entry_id}", host,
-        )
+    except IntegrityError:
+        return _refused_reference_response(txn_id, host)
     except NotFoundError as exc:
         return _error_entry_response(txn, str(exc), host, status=404)
     except ValidationError as exc:
@@ -771,7 +719,12 @@ def update_entry(txn_id, entry_id):
     # What the form's CC caption named, taken out of the fields before they
     # reach the door (plan step ``credit_card:CC-5-4a-5``).
     shown = _entry_shown(
-        txn, data, refusal=entry_credit_workflow.payback_refusal(txn),
+        txn, data,
+        refusal=(
+            f"{entry.description} is matched to a line on the bank "
+            "statement, so only the account owner can move it onto or off a "
+            "card."
+        ),
     )
 
     # Stale-form check (commit C-18 / F-010).
@@ -813,11 +766,7 @@ def delete_entry(txn_id, entry_id):
     envelope holding one purchase).  The arm answers every refusal the door
     raises, as the purchase list's other refusals are answered, where the
     delete button stood: a purchase under a settled row whose close records a
-    fixed figure (``entry_service.closed_purchases_refusal``); a card
-    purchase whose payback has already settled, or whose removal would leave
-    the row's card refunds larger than its card purchases
-    (``entry_credit_workflow.sync_entry_payback``) -- the first reached in an
-    ordinary flow, paying the card and then removing a card purchase; and a
+    fixed figure (``entry_service.closed_purchases_refusal``), and a
     row's own payment record, reached only by a crafted id
     (``_refusals._reject_settlement_record``).  Each names its row and prints
     its dollars (ruling **R-CC98**; review 6, M3).
@@ -825,8 +774,7 @@ def delete_entry(txn_id, entry_id):
     **The X names what it frees first, and sends it back** (plan step
     ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC127**): the
     owner's confirmation names the bank lines the press would leave
-    unexplained -- the purchase's own, and its payback's where the press
-    deletes that -- and posts them as the DELETE's query string; a press
+    unexplained -- the purchase's own -- and posts them as the DELETE's query string; a press
     whose list is out of date is refused and the list drawn as it is now
     (:func:`_refused_entry_response`).  A companion's X is withheld over a
     purchase whose own line it would free, and a companion's press that
@@ -865,6 +813,9 @@ def _execute_entry_delete(
     service call, the commit and the error translation.  ``shown`` is what
     the X's confirmation named (:func:`_entry_shown`).
     """
+    # Read before the write: a failed flush expires the row, and the session
+    # answers no read until it is rolled back.
+    txn_id = txn.id
     try:
         with Press(shown) as one_save:
             entry_service.delete_entry(entry_id, current_user.id, press=one_save)
@@ -874,14 +825,8 @@ def _execute_entry_delete(
             "Stale-data conflict on delete_entry id=%d", entry_id,
         )
         return _stale_entry_response(txn, host)
-    except IntegrityError as exc:
-        # Defensive backstop for commit C-19 -- ``delete_entry``
-        # also calls ``sync_entry_payback``, so a writer that holds no
-        # owner lock could race it the same way.  See
-        # ``_credit_payback_idempotent_response`` docstring.
-        return _credit_payback_idempotent_response(
-            exc, txn.id, f"delete_entry id={entry_id}", host,
-        )
+    except IntegrityError:
+        return _refused_reference_response(txn_id, host)
     except NotFoundError as exc:
         db.session.rollback()
         return str(exc), 404

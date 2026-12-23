@@ -146,10 +146,9 @@ def _entry_cash(entry: TransactionEntry) -> Decimal:
 
     :func:`app.services.cash_ledger.movement_cash_leg`, asked of a row about
     to be destroyed: its stored figure in its PARENT's direction, and
-    ``0.00`` for the two shapes that book nothing on this account -- a CARD
-    purchase, whose money leaves through its envelope's CC Payback sibling
-    rather than through this row, and one under a row that no longer
-    contributes to the balance at all.  It is the same producer
+    ``0.00`` under a row that no longer contributes to the balance at all
+    (a purchase the old CC flag marked was a second such shape until
+    step#1034, finding#2975).  It is the same producer
     :func:`~._valuation.purchase_candidate` offers with and
     :func:`~._accepted_view._accepted_row` grades a member by; this spelled
     the three-clause rule for itself until plan step ``balance:X-bi-3b``.
@@ -234,11 +233,13 @@ def _container_survives(
     """
     if container.version_id != creation.created_version_id:
         return True
-    # **Read off the COLLECTION, which every purchase write expires.**  Both
-    # ``entry_service`` doors that add or remove one call ``sync_entry_payback``,
-    # which does ``db.session.expire(txn, ["entries"])`` on the parent, so a
-    # loaded collection cannot be behind the database for the row this asks
-    # about.  A per-container SELECT was the first spelling and it made the
+    # **Read off the COLLECTION, which every purchase write keeps current.**
+    # ``entry_service.create_entry`` expires the parent's ``entries`` and
+    # ``delete_entry``'s act takes the purchase out of them
+    # (``movement_removal.remove_movements``), so a loaded collection cannot
+    # be behind the database for the row this asks about.  Both doors' call
+    # to the CC payback's sync did the expiry until step#1034 deleted it.  A
+    # per-container SELECT was the first spelling and it made the
     # bulk fold pay one query per container -- measured, 8 acts cost 18
     # statements where 2 cost 12, which is the per-act cost :data:`~._acts._WHOLE_ACT`
     # exists to remove.  The PURCHASES, never the family (ruling R-BAL68):
@@ -487,9 +488,9 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
 
     A PURCHASE goes through ``entry_service.delete_entry``, which is the one
     door for removing one: it takes the purchase off the books through the one
-    removal act (``movement_removal.remove_movements``) and re-derives the
-    envelope's CC Payback.  **Its settled-parent refusal is what plan step
-    X-f6f corrected at the root** rather than bypassed here: removing a
+    removal act (``movement_removal.remove_movements``).  **Its settled-parent
+    refusal is what plan step X-f6f corrected at the root** rather than
+    bypassed here: removing a
     purchase that carries a posting day cannot change what a
     ``purchases``-basis close booked, measured at that step on the stored
     ledger, `0.00` -> `0.00` on the envelope's own leg with only the
@@ -543,27 +544,16 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
     its first version released an act that had CREATED nothing and so never
     reached this function at all.
 
-    **The PURCHASE arm cannot take another act either, for a reason of its
-    own** (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2b).  Deleting an
-    envelope's last CARD purchase deletes its CC payback in the same removal
-    act (``entry_service._doors.delete_entry``), and a payback set back to
-    Projected keeps its payment un-dated, which a second act may still name.
-    But a purchase the create arm records is born a debit one
-    (:func:`~._create._born_purchase` states no card flag), and the card
-    total counts ``is_credit`` alone (``app.utils.entry_partition``), so it
-    never becomes its envelope's last card purchase: no door writes the flag
-    since task#3142, whose CC tick moves a purchase onto the card
-    instead.  That move is an edit, which moves its revision, and
-    :func:`_subject_removal` refuses an edited subject before anything is
-    written.  Neither arm passes a press, so each
+    **The PURCHASE arm took another act only through the CC payback, which
+    step#1034 deleted** (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2b).
+    Deleting an envelope's last CARD purchase deleted its payback in the same
+    removal act, whose kept payment a second act could name; a purchase the
+    create arm records was never such a card purchase.  Deleting a
+    purchase now takes that purchase alone off the books
+    (``entry_service._doors.delete_entry``).  Neither arm passes a press, so each
     removal is a press of one call naming nothing, which refuses any line it
     would free (``match_withdrawal.take_out_of_matches``, ruling
     **R-CC127**): a fence the arguments above keep from firing.
-    ``test_release.test_what_the_undo_refuses
-    .TestTheUndoFreesNoLineAnotherActHolds`` grades that
-    through the doors, for an envelope the owner picked and one the act
-    minted; with the revision test deleted, both Undos reach the teardown and
-    are refused as out of date.
 
     **It removes the row it was HANDED, and does not look one up** (finding
     **N-371**, plan step ``bank_import:X-gf-3a``).  The transaction arm did
@@ -608,10 +598,8 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
         ValidationError: From the purchase door, which this step's own rule
             has already been asked (:func:`planned_removals` reads the same
             state) -- reachable only if the row moved between the two.  The
-            transaction verb's own refusals cannot fire: an act creates
-            neither a transfer shadow nor a CC payback, and the third -- a
-            merchant rule naming the last row's definition -- is answered
-            BEFORE the verb by
+            transaction verb's own refusal cannot fire: a merchant rule
+            naming the last row's definition is answered BEFORE the verb by
             :func:`~._naming.unname_the_disposed_definition` (leaf 7b-3; a
             first build called this arm unreachable and the undo met it on the
             register's own "DESTROYS 2 rows" promise, found by both reviews).

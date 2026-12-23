@@ -20,12 +20,17 @@ rule for what this holds:
 * WHICH accounts those are: the statement's own for its lines and its rows, and
   the owner's budget accounts for the envelopes
   (:class:`~._accounts.PassAccounts`, task#5051) -- nothing here opens,
-  archives or re-types an account.
+  archives or re-types an account;
+* the paychecks the recorded lines cover, and what is recorded on the owner's
+  OTHER accounts (step#5197) -- nothing here records a line, and an act writes
+  movements and claims on the statement's own account alone.  A transfer's far
+  side is the exception, and is not among the rows read there.  These two are
+  derived when first asked, so a press that only matches never reads them.
 
 **What is deliberately NOT here is what the pass DOES change**: which subjects
 a match has already claimed.  Every act re-reads that for itself
-(:func:`~._candidates.matched_subjects`) and narrows this scope through
-:func:`~._candidates.unmatched_rows`, and re-asks the destinations' own rows
+(:func:`~._claims.matched_subjects`) and narrows this scope through
+:func:`~._claims.unmatched_rows`, and re-asks the destinations' own rows
 (:func:`~._destinations.current_destinations`), so an item cannot be handed a
 row the item before it has just matched or settled.  A scope
 that had baked the claims in would have offered 15 of the developer's 91
@@ -37,8 +42,9 @@ was.**  The argument was that a candidate's figure is
 (:func:`app.services.cash_ledger.cash_leg_of`), so only a parent and its own
 child could move each other -- which the accept door's guard against an
 envelope named beside its own purchase refused.  **Measured FALSE on
-2026-08-19**: settling a matched purchase writes a SIBLING CC Payback's
-``estimated_amount``, which that guard could not see.  *(The guard itself is
+2026-08-19**: settling a matched purchase wrote a SIBLING CC Payback's
+``estimated_amount`` (until step#1034 deleted the paybacks), which that guard
+could not see.  *(The guard itself is
 deleted since plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, as
 unreachable: a row holding a purchase is worth ``$0.00`` to the offer,
 ruling **R-BAL81**; finding **CC-386**, ruling **R-CC144**.)*
@@ -64,6 +70,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
@@ -77,9 +84,11 @@ from app.services.cash_ledger import (
 
 from ._accounts import PassAccounts
 from ._candidates import candidates_for
+from ._covered import covered_paychecks
 from ._destinations import destinations_for
 from ._creations import PurchaseDestination
 from ._offers import BankLine
+from ._other_accounts import RowsOnOtherAccounts, rows_on_other_accounts
 from ._subjects import Candidates
 
 if TYPE_CHECKING:
@@ -279,12 +288,10 @@ class ReviewScope:
             still protects**: three reads of one fact in one request is this
             project's DRY violation rather than a cost, and the doors it
             protects are the ones that MOVE MONEY.
-            **It is not one per REQUEST, and saying
-            so would be false**: ``entry_credit_workflow._create_payback``
-            reads its own, and a creation filing a purchase into an envelope
-            whose payback was soft-deleted reaches it.  Narrowing the claim
-            rather than widening the parameter, because that module is another
-            arc's.
+            **It was not one per REQUEST** while the envelope purchases'
+            payback sync read its own (``entry_credit_workflow._create_payback``,
+            deleted at step#1034), which a creation filing a purchase into an
+            envelope whose payback was soft-deleted reached.
         basis: The owner's :class:`~app.services.cash_ledger.AmountBasis`.
             ONE per pass, for the reason ``calendar`` above it is one (plan
             step X-au-j, finding **N-309**): every producer under a read pass
@@ -361,6 +368,28 @@ class ReviewScope:
         one's.
         """
         return self.accounts.statement_id
+
+    @cached_property
+    def covered_paychecks(self) -> "frozenset[int]":
+        """Return the ids of the paychecks this account's recorded lines cover.
+
+        See :func:`~._covered.covered_paychecks`.  Read once for the pass: it
+        bounds the plans of this account and of the others alike.
+        """
+        return covered_paychecks(self.account_id, self.calendar)
+
+    @cached_property
+    def other_accounts(self) -> RowsOnOtherAccounts:
+        """Return what the owner recorded on every account but this statement's.
+
+        See :mod:`._other_accounts`.  **Beside** :attr:`candidates` **and never
+        in it**: nothing here may be matched to a line of this statement.
+        Claims and all, where :attr:`candidates` leaves the claims to each act,
+        because no act of this pass claims a row on another account.
+        """
+        return rows_on_other_accounts(
+            self.accounts, self.calendar, self.basis, self.covered_paychecks,
+        )
 
     def period_holding(self, day: "date", subject: str) -> "pay_calendar.DerivedPeriod":
         """Return the pay period covering *day*, refusing if none does.

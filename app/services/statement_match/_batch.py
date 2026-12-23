@@ -20,12 +20,11 @@ batch removes is the round trip, not the review.
 
 **The failure policy is the developer's ruling of 2026-08-19**: a refused item
 leaves nothing behind and the rest still land, each refusal quoted with its own
-sentence.  It is not a hypothetical bound -- 5 of the developer's own 124
-proposals refuse today and will keep refusing, all of the same CLASS: a settled
-credit-card payback whose recorded figure has drifted from the card entries it
-repays, so any later entry edit on its envelope is refused (finding **N-323**,
-two paybacks, `$59.68` of drift).  A batch that failed whole would lose 119
-good corrections to it.
+sentence.  It was not a hypothetical bound: on the day of that ruling 5 of the
+developer's own 124 proposals refused, all of the same CLASS, a settled
+credit-card payback whose recorded figure had drifted from the card entries it
+repaid (finding **N-323**; step#1034 deleted the paybacks).  A batch that
+failed whole would have lost 119 good corrections to it.
 
 **How each item is isolated: a SAVEPOINT.**  ``db.session.begin_nested()``
 around each act, released when it lands and rolled back when it refuses.  The
@@ -86,7 +85,7 @@ the next pass.
 **Each item FLUSHES before the next is validated**, and that is what makes one
 shared derivation safe rather than merely fast: the destination re-ask above
 reads the rows as the database holds them, and so does every act's read of
-what is already matched (:func:`~._candidates.matched_subjects`).
+what is already matched (:func:`~._claims.matched_subjects`).
 
 **The matches run first for a second reason** (card step#4856): what an ADD
 and a TRANSFER are checked against is the review as the matches LEFT it
@@ -102,9 +101,10 @@ argument, and why two presses have not met there since ``balance:X-bn``.
 
 **A parent and its own child are NOT the only pair through which one item can
 move a figure another item names, and saying they were was measured FALSE on
-2026-08-19.**  Settling a matched purchase runs
-``entry_service.update_entry``, which re-derives the envelope's CC Payback and
-writes its ``estimated_amount`` -- a SIBLING rather than a child, invisible to
+2026-08-19.**  Settling a matched purchase ran
+``entry_service.update_entry``, which re-derived the envelope's CC Payback and
+wrote its ``estimated_amount`` until step#1034 deleted the paybacks -- a
+SIBLING rather than a child, invisible to
 the guard that refused an envelope named beside its own purchase.  What
 actually keeps a pass honest is that :func:`~._valuation.repriced` re-prices
 every named row per act, and, since plan step ``bank_import:X-f6d-3``, that an

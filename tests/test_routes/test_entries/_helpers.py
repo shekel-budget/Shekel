@@ -38,7 +38,7 @@ _POSTED_AFTER_THE_STATEMENT = date(2026, 1, 12)
 
 
 def _add_entry(txn, user, amount, description,
-               purchased_on=None, is_credit=False):
+               purchased_on=None):
     """Create an entry directly via ORM (bypasses service validation).
 
     Args:
@@ -47,7 +47,6 @@ def _add_entry(txn, user, amount, description,
         amount: Decimal-compatible string or Decimal.
         description: Entry description.
         purchased_on: Date object (defaults to 2026-01-05).
-        is_credit: Boolean.
 
     Returns:
         Committed TransactionEntry object.
@@ -60,7 +59,6 @@ def _add_entry(txn, user, amount, description,
         amount=Decimal(str(amount)),
         description=description,
         purchased_on=purchased_on or date(2026, 1, 5),
-        is_credit=is_credit,
     )
     db.session.add(entry)
     db.session.commit()

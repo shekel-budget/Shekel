@@ -3,12 +3,15 @@ would push to a source, packages to commit, a build run as the test's own accoun
 machine to install onto, and a terminal at which Josh types."""
 
 import dataclasses
+import io
 import json
 import os
 import select
 import shlex
 import shutil
 import subprocess
+import tarfile
+import tempfile
 import termios
 import threading
 from collections.abc import Callable, Iterator
@@ -17,13 +20,22 @@ from pathlib import Path
 
 from build import Built, Sandbox
 from homelab_apply import Host
-from machine import PACMAN, PACMAN_CONF, SYSTEMCTL, Commands, Machine
+from machine import PACMAN, PACMAN_CONF, Commands, Machine
 
 # Builds a commit of the files it is given (``conftest.py``'s ``built``); its packages.
 Build = Callable[..., list[Built]]
 
 # The name of a throwaway machine's repository.
 _REPOSITORY = "throwaway"
+
+# The line Josh adds to this host's pacman.conf, so an upgrade leaves the homelab's packages alone.
+_IGNORING = "IgnorePkg = homelab-*\n"
+
+# The setting by which a throwaway machine's repository serves only signed packages.
+_SIGNED = "SigLevel = Required DatabaseOptional\n"
+
+# The environment of the packaging tools the tests run themselves.
+_ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C"}
 
 # How long Josh waits to be asked before he gives up, so a test that never asks ends.
 _PATIENCE = 30
@@ -92,35 +104,63 @@ def pkgbuild(name: str, body: str, more: str = "") -> str:
             f'package() {{\n{body}\n}}\n')
 
 
-# alpha: a program, a link to it and its unit; beta: a config file.
-ALPHA = pkgbuild("alpha", 'install -Dm755 "$startdir/run" "$pkgdir/usr/lib/alpha/run"\n'
-                          'ln -s run "$pkgdir/usr/lib/alpha/link"\n'
-                          'install -Dm644 "$startdir/alpha.service" '
-                          '"$pkgdir/usr/lib/systemd/system/alpha.service"')
-BETA = pkgbuild("beta", 'install -Dm644 "$startdir/beta.conf" "$pkgdir/etc/beta.conf"')
-BOTH = {"packages/alpha/PKGBUILD": ALPHA, "packages/alpha/run": "echo alpha\n",
-        "packages/alpha/alpha.service": "[Service]\n", "packages/beta/PKGBUILD": BETA,
-        "packages/beta/beta.conf": "beta = 1\n"}
+def _both(alpha: str, beta: str) -> dict[str, str]:
+    """A commit's files holding two packages: ``alpha``, a program, a link to it and its unit; and
+    ``beta``, a config file."""
+    return {f"packages/{alpha}/PKGBUILD": pkgbuild(
+                alpha, 'install -Dm755 "$startdir/run" "$pkgdir/usr/lib/alpha/run"\n'
+                       'ln -s run "$pkgdir/usr/lib/alpha/link"\n'
+                       'install -Dm644 "$startdir/alpha.service" '
+                       '"$pkgdir/usr/lib/systemd/system/alpha.service"'),
+            f"packages/{alpha}/run": "echo alpha\n",
+            f"packages/{alpha}/alpha.service": "[Service]\n",
+            f"packages/{beta}/PKGBUILD": pkgbuild(
+                beta, 'install -Dm644 "$startdir/beta.conf" "$pkgdir/etc/beta.conf"'),
+            f"packages/{beta}/beta.conf": "beta = 1\n"}
 
 
-# The throwaway machine's systemctl: it notes each command it is told, a line each, and answers
-# ``is-active`` as this host's systemctl does, which only reads.  Any other command it does not
-# run, but exits as it is made to, saying so when it fails.
-_SYSTEMCTL = """#!/bin/sh
-printf '%s\\n' "$*" >> {told}
-if [ "$1" = is-active ]; then exec {systemctl} "$@"; fi
-[ {status} = 0 ] || echo "Job for $* failed." >&2
-exit {status}
+# alpha and beta, by those names, for a case that names them to a source itself; and by the names
+# a sources file may give them.
+BOTH = _both("alpha", "beta")
+NAMED = _both("homelab-alpha", "homelab-beta")
+
+
+# How the throwaway machine's systemctl and busctl begin: with the units the test gives its
+# systemd (``units``), by their paths on systemd's bus, and none before it gives any.
+_GIVEN = """#!/usr/bin/python3 -I
+import json, os, sys
+units = json.load(open({units})) if os.path.exists({units}) else {{}}
 """
 
 
-# The throwaway machine's busctl: it answers systemd's ListUnits and GetAll from the file of units
-# the test writes (``units``), as this host's busctl prints them with ``--json=short``, and
-# nothing else.
-_BUSCTL = """#!/usr/bin/python3 -I
-import json, os, sys
+# The throwaway machine's systemctl: it notes each command it is told, a line each, and answers
+# ``is-active`` from the units the test gives it, as this host's systemctl answers (systemd 262,
+# measured 2026-12-22): a line for each unit in turn, ``active`` for a unit given, each running as
+# its busctl reports, and ``inactive`` for any other, then exit 0 when one is active, else 4.  At
+# a template's name it stops, as systemctl does, refusing it.  Any other command it does not run,
+# but exits as it is made to, saying so when it fails.
+_SYSTEMCTL = _GIVEN + """\
+command = sys.argv[1:]
+with open({told}, "a", encoding="utf-8") as told:
+    told.write(" ".join(command) + "\\n")
+if command[:2] == ["is-active", "--"]:
+    given = {{properties["Id"][1] for properties in units.values()}}
+    for unit in command[2:]:
+        if unit.rpartition(".")[0].endswith("@"):
+            sys.exit(f"Failed to retrieve unit state: Unit name {{unit}} is neither a valid "
+                     "invocation ID nor unit name.")
+        print("active" if unit in given else "inactive")
+    sys.exit(0 if given.intersection(command[2:]) else 4)
+if {status}:
+    print(f"Job for {{' '.join(command)}} failed.", file=sys.stderr)
+sys.exit({status})
+"""
+
+
+# The throwaway machine's busctl: it answers systemd's ListUnits and GetAll from the units the
+# test gives it, as this host's busctl prints them with ``--json=short``, and nothing else.
+_BUSCTL = _GIVEN + """\
 _, _, _, _, path, interface, method, *arguments = sys.argv
-units = json.load(open({units})) if os.path.exists({units}) else {{}}
 if method == "ListUnits":
     print(json.dumps({{"type": "a(ssssssouso)", "data": [[
         [properties["Id"][1], "", "loaded", "active", "running", "", path, 0, "", "/"]
@@ -136,26 +176,30 @@ else:
 
 def new_machine(folder: Path) -> Machine:
     """A throwaway machine in ``folder``: a root folder, and a pacman database, configuration,
-    repository and hooks folder of its own, a systemctl that changes nothing, a busctl and an
-    fc-list that answer with the units and fonts ``units`` and ``fonts`` give them, and no account
-    but its owner.
+    repository, keyring, cache and hooks folder of its own, a systemctl that changes nothing and a
+    busctl, both answering with the units ``units`` gives them, an fc-list that lists the fonts
+    ``fonts`` gives it, and no account but its owner.
 
     pacman runs under fakeroot, as the test's account, which owns each file it installs.  It
-    takes an unsigned package as this host's configuration does, and runs no hook of this host's.
+    takes an unsigned package from a file and only a signed one from its repository, as this
+    host's configuration does, and runs no hook of this host's.
     """
-    root, database, hooks = (folder / part for part in ("root", "pacman", "hooks"))
-    for made in (root, database / "sync", hooks):
+    root, database, hooks, keyring, cache, repository = (folder / part for part in (
+        "root", "pacman", "hooks", "keyring", "cache", "repository"))
+    for made in (root, database / "sync", hooks, keyring, cache, repository):
         made.mkdir(parents=True)
+    # gpg warns of a keyring's folder another account can read.
+    keyring.chmod(0o700)
     # Its /, which root-inputs-check walks first, is writable by its owner alone, as a machine's
     # is, whatever the umask of the account running the test.
     root.chmod(0o755)
     configuration = folder / "pacman.conf"
-    configuration.write_text(f"[options]\nLocalFileSigLevel = Optional\nHookDir = {hooks}/\n"
-                             f"[{_REPOSITORY}]\nSigLevel = Never\nServer = file:///nonexistent\n",
-                             encoding="utf-8")
+    configuration.write_text(f"[options]\n{_IGNORING}LocalFileSigLevel = Optional\n"
+                             f"HookDir = {hooks}/\nGPGDir = {keyring}/\nCacheDir = {cache}/\n"
+                             f"[{_REPOSITORY}]\n{_SIGNED}"
+                             f"Server = file://{repository}\n", encoding="utf-8")
     # Its repository, which holds no package until a test puts one in it (``in_repository``).
-    subprocess.run(["/usr/bin/bsdtar", "-czf", str(database / "sync" / f"{_REPOSITORY}.db"),
-                    "--files-from", "/dev/null"], check=True)
+    _no_packages(database / "sync" / f"{_REPOSITORY}.db")
     busctl = folder / "busctl"
     busctl.write_text(_BUSCTL.format(units=repr(str(folder / "units.json"))), encoding="utf-8")
     busctl.chmod(0o755)
@@ -166,15 +210,97 @@ def new_machine(folder: Path) -> Machine:
         (os.getuid(), os.getgid()), list)
 
 
-def in_repository(machine: Machine, built: list[Built]) -> None:
-    """Put ``built`` in the throwaway ``machine``'s repository, as Arch's repositories hold its
-    packages."""
-    database = machine.root.parent / "repository" / f"{_REPOSITORY}.db.tar.gz"
-    database.parent.mkdir(exist_ok=True)
-    subprocess.run(["/usr/bin/repo-add", "--quiet", str(database),
-                    *(str(package.path) for package in built)], check=True, capture_output=True,
-                   env={"PATH": "/usr/bin", "LC_ALL": "C"})
-    shutil.copyfile(database, machine.root.parent / "pacman" / "sync" / f"{_REPOSITORY}.db")
+def in_repository(machine: Machine, built: list[Built], signed: bool = True) -> None:
+    """Have the throwaway ``machine``'s repository hold ``built``, and nothing else, each signed
+    by a key its pacman trusts, as Arch's repositories hold their packages; or, unless ``signed``,
+    none of them signed, in a repository its pacman takes unsigned packages from."""
+    folder = machine.root.parent
+    database = folder / "repository" / f"{_REPOSITORY}.db.tar.gz"
+    _no_packages(database)
+    held = [Path(shutil.copy(package.path, database.parent)) for package in built]
+    if signed:
+        _sign(folder / "keyring", held)
+    else:
+        configuration = folder / "pacman.conf"
+        configuration.write_text(configuration.read_text(encoding="utf-8").replace(
+            _SIGNED, "SigLevel = Optional\n"), encoding="utf-8")
+    subprocess.run(["/usr/bin/repo-add", "--quiet", str(database), *(str(path) for path in held)],
+                   check=True, capture_output=True, env=_ENVIRONMENT)
+    shutil.copyfile(database, folder / "pacman" / "sync" / f"{_REPOSITORY}.db")
+
+
+def not_ignoring(machine: Machine) -> None:
+    """Take the line that has an upgrade leave the homelab's packages alone out of the throwaway
+    ``machine``'s pacman.conf."""
+    configuration = machine.root.parent / "pacman.conf"
+    text = configuration.read_text(encoding="utf-8")
+    assert _IGNORING in text
+    configuration.write_text(text.replace(_IGNORING, ""), encoding="utf-8")
+
+
+def stranger(folder: Path, name: str, version: str, *fields: str) -> Built:
+    """A package no commit builds, made in ``folder``, as a repository may hold: ``name`` at
+    ``version``, whose .PKGINFO gives ``fields`` too, and which installs nothing."""
+    path = folder / f"{name}-{version}.pkg.tar"
+    lines = [f"pkgname = {name}", f"pkgbase = {name}", f"pkgver = {version}", "arch = any",
+             "size = 0", *fields]
+    text = "".join(f"{line}\n" for line in lines).encode()
+    with tarfile.open(path, "w") as archive:
+        info = tarfile.TarInfo(".PKGINFO")
+        info.size = len(text)
+        archive.addfile(info, io.BytesIO(text))
+    return Built(name, path, {})
+
+
+def upgrade(machine: Machine) -> dict[str, str]:
+    """Upgrade the throwaway ``machine`` from its repository, as ``pacman -Syu`` does this host,
+    whether or not pacman refuses; then each package installed, to its version."""
+    subprocess.run([*machine.commands.pacman, "-Su", "--noconfirm"], check=False,
+                   capture_output=True, env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+    listed = subprocess.run([*machine.commands.pacman, "-Q"], check=True, capture_output=True,
+                            text=True, env=_ENVIRONMENT).stdout
+    return dict(line.split(" ") for line in listed.splitlines())
+
+
+def _no_packages(database: Path) -> None:
+    """Make ``database`` a repository's that holds no package."""
+    subprocess.run(["/usr/bin/bsdtar", "-czf", str(database), "--files-from", "/dev/null"],
+                   check=True)
+
+
+def from_repository(machine: Machine, built: list[Built], signed: bool = True) -> None:
+    """Install ``built`` on the throwaway ``machine`` from its repository, as pacman installs
+    Arch's packages on this host; or, unless ``signed``, from one that signs none."""
+    in_repository(machine, built, signed)
+    subprocess.run([*machine.commands.pacman, "-S", "--noconfirm", "--",
+                    *(package.name for package in built)], check=True, capture_output=True,
+                   env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+
+
+def _sign(keyring: Path, packages: list[Path]) -> None:
+    """Sign each of ``packages``, in a ``.sig`` beside it, with a key made for them, and have the
+    pacman whose keyring is ``keyring`` trust the key."""
+    def gpg(home: Path, *arguments: str, given: bytes = b"") -> bytes:
+        """What gpg prints for ``arguments``, with its settings and keys in ``home``."""
+        return subprocess.run(["/usr/bin/gpg", "--homedir", str(home), "--batch", "--quiet",
+                               *arguments], input=given, check=True, capture_output=True,
+                              env=_ENVIRONMENT).stdout
+    # The secret key's folder is not the test's own: gpg's agent listens on a socket in it, whose
+    # path the kernel keeps short.
+    with tempfile.TemporaryDirectory() as made:
+        home = Path(made)
+        try:
+            gpg(home, "--passphrase", "", "--quick-gen-key", "throwaway", "ed25519", "sign",
+                "never")
+            for package in packages:
+                gpg(home, "--yes", "--detach-sign", str(package))
+            # Its public keys need no agent, which would run on after the test.
+            gpg(keyring, "--no-autostart", "--import", given=gpg(home, "--export"))
+            gpg(keyring, "--no-autostart", "--import-ownertrust",
+                given=gpg(home, "--export-ownertrust"))
+        finally:
+            subprocess.run(["/usr/bin/gpgconf", "--homedir", str(home), "--kill", "all"],
+                           check=True, env=_ENVIRONMENT)
 
 
 def service(user: str = "", command: list[str] | None = None, marks: list[str] | None = None,
@@ -215,8 +341,8 @@ def make_folder(machine: Machine, path: str) -> Path:
 
 
 def units(machine: Machine, given: dict[str, dict[str, tuple[str, object]]]) -> None:
-    """Give the throwaway ``machine``'s systemd the units ``given``: each by its name, to its
-    properties, each a D-Bus type and its value as busctl prints it."""
+    """Give the throwaway ``machine``'s systemd the units ``given``, each running: each by its
+    name, to its properties, each a D-Bus type and its value as busctl prints it."""
     (machine.root.parent / "units.json").write_text(json.dumps({
         f"/org/freedesktop/systemd1/unit/{index}": properties | {"Id": ("s", name)}
         for index, (name, properties) in enumerate(given.items())}), encoding="utf-8")
@@ -255,8 +381,9 @@ def _systemctl(folder: Path, name: str, status: int) -> tuple[str, ...]:
     """The command line of a throwaway machine's systemctl, written as ``name`` in its ``folder``,
     whose every command but ``is-active`` exits ``status``."""
     script = folder / name
-    script.write_text(_SYSTEMCTL.format(told=shlex.quote(str(folder / "told")),
-                                        systemctl=SYSTEMCTL, status=status), encoding="utf-8")
+    script.write_text(_SYSTEMCTL.format(told=repr(str(folder / "told")),
+                                        units=repr(str(folder / "units.json")), status=status),
+                      encoding="utf-8")
     script.chmod(0o755)
     return (str(script),)
 

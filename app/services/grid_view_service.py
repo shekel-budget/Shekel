@@ -29,8 +29,8 @@ Architecture (per CLAUDE.md "Architecture" and
 
   * No Flask imports.  Takes plain SQLAlchemy collections and the
     ``RowKey`` shape; returns plain ``list[RowKey]`` and ``dict``.  One
-    read of the session: :func:`drawn_status` takes the status row it draws
-    by primary key, from the identity map once loaded (task#3054).
+    read of the session: :func:`drawn_status` takes a row's status by
+    primary key, from the identity map once loaded (task#3054).
     :func:`draws_blank` asks a transfer's definition for its card-payment
     settings, which pricing the row has already loaded: ``GET /grid`` issued
     60 statements with it and without it (measured 2026-11-13,
@@ -47,6 +47,7 @@ Architecture (per CLAUDE.md "Architecture" and
 
 from collections import namedtuple
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -59,7 +60,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import is_card_payment_definition
 from app.services.pay_calendar import DerivedPeriod
-from app.services.status_seam import drawn_status_id
+from app.services.status_seam import settled_on_a_card
 from app.services.transfer_legs import (
     TRANSFER_FROM_PREFIX,
     TRANSFER_TO_PREFIX,
@@ -80,11 +81,10 @@ GridItem = PlanItem
 
 # Lightweight struct for a single row in the budget grid.  Rows of a
 # RECURRING definition collapse to one row per (category, template)
-# regardless of per-instance name drift; every other row -- a one-off's
-# (a rule-less definition's, ruling **R-BAL34**), a transfer shadow, a CC
-# payback -- collapses to one row per (category,
-# name), so ``template_id`` here is set exactly when the row is a
-# recurring definition's.
+# regardless of per-instance name drift; every other item -- a one-off's
+# row (a rule-less definition's, ruling **R-BAL34**), a transfer's side --
+# collapses to one row per (category, name), so ``template_id`` here is set
+# exactly when the row is a recurring definition's.
 RowKey = namedtuple("RowKey", [
     "category_id",    # int -- FK to budget.categories
     "template_id",    # int or None -- the RECURRING definition, else None
@@ -97,12 +97,12 @@ RowKey = namedtuple("RowKey", [
 
 
 def _short_display_name(name: str) -> str:
-    """Strip redundant prefixes from item names for row headers.
+    """Strip a transfer leg's prefix from its name for the row header.
 
     A transfer's leg is labelled "Transfer to X" / "Transfer from X"
     (:func:`~app.services.transfer_legs.leg_label`, whose two prefixes are
-    read here rather than re-spelled) and a credit payback "CC Payback: X".
-    The grid cell already shows a transfer icon or CC badge, so the prefix
+    read here rather than re-spelled).
+    The grid cell already shows a transfer icon, so the prefix
     is visual noise in the row label.  Strip it to show only the meaningful
     part.
     """
@@ -111,8 +111,6 @@ def _short_display_name(name: str) -> str:
         return name[len(TRANSFER_TO_PREFIX):]
     if lower.startswith(TRANSFER_FROM_PREFIX.lower()):
         return name[len(TRANSFER_FROM_PREFIX):]
-    if lower.startswith("cc payback: "):
-        return name[len("CC Payback: "):]
     return name
 
 
@@ -178,38 +176,73 @@ def card_dom_id(item: GridItem, prefix: str = "") -> str:
     return row_card_dom_id(item.id, prefix)
 
 
-def drawn_status(item: GridItem) -> Status | None:
-    """Return the status row *item* is DRAWN as: what the grid shows of it.
+#: What a row Paid on a credit card is drawn as.  A label and no status: no
+#: row holds it and ``ref.statuses`` has none (ruling#5810).
+CREDIT_LABEL = "Credit"
 
-    ``status_seam.drawn_status_id``'s answer as the ``ref.statuses`` row the
-    templates read (task#3054), a Jinja global of the same name: the
-    cell's chip and badge, the mobile card's and the Plan row's badge, the
-    status's name in their labels and on the popover's context line, and the
-    popover's Credit / Undo CC choice and its Status dropdown's selection.  A
-    row put on the card is stored Paid and drawn Credit, so all of them show
-    Credit, CC and Undo CC on it, and none a Paid tick; every other item is
-    drawn as it is stored.  A transfer LEG is its transfer's status: Credit
-    is a row's alone (``state_machine``'s transfer map has none).
 
-    The one session read here: the status row by primary key.  A row's own
-    status is joined onto it when it loads, so the identity map answers
-    without a query; the Credit row is fetched once per session, at the first
-    row on a card.
+@dataclass(frozen=True)
+class DrawnStatus:
+    """What the screen shows of an item's status (:func:`drawn_status`).
+
+    Attributes:
+        name: The word its labels, the popover's context line and the
+            dropdown's own option say: the stored status's, or
+            :data:`CREDIT_LABEL` for a row on a card.
+        is_settled: Whether it carries the Paid tick.  ``False`` for a row on
+            a card, which is stored Paid and draws CC in the tick's place
+            (finding#3063).
+        on_card: Whether it is a row Paid on a credit card: the CC badge, the
+            credit chip and the popover's Undo CC.
+    """
+
+    name: str
+    is_settled: bool
+    on_card: bool
+
+
+def drawn_status(item: GridItem) -> DrawnStatus | None:
+    """Return what the screen shows of *item*'s status: Credit when it is on a card.
+
+    **The one answer to "what status does the owner see"** (task#3054), a
+    Jinja global of the same name: the cell's chip and badge, the mobile
+    card's and the Plan row's badge, the word in their labels and on the
+    popover's context line, the popover's Credit / Undo CC choice and the
+    label of its Status dropdown's own option, and the analytics calendar's
+    entries (:mod:`~app.services.calendar_day_flows`).
+
+    **Worked out from two stored facts** (ruling#5810): the row is Paid and
+    its payment's account is a card (``status_seam.settled_on_a_card``).
+    Every other item is drawn as it is stored.  A transfer LEG is its
+    transfer's status, never Credit, since the Credit press takes a row.
+
+    The one session read here: a row's status by primary key.  It is joined
+    onto the row when it loads, so the identity map answers without a query,
+    and the column rather than the ``status`` relationship is read, which a
+    status written earlier in the transaction leaves behind.
 
     Args:
         item: A row or a leg, with a row's ``entries`` loaded or loadable.
 
     Returns:
-        The :class:`~app.models.ref.Status` to draw; ``None`` only for a
-        status id no ``ref.statuses`` row holds.
+        The :class:`DrawnStatus`; ``None`` only for a status id no
+        ``ref.statuses`` row holds.
 
     Raises:
-        ValueError: From ``status_seam.drawn_status_id``, on a row holding
+        ValueError: From ``status_seam.settled_on_a_card``, on a row holding
             two covering movements.
     """
     if isinstance(item, TransferLeg):
-        return item.status
-    return db.session.get(Status, drawn_status_id(item))
+        stored = item.status
+    elif settled_on_a_card(item):
+        return DrawnStatus(name=CREDIT_LABEL, is_settled=False, on_card=True)
+    else:
+        stored = db.session.get(Status, item.status_id)
+    if stored is None:
+        return None
+    return DrawnStatus(
+        name=stored.name, is_settled=stored.is_settled, on_card=False,
+    )
 
 
 def other_accounts(item: GridItem, balance: Account) -> tuple[Account, ...]:

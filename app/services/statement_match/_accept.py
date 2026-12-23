@@ -160,6 +160,7 @@ from app.utils.log_events import (
     log_event,
 )
 
+from ._cash_back_lines import reject_a_new_row, reject_not_a_redemption
 from ._claims import matched_subjects
 from ._creations import CreatedSubject
 from ._made_transfers import MadeTransfers
@@ -632,7 +633,10 @@ def record_match(
     narrowed the lines and rows it hands in.
 
     The order its refusals have to happen in: both sides are checked for
-    presence and for what their difference means
+    presence; a line the card calls cash back for being matched to its
+    redemptions alone, and for leaving no row over outside them
+    (:mod:`._cash_back_lines`, task#6256: asked here so that every door that
+    writes a match asks it); both sides for what their difference means
     (:func:`~._variance.reject_unrecordable`); then the EARLIEST of the bank
     days is checked against the day the account's books open
     (:meth:`~._scope.ReviewScope.reject_line_before_books_open`, plan step
@@ -701,6 +705,7 @@ def record_match(
     """
     lines, rows = content.lines, content.rows
     _reject_empty_side(lines, rows)
+    reject_not_a_redemption(lines, rows, scope)
     # ONE derivation of what the two halves come to, for the whole act -- the
     # refusal below and the residual it may let through are the same
     # subtraction, and summing money twice on the two sides of a gate is this
@@ -732,6 +737,7 @@ def record_match(
     # gap, which is ruling **R-HT(b)**'s *onto a named row, re-pricing it*.
     landing = DifferenceLanding.of(sides, rows, content.attributed)
     reject_unrecordable(rows, sides, content.residual, landing)
+    reject_a_new_row(lines, sides, landing, scope)
 
     # THE LATEST bank day for the posting, the EARLIEST stated day for the
     # purchase -- derived ONCE for the whole act, so no two members can be moved

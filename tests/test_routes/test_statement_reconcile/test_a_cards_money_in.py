@@ -10,6 +10,7 @@ the page emits do what the pane says.
 import logging
 from datetime import timedelta
 from decimal import Decimal
+from html import unescape
 
 import pytest
 from werkzeug.datastructures import MultiDict
@@ -26,10 +27,19 @@ from tests.test_services.test_statement_match._builders import (
     a_rule,
     a_transaction,
     an_import,
+    redeemed_by_hand,
     the_merchant_id,
 )
 
-from ._helpers import _choosing, _url
+from ._helpers import (
+    _choosing,
+    _consent_options,
+    _line_token,
+    _match_url,
+    _open_url,
+    _row_tokens,
+    _url,
+)
 
 _PAYMENT = "CAPITAL ONE MOBILE PYMT"
 
@@ -420,3 +430,127 @@ class TestTheMerchantsPageSaysCashBackTakesOnlyNever:
         ) in _said(page)
         assert "Money coming IN from this merchant" not in page
 
+
+class TestACashBackLinesOtherPanes:
+    """MATCH lists the card's redemptions alone, and TRANSFER is shut (task#6256)."""
+
+    @staticmethod
+    def _pane(auth_client, card, line, **more):
+        """Return *line*'s MATCH pane as htmx fetches it, white space closed up."""
+        page = _rendered(auth_client, _url(card.id))
+        answered = auth_client.post(
+            _match_url(card.id, line.id),
+            data=MultiDict([
+                ("csrf_token", "x"),
+                (f"line-{line.id}", _line_token(page, line.id)),
+                *((f"q-{line.id}", said) for said in more.get("query", ())),
+                *((f"rows-{line.id}", row) for row in more.get("rows", ())),
+            ]),
+        )
+        assert answered.status_code == 200
+        return answered.get_data(as_text=True)
+
+    def test_MATCH_lists_the_redemption_and_not_the_income_beside_it(
+        self, auth_client, db, seed_user, card,
+    ):
+        """$12.00 redeemed by hand and $14.00 of income, for a $15.00 line.
+
+        A search for the income row says no cash back matches, where the
+        ordinary sentence, "no unexplained row matches", would be false.
+        """
+        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        redeemed_by_hand(seed_user, card, "12.00", on=line.posted_on)
+        a_transaction(
+            seed_user, name="Rewards", amount="14.00", income=True, account=card,
+        )
+        db.session.commit()
+
+        pane = self._pane(auth_client, card, line)
+        assert len(_row_tokens(pane, line.id)) == 1
+        assert "Redeemed by hand" in pane
+        assert "Rewards" not in pane
+        assert (
+            "This card's statement calls this line cash back, so only cash "
+            "back already recorded for this card is listed."
+        ) in _said(pane)
+
+        searched = _said(self._pane(auth_client, card, line, query=("Rewards",)))
+        assert "No cash back with no bank line yet matches that." in searched
+        assert "No unexplained row on this account matches that." not in searched
+
+    def test_what_two_redemptions_leave_over_offers_no_new_row(
+        self, auth_client, db, seed_user, card,
+    ):
+        """$5.00 + $6.00 for $15.00 leaves $4.00: three choices drawn, the first shut."""
+        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        for amount in ("5.00", "6.00"):
+            redeemed_by_hand(seed_user, card, amount, on=line.posted_on)
+        rows = _row_tokens(self._pane(auth_client, card, line), line.id)
+        assert len(rows) == 2
+
+        pane = self._pane(auth_client, card, line, rows=rows)
+
+        assert len(_consent_options(pane, line.id)) == 3
+        assert pane.count("disabled>") == 1
+        assert (
+            "what is left over cannot become a row outside this card's Cash "
+            "back item. Put the difference on one of the rows you ticked."
+        ) in unescape(_said(pane))
+
+    def test_with_no_redemption_the_card_says_why_MATCH_and_TRANSFER_are_shut(
+        self, auth_client, db, seed_user, card,
+    ):
+        """An income row waits on the card, so "no unexplained row" would be false."""
+        a_transaction(
+            seed_user, name="Rewards", amount="15.00", income=True, account=card,
+        )
+        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+
+        page = _rendered(auth_client, _url(card.id))
+        said = _said(page)
+
+        assert (
+            "so it can be matched only to cash back already recorded for this "
+            "card, and none is waiting for its bank line."
+        ) in said
+        assert "Your records hold no unexplained row" not in said
+        assert "cash back does not move between your accounts." in said
+        assert f'name="other_account-{line.id}"' not in page
+        assert (
+            "delete that row, and then record this line here."
+        ) in said
+        assert "Change that row on the grid" not in said
+
+    def test_the_question_a_TRANSFER_pane_asks_is_not_answered_for_one(
+        self, auth_client, db, seed_user, card,
+    ):
+        """No pane is drawn, so its own route answers as for any line without one."""
+        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        refund = _money_in(db, seed_user, card, "Hardware Store", "14.00")
+        checking = seed_user["account"].id
+
+        asked = {
+            one.id: auth_client.post(
+                f"/accounts/{card.id}/statements/reconcile/line/{one.id}"
+                f"/transfer",
+                data={"csrf_token": "x", f"other_account-{one.id}": checking},
+            ).status_code
+            for one in (line, refund)
+        }
+
+        assert asked == {line.id: 404, refund.id: 200}
+
+    def test_opened_with_no_script_its_own_suggestion_is_all_there_is(
+        self, auth_client, db, seed_user, card,
+    ):
+        """The redemption is drawn ticked, and nothing else is left to pick."""
+        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        redeemed_by_hand(seed_user, card, "15.00", on=line.posted_on)
+
+        page = _rendered(auth_client, _open_url(card.id, line.id))
+
+        assert "Redeemed by hand" in page
+        assert (
+            "No cash back recorded for this card is left to pick."
+        ) in _said(page)
+        assert "Nothing on this account is still unexplained" not in page

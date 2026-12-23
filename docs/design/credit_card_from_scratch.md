@@ -704,6 +704,14 @@ again. It is recorded at import as a redemption is, under the same guards, and n
 purchase, which would count a reward taken back as spending and earn cash back on it. No real file
 holds one (0 of 17 cash-back lines, 2026-12-21).
 
+**A line the statement calls cash back ends only as a redemption** (task#6256, decided on
+step#1038). It is suggested, and may be matched to, an entry under the Cash back item and nothing
+else; what such a match leaves over goes on one of its redemptions and never on a new row; and
+TRANSFER is shut for it. `$30.00` held and a `$25.00` line matched to an income row left `$30.00`
+held, where the card holds `$5.00`. The same money already written down as something else is named
+with what to do: delete that row, then record the line. The rule runs from the line to the row, so a
+redemption may still be matched to a line whose statement does not call it cash back.
+
 **Automatic redemptions are worked out, never stored** (ruling#5569):
 
 > "Work out every future one from the plan: exactly the threshold, the day after the balance reaches

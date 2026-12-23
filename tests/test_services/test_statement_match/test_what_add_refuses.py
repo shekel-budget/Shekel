@@ -762,13 +762,15 @@ class TestARulesOwnFiling:
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         scope = a_scope(seed_user)
         searches = []
-        real = statement_match._reads.propose
+        real = statement_match._cash_back_lines.propose
 
         def _counted(*args, **kwargs):
             searches.append(args)
             return real(*args, **kwargs)
 
-        monkeypatch.setattr(statement_match._reads, "propose", _counted)
+        monkeypatch.setattr(
+            statement_match._cash_back_lines, "propose", _counted,
+        )
 
         filing = file_new_swipes(scope, statement.id)
 

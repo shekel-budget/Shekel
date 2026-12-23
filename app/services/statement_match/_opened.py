@@ -148,12 +148,13 @@ class OpenedMatch:
     """What one card's MATCH pane renders.
 
     Attributes:
-        line: The :class:`~._offers.BankLine` the card is about.
-        proposal: The :class:`~._offers.MatchProposal` a tier offers for it, or
-            ``None``.  Its rows render TICKED (**R-HS**) and are disjoint from
-            :attr:`rows` by construction -- a line's own proposal's rows are
-            never offered to it (:meth:`~._already_held.HeldRows.offered_to`)
-            -- so no row renders twice.
+        subject: The line the card is about, and the
+            :class:`~._offers.MatchProposal` a tier offers for it, if one does
+            (:class:`~._reads.CardSubject`).  The proposal's rows render TICKED
+            (**R-HS**) and are disjoint from :attr:`rows` by construction -- a
+            line's own proposal's rows are never offered to it
+            (:meth:`~._already_held.HeldRows.offered_to`) -- so no row renders
+            twice.
         rows: The candidate rows this render offers, in the pass's own order.
             Every list this module can choose is a subsequence of
             :attr:`~._panel.MatchCandidates.every` in that one order, so the
@@ -189,15 +190,28 @@ class OpenedMatch:
         totals: What the ticked rows come to and what Apply would do
             (:class:`~._preview.HandTotals`), or ``None`` on a render the
             schema refused before anything could be priced.
+        is_cash_back: Whether the line is the card's cash back, which is
+            offered redemptions alone (task#6256): the pane then says what it
+            lists, and never that no row is unexplained.
     """
 
-    line: "BankLine"
-    proposal: "MatchProposal | None"
+    subject: "CardSubject"
     rows: "tuple[CandidateRow, ...]"
     submitted: MatchSubmission
     query: str
     re_fetches: bool
     totals: "HandTotals | None"
+    is_cash_back: bool
+
+    @property
+    def line(self) -> "BankLine":
+        """Return the bank line the card is about."""
+        return self.subject.line
+
+    @property
+    def proposal(self) -> "MatchProposal | None":
+        """Return the match a tier offers for :attr:`line`, or ``None``."""
+        return self.subject.proposal
 
     @property
     def ticked(self) -> "frozenset[tuple[RowKind, int]]":
@@ -401,8 +415,7 @@ def opened_match(
         offered = candidates.in_period
     shown = {(row.kind, row.row_id) for row in offered}
     return OpenedMatch(
-        line=ask.subject.line,
-        proposal=ask.subject.proposal,
+        subject=ask.subject,
         # **The offer UNION the owner's own picks**, walked over ``every`` so
         # one order serves both halves: ``in_period`` and ``matching`` are each
         # a subsequence of it, so nothing is reordered by being widened.  The
@@ -426,10 +439,11 @@ def opened_match(
         # nothing.
         re_fetches=ask.reach is MatchReach.THE_PERIOD,
         totals=preview_hand_build(submitted, scope),
+        is_cash_back=review.held_rows.cash_back.is_one(ask.subject.line),
     )
 
 
-def refused_match(subject: "CardSubject") -> OpenedMatch:
+def refused_match(review: "ReviewSet", subject: "CardSubject") -> OpenedMatch:
     """Return the pane a render whose submission was REFUSED shows.
 
     **Nothing is priced and nothing is offered**, because the body never
@@ -445,6 +459,7 @@ def refused_match(subject: "CardSubject") -> OpenedMatch:
     whose whole job is to be trusted about what it is showing.
 
     Args:
+        review: The pass, for whether the line is the card's cash back.
         subject: Which card (:class:`~._reads.CardSubject`).
 
     Returns:
@@ -453,8 +468,7 @@ def refused_match(subject: "CardSubject") -> OpenedMatch:
         only caller -- so it says the search works.
     """
     return OpenedMatch(
-        line=subject.line,
-        proposal=subject.proposal,
+        subject=subject,
         rows=(),
         # **Nothing named and nothing consented to**, because the body that
         # named them was refused whole: the pane draws no box checked.
@@ -465,4 +479,5 @@ def refused_match(subject: "CardSubject") -> OpenedMatch:
         query="",
         re_fetches=True,
         totals=None,
+        is_cash_back=review.held_rows.cash_back.is_one(subject.line),
     )

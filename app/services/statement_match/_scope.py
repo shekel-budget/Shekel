@@ -25,7 +25,11 @@ rule for what this holds:
   OTHER accounts (step#5197) -- nothing here records a line, and an act writes
   movements and claims on the statement's own account alone.  A transfer's far
   side is the exception, and is not among the rows read there.  These two are
-  derived when first asked, so a press that only matches never reads them.
+  derived when first asked, so a press that only matches never reads them;
+* what the account's SOURCES say of its merchants (task#6256), such as which
+  lines are this card's cash back -- nothing here records a line or its
+  source's words.  What the OWNER has answered about a merchant is not here: a
+  pass can restate that (:class:`~._bars.CreationBars`).
 
 **What is deliberately NOT here is what the pass DOES change**: which subjects
 a match has already claimed.  Every act re-reads that for itself
@@ -93,6 +97,7 @@ from ._creations import PurchaseDestination
 from ._offers import BankLine
 from ._other_accounts import RowsOnOtherAccounts, rows_on_other_accounts
 from ._subjects import Candidates
+from ._vocabulary import FiledMerchants, filed_merchants
 
 if TYPE_CHECKING:
     from app.services.balance_at import BalanceContext
@@ -344,6 +349,16 @@ class ReviewScope:
         bounds the plans of this account and of the others alike.
         """
         return covered_paychecks(self.account_id, self.calendar)
+
+    @cached_property
+    def filed(self) -> FiledMerchants:
+        """Return what this account's sources say of its merchants.
+
+        See :func:`~._vocabulary.filed_merchants`.  Read once for the pass and
+        only where something asks: the match door asks it of every act in a
+        press, and the review it is drawn from reads the same one.
+        """
+        return filed_merchants(self.account_id)
 
     @cached_property
     def other_accounts(self) -> RowsOnOtherAccounts:

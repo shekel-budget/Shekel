@@ -779,7 +779,7 @@ def statement_reconcile_match(account_id, line_id):
         return designed_error(
             render_template(
                 _MATCH_PANE, account=account,
-                opened=refused_match(subject),
+                opened=refused_match(review, subject),
                 refusal=refusal,
             ),
             400,

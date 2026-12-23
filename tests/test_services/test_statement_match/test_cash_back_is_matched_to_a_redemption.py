@@ -1,0 +1,612 @@
+"""A line the card calls cash back ends only as a redemption (step#1038's task#6256).
+
+Only an entry under the card's one Cash back item is a redemption (ruling#5568),
+and the ADD door has always recorded a cash-back line as one.  The page's
+suggestion, MATCH, the row a match can make of what is left over, and TRANSFER
+each recorded the same money as something else, and the card's cash back then
+still held what it had paid out.  The Decision on step#1038 holds the four
+measured figures; :class:`TestTheMoney` is them.
+
+**The one card**: a Visa owing nothing, whose books open on Jan 4 2024 holding
+$30.00 of cash back, redeemed by hand.  Its statement calls $25.00 cash back on
+Jan 11.  Right is $25.00 in credit and $5.00 of cash back left.  The seeded
+paycheck runs Jan 5 to Jan 18.  The figures are made up; ``CASH BACK`` is the
+bank's own word.
+"""
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.enums import (
+    SettledDayBasisEnum,
+    StatementSourceEnum,
+    StatusEnum,
+)
+from app.exceptions import ValidationError
+from app.extensions import db as _db
+from app.models.statement_match import StatementMatch
+from app.models.transaction_entry import TransactionEntry
+from app.models.transfer import Transfer
+from app.services import balance_at, statement_match
+from app.services.balance_at import BalanceContext, card_rewards
+from app.services.card_terms import set_terms
+from app.services.cash_ledger import account_opening_fact
+from app.services.opening_service import BooksOpening, apply_opening_restatement
+from app.services.settle_day import SettleDay
+from app.services.statement_match import (
+    IncomeCreation,
+    RowKind,
+    file_new_swipes,
+    review_set,
+)
+from app.services.statement_match._card_offers import card_offers
+from app.services.statement_match._verbs import (
+    MATCH_SHUT_NO_REDEMPTION,
+    MATCH_SHUT_NO_ROWS,
+    TRANSFER_SHUT_CASH_BACK,
+    Verb,
+)
+from tests._test_helpers import create_account_of_type
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_later_period,
+    a_scope,
+    a_submission,
+    a_transaction,
+    add_income,
+    an_import,
+    as_shown,
+    redeemed_by_hand,
+)
+
+from ._on_two_accounts import held_as, press, refusal_of
+from .test_transfer._helpers import make
+
+_CASH_BACK = "CASH BACK"
+_ZERO = Decimal("0.00")
+
+#: The day the card's statement calls $25.00 cash back, and the day read after it.
+_LINE_DAY = date(2024, 1, 11)
+_AFTER = date(2024, 1, 14)
+
+#: Why a cash-back line is matched to nothing else, which ends the page's advice.
+_WHY = (
+    "This card's statement calls this line cash back, so it can be matched "
+    "only to cash back recorded under this card's Cash back item."
+)
+
+
+@pytest.fixture(name="card")
+def _card(app, db, seed_user):  # pylint: disable=unused-argument
+    """The module's Visa: $0.00 owed and $30.00 of cash back, redeemed by hand."""
+    start = seed_user["bootstrap_period"].start_date
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Visa",
+        anchor_balance=_ZERO, observed_on=start,
+    )
+    db.session.flush()
+    set_terms(card.id, card.user_id, start - timedelta(days=30), {
+        "statement_close_day": 5, "payment_due_day": 27,
+        "min_payment_percent": Decimal("0.0200"),
+        "min_payment_floor": Decimal("25.00"),
+        "cashback_rate": Decimal("0.0150"), "auto_redeem_threshold": None,
+        "credit_limit": None,
+    })
+    standing = account_opening_fact(card.id)
+    apply_opening_restatement(account=card, opening=BooksOpening(
+        standing.opened_on, standing.opening_equity, rewards=Decimal("30.00"),
+    ))
+    db.session.commit()
+    return card
+
+
+def _line(seed_user, card, amount="25.00", *, merchant=_CASH_BACK, on=_LINE_DAY):
+    """Commit one line of *card*'s statement: $25.00 of cash back unless told otherwise."""
+    line = a_bank_line(
+        seed_user,
+        an_import(
+            seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+        ),
+        amount=amount, posted_on=on, description=merchant, merchant=merchant,
+    )
+    _db.session.commit()
+    return line
+
+
+def _import_of(line):
+    """Return the id of the one import that showed *line*."""
+    [sighting] = line.sightings
+    return sighting.import_id
+
+
+def _income(seed_user, account, amount="25.00", *, on=_LINE_DAY, name="Rewards"):
+    """Commit the money written down as income received in *account*."""
+    row = a_transaction(
+        seed_user, name=name, amount=amount, income=True,
+        status=StatusEnum.RECEIVED, settled_on=on, account=account,
+    )
+    _db.session.commit()
+    return row
+
+
+def _reads(seed_user, card):
+    """Return what the books say on Jan 14: ``(the card, its cash back)``.
+
+    The card is signed as an account: a credit on it is above zero.
+    """
+    ctx = BalanceContext.build(seed_user["user"].id, as_of=_AFTER)
+    return (
+        balance_at.balance_at(card, ctx, _AFTER),
+        card_rewards(card, ctx).balance,
+    )
+
+
+def _match(seed_user, card, **members):
+    """Match as the pane would submit it, and commit; a refusal rolls back."""
+    scope = a_scope(seed_user, card)
+    try:
+        accepted = statement_match.accept_match(
+            a_submission(scope, **members), scope,
+        )
+    except ValidationError:
+        _db.session.rollback()
+        raise
+    _db.session.commit()
+    return accepted
+
+
+def _suggested(seed_user, card, line):
+    """Return the subjects the page suggests for *line*, or ``None``."""
+    for proposal in review_set(a_scope(seed_user, card)).proposals:
+        if proposal.lines[0].line_id == line.id:
+            return [(row.kind, row.row_id) for row in proposal.rows]
+    return None
+
+
+def _offers(seed_user, card, line):
+    """Return why each verb of *line*'s card is shut, ``None`` where it is open."""
+    review = review_set(a_scope(seed_user, card))
+    subject = review.card_subject(line.id)
+    offers = card_offers(review, subject.line, None, subject.proposal)
+    return {offer.verb: offer.waiting_for for offer in offers.verbs}
+
+
+class TestTheMoney:
+    """The four ways to end the $25.00 line, each read off the card's own walk."""
+
+    def test_ADD_leaves_five_dollars_of_cash_back(self, seed_user, card):
+        """$0.00 owed - $25.00 = $25.00 in credit; $30.00 - $25.00 = $5.00 left."""
+        line = _line(seed_user, card)
+
+        add_income(seed_user, IncomeCreation(line_id=line.id), account=card)
+        _db.session.commit()
+
+        assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
+
+    def test_MATCH_to_an_income_row_is_refused(self, seed_user, card):
+        """It left the card $25.00 in credit and still holding $30.00 of cash back.
+
+        The page suggested this very match.  The row is the owner's record and
+        stays; what is refused is saying that it is the redemption.
+        """
+        line = _line(seed_user, card)
+        row = _income(seed_user, card)
+
+        assert _suggested(seed_user, card, line) is None
+        with pytest.raises(ValidationError) as refused:
+            _match(seed_user, card, lines=(line,), transactions=(row,))
+
+        assert str(refused.value) == (
+            "This card's statement calls this line cash back, so it can be "
+            "matched only to cash back recorded under this card's Cash back "
+            'item, and "Rewards" is not.  If they are the same money, delete '
+            "that row, and then add the line here.  Nothing was changed."
+        )
+        assert _db.session.query(StatementMatch).count() == 0
+
+    def test_doing_what_the_refusal_says_comes_out_right(self, seed_user, card):
+        """The row deleted and the line added: $25.00 in credit, $5.00 left, once."""
+        line = _line(seed_user, card)
+        row = _income(seed_user, card)
+        assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("30.00"))
+
+        for movement in _db.session.query(TransactionEntry).filter(
+            TransactionEntry.transaction_id == row.id,
+        ).all():
+            _db.session.delete(movement)
+        _db.session.delete(row)
+        _db.session.commit()
+        add_income(seed_user, IncomeCreation(line_id=line.id), account=card)
+        _db.session.commit()
+
+        assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
+
+    def test_what_is_LEFT_OVER_may_not_become_a_row_outside_the_item(
+        self, seed_user, card,
+    ):
+        """Two $10.00 redemptions and a $25.00 line leave $5.00.
+
+        As a row with no category it left $30.00 - $20.00 = $10.00 of cash
+        back where the card holds $5.00.  Put on one of the two they are
+        $15.00 and $10.00, and $30.00 - $25.00 = $5.00.
+        """
+        line = _line(seed_user, card)
+        first, second = (
+            redeemed_by_hand(seed_user, card, "10.00", on=_LINE_DAY)
+            for _ in range(2)
+        )
+        members = {"lines": (line,), "entries": (first, second)}
+
+        with pytest.raises(ValidationError) as refused:
+            _match(seed_user, card, **members, residual="5.00")
+        assert str(refused.value) == (
+            "This card's statement calls this line cash back, so what is left "
+            "over cannot become a row outside this card's Cash back item.  Put "
+            "the difference on one of the rows you ticked.  Nothing was "
+            "changed."
+        )
+
+        _match(
+            seed_user, card, **members, residual="5.00",
+            attributed=(RowKind.PURCHASE, first),
+        )
+        assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
+
+    def test_the_pane_shows_that_choice_SHUT_with_the_doors_words(
+        self, seed_user, card,
+    ):
+        """Three choices for the $5.00: the new row shut, each redemption open."""
+        line = _line(seed_user, card)
+        entries = tuple(
+            redeemed_by_hand(seed_user, card, "10.00", on=_LINE_DAY)
+            for _ in range(2)
+        )
+        scope = a_scope(seed_user, card)
+
+        options = statement_match.preview_hand_build(
+            a_submission(scope, lines=(line,), entries=entries), scope,
+        ).options
+
+        assert [option.corrects is None for option in options] == [
+            True, False, False,
+        ]
+        assert options[0].refusal.startswith(
+            "This card's statement calls this line cash back, so what is left "
+            "over cannot become a row"
+        )
+        assert [option.refusal for option in options[1:]] == [None, None]
+
+    def test_the_pane_refuses_an_income_row_it_was_sent_and_offers_no_act(
+        self, seed_user, card,
+    ):
+        """A pane drawn before the rule can still hold the row's tick."""
+        line = _line(seed_user, card)
+        row = _income(seed_user, card, "24.00")
+        scope = a_scope(seed_user, card)
+
+        totals = statement_match.preview_hand_build(
+            a_submission(scope, lines=(line,), transactions=(row,)), scope,
+        )
+
+        assert totals.options == ()
+        assert '"Rewards" is not' in totals.refusal
+
+    def test_TRANSFER_is_shut_and_its_door_refuses(self, seed_user, card):
+        """It took $25.00 out of Checking that never left it, and kept the $30.00."""
+        line = _line(seed_user, card)
+
+        assert _offers(seed_user, card, line)[Verb.TRANSFER] == (
+            TRANSFER_SHUT_CASH_BACK
+        )
+        with pytest.raises(ValidationError) as refused:
+            make(seed_user, line, seed_user["account"], account=card)
+
+        assert str(refused.value) == (
+            f"{TRANSFER_SHUT_CASH_BACK}  Nothing was changed."
+        )
+        assert _db.session.query(Transfer).count() == 0
+        assert _reads(seed_user, card) == (_ZERO, Decimal("30.00"))
+
+
+class TestARedemptionIsStillItsMatch:
+    """Recorded by hand first, the redemption is what the line is."""
+
+    def test_it_is_suggested_and_matching_it_counts_it_once(
+        self, seed_user, card,
+    ):
+        """$30.00 - $25.00 = $5.00 before the match and after it."""
+        entry = redeemed_by_hand(seed_user, card, "25.00", on=_LINE_DAY)
+        line = _line(seed_user, card)
+
+        assert _suggested(seed_user, card, line) == [
+            (RowKind.PURCHASE, entry.id),
+        ]
+        _match(seed_user, card, lines=(line,), entries=(entry,))
+
+        assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
+
+    def test_it_is_suggested_over_an_income_row_on_the_lines_own_day(
+        self, seed_user, card,
+    ):
+        """The nearer row would win on its day; it is not one the line may take."""
+        _income(seed_user, card)
+        entry = redeemed_by_hand(
+            seed_user, card, "25.00", on=_LINE_DAY - timedelta(days=4),
+        )
+        line = _line(seed_user, card)
+
+        assert _suggested(seed_user, card, line) == [
+            (RowKind.PURCHASE, entry.id),
+        ]
+
+    def test_the_cash_back_line_has_it_before_a_refund_of_the_same_figure(
+        self, seed_user, card,
+    ):
+        """One redemption, two $25.00 lines, the refund's on the redemption's day."""
+        entry = redeemed_by_hand(
+            seed_user, card, "25.00", on=_LINE_DAY - timedelta(days=3),
+        )
+        refund = _line(
+            seed_user, card, merchant="Hardware Store",
+            on=_LINE_DAY - timedelta(days=3),
+        )
+        line = _line(seed_user, card)
+
+        assert _suggested(seed_user, card, line) == [
+            (RowKind.PURCHASE, entry.id),
+        ]
+        assert _suggested(seed_user, card, refund) is None
+
+    def test_a_line_its_source_does_not_call_cash_back_may_take_it(
+        self, seed_user, card,
+    ):
+        """The rule runs from the line to the row: the name can be one nobody knows."""
+        entry = redeemed_by_hand(seed_user, card, "25.00", on=_LINE_DAY)
+        line = _line(seed_user, card, merchant="REWARDS CREDIT")
+
+        assert _suggested(seed_user, card, line) == [
+            (RowKind.PURCHASE, entry.id),
+        ]
+        _match(seed_user, card, lines=(line,), entries=(entry,))
+
+        assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
+
+    def test_cash_back_TAKEN_BACK_is_matched_to_its_own_entry_and_not_to_a_bill(
+        self, seed_user, card,
+    ):
+        """$25.00 out: an entry above zero under the item, never a $25.00 bill."""
+        bill = a_transaction(
+            seed_user, name="Water", amount="25.00", account=card,
+            status=StatusEnum.DONE, settled_on=_LINE_DAY,
+        )
+        _db.session.commit()
+        line = _line(seed_user, card, "-25.00")
+
+        assert _suggested(seed_user, card, line) is None
+        with pytest.raises(ValidationError, match='"Water" is not'):
+            _match(seed_user, card, lines=(line,), transactions=(bill,))
+
+        entry = redeemed_by_hand(seed_user, card, "-25.00", on=_LINE_DAY)
+        assert _suggested(seed_user, card, line) == [
+            (RowKind.PURCHASE, entry.id),
+        ]
+
+    def test_ONE_cash_back_line_holds_a_match_of_several_to_the_rule(
+        self, seed_user, card,
+    ):
+        """$25.00 of cash back and a $15.00 refund are not one $40.00 income row."""
+        row = _income(seed_user, card, "40.00")
+        lines = (
+            _line(seed_user, card),
+            _line(seed_user, card, "15.00", merchant="Hardware Store"),
+        )
+
+        with pytest.raises(ValidationError) as refused:
+            _match(seed_user, card, lines=lines, transactions=(row,))
+
+        assert str(refused.value).startswith(
+            "This card's statement calls one of these lines cash back, so it "
+            "can be matched only to cash back"
+        )
+
+
+class TestWhatTheMatchTabSays:
+    """MATCH is open where a redemption waits, and says why where none does."""
+
+    def test_an_income_row_alone_leaves_it_shut_for_want_of_a_redemption(
+        self, seed_user, card,
+    ):
+        """"No unexplained row" would be false: Rewards is one."""
+        _income(seed_user, card)
+        line = _line(seed_user, card)
+
+        assert _offers(seed_user, card, line)[Verb.MATCH] == (
+            MATCH_SHUT_NO_REDEMPTION
+        )
+
+    def test_a_redemption_at_another_figure_opens_it_and_is_all_it_offers(
+        self, seed_user, card,
+    ):
+        """$20.00 recorded for a $25.00 line; the income row is not listed."""
+        _income(seed_user, card)
+        entry = redeemed_by_hand(seed_user, card, "20.00", on=_LINE_DAY)
+        line = _line(seed_user, card)
+
+        assert _offers(seed_user, card, line)[Verb.MATCH] is None
+        review = review_set(a_scope(seed_user, card))
+        assert [
+            (row.kind, row.row_id) for row in review.held_rows.offered_to(
+                review.card_subject(line.id).line,
+            )
+        ] == [(RowKind.PURCHASE, entry.id)]
+
+    def test_any_other_line_is_told_the_books_hold_nothing(
+        self, seed_user, card,
+    ):
+        """A refund on an empty card keeps the sentence it always had."""
+        line = _line(seed_user, card, merchant="Hardware Store")
+
+        assert _offers(seed_user, card, line)[Verb.MATCH] == MATCH_SHUT_NO_ROWS
+
+
+class TestWhatTheOwnerIsTold:
+    """Any row but a redemption is one to delete, wherever it is."""
+
+    def test_income_on_CHECKING_is_deleted_and_never_moved_to_the_card(
+        self, seed_user, card,
+    ):
+        """The card's text: moving it and matching it left the money in the cash back."""
+        _income(seed_user, seed_user["account"])
+        line = _line(seed_user, card)
+
+        held = held_as(seed_user, card, line)
+
+        assert held.listed_rows == ()
+        assert held.what_to_do == (
+            "Rewards ($25.00) is on Checking.  If this line is that money, "
+            f"delete that row, and then record this line here.  {_WHY}"
+        )
+        assert held.check_first == (
+            "Check those rows before recording it as something new."
+        )
+
+    def test_each_row_is_told_its_own_act(self, seed_user, card):
+        """A $20.00 redemption to match; income on the card and Checking to delete."""
+        redeemed_by_hand(seed_user, card, "20.00", on=_LINE_DAY)
+        _income(seed_user, card, "24.00")
+        _income(seed_user, seed_user["account"], name="Bonus")
+        line = _line(seed_user, card)
+
+        held = held_as(seed_user, card, line)
+
+        # 20.00 + 24.00 + 25.00 = 69.00
+        assert (len(held.rows), held.total) == (3, Decimal("69.00"))
+        assert held.what_to_do == (
+            "Cash back: Redeemed by hand ($20.00) is on Visa.  If this line "
+            "is that money, match it to that row instead of recording it "
+            "here.  Rewards ($24.00) is on Visa.  Bonus ($25.00) is on "
+            "Checking.  If this line is one of those, delete that row, and "
+            f"then record this line here.  {_WHY}"
+        )
+
+    def test_redemptions_alone_keep_the_words_every_line_has(
+        self, seed_user, card,
+    ):
+        """Nothing to delete, so it is told to match, and a receipt adds nothing."""
+        redeemed_by_hand(seed_user, card, "20.00", on=_LINE_DAY)
+        line = _line(seed_user, card)
+
+        held = held_as(seed_user, card, line)
+
+        assert held.what_to_do == (
+            "If this line is those, match it against them instead of "
+            "recording it here."
+        )
+        assert held.said_once == ()
+
+    def test_the_ADD_refusal_says_the_same_and_how_to_say_it_is_separate(
+        self, seed_user, card,
+    ):
+        """An ADD that answered for nothing is told what the card said."""
+        _income(seed_user, card)
+        line = _line(seed_user, card)
+
+        reason = refusal_of(press(
+            seed_user, card,
+            incomes=(IncomeCreation(
+                line_id=line.id,
+                reviewed_line=as_shown(line),
+            ),),
+        ))
+
+        assert (
+            "Rewards ($25.00) is on Visa.  If this line is that money, delete "
+            f"that row, and then record this line here.  {_WHY}  If this line "
+            "is separate, say so, then "
+        ) in reason
+
+
+class TestNothingHeldBackIsFiledInstead:
+    """An import still records no cash-back line over a row that could be it."""
+
+    def _file(self, seed_user, card, line):
+        """Run the filing of *line*'s import, returning its one withheld line."""
+        filing = file_new_swipes(
+            a_scope(seed_user, card), _import_of(line),
+        )
+        _db.session.commit()
+        assert filing.filed_count == 0
+        [withheld] = filing.withheld
+        return withheld
+
+    def test_income_the_page_USED_to_suggest_is_named_and_waits(
+        self, seed_user, card,
+    ):
+        """The receipt says what to do once, after the line, and never to match it."""
+        _income(seed_user, card)
+        line = _line(seed_user, card)
+
+        withheld = self._file(seed_user, card, line)
+
+        assert withheld.reason == (
+            "This card's statement calls this cash back, and your records "
+            "already hold $25.00 arriving that no bank line explains, dated "
+            "near it, so recording it automatically could count the same money "
+            "twice.  Check those rows before recording it as something new."
+        )
+        assert withheld.said_once == (
+            "If a cash back line is one you have already recorded as cash "
+            "back, match it to that row.  If it is money you wrote down as "
+            "something else, delete that row, and then add the line: it can be "
+            "matched only to cash back recorded under this card's Cash back "
+            "item.  If it is separate, say so when you add it.",
+        )
+
+    def test_income_PLANNED_in_a_paycheck_no_line_reaches_is_named_too(
+        self, seed_user, card,
+    ):
+        """$25.00 planned for the paycheck after the statement's newest line.
+
+        The double-count list leaves a plan that far out alone (ruling#4889),
+        so only the search ever found it, by suggesting it.
+        """
+        row = a_transaction(
+            seed_user, name="Rewards", amount="25.00", income=True,
+            period=a_later_period(seed_user), account=card,
+        )
+        _db.session.commit()
+        line = _line(seed_user, card)
+
+        held = held_as(seed_user, card, line)
+
+        assert [item.row_id for item in held.rows] == [row.id]
+        assert held.what_to_do == (
+            "Rewards ($25.00) is planned on Visa.  If this line is that money, "
+            f"delete that row, and then record this line here.  {_WHY}"
+        )
+        self._file(seed_user, card, line)
+
+    def test_income_of_that_figure_too_far_away_leaves_the_search_unfinished(
+        self, seed_user, card,
+    ):
+        """The day window refused it before the rule and refuses it still."""
+        _income(seed_user, card, on=_LINE_DAY + timedelta(days=20))
+        line = _line(seed_user, card)
+
+        assert "did not finish looking for a row" in self._file(
+            seed_user, card, line,
+        ).reason
+
+    def test_with_nothing_near_it_is_filed_with_no_press(self, seed_user, card):
+        """The control: $25.00 in credit and $5.00 of cash back left."""
+        line = _line(seed_user, card)
+
+        filing = file_new_swipes(
+            a_scope(seed_user, card), _import_of(line),
+        )
+        _db.session.commit()
+
+        assert (filing.filed_count, filing.withheld) == (1, ())
+        assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))

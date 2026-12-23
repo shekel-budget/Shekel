@@ -760,7 +760,7 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> ImportFiling:
     fresh = _fresh_line_ids(scope.account_id, import_id)
     if not fresh:
         return ImportFiling(outcome=BatchOutcome.nothing(), withheld=())
-    answers = MerchantAnswers.build(scope.accounts)
+    answers = MerchantAnswers.build(scope.accounts, scope.filed)
     if not (
         _has_a_filing_rule(answers.view)
         or _redeems_on_a_fresh_line(answers.bars, fresh)

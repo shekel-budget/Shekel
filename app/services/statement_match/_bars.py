@@ -320,6 +320,7 @@ class CreationBars:
         owner_id: int,
         account_id: int,
         rules: dict[int, StandingRule] | None = None,
+        filed: FiledMerchants | None = None,
     ) -> "CreationBars":
         """Derive the bars for one pass over one account.
 
@@ -331,10 +332,14 @@ class CreationBars:
                 ``None`` to read them here.  The same shape -- and the same
                 reason -- as :func:`~._rules.rules_for`'s callers have:
                 one request that has the answers must not ask for them twice.
+            filed: What the account's sources say of its merchants, where the
+                caller holds a pass that has read it
+                (:attr:`~._scope.ReviewScope.filed`), else ``None`` to read it
+                here.
 
         Returns:
-            The :class:`CreationBars`.  Two indexed reads, or one when the
-            answers arrive with the call; the account is the session's own.
+            The :class:`CreationBars`.  An indexed read for each of the two
+            the caller does not hand in; the account is the session's own.
         """
         if rules is None:
             rules = rules_for(owner_id, account_id)
@@ -343,7 +348,7 @@ class CreationBars:
                 merchant_id for merchant_id, rule in rules.items()
                 if rule.is_never
             ),
-            filed=filed_merchants(account_id),
+            filed=filed_merchants(account_id) if filed is None else filed,
             on_a_card=is_revolving(db.session.get(Account, account_id)),
         )
 
@@ -456,16 +461,12 @@ class CreationBars:
         is (:func:`line_pipeline`).  **In both directions** (task#5679): money
         going out under the name is cash back the card took back, an entry
         above zero under the same item.  It is the ONE statement of which lines
-        those are, asked by every reader: the routing, the income door that
-        records one under the item (:func:`~._income.record_income_from_line`),
-        the rule door that refuses an answer for such a merchant
-        (:func:`~._stating.state_rules`) and the control that says why
-        (:class:`~._section.MerchantSummary`).
-
-        **On a card only.**  A source's words say the line is cash back, and
-        only a credit card holds cash back (:mod:`app.card_only_infrastructure`):
-        the same words on another account's import name nothing this app can
-        hold, so such a line is the ordinary deposit it always was.
+        those are (:meth:`~._vocabulary.FiledMerchants.redeems_cash_back`,
+        which says why only a card's are), asked by every reader: the routing,
+        the income door that records one under the item
+        (:func:`~._income.record_income_from_line`), the rule door that refuses
+        an answer for such a merchant (:func:`~._stating.state_rules`) and the
+        control that says why (:class:`~._section.MerchantSummary`).
 
         Args:
             merchant_id: The line's merchant row, or ``None``, which is never
@@ -474,7 +475,7 @@ class CreationBars:
         Returns:
             Whether it is one.
         """
-        return self.on_a_card and merchant_id in self.filed.cash_back
+        return self.filed.redeems_cash_back(merchant_id)
 
     @property
     def unclaimed_money_in(self) -> LinePipeline:
@@ -675,13 +676,16 @@ class MerchantAnswers:
     bars: CreationBars
 
     @classmethod
-    def build(cls, accounts: PassAccounts) -> "MerchantAnswers":
+    def build(
+        cls, accounts: PassAccounts, filed: FiledMerchants | None = None,
+    ) -> "MerchantAnswers":
         """Read both from ONE pass over this account's merchant rules.
 
         Args:
             accounts: Whose statement this is and where its spending is
                 budgeted.  The merchants are the STATEMENT's account's; only
                 the envelopes an answer names are the budget accounts'.
+            filed: See :meth:`CreationBars.build`.
 
         Returns:
             The :class:`MerchantAnswers`.
@@ -690,7 +694,7 @@ class MerchantAnswers:
         return cls(
             view=view,
             bars=CreationBars.build(
-                accounts.owner_id, accounts.statement_id, view.rules,
+                accounts.owner_id, accounts.statement_id, view.rules, filed,
             ),
         )
 

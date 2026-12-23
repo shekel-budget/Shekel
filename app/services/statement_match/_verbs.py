@@ -21,7 +21,8 @@ door, and each is shut for the lines its door refuses:
   add the transfer by hand* (``TRANSFER_WAITS`` and its two card twins): they
   are deleted with the wait.  It is shut where the app suggests a row for the
   line (:data:`TRANSFER_SHUT_BY_A_PROPOSAL`: MATCH is the answer, item 4 of
-  the card), for money leaving an account no transfer may leave
+  the card), for the card's cash back (:data:`TRANSFER_SHUT_CASH_BACK`,
+  task#6256), for money leaving an account no transfer may leave
   (:meth:`~._transfer_ends.TransferEnds.waits`), where no other account
   could be the other end (:data:`TRANSFER_SHUT_NO_OTHER_END`), and where the
   door refuses the line's own day, posted after today or in no saved paycheck
@@ -164,6 +165,17 @@ TRANSFER_SHUT_NO_OTHER_END = (
     "card or a loan."
 )
 
+#: Why TRANSFER is shut for a line the card's statement calls cash back
+#: (task#6256), and what the TRANSFER door refuses one with.  It is money the
+#: card company gave, or took back, so it came from no account of the owner's:
+#: a transfer of a $25.00 one took $25.00 out of Checking that never left it,
+#: and left the $25.00 in the card's cash back.
+TRANSFER_SHUT_CASH_BACK = (
+    "This card's statement calls this line cash back, and cash back does not "
+    "move between your accounts.  Add it instead, which records it as this "
+    "card's cash back, or match it to cash back you have already recorded."
+)
+
 #: Why SKIP is shut for a line whose merchant a source files as paying an
 #: account the owner holds.  Ruling **bank_import:R-JI** (developer,
 #: 2026-09-02), plan step ``bank_import:X-gj-4b``.
@@ -206,11 +218,22 @@ ADD_SHUT_BY_A_PROPOSAL = (
 
 #: Why MATCH is shut when the pass offers no row to match against.  It is a
 #: fact about the PASS rather than the line -- the same emptiness closes it
-#: for every line -- and it is a real state: an account whose every row this
-#: statement already explains has nothing left to pair.
+#: for every line but a cash-back one (:data:`MATCH_SHUT_NO_REDEMPTION`) --
+#: and it is a real state: an account whose every row this statement already
+#: explains has nothing left to pair.
 MATCH_SHUT_NO_ROWS = (
     "Your records hold no unexplained row over the days these statements "
     "cover, so there is nothing here to match this against."
+)
+
+#: Why MATCH is shut for a line the card's statement calls cash back where no
+#: redemption is left for it (:meth:`~._cash_back_lines.CashBackLines
+#: .may_match`, task#6256).  The books may hold any number of other rows, so
+#: :data:`MATCH_SHUT_NO_ROWS` would be false.
+MATCH_SHUT_NO_REDEMPTION = (
+    "This card's statement calls this line cash back, so it can be matched "
+    "only to cash back already recorded for this card, and none is waiting "
+    "for its bank line."
 )
 
 
@@ -297,7 +320,7 @@ class VerbOffer:
 
 
 def offers_for(
-    *, add_waits: "str | None", has_rows_to_match: bool,
+    *, add_waits: "str | None", match_waits: "str | None",
     transfer_waits: "str | None", skip_waits: "str | None",
 ) -> "tuple[VerbOffer, ...]":
     """Return all four verbs for one line, each with its door's state.
@@ -323,10 +346,10 @@ def offers_for(
     Args:
         add_waits: Why this line may not become new spending or income, or
             ``None`` when it may.
-        has_rows_to_match: Whether this pass offers ANY unexplained app row.
-            One fact about the pass that every line shares, so it is passed in
-            rather than re-derived per line -- the redundant producer call
-            this package treats as a DRY violation rather than a cost.
+        match_waits: Why this pass has no row to offer this line, or ``None``
+            where it has one.  Stated by the caller for ``add_waits``' reason:
+            :data:`MATCH_SHUT_NO_REDEMPTION` on a cash-back line and
+            :data:`MATCH_SHUT_NO_ROWS` on any other (task#6256).
         transfer_waits: Why TRANSFER may not be pressed for this line, or
             ``None`` when it may.  Stated by the caller because the reason is
             the line's: :data:`TRANSFER_SHUT_BY_A_PROPOSAL` on a proposal's,
@@ -345,7 +368,7 @@ def offers_for(
     return (
         VerbOffer(
             verb=Verb.MATCH,
-            waiting_for=None if has_rows_to_match else MATCH_SHUT_NO_ROWS,
+            waiting_for=match_waits,
         ),
         VerbOffer(verb=Verb.ADD, waiting_for=add_waits),
         VerbOffer(verb=Verb.TRANSFER, waiting_for=transfer_waits),

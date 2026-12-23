@@ -46,7 +46,10 @@ from app.services.statement_match._already_held import (
 )
 from app.services.statement_match._filing import _rule_filings
 from app.services.statement_match._verdict import ruled
-from tests.test_services.test_statement_match._builders import nothing_said
+from tests.test_services.test_statement_match._builders import (
+    no_cash_back,
+    nothing_said,
+)
 
 DAY = date(2026, 8, 17)
 ENVELOPE_ID = 4821
@@ -460,6 +463,7 @@ def _review(creatable):
         proposals=(), unmatched=(),
         held_rows=HeldRows(
             rows=(), on_other_accounts=(), account_name="Checking",
+            cash_back=no_cash_back(), turned_away={},
         ),
         creatable=creatable, parked=(), add_shut=(),
         recordable_inflows=(),

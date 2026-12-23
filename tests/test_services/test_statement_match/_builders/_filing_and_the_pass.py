@@ -33,6 +33,7 @@ from app.services.statement_match import (
     as_reviewed,
 )
 from app.services.statement_match._accounts import PassAccounts
+from app.services.statement_match._cash_back_lines import CashBackLines
 from app.services.statement_match._vocabulary import FiledMerchants
 from app.services.statement_match._offers import (  # pylint: disable=protected-access
     day_made,
@@ -449,6 +450,17 @@ def no_bars():
         ),
         on_a_card=False,
     )
+
+
+def no_cash_back():
+    """Return the cash-back rule of a statement with no such line.
+
+    Returns:
+        A :class:`~app.services.statement_match._cash_back_lines.CashBackLines`
+        under which every line may be matched to every row.  It never reads
+        its account's item, since no line of it is cash back.
+    """
+    return CashBackLines(filed=no_bars().filed, account_id=0)
 
 
 def nothing_said():

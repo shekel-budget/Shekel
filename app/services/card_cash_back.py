@@ -192,10 +192,13 @@ class RedeemedUnder:
             redemption gives it.
         category: What its rows are filed under, the item's category's display
             name, or ``None`` while it has none (and before it is made).
+        item_id: The item's definition id, which is what tells one of its
+            entries from any other row, or ``None`` before it is made.
     """
 
     item: str
     category: "str | None"
+    item_id: "int | None"
 
 
 def redeemed_under(card_id: int) -> RedeemedUnder:
@@ -210,10 +213,13 @@ def redeemed_under(card_id: int) -> RedeemedUnder:
     """
     held = held_cash_back_item(card_id)
     if held is None:
-        return RedeemedUnder(item=CASH_BACK_ITEM_NAME, category=None)
+        return RedeemedUnder(
+            item=CASH_BACK_ITEM_NAME, category=None, item_id=None,
+        )
     return RedeemedUnder(
         item=held.name,
         category=None if held.category is None else held.category.display_name,
+        item_id=held.id,
     )
 
 

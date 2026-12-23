@@ -33,7 +33,9 @@ deploy/
 │   ├── provision_roles.sh              The database container's
 │   │                                   first-boot script, mounted in
 │   │                                   every compose file: makes the
-│   │                                   owner and web logins and hands
+│   │                                   owner and web logins, and the
+│   │                                   monitoring exporter's where its
+│   │                                   password is mounted, and hands
 │   │                                   the owner every object.  In
 │   │                                   production it is installed at
 │   │                                   /etc/shekel/deploy/postgres/

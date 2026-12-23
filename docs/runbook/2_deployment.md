@@ -470,8 +470,8 @@ Shekel's parts of it.
    and the Shekel ingress rule in `/opt/docker/cloudflared/config.yml` goes through nginx, never
    straight at `http://shekel-prod-app:8000` (`deploy/README.md`, "Shared Mode").
 
-5. Start the stack, whose first boot on an empty database volume makes the three logins, then
-   restore the newest dump into it (3.2):
+5. Start the stack, whose first boot on an empty database volume makes every login, then restore the
+   newest dump into it (3.2):
 
    ```bash
    cd /etc/shekel && sudo docker compose up -d --wait; echo "exit=$?"
@@ -492,6 +492,94 @@ step marked as coming before the merge into `main` runs at `/release` step 5 ins
 as coming before the dry run at step 9. Where a subsection says how its release runs, `/release`
 reads that before its step 1, and it wins over the skill's own words. Once production runs a card,
 its subsection is history, and the next change to this section deletes it.
+
+#### The monitoring exporter's login (step#5603)
+
+The database's container makes the exporter's login, `postgres_exporter`, from a password file the
+exporter reads too (ruling#5627, `docs/runbook_secrets.md`). Both steps are the developer's.
+
+**1. The password file**, before the install. Docker starts no database container while a declared
+secret's file is missing, so a deploy without it fails:
+
+```bash
+python3 -I -c 'import secrets; print(secrets.token_urlsafe(32), end="")' \
+    | sudo install -m 0644 /dev/stdin /etc/shekel/secrets/postgres_exporter_password; echo "exit=$?"
+sudo stat -c '%a %U:%G %s %n' /etc/shekel/secrets/postgres_exporter_password
+```
+
+It must print `exit=0`, then `644 root:root 43` and the file's name. Nothing reads it yet. The way
+back, once no installed compose file names it, is
+`sudo rm /etc/shekel/secrets/postgres_exporter_password`.
+
+**2. The exporter**, after the deploy's `VERIFY OK`. Until this step it logs in with its old
+password, which the new cluster does not hold, so Shekel's database graphs have a gap and nothing
+else notices. The change to the homelab's files is the block below, which the first command takes
+from this file:
+
+```bash
+awk '/^```diff$/{p=1; next} /^```$/{p=0} p' ~/projects/Shekel/docs/runbook/2_deployment.md \
+    > /tmp/exporter.patch
+cd /opt/docker && git apply /tmp/exporter.patch \
+    && docker compose -f monitoring/docker-compose.yml up -d shekel-postgres-exporter && sleep 2
+docker exec shekel-postgres-exporter wget -qO- http://127.0.0.1:9187/metrics | grep '^pg_up'
+```
+
+It must print `pg_up 1`. Then `git commit` the two files, and remove the old connection string,
+which nothing reads: `rm monitoring/secrets/shekel_pg.env monitoring/secrets/shekel_pg_dsn`. The way
+back, before that `rm`, is `git apply -R /tmp/exporter.patch` and the same `up`.
+
+```diff
+diff --git a/RESTORE.md b/RESTORE.md
+--- a/RESTORE.md
++++ b/RESTORE.md
+@@ -126,5 +126,6 @@ give 10.10.101.101 back to the desktop.
+ 7. **Monitoring:** `docker compose -f monitoring/docker-compose.yml up -d`. Dashboards and
+    alerts come from git; metrics/log history starts over. Re-set the `postgres_exporter`
+-   password in the Shekel and Immich DBs to match `monitoring/secrets/*_pg_dsn`.
++   password in the Immich DB to match `monitoring/secrets/immich_pg_dsn`. Shekel's database
++   makes its own from `/etc/shekel/secrets/postgres_exporter_password`.
+ 8. **Re-arm backups and timers:**
+    ```sh
+diff --git a/monitoring/docker-compose.yml b/monitoring/docker-compose.yml
+--- a/monitoring/docker-compose.yml
++++ b/monitoring/docker-compose.yml
+@@ -536,9 +536,14 @@ services:
+         reservations:
+           memory: 32M
+-    # postgres-exporter v0.19.1 doesn't honor DATA_SOURCE_NAME_FILE despite
+-    # docs claiming it does. Switching to env_file with the DSN preformatted
+-    # as KEY=VALUE; the file is chmod 600 inside a 700 secrets dir.
+-    env_file:
+-      - /opt/docker/monitoring/secrets/shekel_pg.env
++    # The login is made by Shekel's database container from the same
++    # password file (deploy/postgres/provision_roles.sh), so the password
++    # has one home, root's. The user name has no flag.
++    command:
++      - --datasource.uri=shekel-prod-db:5432/shekel?sslmode=require
++      - --datasource.pass-file=/run/secrets/postgres_exporter_password
++    environment:
++      DATA_SOURCE_USER: postgres_exporter
++    secrets:
++      - postgres_exporter_password
+     networks:
+       - monitoring
+@@ -802,6 +807,8 @@ secrets:
+   # rename of file + ntfy user from "diun" to "wud" is deferred to
+   # avoid touching ntfy server.yml ACLs in this change.
+-  # postgres exporter DSNs moved to env_file: directive (see exporter services
+-  # above). v0.19.1 does not honor DATA_SOURCE_NAME_FILE.
++  # Shekel's exporter's password, in Shekel's own secrets folder.
++  postgres_exporter_password:
++    file: /etc/shekel/secrets/postgres_exporter_password
++  # Immich's exporter reads its DSN from env_file (its service above).
+
+ # ============================================================================
+```
+
+**Measured** 2026-12-22 on throwaway containers of both pins, PostgreSQL 19.0 and the exporter's
+v0.21.1: the script's login answered `pg_up 1` over TLS 1.3 with the patch's settings, and the
+compose file as patched parses. A secret's file in a folder the account running compose cannot enter
+still reached the container, as `/etc/shekel/secrets` needs.
 
 #### Production moves to `/etc/shekel` and `/var/lib/shekel` (step#5223)
 

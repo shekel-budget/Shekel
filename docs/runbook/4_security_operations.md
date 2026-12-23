@@ -8,10 +8,11 @@ Section 4 of the runbook, whose contents and quick reference are
 ### 4.1 Secret Inventory
 
 The secrets, which service holds each, and where each is kept are `docs/runbook_secrets.md`'s Secret
-Inventory, their one home: the session key, the TOTP keys, and the three database passwords (the
+Inventory, their one home: the session key, the TOTP keys, and the database's passwords (the
 superuser's, which never leaves the database container; the owner's, the deploy's; the web login's,
-the app's). Production keeps each in a file under `/etc/shekel/secrets/`, a folder only root opens,
-and `.env` holds a placeholder for it.
+the app's; and, in production, the monitoring exporter's). Production keeps each in a file under
+`/etc/shekel/secrets/`, a folder only root opens, and `.env` holds a placeholder for each that has a
+variable.
 
 ### 4.2 Rotating SECRET_KEY
 
@@ -25,9 +26,9 @@ decrypts until every secret is re-encrypted, so no user re-enrolls.
 
 ### 4.4 Rotating the database passwords
 
-`docs/runbook_secrets.md`, "Rotating APP_ROLE_PASSWORD and OWNER_ROLE_PASSWORD" for the two logins,
-which the database container's provisioning script sets, and "Rotating POSTGRES_PASSWORD" for the
-superuser's, set by hand in that container.
+`docs/runbook_secrets.md`, "Rotating APP_ROLE_PASSWORD and OWNER_ROLE_PASSWORD" and "Rotating the
+monitoring exporter's password" for the logins the database container's provisioning script sets,
+and "Rotating POSTGRES_PASSWORD" for the superuser's, set by hand in that container.
 
 ### 4.5 Resetting MFA for a User
 

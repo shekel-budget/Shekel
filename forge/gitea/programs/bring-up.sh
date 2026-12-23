@@ -36,7 +36,7 @@ take_turns
 installed=$(homelab-apply-hold "$here/freeze-set.sh") \
     || fail "nothing was brought up, and Gitea is as it was."
 
-compose=(docker compose --file "$installed/$compose_file")
+compose_for live "$installed"
 held=$(find "$data" -mindepth 1 -maxdepth 1 -print -quit)
 [[ -n $held ]] || fail "$data is empty, so the forge is not brought up: put a copy back first."
 
@@ -60,12 +60,9 @@ running=$(sort -u <<<"$running")
 
 # A run that died while compose made a container again leaves the new one beside the old, never
 # started, and compose's next `up` fails on it (measured 2026-12-23), so it is removed first.
-docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
+docker ps --all --quiet --filter label=com.docker.compose.project=gitea \
     --filter status=created | xargs -r docker rm >/dev/null
 
-# A container gives its verdict within about two minutes of starting (the compose file's health
-# checks); the limit is for one that never does.
-up=(up --detach --wait --wait-timeout 180 --pull never)
 before=$(readlink -e "$sets/current") || before=
 if "${compose[@]}" "${up[@]}"; then
     keep "$installed"
@@ -74,6 +71,7 @@ if "${compose[@]}" "${up[@]}"; then
 fi
 [[ -n $before && $before != "$installed" ]] || fail \
     "the forge did not come up from $installed, and there is no other set to bring it up from."
-docker compose --file "$before/$compose_file" "${up[@]}" || fail \
+compose_for live "$before"
+"${compose[@]}" "${up[@]}" || fail \
     "the forge came up neither from $installed nor from the set before it, $before."
 fail "the forge did not come up from $installed, the installed set, so it runs from the one before it, $before."

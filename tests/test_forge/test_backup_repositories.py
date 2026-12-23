@@ -1,5 +1,5 @@
 """The forge's backup lists and checks every repository in a copy of Gitea's data folder
-(``forge/gitea/backup/repositories.sh``, task#4445).
+(``forge/gitea/programs/repositories.sh``, task#4445).
 
 The nightly backup writes a copy's list with ``refs``, and the weekly restore test requires a
 restored copy to print the same list and to pass ``fsck``, so a list that left a repository out,
@@ -16,7 +16,7 @@ import stat
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "forge/gitea/backup/repositories.sh"
+SCRIPT = ROOT / "forge/gitea/programs/repositories.sh"
 #: No git configuration but each test's own: no global or system file, no inherited GIT_ binding.
 _ENVIRONMENT = {
     **{name: value for name, value in os.environ.items() if not name.startswith("GIT_")},

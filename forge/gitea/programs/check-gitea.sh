@@ -1,11 +1,12 @@
 #!/bin/bash
-# Checks a running Gitea (task#4445, task#4446; runbook: forge/gitea/README.md).
+# check-gitea.sh -- check a running Gitea (task#4445, task#4446; runbook: forge/gitea/README.md).
 #
 #   GITEA_TOKEN=TOKEN check-gitea.sh CONTAINER USER REPOSITORY...
 #
 # CONTAINER is a running Gitea with Shekel's settings and secret check: the live one after an
 # upgrade or after a copy is put back (`gitea`, in the scratch repository), or the weekly restore
-# test's throwaway (check-copy.sh, in every repository). USER is shekel-session in both
+# test's throwaway (check-copy.sh, in every repository). It needs Docker and no other power of
+# root's. USER is shekel-session in both
 # (ruling#4605), pushing with GITEA_TOKEN; each REPOSITORY is OWNER/NAME.git. It requires, in order:
 #   - Gitea answers its health check;
 #   - `gitea doctor check` runs its four read-only checks and each passes; Gitea 28.4 marks no
@@ -40,11 +41,9 @@ name=$1
 user=$2
 shift 2
 : "${GITEA_TOKEN:?set GITEA_TOKEN to the token USER pushes with}"
-
-fail() {
-    printf 'check-gitea: %s\n' "$@" >&2
-    exit 1
-}
+self=$(readlink -f "$0")
+here=${self%/*}
+source "$here/common.sh"
 
 # 1. Its health check.
 docker exec "$name" curl -fsS -o /dev/null -m 5 http://127.0.0.1:3000/api/healthz \
@@ -70,7 +69,9 @@ for repository in "$@"; do
 set -euo pipefail
 repository=$1
 url="http://127.0.0.1:3000/$repository"
-export HOME=/tmp GIT_AUTHOR_NAME="check-gitea" GIT_AUTHOR_EMAIL=check-gitea@forge.invalid
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME=$work GIT_AUTHOR_NAME="check-gitea" GIT_AUTHOR_EMAIL=check-gitea@forge.invalid
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 # Each git asks this helper for the account and its token, which it reads from the environment as
 # it runs: in the URL, they would be on git's command line.
@@ -123,9 +124,9 @@ leave() {
     rm -rf "$work"
     exit "$status"
 }
-work=$(mktemp -d)
 trap leave EXIT
-cd "$work"
+mkdir "$work/repository"
+cd "$work/repository"
 git init -q
 printf 'a clean probe\n' >probe.txt
 git add probe.txt

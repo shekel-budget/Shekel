@@ -1,0 +1,23 @@
+# What makes docker-compose.yml's Gitea and PostgreSQL a throwaway forge (step#5338), which
+# programs/check-copy.sh checks a copy of the live one on.
+#
+# It has no network, and no name, port, volume or folder of the live forge's: its containers and
+# volumes are named by its project, and it is given its data folder and its secrets' folder, in
+# THROWAWAY_DATA and THROWAWAY_SECRETS. Without either, compose refuses it. Gitea writes into the
+# data folder.
+
+name: gitea-restore-check
+
+services:
+  gitea:
+    network_mode: none
+    volumes:
+      - ${THROWAWAY_DATA:?the throwaway forge needs a data folder of its own}:/var/lib/gitea
+
+secrets:
+  gitea_secret_key:
+    file: ${THROWAWAY_SECRETS:?the throwaway forge needs a folder of secrets}/secret_key
+  gitea_internal_token:
+    file: ${THROWAWAY_SECRETS:?the throwaway forge needs a folder of secrets}/internal_token
+  gitea_jwt_secret:
+    file: ${THROWAWAY_SECRETS:?the throwaway forge needs a folder of secrets}/jwt_secret

@@ -320,7 +320,7 @@ one (measured 2026-12-14 on a throwaway Gitea 28.4.0: each 422, or the push refu
 `Tag NAME is protected`). A site administrator the rule does not name is refused too (measured
 2026-12-15). Gitea refuses the rule with no one allowed. The weekly restore test and the checks
 after an upgrade require, in each repository, the tag API and a tag push both refused by the rule
-(`backup/check-gitea.sh`).
+(`programs/check-gitea.sh`).
 
 Shekel's own repository, `shekel-budget/Shekel`, took the rule only after its first push
 (2026-12-21), which brought `dev`, `main` and its seven existing tags: once the rule is on, only
@@ -400,8 +400,8 @@ the setup. Renovate proposes each new release (`forge/updates/renovate.yaml`).
 
 ## Backups
 
-Gitea must be stopped to be copied whole (ruling#4436), so two timers run the scripts in `backup/`,
-each failure alerting through `notify-failure@`:
+Gitea must be stopped to be copied whole (ruling#4436), so two timers run the scripts in
+`programs/`, each failure alerting through `notify-failure@`:
 
 - **Nightly at 01:40** (`gitea-backup.timer`): `backup.sh` stops Gitea, dumps its database, makes a
   reflink copy of `data/` and starts Gitea again, a few seconds in which a push fails and is retried

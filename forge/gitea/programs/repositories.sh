@@ -1,6 +1,6 @@
 #!/bin/bash
-# Lists or checks every repository in a copy of Gitea's data folder (task#4445; runbook:
-# forge/gitea/README.md).
+# repositories.sh -- list or check every repository in a copy of Gitea's data folder (task#4445;
+# runbook: forge/gitea/README.md).
 #
 #   repositories.sh refs DATA   prints each repository under DATA/git/repositories as
 #                               OWNER/NAME.git on a line of its own, and each of its refs as
@@ -9,9 +9,8 @@
 #                               that fails
 #
 # backup.sh writes the nightly copy's list with `refs`, and check-copy.sh requires a restored copy
-# to print the same list, so one script makes the list both times. Both run it in Gitea's own
-# image, as Gitea's uid, with no network: git there reads repositories its own user owns, and no
-# git runs as root over Gitea's files.
+# to print the same list, so one script makes the list both times. common.sh's `repositories` runs it
+# for both, in Gitea's own image.
 #
 # A copy holding no repository fails, since every check over it would pass having read nothing.
 set -euo pipefail

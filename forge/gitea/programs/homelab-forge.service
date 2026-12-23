@@ -19,6 +19,6 @@ Requires=docker.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/homelab-forge/bring-up.sh
-# It may wait for the nightly copy (15 minutes at most, its unit's limit), then twice for the
+# It may wait for the nightly copy (20 minutes at most, by its unit's limits), then twice for the
 # containers to be healthy (3 minutes each); the limit bounds a docker that never answers.
 TimeoutStartSec=30min

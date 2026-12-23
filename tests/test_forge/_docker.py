@@ -1,0 +1,206 @@
+"""A stand-in for ``docker``, for the tests of the forge's programs (``_installed.py`` puts it
+first on ``PATH``): ``_docker.py WORLD WORD...``, WORLD the folder it keeps its containers in.
+
+It answers what the programs ask of docker and of docker compose, as each was measured to answer on
+a throwaway forge (2026-12-23), and refuses any other command, so a program that asks for more
+fails its test. WORLD holds:
+
+- ``containers.json``: each container by id, with its project, service, image, set and state;
+- ``calls``: each command it was given, a line each;
+- ``faults.json``: what is to go wrong, by the name ``_fault`` is asked for;
+- ``hung``: made when a command a fault has hang begins to.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import subprocess
+import sys
+import time
+
+import yaml
+
+#: A line in Gitea's settings by which this Gitea does not come up.
+BROKEN = "; this Gitea will not start\n"
+_UP = ["up", "--detach", "--wait", "--wait-timeout", "180", "--pull", "never"]
+_LABEL = '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'
+_CREATED = ["--filter", "label=com.docker.compose.project=gitea", "--filter", "status=created"]
+
+
+def _named(held: dict[str, dict], name: str) -> dict:
+    """The live forge's container called ``name``."""
+    return next(one for one in held.values() if one["name"] == name)
+
+
+class Docker:
+    """The containers kept in the folder ``world``, and what docker is asked of them."""
+
+    def __init__(self, world: pathlib.Path):
+        """The ones ``world`` holds."""
+        self.world = world
+
+    def containers(self) -> dict[str, dict]:
+        """The containers there are, by id. One told to stop is running until its time is up."""
+        held = json.loads((self.world / "containers.json").read_text(encoding="utf-8"))
+        for one in held.values():
+            if one["state"] == "stopping" and time.time() >= one["until"]:
+                one["state"] = "exited"
+        return held
+
+    def _keep(self, held: dict[str, dict]) -> None:
+        """Have ``held`` be the containers there are."""
+        (self.world / "containers.json").write_text(json.dumps(held), encoding="utf-8")
+
+    def _fault(self, name: str) -> object:
+        """What is to go wrong with ``name``, None when nothing is. One that hangs does so once."""
+        path = self.world / "faults.json"
+        faults = json.loads(path.read_text(encoding="utf-8"))
+        fault = faults.get(name)
+        if fault == "hang":
+            del faults[name]
+            path.write_text(json.dumps(faults), encoding="utf-8")
+            (self.world / "hung").touch()
+            time.sleep(60)
+        return fault
+
+    def _compose(self, files: list[str], does: list[str]) -> None:
+        """``docker compose`` with ``files`` and the words ``does``."""
+        folder = pathlib.Path(files[0]).parent
+        base, layer = (yaml.safe_load(pathlib.Path(file).read_text(encoding="utf-8"))
+                       for file in files)
+        services = base["services"]
+        ours = {key: one for key, one in self.containers().items()
+                if one["project"] == layer["name"]}
+        answers = {
+            ("config", "--services"): list(services),
+            ("config", "--images"): [service["image"] for service in services.values()],
+            ("config", "--format", "json"): [json.dumps(base)],
+            ("ps", "--all", "--services"): sorted({one["service"] for one in ours.values()}),
+            ("ps", "--all", "--quiet"): list(ours),
+            ("ps", "--format", "{{.Name}}", "gitea"): [one["name"] for one in ours.values()
+                                                       if one["service"] == "gitea"],
+        }
+        if tuple(does) in answers:
+            print("\n".join(answers[tuple(does)]))
+        elif does[:len(_UP)] == _UP:
+            self._up(folder, services, layer, does[len(_UP):])
+        elif layer["name"] == "gitea-restore-check":
+            self._throwaway(does)
+        else:
+            sys.exit(f"docker compose {does}: not expected")
+
+    def _throwaway(self, does: list[str]) -> None:
+        """What a throwaway forge alone is asked."""
+        if does == ["down", "--volumes", "--remove-orphans", "--timeout", "0"]:
+            self._keep({key: one for key, one in self.containers().items()
+                        if one["project"] == "gitea"})
+        elif does[:3] == ["exec", "-T", "db"]:
+            assert does[3:] == ["pg_restore", "-U", "gitea", "-d", "gitea", "--exit-on-error",
+                                "--single-transaction"], does
+            if sys.stdin.read() != "the dump":
+                sys.exit("pg_restore: error: input file does not appear to be a valid archive")
+        elif does[:3] == ["exec", "-T", "gitea"]:
+            assert does[3:7] == ["gitea", "admin", "user", "generate-access-token"], does
+            print("a-token")
+        elif does == ["logs", "--tail", "20", "gitea"]:
+            print("gitea says why")
+        elif does != ["pull", "--quiet", "--policy", "missing"]:
+            sys.exit(f"docker compose {does}, on the throwaway: not expected")
+
+    def _up(self, folder: pathlib.Path, services: dict, layer: dict, words: list[str]) -> None:
+        """``up`` of the services ``words`` name, or of all. A container is made again when the set
+        it was made from is another and its service mounts a part of the set, as compose makes
+        Gitea's and not the database's; one that is stopped is started, and one that is still
+        stopping is left as it is."""
+        if self._fault("up") == "fails":
+            sys.exit("container gitea is unhealthy")
+        held = self.containers()
+        if any(one["state"] == "created" for one in held.values()):
+            sys.exit("container has no healthcheck configured")
+        for name in words or list(services):
+            now = next((key for key, one in held.items()
+                        if (one["project"], one["service"]) == (layer["name"], name)), None)
+            mounts = any(volume.startswith("./") for volume in services[name]["volumes"])
+            if now is None or (mounts and held[now]["set"] != str(folder)):
+                held.pop(now, None)
+                now = f"{name}-{time.time_ns()}"
+                called = layer["services"].get(name, {}).get("container_name")
+                held[now] = {"project": layer["name"], "service": name, "set": str(folder),
+                             "image": services[name]["image"], "state": "created",
+                             "name": called or f"{layer['name']}-{name}-1"}
+            broken = mounts and BROKEN in (folder / "config/app.ini").read_text(encoding="utf-8")
+            if held[now]["state"] != "stopping":
+                held[now]["state"] = "restarting" if broken else "healthy"
+        self._keep(held)
+        if any(one["state"] == "restarting" for one in held.values()):
+            sys.exit("container gitea is unhealthy")
+
+    def _stop(self, name: str) -> None:
+        """``docker stop``: the container stops in its time, whoever waits for it."""
+        held = self.containers()
+        one = _named(held, name)
+        if one["state"] == "exited":
+            return
+        if one["state"] != "stopping":
+            one.update(state="stopping", until=time.time() + float(self._fault("stop takes") or 0),
+                       exit=self._fault("stop exits") or 0)
+            self._keep(held)
+        time.sleep(max(0.0, one["until"] - time.time()))
+
+    def _inspect(self, asked: str, names: list[str]) -> None:
+        """``docker inspect --format``."""
+        held = self.containers()
+        if asked == "{{.Config.Image}}":
+            print("\n".join(held[key]["image"] for key in names))
+            return
+        one = _named(held, names[0])
+        print({"{{.State.Running}}": str(one["state"] != "exited").lower(),
+               "{{.State.ExitCode}}": one.get("exit", 0), _LABEL: one["set"]}[asked])
+
+    def _run(self, words: list[str]) -> None:
+        """``docker run`` of ``repositories.sh``, with this host's git, on the folder it is given,
+        which must be mounted read-only in a container that can write nothing and has no
+        network."""
+        for needed in ("--rm", "--read-only"):
+            assert needed in words, words
+        given = dict(zip(words, words[1:]))
+        assert [given[flag] for flag in ("--network", "--user", "--pull")] == [
+            "none", "1100:1100", "never"]
+        mounts = {volume.split(":")[1]: volume.split(":")[0]
+                  for flag, volume in zip(words, words[1:])
+                  if flag == "--volume" and volume.endswith(":ro")}
+        script, does, data = words[-3:]
+        if self._fault("refs") == "none":
+            return
+        done = subprocess.run(["bash", mounts[script], does, mounts[data]], check=False)
+        sys.exit(done.returncode)
+
+    def main(self, asked: list[str]) -> None:
+        """Answer ``docker`` with the words ``asked``."""
+        with (self.world / "calls").open("a", encoding="utf-8") as calls:
+            calls.write(" ".join(asked) + "\n")
+        if asked[:2] == ["compose", "--file"] and asked[3] == "--file":
+            self._compose([asked[2], asked[4]], asked[5:])
+        elif asked[:2] == ["inspect", "--format"]:
+            self._inspect(asked[2], asked[3:])
+        elif asked[0] == "stop":
+            self._stop(asked[1])
+        elif asked[:3] == ["exec", "gitea-db", "pg_dump"]:
+            assert _named(self.containers(), "gitea")["state"] == "exited", "Gitea is running"
+            if self._fault("dump") == "fails":
+                sys.exit("pg_dump: error: the server closed the connection")
+            print("the dump", end="")
+        elif asked[0] == "run":
+            self._run(asked[1:])
+        elif asked == ["ps", "--all", "--quiet", *_CREATED]:
+            print("\n".join(key for key, one in self.containers().items()
+                            if one["state"] == "created"))
+        elif asked[0] == "rm":
+            self._keep({key: one for key, one in self.containers().items()
+                        if key not in asked[1:]})
+        else:
+            sys.exit(f"docker {asked}: not expected")
+
+
+if __name__ == "__main__":
+    Docker(pathlib.Path(sys.argv[1])).main(sys.argv[2:])

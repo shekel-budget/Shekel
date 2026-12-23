@@ -1,5 +1,5 @@
 """The forge's upgrade tools refuse a call they do not understand before they touch Gitea
-(``forge/gitea/backup/backup.sh`` and ``check-gitea.sh``, task#4446).
+(``forge/gitea/programs/backup.sh`` and ``check-gitea.sh``, task#4446).
 
 ``backup.sh --leave-stopped`` makes the copy an upgrade starts from and leaves Gitea stopped, so
 nothing is written between the copy and the upgrade. A misspelt flag taken for the nightly copy
@@ -16,8 +16,8 @@ import pathlib
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BACKUP = ROOT / "forge/gitea/backup/backup.sh"
-CHECK = ROOT / "forge/gitea/backup/check-gitea.sh"
+BACKUP = ROOT / "forge/gitea/programs/backup.sh"
+CHECK = ROOT / "forge/gitea/programs/check-gitea.sh"
 
 
 def _run(tmp_path: pathlib.Path, script: pathlib.Path, *args: str,

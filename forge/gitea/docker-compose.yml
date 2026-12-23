@@ -1,26 +1,24 @@
 # Shekel's forge: Gitea and its PostgreSQL (step#4377; runbook: forge/gitea/README.md).
 #
-# This file, config/ and secret-check/ are the forge's approved set, which the package
-# homelab-forge installs. Gitea runs from a frozen copy of it that root makes,
-# /var/lib/homelab-forge/sets/HASH (programs/bring-up.sh), so each path starting ./ below is that
-# copy's, and a change to these files reaches Gitea only when the forge is next brought up. Gitea's
-# data and secrets are beside the sets, in /var/lib/homelab-forge. Reachable from this host alone:
-# Gitea is published on 127.0.0.1, and the database has no network at all.
+# What every forge of ours is, and nothing of the live one. Two files beside it each add to it, and
+# compose is always given it with one of them (programs/common.sh):
+#   docker-compose.live.yml       the live forge: its names, port, network, volumes, data and secrets
+#   docker-compose.throwaway.yml  a throwaway one, which a copy is checked on: no network, and the
+#                                 data and secrets it is given
+# So what is added here and named in neither is a throwaway's own, never the live forge's. Without
+# one of them it has no secrets, and compose refuses it.
+#
+# The three, config/ and secret-check/ are the forge's approved set, which the package homelab-forge
+# installs. Gitea runs from a frozen copy of it that root makes, /var/lib/homelab-forge/sets/HASH
+# (programs/bring-up.sh), so each path starting ./ below is that copy's, and a change to these files
+# reaches Gitea only when the forge is next brought up.
 #
 # A pin below moves by a pull request and then the upgrade command, never by bringing the forge up,
 # which refuses a pin that is not the running container's, nor by update-stack.sh (the runbook).
 
-name: gitea
-
 services:
   db:
     image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
-    container_name: gitea-db
-    restart: unless-stopped
-    labels:
-      - "wud.tag.include=^\\d+-alpine$$"
-      - "wud.watch=true"
-      - "wud.watch.digest=true"
     user: postgres
     # No TCP listener: Gitea reaches the database through the Unix socket in gitea-pgsocket,
     # the one volume the two containers share, so the database needs no network and no
@@ -37,7 +35,7 @@ services:
     # Ready only once the real server runs as the container's first process. On a first start the
     # image runs initdb and a temporary server of its own, which pg_isready also answers for
     # (measured 2026-12-14), so pg_isready alone could call an empty database healthy just before
-    # the image stops it: the runbook's `up --wait db` loads a copy into it.
+    # the image stops it: a copy's dump is loaded into it as soon as it is healthy.
     healthcheck:
       test: ["CMD-SHELL", "grep -qx postgres /proc/1/comm && pg_isready -U gitea -d gitea"]
       interval: 10s
@@ -62,11 +60,6 @@ services:
 
   gitea:
     image: gitea/gitea:28.4.0-rootless@sha256:15ab7fadb44981a2b781f40c712cad07066197f395100ea1c6326e14e5bb073a
-    container_name: gitea
-    restart: unless-stopped
-    labels:
-      - "wud.tag.include=^\\d+\\.\\d+\\.\\d+-rootless$$"
-      - "wud.watch=true"
     depends_on:
       db:
         condition: service_healthy
@@ -79,16 +72,11 @@ services:
     stop_grace_period: 1m
     environment:
       USER: git
-    ports:
-      - "127.0.0.1:3000:3000"
-    networks:
-      - gitea
     volumes:
       - ./config:/etc/gitea:ro
       # The secret check (README.md), with its rules (gitleaks.toml), its list and the pinned
       # gitleaks, which the package puts beside it.
       - ./secret-check:/srv/secret-check:ro
-      - /var/lib/homelab-forge/data:/var/lib/gitea
       - gitea-pgsocket:/var/run/postgresql
     secrets:
       - gitea_secret_key
@@ -123,27 +111,6 @@ services:
     tmpfs:
       - /tmp
 
-networks:
-  # Its own bridge, outside the daemon's address pool (172.33.0.0/16) and the host firewall's
-  # edge range (172.34.0.0/16), pinned for the tracker and the CI machine to join later.
-  gitea:
-    name: gitea
-    ipam:
-      config:
-        - subnet: 172.35.0.0/24
-
 volumes:
-  # Made once by the runbook, so `docker compose down -v` cannot delete the database.
   gitea-pgdata:
-    external: true
   gitea-pgsocket:
-    name: gitea-pgsocket
-
-secrets:
-  # 0400 files of uid 1100 in a 0700 folder of uid 1100 (the runbook makes them).
-  gitea_secret_key:
-    file: /var/lib/homelab-forge/secrets/secret_key
-  gitea_internal_token:
-    file: /var/lib/homelab-forge/secrets/internal_token
-  gitea_jwt_secret:
-    file: /var/lib/homelab-forge/secrets/jwt_secret

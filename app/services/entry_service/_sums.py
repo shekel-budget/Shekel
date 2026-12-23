@@ -410,7 +410,7 @@ def entry_list_view(
         entries: The transaction's PURCHASES
             (:attr:`~app.models.transaction.Transaction.purchases`, never the
             family: the seam's covering movement is not a purchase, ruling
-            **R-BAL68**), already loaded and ordered by ``purchased_on``.
+            **R-BAL68**), already loaded and in ``listed_order``.
             Taken as an argument because the callers load them differently
             -- the route through the owner-scoped
             :func:`get_entries_for_transaction`, the grid off an eager-loaded
@@ -429,8 +429,8 @@ def entry_list_view(
             stores beside them.
         choices: What the forms offer a purchase under this row
             (:func:`~app.services.movement_account.purchase_choices` over the
-            OWNER's accounts): the accounts a NEW purchase may name, in
-            picker order with the row's own first (plan step
+            OWNER's accounts): the accounts a NEW purchase may name,
+            the row's own first (plan step
             ``credit_card:CC-5-2``, ruling#3227; the purchase door admits
             exactly these, so the form offers what the door takes), and the
             cards the CC tick offers (task#2930).  A fourth argument
@@ -450,7 +450,7 @@ def entry_list_view(
             silent withdrawal ruling **R-CC80** forbids.
 
     Returns:
-        The twelve keys the template consumes:
+        The thirteen keys the template consumes:
 
           - ``entries``: the list as given.
           - ``accounts``: *choices*' accounts.  The template renders its
@@ -511,9 +511,11 @@ def entry_list_view(
             (plan step ``credit_card:CC-5-4a-5``).
           - ``owner_viewing`` (bool): whether those controls may name the
             owner's bank lines (rulings **R-CC130** / **R-CC132**).
-          - ``purchases_closed`` (str | None): the purchase doors' own
+          - ``purchases_closed`` (str | None): the add door's own
             refusal, printed where the add form would stand, or ``None``
-            where they admit a change (**ruling#4901**).
+            where it admits a purchase (**ruling#4901**).
+          - ``is_cash_back`` (bool): whether the row is one of its card's Cash
+            back item, for which the list draws no Remaining (step#1038).
     """
     return {
         "removals": {
@@ -521,6 +523,7 @@ def entry_list_view(
         },
         "owner_viewing": controls.owner_viewing,
         "purchases_closed": controls.closed,
+        "is_cash_back": controls.is_cash_back,
         "entries": entries,
         "accounts": choices.accounts,
         "tick_cards": choices.cards,

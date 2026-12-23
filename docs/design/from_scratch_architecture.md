@@ -247,6 +247,16 @@ that.
 
 ### 3.1 One movement concept, not two
 
+**OVERRIDDEN IN PART by `event_model.md` (step#2024, 2026-12-22)**, which governs wherever the two
+differ. What stands: plans and what happened are recorded apart, a balance adds up only what
+happened, and `is_envelope` is the plan's kind. What does not:
+
+- `budget.transaction_entries` does not stay the general movement table. An event, its sides and its
+  shares replace it;
+- a bill is not *the one-movement case*: it takes several payments (R-BAL374);
+- *"Paid" stops being a state anyone sets* does not hold: the owner closes a plan, and Paid records
+  what remains and closes it (R-BAL374, R-BAL375). What coverage gives is what remains.
+
 **Every plan item is satisfied by zero or more MOVEMENTS.** A bill is the one-movement case; an
 envelope is the many-movement case. `budget.transaction_entries` becomes the general movement table,
 and `is_envelope` stops being a RECORD-side concept: the fold and the settle verb read movements
@@ -1305,8 +1315,9 @@ resyncs, a moved due date changes nothing); B(a)'s balance-neutrality; the leaf 
 Every plan item has exactly one definition. A one-off is a rule-less definition plus one row.
 
 1. **Price** (fork A, `R-BAL21`): the definition's series prices the row through amount rule 3, and
-   a one-off's series holds ONE version, dated on the row's due date; a restatement corrects the
-   version the row's due date reads, in place, and never appends. The row states no figure.
+   a one-off's series holds ONE version; a restatement corrects the version the row's due date
+   reads, in place, and never appends. The row states no figure. That version was dated on the row's
+   due date until step#5313, since when no definition's first price holds a date.
 2. **Date** (fork B, `R-BAL22`): a one-off is due on its placed paycheck's start unless the owner
    states a date; the popover keeps the date editable and never clearable; the cutover migration
    writes that date onto every undated link-less row. The developer accepted the cost stated in

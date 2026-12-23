@@ -51,6 +51,17 @@
   <em>Never a purchase</em> is the answer that fits.
 </div>
 {% endif %}
+{# Cash back the card gave (step#1038, ruling#5568): each line is recorded
+   under the card's Cash back item whatever is answered here, so no answer but
+   "never a purchase" is taken. #}
+{% if row.redeems_cash_back %}
+<div class="small text-body-secondary">
+  <i class="bi bi-gift"></i>
+  This card's statement calls this cash back, so each one is recorded under the
+  card's Cash back item by itself.  It counts under that item's category, whatever
+  is answered here, and <em>Never a purchase</em> is the answer that fits.
+</div>
+{% endif %}
 {% endmacro %}
 
 {% macro merchant_answer_cell(row, idx, templates, categories) %}
@@ -66,23 +77,21 @@
       {% if not row.rule %}
       <option value="unset" selected>-- I have not said --</option>
       {% endif %}
-      {% for template_id, template_name in templates %}
-      <option value="t:{{ template_id }}"{% if row.rule and row.rule.template_id == template_id %} selected{% endif %}>
-        {{ template_name }}
-      </option>
-      {% endfor %}
       {# A STORED answer whose template has stopped being offerable --
          deactivated, or no longer an envelope -- still has to be shown,
          because a select with no selected option displays and submits its
          FIRST, which is "I have not said": the screen would have reported a
          rule as unanswered and the next Save would have silently withdrawn it.
-         Rendered as its own option so the form round-trips it, and
-         re-submitting it unchanged is a no-op rather than a refusal. #}
-      {% if row.unofferable.template %}
-      <option value="t:{{ row.rule.template_id }}" selected>
-        {{ row.unofferable.template }} -- no longer offered
+         Rendered as a line of its own, among the names it sorts with, so the
+         form round-trips it, and re-submitting it unchanged is a no-op rather
+         than a refusal. #}
+      {% set stale = [(row.rule.template_id, row.unofferable.template ~ " -- no longer offered")]
+                     if row.unofferable.template else [] %}
+      {% for template_id, template_name in (templates|list + stale)|sort(attribute=1) %}
+      <option value="t:{{ template_id }}"{% if row.rule and row.rule.template_id == template_id %} selected{% endif %}>
+        {{ template_name }}
       </option>
-      {% endif %}
+      {% endfor %}
       <option value="new"{% if row.rule and row.rule.is_new_envelope %} selected{% endif %}>-- a new envelope --</option>
       {# THE FIFTH ANSWER (ruling R-HT(a)): what a DEPOSIT from this merchant
          IS.  Grouped, because it answers a different question from every

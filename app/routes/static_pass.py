@@ -10,7 +10,7 @@ asset) and the per-file ``v=`` URL parameter
 ``url_for('static', ...)`` URL by ``_register_static_versioning``
 in ``app/__init__.py``).
 
-Two root-scope entries are served here.  ``/sw.js`` -- the browser
+Four root-scope entries are served here.  ``/sw.js`` -- the browser
 scopes a service worker to the directory its file is served from, so
 a worker at ``/static/sw.js`` would only see ``/static/...`` requests
 and could not intercept app-route fetches.  Hosting the worker at
@@ -20,13 +20,22 @@ covers requests issued from any page in the app.  ``/manifest.json``
 ``src`` URLs carry the same content-hash ``?v=`` parameter every
 other static asset URL gets (see :func:`web_manifest`); a plain
 string inside the static JSON is invisible to the versioning hook.
+``/favicon.ico`` and ``/apple-touch-icon*.png`` -- the icons a browser
+asks for at these addresses by itself, whatever icons the page names
+(:func:`favicon`, :func:`touch_icon`).
 
-The route is exempt from Flask-Limiter for the same reason
+**None of them has a session**, as no static file has
+(:mod:`app.session_interface`): each is the same for everyone, and the
+browser asks for it by itself.  So a view added here is named in that
+module's ``FILE_ENDPOINTS``, which is also what lets a signed-out browser
+have it.
+
+Each is exempt from Flask-Limiter for the same reason
 ``/health`` is: the browser may request ``/sw.js`` on every page
 load to check for an updated worker (per the SW HTTP cache rules),
 and rate-limiting that path would surface as silent SW staleness.
-The file the route serves contains no user data, so the rate-limit
-budget gains nothing from defending it.
+The files served here contain no user data, so the rate-limit budget
+gains nothing from defending them.
 
 The served worker's cache name is versioned by content: the
 ``__ASSET_VERSION__`` placeholder in ``sw.js`` is replaced at serve
@@ -42,7 +51,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from flask import Blueprint, Response, current_app, url_for
+from flask import Blueprint, Response, current_app, send_from_directory, url_for
 from werkzeug.security import safe_join
 
 from app.rate_limits import limiter
@@ -63,6 +72,12 @@ _VERSION_PLACEHOLDER = "__ASSET_VERSION__"
 # versions its icon URLs) and is served fresh, not from the SW cache.
 _CACHED_STATIC_DIRS = ("vendor", "css", "js", "img", "fonts")
 _CACHED_STATIC_FILES: tuple[str, ...] = ()
+
+# The icons served at the addresses a browser asks by itself, each one
+# ``base.html`` names too: its favicon, and the home-screen icon for a
+# phone that asks for no size.
+_FAVICON = "img/favicon.png"
+_TOUCH_ICON = "img/icon-192.png"
 
 # Hex-digest prefix length used as the version token.  48 bits is
 # ample to keep an accidental collision between two distinct asset
@@ -250,3 +265,35 @@ def web_manifest() -> Response:
             icon["src"] = url_for("static", filename=src[len(static_prefix):])
     body = json.dumps(manifest, indent=2)
     return Response(body, mimetype="application/manifest+json")
+
+
+@static_pass_bp.route("/favicon.ico")
+@limiter.exempt
+def favicon() -> Response:
+    """Serve the site's favicon at the address browsers ask by convention.
+
+    The page names its icon under ``/static/``, and some browsers ask for
+    this one too.  The file is a PNG and says so: browsers read the type,
+    never the name's ending.
+
+    Returns:
+        The favicon ``base.html`` names.
+    """
+    return send_from_directory(current_app.static_folder, _FAVICON)
+
+
+@static_pass_bp.route("/apple-touch-icon.png")
+@static_pass_bp.route("/apple-touch-icon<_form>.png")
+@limiter.exempt
+def touch_icon(_form: str = "") -> Response:
+    """Serve the home-screen icon at every address an iPhone asks by convention.
+
+    iOS asks for ``/apple-touch-icon.png`` and for forms of the name with a
+    size, ``-precomposed`` or both (``/apple-touch-icon-120x120-precomposed.png``),
+    and scales what it is given, so one icon answers them all, whatever the
+    name carries after ``apple-touch-icon``.
+
+    Returns:
+        The icon ``base.html`` names for no particular size.
+    """
+    return send_from_directory(current_app.static_folder, _TOUCH_ICON)

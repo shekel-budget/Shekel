@@ -174,7 +174,7 @@ class ProposedMatches:
             It carries what ``undecided_near_lines`` carried until that step --
             a NEAR candidate the tier admitted and would not choose between --
             plus the two rejections that were swallowed: a near candidate
-            refused for want of the merchant in its label or for the day
+            refused for want of the merchant in its name or for the day
             window, and an EXACT candidate the window refused.  **Measured on
             the developer's own 378 lines**: the contest is empty and the newly
             reported rejections touch 12 of the 80 lines a standing rule would
@@ -227,8 +227,11 @@ class ProposedMatches:
         sorts by, and each pass's crowded days and declined lines are kept.
 
         Args:
-            later: The pass over the lines and rows this one left.  Its lines
-                are none of these, so no line is declined by both.
+            later: The pass over the lines and rows this one left.  A line
+                both declined keeps this one's sentence: a cash-back line is
+                searched among the redemptions and then among every row left
+                (:func:`~._cash_back_lines.propose_for_the_page`), and no
+                other line is searched twice.
 
         Returns:
             The joined :class:`ProposedMatches`.

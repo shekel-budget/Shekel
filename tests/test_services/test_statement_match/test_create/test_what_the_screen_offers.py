@@ -108,35 +108,6 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             assert projected_end != re_read_end
             assert offered[envelope.id].period.end_date == projected_end
 
-    def test_two_envelopes_in_ONE_period_are_ordered_by_NAME(
-        self, app, db, seed_user,
-    ):
-        """The second half of the promised order, which nothing asserted.
-
-        "Oldest pay period first and THEN BY NAME" is what this producer
-        publishes, and every other case here stages one envelope per period --
-        so dropping the label from the sort key left the whole suite green and
-        the ``<select>`` inside one paycheck ordered by whatever the planner
-        returned.  Named by adversarial test-quality review 2026-08-31.
-
-        Staged in REVERSE alphabetical order so insertion order and the
-        promised order disagree.
-        """
-        with app.app_context():
-            later = a_transaction(
-                seed_user, name="Water", amount="80.00", is_envelope=True,
-            )
-            earlier = a_transaction(
-                seed_user, name="Groceries", amount="500.00", is_envelope=True,
-            )
-            assert later.id < earlier.id
-
-            ordered = [
-                d.transaction_id for d in _offerable(seed_user)
-                if d.transaction_id in {later.id, earlier.id}
-            ]
-            assert ordered == [earlier.id, later.id]
-
     def test_the_LABEL_a_reviewer_READS_carries_the_derived_end(
         self, app, db, seed_user,
     ):

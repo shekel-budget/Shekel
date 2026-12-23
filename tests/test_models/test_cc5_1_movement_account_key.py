@@ -64,17 +64,24 @@ _M_CARD = load_migration_module(
     "c6e1d4f8a27b_a_cards_spending_is_budgeted_on_checking.py",
 )
 
+#: ``_M_CARD``'s own newer dependent (task#5575): it put back the definitions'
+#: ``(id, account_id)`` superkey ``_M_CARD`` had dropped, and ``_M_CARD``'s
+#: downgrade makes that superkey itself, so this one goes before it.
+_M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
+
 
 def _downgrade(session):
-    """Run this revision's ``downgrade`` after its newer dependent's."""
+    """Run this revision's ``downgrade`` after its newer dependents'."""
+    _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
     _run(_M_CC5_1.downgrade, session)
 
 
 def _upgrade(session):
-    """Run this revision's ``upgrade``, then its newer dependent's."""
+    """Run this revision's ``upgrade``, then its newer dependents'."""
     _run(_M_CC5_1.upgrade, session)
     _run(_M_CARD.upgrade, session)
+    _run(_M_ITEM.upgrade, session)
 
 
 _NEW_KEYS = (

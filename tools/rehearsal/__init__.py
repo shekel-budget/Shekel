@@ -1,5 +1,7 @@
 """The release rehearsal kit (step X-cx's K1, rulings balance:R-BAL314 and R-BAL315): what a
 release changes on production's own data, measured on that morning's copy, base against cut.
+:mod:`.rows` compares every row the two store, and :mod:`.figures` (task#6260) every figure the
+two give, by the reader each version's own tree holds.
 
 It has two halves, each with its own import rule, both held by :mod:`.test_imports`:
 
@@ -13,5 +15,7 @@ It has two halves, each with its own import rule, both held by :mod:`.test_impor
   that side's worktree as its directory.  It imports the standard library, ``flask``,
   ``time_machine`` and ``app``'s public surface (``create_app`` and the ``db`` extension),
   and never ``tools``: the side's tree holds a ``tools/`` of its own, which would shadow
-  the kit's.  It runs on both base and cut, so it reads only that stable surface.
+  the kit's.  It runs on both base and cut, so it reads only that stable surface.  What reads
+  more of a version's ``app`` is a script of that version's own tree, which ``side/script.py``
+  runs by path.
 """

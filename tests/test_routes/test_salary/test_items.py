@@ -593,11 +593,13 @@ class TestEarningLinesThroughTheDoor:
     def test_the_section_offers_the_six_kinds_under_their_labels(
         self, app, auth_client, seed_user,
     ):
-        """The kind select renders every kind in waterfall order, labelled by the vocabulary.
+        """The kind select renders every kind A to Z, labelled by the vocabulary.
 
         Five since plan step salary:S11-e split the pre-tax kind in two, under
         ruling#2639's own labels; six since step#2638 added "Taxed, not paid
-        to you" (ruling#5264's words).
+        to you" (ruling#5264's words).  In waterfall order until step#6377,
+        when a new line opened on "Taxable earning" for being first; it still
+        opens on it, marked selected.
         """
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -605,13 +607,24 @@ class TestEarningLinesThroughTheDoor:
             select = re.search(
                 r'<select name="paycheck_line_kind_id".*?</select>', html, re.S,
             ).group(0)
-            options = re.findall(r'<option value="(\d+)">([^<]+)</option>', select)
-            assert [label for _id, label in options] == [
-                "Taxable earning", "Taxed, not paid to you", "Pre-tax, all payroll taxes",
-                "Pre-tax, income tax only", "Post-tax deduction", "After-tax earning",
-            ]
-            assert [int(kind_id) for kind_id, _label in options] == [
-                ref_cache.paycheck_line_kind_id(member) for member in PaycheckLineKindEnum
+            options = re.findall(
+                r'<option value="(\d+)"\s*(selected)?\s*>([^<]+)</option>', select,
+            )
+            assert [
+                (int(kind_id), bool(selected), label)
+                for kind_id, selected, label in options
+            ] == [
+                (ref_cache.paycheck_line_kind_id(member), selected, label)
+                for member, selected, label in (
+                    (PaycheckLineKindEnum.AFTER_TAX_EARNING, False, "After-tax earning"),
+                    (PaycheckLineKindEnum.POST_TAX_DEDUCTION, False, "Post-tax deduction"),
+                    (PaycheckLineKindEnum.PRE_FICA_DEDUCTION, False,
+                     "Pre-tax, all payroll taxes"),
+                    (PaycheckLineKindEnum.PRE_TAX_DEDUCTION, False,
+                     "Pre-tax, income tax only"),
+                    (PaycheckLineKindEnum.TAXABLE_EARNING, True, "Taxable earning"),
+                    (PaycheckLineKindEnum.IMPUTED_INCOME, False, "Taxed, not paid to you"),
+                )
             ]
             assert "Payroll lines" in html and "Deductions</h6>" not in html
 

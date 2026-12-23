@@ -5,13 +5,18 @@ every apply and installed, so each apply makes the machine match the commit.  Wh
 changes is then what each package installs, against the machine, never a guess from which folders
 the commit changed.
 
-1. **The build.**  The commit's tree, exported from root's mirror, goes to the standard input of
-   one ``systemd-run`` unit (``systemd_run``).  It runs as an account made for it alone
-   (``DynamicUser=``), with no network and no home folders, and is stopped after LIMIT.  It unpacks
-   the tree in a folder of its own, runs ``makepkg`` in each package's folder with the commit's
-   version, and writes the packages it made to its standard output, as a tar archive.  Root reads
-   nothing else the build made.
-2. **The re-pack.**  Root reads each package and writes it again: each entry's path, kind, mode
+1. **The downloads.**  Root reads, as text, what each package's folder says it downloads, fetches
+   each file with the network, and checks its sha256 (``downloads.py``).  A commit whose packages
+   name none fetches nothing.
+2. **The build.**  The commit's tree, exported from root's mirror, and the downloads go to the
+   standard input of one ``systemd-run`` unit (``sandbox.py``).  It runs as an account made for it
+   alone, with no network and no home folders, for a limited time.  It unpacks the tree in a folder
+   of its own, each file with the mode git records, 0755 or 0644, and each folder 0755, whatever
+   umask it was started with, so a ``package()`` that copies one keeps its mode.  It runs
+   ``makepkg`` in each package's folder with the commit's version, and the folder that holds the
+   package's downloads as ``HOMELAB_APPLY_DOWNLOADS``, and writes the packages it made to its
+   standard output, as a tar archive.  Root reads nothing else the build made.
+3. **The re-pack.**  Root reads each package and writes it again: each entry's path, kind, mode
    and content, root's; a ``.PKGINFO`` of its own, from the fields of the build's that it checked
    (``_PKGINFO``); and the ``.MTREE`` that ``bsdtar`` writes for them, as makepkg writes its own.
    The build's ``.BUILDINFO``, which pacman reads nothing of at an install, is dropped.  pacman
@@ -41,29 +46,34 @@ import io
 import re
 import subprocess
 import tarfile
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import convention
+from downloads import downloaded
 from fetch import Fetched
 from refusal import Refusal
+from sandbox import Sandbox
 
-# How long the build may run before systemd stops it.
-LIMIT = "10min"
-
-# The build's script, run as the throwaway account with the names of the packages to build.
-# makepkg's own output goes to the standard error, so the standard output carries the packages
-# alone, ``NAME/FILE``.
+# The build's script, run as the throwaway account with the names of the packages to build.  Its
+# standard input is a tar archive of the commit's tree, ``tree.tar``, itself one, and of each
+# download, ``downloads/PACKAGE/NAME``.  makepkg's own output goes to the standard error, so the
+# standard output carries the packages alone, ``PACKAGE/FILE``.  The folder it works in goes when
+# it ends, built or failed.
 _SCRIPT = r"""
 set -eu
+umask 022
 work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 mkdir "$work/tree" "$work/packages"
-tar -x -f - -C "$work/tree"
+tar -x -f - -C "$work"
+tar -x -f "$work/tree.tar" -C "$work/tree"
 for name in "$@"; do
     mkdir "$work/packages/$name"
     cd "$work/tree/$FOLDER/$name"
     HOME="$work" PKGDEST="$work/packages/$name" PKGEXT=.pkg.tar \
+        HOMELAB_APPLY_DOWNLOADS="$work/downloads/$name" \
         makepkg --nodeps --noconfirm --nocolor --noprogressbar >&2
 done
 tar -c -f - -C "$work/packages" .
@@ -97,10 +107,6 @@ _DROPPED = frozenset({"builddate", "packager", "size", "xdata", "optdepend", "ma
 # The mode bits no entry may have: writable by its group or by others, setuid, setgid, sticky.
 _REFUSED_MODE = 0o7022
 
-# How the build's command is run: its command line and environment in, the command line to run
-# out.
-Sandbox = Callable[[list[str], dict[str, str]], list[str]]
-
 
 @dataclass(frozen=True)
 class Entry:
@@ -127,29 +133,24 @@ class Built:
     entries: dict[str, Entry]
 
 
-def systemd_run(command: list[str], environment: dict[str, str]) -> list[str]:
-    """The command line that runs ``command``, with ``environment``, as a throwaway account."""
-    return ["/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
-            "--service-type=exec", "--property=DynamicUser=yes", "--property=PrivateNetwork=yes",
-            "--property=ProtectHome=yes", f"--property=RuntimeMaxSec={LIMIT}",
-            *(f"--setenv={key}={value}" for key, value in environment.items()), *command]
-
-
 def build(fetched: Fetched, names: list[str], folder: Path, sandbox: Sandbox) -> list[Built]:
     """The packages ``names`` of ``fetched``'s commit, built in ``sandbox`` and re-packed into
     ``folder``, in that order.
 
-    An apply builds those ``convention.select`` chooses, and no other.  Raises Refusal when the
-    build fails or a package breaks the convention.
+    An apply builds those ``convention.select`` chooses, and no other.  Raises Refusal when a
+    download is refused, the build fails or a package breaks the convention.
     """
     if not names:
         return []
     mirror, commit = fetched.mirror, fetched.commit
     pkgver = convention.version(mirror, commit)
+    given = {"tree.tar": Entry(FILE, 0o644, mirror.export(commit))}
+    given |= {f"downloads/{path}": Entry(FILE, 0o644, content)
+              for path, content in downloaded(fetched, names, sandbox).items()}
     command = ["/bin/sh", "-c", _SCRIPT, "homelab-apply-build", *names]
     environment = {"PATH": "/usr/bin", "FOLDER": convention.FOLDER,
                    convention.VERSION_VARIABLE: pkgver}
-    ran = subprocess.run(sandbox(command, environment), input=mirror.export(commit),
+    ran = subprocess.run(sandbox(command, environment, False), input=_tar(given, 0),
                          capture_output=True, check=False, env={"PATH": "/usr/bin"})
     if ran.returncode != 0:
         raise Refusal(f"the build of {commit}'s packages failed, exit {ran.returncode}:\n"

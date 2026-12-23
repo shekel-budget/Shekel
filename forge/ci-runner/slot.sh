@@ -22,6 +22,11 @@
 # has lived MACHINE_MAX, whatever the machine is doing.  A slot whose machines
 # keep taking no job gives up and alerts (render_slot_unit).
 #
+# The machine that builds the app image is made, booted and deleted by the same
+# steps on a slot of its own, with one in the place of register: `source` hands
+# it the source to build and a blank drive for the image (README, "Building the
+# app image"; step#4380).
+#
 # Usage, as root:
 #   slot.sh apply        install or update this script, machine.json, the
 #                        slots' accounts and journal, CI's slice and the slot
@@ -30,6 +35,11 @@
 #                        enabled or running
 #   slot.sh prepare SLOT | register SLOT | boot SLOT | clean SLOT
 #                        the slot unit's steps
+#   slot.sh source SLOT SOURCE IMAGE BUILDER
+#                        an image build's step in place of register: the
+#                        machine builds SOURCE, a file `git archive` wrote, as
+#                        IMAGE, its provenance naming the URI BUILDER; prints
+#                        the path of the drive it will leave the image on
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -64,21 +74,28 @@ readonly GITEA_URL=http://${CI_ADDR}:${GITEA_PORT}
 # same files; and jobs run on the machine itself, as GitHub's runners run them.
 readonly RUNNER_LABELS=ubuntu-26.04:host
 readonly SCRATCH_SIZE=20G
+# The drive an image build's machine writes the image to, in its jail: sparse,
+# so it takes the image's own size, 108 MB on 2026-12-23.  An image larger than
+# the drive fails the build.
+readonly ARCHIVE_FILE=image.tar
+readonly ARCHIVE_SIZE=4G
 
 # CI's slice.  It is top-level, beside system.slice, where production's
 # containers run: a slice's CPU weight counts only against its siblings, and
 # shekel-ci.slice would be a child of shekel.slice, where it has none.  The
 # limits below are measured: six machines ran the suite, split six ways, in
 # this slice while production was timed (README, "Sizing"; task plan#4453,
-# ruling plan#4645).  Sizes are in bytes, as the kernel holds them: systemd
+# ruling plan#4645), and the memory is that run's 16 GiB and one machine more,
+# the app image's build (step#4380's Decision on task#6098).  Sizes are in bytes, as the kernel holds them: systemd
 # reads a G as 1024^3 bytes in MemoryMax and as 1000^3 in a bandwidth limit
 # (measured 2026-12-15: IOReadBandwidthMax's 1G became rbps=1000000000).
 readonly SLICE=shekel_ci.slice
 # One CCD: CPUs 6-11 and 18-23 share an L3 (measured 2026-12-14).
 readonly CI_CPUS=6-11,18-23
 readonly CPU_WEIGHT=10
-# 16 GiB.
-readonly MEMORY_MAX=17179869184
+# 18.5 GiB: seven machines of machine.json's 2560 MiB, and 1 GiB for
+# Firecracker and what the kernel caches of their disks.
+readonly MEMORY_MAX=19864223744
 readonly TASKS_MAX=256
 # On the disk the scratch disks live on, per second: 1 GiB read and 512 MiB
 # written.  This is CI's one disk limit: no machine has one of its own (ruling
@@ -323,6 +340,28 @@ cmd_prepare() {
     chown "${account}:${account}" "${jail}/root/scratch.img"
 }
 
+# save_config JAIL: write stdin, made from JAIL's machine.json, in its place.
+save_config() {
+    local config=$1/machine.json
+    cat >"${config}.new"
+    chmod 0444 "${config}.new"
+    mv "${config}.new" "${config}"
+}
+
+# attach_drive JAIL FILE READ_ONLY ARGUMENT: add JAIL's FILE to its machine as a
+# drive, after the ones it has, and name the disk it is there on the kernel
+# command line, as ARGUMENT: a drive's place among the others is its letter.
+attach_drive() {
+    local jail=$1 file=$2 read_only=$3 argument=$4
+    jq --arg file "${file}" --argjson read_only "${read_only}" --arg argument "${argument}" \
+        '(.drives | length) as $n
+        | .drives += [{"drive_id": ($file | split(".")[0]), "path_on_host": $file,
+                       "is_root_device": false, "is_read_only": $read_only}]
+        | .["boot-source"].boot_args += " " + $argument + "=/dev/vd"
+            + ("abcdefghijklmnopqrstuvwxyz"[$n:$n + 1])' \
+        "${jail}/machine.json" | save_config "${jail}"
+}
+
 registration_dir() {
     local id
     id="$(jail_id "$1")"
@@ -406,8 +445,7 @@ make_registration() {
 # new registration after (README.md, "The slots").
 #
 # The registration goes to the machine, and so to its slot's account, as a tar
-# archive, which is whole 512-byte sectors, and the kernel command line names the
-# disk it is: the drive's place after the machine's other drives.
+# archive, which is whole 512-byte sectors.
 cmd_register() {
     need_root
     local slot=$1 token account jail kept digest standing
@@ -442,14 +480,32 @@ cmd_register() {
     tar -c -f "${jail}/runner.tar" -C "${kept}" --owner=0 --group=0 --mode=0400 .runner
     chown "${account}:${account}" "${jail}/runner.tar"
     chmod 0400 "${jail}/runner.tar"
+    attach_drive "${jail}" runner.tar true shekel.runner
+}
 
-    jq '(.drives | length) as $n
-        | .drives += [{"drive_id": "runner", "path_on_host": "runner.tar",
-                       "is_root_device": false, "is_read_only": true}]
-        | .["boot-source"].boot_args += " shekel.runner=/dev/vd" + ("abcdefghijklmnopqrstuvwxyz"[$n:$n + 1])' \
-        "${jail}/machine.json" >"${jail}/machine.json.new"
-    chmod 0444 "${jail}/machine.json.new"
-    mv "${jail}/machine.json.new" "${jail}/machine.json"
+# The machine that builds the app image is prepared as a slot's is, and this
+# hands it the source in place of a registration, so it has no runner and
+# nothing secret (step#4380).  The source, a tar archive, is whole 512-byte
+# sectors too.  The machine leaves the image in the jail's ARCHIVE_FILE, whose
+# path is printed: the caller, root's builder (forge/app-image/), reads it once
+# the machine has ended and before `clean` deletes it.
+cmd_source() {
+    need_root
+    local slot=$1 source=$2 image=$3 builder=$4 account jail
+    check_slot "${slot}"
+    [[ "${image}${builder}" != *[[:space:]]* && -n ${image} && -n ${builder} ]] \
+        || die "an image build is told an image's name and its builder, neither holding a space: '${image}' '${builder}'"
+    account="$(slot_account "${slot}")"
+    jail="$(jail_dir "${slot}")/root"
+
+    install -o "${account}" -g "${account}" -m 0400 "${source}" "${jail}/source.tar"
+    truncate -s "${ARCHIVE_SIZE}" "${jail}/${ARCHIVE_FILE}"
+    chown "${account}:${account}" "${jail}/${ARCHIVE_FILE}"
+    attach_drive "${jail}" source.tar true shekel.source
+    attach_drive "${jail}" "${ARCHIVE_FILE}" false shekel.archive
+    jq --arg said " shekel.image=${image} shekel.builder=${builder}" \
+        '.["boot-source"].boot_args += $said' "${jail}/machine.json" | save_config "${jail}"
+    printf '%s\n' "${jail}/${ARCHIVE_FILE}"
 }
 
 # The jailer moves Firecracker into the cgroup --parent-cgroup names, when no
@@ -488,6 +544,10 @@ slot_main() {
         prepare | register | boot | clean)
             [[ $# -eq 2 ]] || die "usage: $0 $1 SLOT"
             "cmd_$1" "$2"
+            ;;
+        source)
+            [[ $# -eq 5 ]] || die "usage: $0 source SLOT SOURCE IMAGE BUILDER"
+            cmd_source "$2" "$3" "$4" "$5"
             ;;
         *)
             sed -n '/^# Usage/,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2

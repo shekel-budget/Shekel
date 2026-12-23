@@ -286,7 +286,7 @@ def outstanding_purchases(
         db.session.query(TransactionEntry, Transaction.transaction_type_id)
         .join(Transaction, TransactionEntry.transaction_id == Transaction.id)
         .filter(*_outstanding_scope(statement, _counted_on_top(statement, ctx)))
-        .order_by(TransactionEntry.purchased_on, TransactionEntry.id)
+        .order_by(*TransactionEntry.listed_order())
         .all()
     )
 

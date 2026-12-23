@@ -36,8 +36,10 @@ Architecture (per CLAUDE.md "Architecture" and
     60 statements with it and without it (measured 2026-11-13,
     task#3698).  The dashboard's due list and the calendar ask it too, and
     leave out what it answers for (ruling#5174).
-  * No monetary arithmetic.  Status / category / income-vs-expense
-    filtering only; every displayed dollar amount still flows through
+  * No monetary arithmetic but one sum for a sentence: what several
+    automatic redemptions come to together (:func:`_redemption_note`,
+    task#5809).  Status / category / income-vs-expense
+    filtering otherwise; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.
   * Cancelled-status filtering is routed through
     :func:`app.utils.balance_predicates.is_cancelled` so the Python
@@ -46,18 +48,23 @@ Architecture (per CLAUDE.md "Architecture" and
 """
 
 from collections import namedtuple
-from collections.abc import Iterable
+from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 
 from app.extensions import db
-from app.models.account import Account
 from app.models.category import Category
 from app.models.ref import Status
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from app.services.balance_at import (
+    AutomaticRedemption,
+    BalanceContext,
+    LoweredPayment,
+    payments_lowered_on,
+)
 from app.services.cash_ledger import is_card_payment_definition
 from app.services.pay_calendar import DerivedPeriod
 from app.services.status_seam import settled_on_a_card
@@ -69,6 +76,11 @@ from app.services.transfer_legs import (
     cell_key,
 )
 from app.utils.balance_predicates import is_cancelled, is_projected
+from app.utils.money import ZERO, money_text
+
+#: The most redemptions a payment's marker names one by one; past it, the
+#: sentence gives their sum, their number and their first and last days.
+_MOST_REDEMPTIONS_NAMED = 3
 
 #: A grid item is a :data:`~app.services.transfer_legs.PlanItem`: a plan
 #: row, or one side of a transfer read off its parent.  Named here for the
@@ -243,49 +255,6 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     return DrawnStatus(
         name=stored.name, is_settled=stored.is_settled, on_card=False,
     )
-
-
-def other_accounts(item: GridItem, balance: Account) -> tuple[Account, ...]:
-    """Return the accounts *item*'s money is on other than *balance*, the balance line's.
-
-    **The ONE rule for the account chips of a plan item** (plan steps
-    ``credit_card:CC-4-2`` and ``CC-5-2``, rulings **R-CC16** and **R-CC15**):
-    the item's own account, then the account of each MOVEMENT in its family
-    (``entries``: purchases and the seam's covering movement alike, so a
-    settle-with-tender's movement earns its chip by the same test), each
-    distinct account once, in that order, LESS *balance*.  A row on checking
-    holding a card swipe names the card from checking's line and checking from
-    the card's; a row whose money is all on the balance line names nothing.  A
-    LEG has no family, its record being on its own account, so it names its
-    own account or nothing.
-
-    A Jinja global of the same name, read by the grid's ``account_chips``
-    macro, which spelled this walk itself until task#4808 gave it a
-    second reader, the analytics calendar's entries
-    (:func:`~app.services.calendar_day_flows.build_day_entry`); the dashboard's
-    street is its third (task#5096), which chipped only a bill filed
-    on another account until then.
-
-    Accounts are compared by id and an :class:`Account` is loaded only for a
-    named one: ``Transaction.account`` is a joined load, and a movement's is
-    lazy and identity-mapped, so a movement on a member of the owner's set
-    issues no query (measured at CC-5-2).
-
-    Args:
-        item: A row or a leg, with a row's ``entries`` loaded or loadable.
-        balance: The account whose balance the surface shows.
-
-    Returns:
-        The other accounts, in that order; ``()`` for none.
-    """
-    seen = {balance.id}
-    others = []
-    family = () if isinstance(item, TransferLeg) else item.entries
-    for holder in (item, *family):
-        if holder.account_id not in seen:
-            seen.add(holder.account_id)
-            others.append(holder.account)
-    return tuple(others)
 
 
 def pays_nothing(
@@ -683,3 +652,101 @@ def due_captions_by_key(
         )
         for txn in transactions
     }
+
+
+def redemption_notes_by_key(
+    items: "Iterable[GridItem]", ctx: BalanceContext,
+) -> "dict[Hashable, str | None]":
+    """Return ``{cell_key(item): why a card payment asks for less, or None}``.
+
+    **The marker on a card payment an automatic redemption lowers**
+    (ruling#5805, task#5809): the card's cash back is redeemed with no row
+    of its own (ruling#5802), so the payment it lowers says by how much and why.
+    Both sides of the payment carry it, checking's and the card's: it is one
+    payment.  The figures are the pass's own
+    (:func:`~app.services.balance_at.payments_lowered_on`), the ones the cell's
+    amount was priced from.
+
+    **Every surface that draws the payment's cell publishes this map**: the grid
+    page (its cell, its phone card and its Plan row), and the fragment a click
+    swaps in.  A template INDEXES it for a transfer's side, so a surface that
+    forgets it raises rather than drawing no marker (the rule
+    :func:`due_captions_by_key` states).
+
+    Args:
+        items: The items being drawn, rows and transfer sides.
+        ctx: The read pass that prices them.  Only a card's worked-out payment
+            asks it anything, and that card's fold is what priced it.
+
+    Returns:
+        One entry per item: the sentence, or ``None`` for every item but a card
+        payment still planned that its card's automatic redemptions lower.
+
+    Raises:
+        ForeignAccountError: A payment's card belongs to another owner than
+            *ctx*'s.
+    """
+    notes: "dict[Hashable, str | None]" = {}
+    for item in items:
+        lowered = None
+        if isinstance(item, TransferLeg) and is_card_payment_definition(
+            item.transfer.template,
+        ):
+            lowered = payments_lowered_on(item.transfer.to_account, ctx).get(
+                item.transfer.id,
+            )
+        notes[cell_key(item)] = (
+            None if lowered is None else _redemption_note(lowered, ctx.as_of)
+        )
+    return notes
+
+
+def _redemption_note(lowered: LoweredPayment, as_of: date) -> str:
+    """Return the sentence a lowered card payment's marker says.
+
+    ruling#5805's words for one redemption: "$25.00 less: the card redeems
+    $25.00 of cash back by itself on Jan 15."  One the card has already made, whose
+    day is *as_of* or before it, is said in the past: "the card redeemed $25.00 of
+    cash back by itself on Jan 15" (task#6167).  Two or three are each named with
+    their day; more, which a minimum on a carried balance comes to, are given
+    as their sum, their number, and their first and last days, those made and
+    those to come each on their own.
+
+    Args:
+        lowered: The payment.
+        as_of: The read pass's day.
+
+    Returns:
+        The sentence.
+    """
+    def named(day: date) -> str:
+        """*day* as the grid says one, with its year where it is not the payment's."""
+        year = "" if day.year == lowered.dated_on.year else f", {day.year}"
+        return f"{day:%b} {day.day}{year}"
+
+    def said(redemptions: "list[AutomaticRedemption]", what: str) -> str:
+        """*redemptions*, one or more, with *what* after the first figure: named, or summed."""
+        first, *others = redemptions
+        if others and len(lowered.redemptions) > _MOST_REDEMPTIONS_NAMED:
+            together = sum((each.amount for each in redemptions), ZERO)
+            return (
+                f"{money_text(together)}{what} in {len(redemptions)} redemptions "
+                f"from {named(first.on)} to {named(others[-1].on)}"
+            )
+        *middle, last = [
+            f"{money_text(first.amount)}{what} on {named(first.on)}",
+            *(f"{money_text(each.amount)} on {named(each.on)}" for each in others),
+        ]
+        return f"{', '.join(middle)} and {last}" if middle else last
+
+    made = [each for each in lowered.redemptions if each.on <= as_of]
+    to_come = [each for each in lowered.redemptions if each.on > as_of]
+    # What is redeemed is said once, on whichever comes first.
+    clauses = [
+        f"{verb} {said(redemptions, ' of cash back by itself' if opens else '')}"
+        for verb, redemptions, opens in (
+            ("redeemed", made, True), ("redeems", to_come, not made),
+        )
+        if redemptions
+    ]
+    return f"{money_text(lowered.less)} less: the card {' and '.join(clauses)}."

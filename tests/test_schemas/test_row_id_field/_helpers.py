@@ -120,6 +120,10 @@ _LAX_DECLARATIONS = _LAX_INTEGER_SPELLINGS | _LAX_INTEGER_FACTORIES
 #: fact about the helper that should be asserted rather than assumed.
 _NON_INTEGER_FIELD_FACTORIES = frozenset({
     "_auth_email_field",
+    # A DECIMAL -- the cash back a card held when its books opened (step#1038,
+    # ruling#5567).  Shared by the create form and the books-opening
+    # restatement, so one spelling holds both; it holds money, never an id.
+    "_cash_back_field",
     # The cadence KIND control (plan step pay_calendar:C17-d-3, ruling
     # R-PC84): a String subclass mapping a plain wire token to the cadence
     # class it names (R-PC80).  Not an id -- the kind has no ref table, by
@@ -233,11 +237,13 @@ _NON_INTEGER_FIELD_FACTORIES = frozenset({
 #: :meth:`TestNoIdFieldWasMissed
 #: ::test_the_balance_answer_field_is_strict_about_the_id_it_carries` asserts the
 #: strictness on the id directly.
+#: **``UUID`` holds a form's one-time KEY, never an id** (step#1038, task#6169):
+#: no row of this app is keyed by one, and the field refuses what is not a UUID.
 _NON_INTEGER_FIELD_SPELLINGS = frozenset({
     "BalanceAnswerField", "Boolean", "Date", "Decimal", "Dict", "LoanMonthField",
     "Nested", "RuleAnswerField", "PurchaseDestination", "RepeatsOnField",
     "ReviewedDifferenceField", "ReviewedLineField", "ReviewedRowField",
-    "ShownIds", "String",
+    "ShownIds", "String", "UUID",
 })
 
 
@@ -342,13 +348,6 @@ _NON_ROW_ID_INTEGERS = frozenset({
     # stale-entry arm refuses.
     "other_dependents",
     "payment_day",
-    # ``payment_due_day`` and ``statement_close_day`` are the two DAYS OF THE
-    # MONTH a card's cycle turns on (plan step credit_card:CC-2, design 3.4):
-    # the day the issuer closes a statement and the day its payment is due.
-    # 1..31 here, exactly as ``payment_day`` is for a loan, refused again by
-    # ``ck_credit_card_params_payment_due_day`` /
-    # ``ck_credit_card_params_statement_close_day``.
-    "payment_due_day",
     "qualifying_children",
     "rolling_target_periods",
     "second_day_of_month",
@@ -357,7 +356,6 @@ _NON_ROW_ID_INTEGERS = frozenset({
     # as ``qualifying_children`` is the W-4's: 0..99 here, legitimately 0, and
     # refused again by ``ck_salary_profiles_nonneg_state_withholding_allowances``.
     "state_withholding_allowances",
-    "statement_close_day",
     "term_months",
     # ``terminal_year`` is a CALENDAR YEAR, not a row: the last year a
     # recurring raise is believed to happen (plan step salary:S3-c, ruling

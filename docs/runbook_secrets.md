@@ -6,8 +6,8 @@ The Shekel application requires five secrets for production operation, plus one 
 only during a key rotation. All other environment variables have safe defaults or are non-sensitive.
 Each service is given only the secrets it uses (ruling#3412, ruling#3413): the web server, the app
 service, holds the session key, the TOTP keys and the web login's password; the deploy, the migrate
-service, holds the owner's password alone; the database container holds the three database
-passwords, the superuser's among them, which no other service is given.
+service, holds the owner's password alone; the database container holds the database's passwords,
+the superuser's among them, which no other service is given.
 
 | Secret | Purpose | Generation Command | Rotation Impact |
 |--------|---------|-------------------|-----------------|
@@ -20,6 +20,16 @@ passwords, the superuser's among them, which no other service is given.
 
 The provisioning script refuses a login's password shorter than 16 characters, and the app's
 entrypoint the web login's.
+
+Production has two secrets more, each a file with no variable:
+
+- `postgres_exporter_password`, the monitoring exporter's login, `postgres_exporter` (ruling#5627).
+  The provisioning script makes that login where the file is mounted, which is in production alone,
+  as a member of `pg_monitor`: it reads the server's statistics and none of Shekel's data. The
+  exporter, in the homelab's monitoring stack, mounts the same file and logs in with it ("Rotating
+  the monitoring exporter's password").
+- `ntfy_token`, which no service holds: `shekel-deploy` posts its alerts with it ("Rotating the
+  deploy's alert token").
 
 ## Where Secrets Are Stored
 
@@ -43,64 +53,61 @@ Bundled mode's. Secrets live in the `.env` file on the host, in the same directo
 
 ### Posture 2 -- File-backed (Docker secrets, audit Commit C-38)
 
-Shared-mode production's. Secrets live in individual files under `/opt/docker/shekel/secrets/`, each
+Shared-mode production's. Secrets live in individual files under `/etc/shekel/secrets/`, each
 mounted at `/run/secrets/<name>` into the services that use it and no other. The `.env` file holds
 non-sensitive variables and the placeholder `replaced_by_docker_secret` for each file-backed value,
 which the base file's `${VAR:?...}` interpolation needs. No container uses a placeholder: the app's
 and the migrate service's entrypoints read each file with `_load_secret`
 (`scripts/_entrypoint_lib.sh`) and export its value over the variable, the database image and its
 provisioning script and Valkey's `start.sh` read their files themselves, and the override blanks the
-variables it can (all three passwords on the database, `VALKEY_PASSWORD` on Valkey and the app,
+variables it can (all three the database has, `VALKEY_PASSWORD` on Valkey and the app,
 `OWNER_ROLE_PASSWORD` on the migrate service), so a missing file is refused as unset rather than
 tried as a value.
 
-The directory is `0700`, owned by the operating user (the uid that runs `docker compose`). Compose
-outside Swarm ignores a secret's `uid`, `gid` and `mode`, so each container reads the host file's
-own owner, group and mode, and each file's group and mode follow the users that read it
-(ruling#5384). Every file is the operating user's:
+The directory is `0700` and root's (ruling#5292), so no other account on the host reaches a file in
+it, and every command below that touches one takes `sudo`. Compose outside Swarm ignores a secret's
+`uid`, `gid` and `mode`, so each container reads the host file's own owner, group and mode, and each
+file's group and mode follow the users that read it (ruling#5384). Every file is root's:
 
 | File | Read by | Group | Mode |
 |------|---------|-------|------|
 | `secret_key` | app | `65520` | `0640` |
 | `totp_encryption_key` | app | `65520` | `0640` |
-| `app_role_password` | app (logs in with it), db (sets it) | the operating user's | `0644` |
-| `owner_role_password` | migrate (logs in with it), db (sets it) | the operating user's | `0644` |
-| `postgres_password` | db alone | the operating user's | `0644` |
-| `valkey_password` | app, valkey | the operating user's | `0644` |
+| `app_role_password` | app (logs in with it), db (sets it) | root | `0644` |
+| `owner_role_password` | migrate (logs in with it), db (sets it) | root | `0644` |
+| `postgres_password` | db alone | root | `0644` |
+| `postgres_exporter_password` | db (sets it), the monitoring stack's exporter (logs in with it) | root | `0644` |
+| `valkey_password` | app, valkey | root | `0644` |
+| `ntfy_token` | `shekel-deploy`, on the host (ruling#5544) | root | `0600` |
 
 The app and the migrate service run as uid and gid 65520, the image's own user (ruling#5382), and
 the app service is also given group 65520 by `docker-compose.yml` (its `group_add`, ruling#5385),
 whatever image it runs. So the app reads its two files through their group, and every other file
-through the "other" bits, as the database container, uid 70 (postgres), does. Valkey, uid 999 gid
-1000, reads `valkey_password` through the group bits where the operating user's group is 1000, as on
-the production host, and through the "other" bits elsewhere. The 0700 directory contains them all.
-An image from before ruling#5382 runs as uid 1000, the operating user on the production host, and
-reads every file as its owner, so a rollback to one reads them too. The operating user is not in
-group 65520, so giving a file that group takes `sudo` (`sudo chgrp 65520 <file>`), and `cp -p` by
-that user makes a copy in the user's own group instead (measured 2026-12-21, GNU coreutils 9.12).
-`totp_encryption_key_old` exists only during a TOTP key rotation ("Rotating TOTP_ENCRYPTION_KEY"
-below).
+through the "other" bits, as the database container, uid 70 (postgres), Valkey, uid 999, and the
+exporter, `nobody`, do. The 0700 directory contains them all. An image from before ruling#5382 runs
+as uid 1000 and reads them the same way, so a rollback to one works. `totp_encryption_key_old`
+exists only during a TOTP key rotation ("Rotating TOTP_ENCRYPTION_KEY" below).
 
-Trade-off: `docker inspect` shows only the placeholder values; the real values live only in the
-operator-controlled secrets directory.
+**A value is written in place, through `sudo tee`**, by the commands below: `tee` rewrites the file
+that is there, so it keeps its owner, its group and its mode, and a container that mounted it reads
+the new value. The value goes through the pipe and is never printed. Never put one on a `sudo`
+command line: sudo writes each command's arguments to the journal. (Measured 2026-12-22 as root in a
+throwaway container: `tee` and `>` each kept a file at `0640`, group 65520, and root's `cp -p` gave
+its copy the same.)
+
+Trade-off: `docker inspect` shows only the placeholder values; the real values live only in root's
+secrets directory.
 
 ### Migrating to Docker secrets
 
-`scripts/reconcile_prod_to_canonical.sh` (`docs/runbook/2_deployment.md` 2.5) moves a shared-mode
-host to Posture 2 and keeps it there. It writes each file from `.env`'s value when the file is
-missing or empty, refusing a value that is absent or a placeholder, since it must be the one in use;
-makes `owner_role_password`, a new one when `.env` holds no real value; sets every file's group and
-mode from the table above on every run, a file already there included, by `sudo` for a group a file
-is not in yet; and rewrites `.env` with the placeholders, keeping the old one as
-`.env.bak.<timestamp>`. Its closing text prints the recreate, the database first, its provisioning
-script, then the rest of the stack; or, when the pinned image cannot run under the files it copied,
-no recreate, and `shekel-deploy` to pin an image that can.
+Shared-mode production has read its secrets from files since Commit C-38, so nothing is left to
+migrate: a new machine restores the secrets folder from its backup (Disaster Recovery, below), and a
+value lost with it is made new (Secret Rotation Procedures). Each file's group and mode are the
+table's above.
 
 Then confirm the files are what each container reads:
 
 ```bash
-cd /opt/docker/shekel
-
 # The stored environment holds the placeholder, not the value.
 docker inspect shekel-prod-app --format '{{ range .Config.Env }}{{ println . }}{{ end }}' | grep -E '^SECRET_KEY='
 # Expect: SECRET_KEY=replaced_by_docker_secret
@@ -124,10 +131,11 @@ below): it is now the only copy of each value.
 ### Rolling back to Posture 1
 
 Shared mode has no Posture 1 to roll back to. Its override blanks the database's three password
-variables, Valkey's and the migrate service's, and compose refuses to parse the files while a
-secret's file is missing, so the files are shared mode's one source. A damaged or lost file is
-restored from the secrets backup (Disaster Recovery, below); a value lost with it is rotated (Secret
-Rotation Procedures).
+variables, Valkey's and the migrate service's, and Docker refuses to start a container whose
+secret's file is missing (compose itself does not: `docker compose config -q` exits 0, measured
+2026-12-22), so the files are shared mode's one source. A damaged or lost file is restored from the
+secrets backup (Disaster Recovery, below); a value lost with it is rotated (Secret Rotation
+Procedures).
 
 ## Secret Rotation Procedures
 
@@ -141,23 +149,20 @@ Rotation Procedures).
    - **Posture 1 (env-backed):** generate it
      (`python -c "import secrets; print(secrets.token_hex(32))"`) and update `SECRET_KEY` in `.env`.
 
-   - **Posture 2 (file-backed):** write the file in place as the operating user, the value never
-     printed:
+   - **Posture 2 (file-backed):** write the file in place, the value never printed:
 
      ```bash
      python3 -I -c 'import secrets; print(secrets.token_hex(32), end="")' \
-         > /opt/docker/shekel/secrets/secret_key
+         | sudo tee /etc/shekel/secrets/secret_key > /dev/null; echo "exit=$?"
      ```
 
-     `>` rewrites the file that is there, so it keeps its owner, its group and its mode (group
-     65520, 0640). Leave the placeholder in `.env` unchanged. Never put a key on a `sudo` command
-     line: sudo writes each command's arguments to the journal.
+     Leave the placeholder in `.env` unchanged.
 
 3. Bring the app up on the new key:
 
    - **Posture 1:** `docker compose up -d app`, which makes the app container again with the new
      environment, after the deploy runs in the migrate service. A `restart` would keep the old key.
-   - **Posture 2:** `docker compose restart app`. The entrypoint reads the file at every start.
+   - **Posture 2:** `docker restart shekel-prod-app`. The entrypoint reads the file at every start.
 
 4. Run the global session-invalidation script (see next section) so that any cookies signed under
    the old key are rejected even if an attacker captured them before the key was rotated.
@@ -183,8 +188,8 @@ Run after every `SECRET_KEY` rotation, and after any git history rewrite that ex
 historically-leaked key:
 
 ```bash
-cd /opt/docker/shekel
-docker compose run --rm --no-deps --pull never app python scripts/rotate_sessions.py --confirm
+cd /etc/shekel      # Posture 1: the directory that holds the compose files, with no sudo
+sudo docker compose run --rm --no-deps --pull never app python scripts/rotate_sessions.py --confirm
 ```
 
 It runs in a one-shot container of the app service, as the web login (`docs/runbook.md` 1, Script
@@ -276,30 +281,23 @@ The full rotation has four steps and one optional cleanup deploy:
    - **Posture 2 (file-backed):**
 
      ```bash
-     # As the operating user, the values never printed.
-     cd /opt/docker/shekel/secrets
-     # Copy the current primary to the retired-key file, give the copy the app's
-     # group, then write a new primary over the current one.
-     [ ! -e totp_encryption_key_old ] \
+     # As root, the values never printed: copy the current primary to the
+     # retired-key file, then write a new primary over the current one.
+     sudo sh -c 'cd /etc/shekel/secrets && [ ! -e totp_encryption_key_old ] \
          && cp -p totp_encryption_key totp_encryption_key_old \
-         && sudo chgrp 65520 totp_encryption_key_old \
-         && python3 -I -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' \
-             > totp_encryption_key; echo "exit=$?"
+         && python3 -I -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end=\"\")" \
+             > totp_encryption_key'; echo "exit=$?"
      ```
 
-     The rewrite keeps the file's owner, group and mode (group 65520, 0640), which the app's user
-     reads it by. The copy keeps the mode but not the group: the operating user is not in group
-     65520, so `cp -p` makes it in the user's own group, which the app cannot read, and `sudo chgrp`
-     gives it the app's. The new primary is never made with `sudo tee`: that file is root's, and the
-     app crash-loops on `exists but is not readable` (finding#4709). `exit=1` with no other message
-     is a retired key already there, an earlier rotation still in progress: the paragraph on one,
-     below. After a message from `sudo`, the copy is made and the primary is unchanged: remove the
-     copy (`rm totp_encryption_key_old`) and run the block again.
+     The rewrite and root's copy each keep the owner, group and mode the app reads the file by
+     (group 65520, 0640). `exit=1` with no other message is a retired key already there, an earlier
+     rotation still in progress: the paragraph on one, below.
 
      The `totp_encryption_key_old` file is NOT declared in the `secrets:` block of
-     `deploy/docker-compose.prod.yml` (because compose requires every declared secret file to
-     exist). Edit the host's copy of the override, `/opt/docker/shekel/docker-compose.override.yml`,
-     to mount it into the app alone, before bringing the app back up:
+     `deploy/docker-compose.prod.yml` (because Docker starts no container with a declared secret's
+     file missing). Edit the installed override, `sudoedit /etc/shekel/docker-compose.override.yml`,
+     to mount it into the app alone, before bringing the app back up. It is the one edit of an
+     installed file this runbook plans:
 
      ```diff
         services:
@@ -319,14 +317,15 @@ The full rotation has four steps and one optional cleanup deploy:
         secrets:
           ...
           totp_encryption_key:
-            file: /opt/docker/shekel/secrets/totp_encryption_key
+            file: ./secrets/totp_encryption_key
      +    totp_encryption_key_old:
-     +      file: /opt/docker/shekel/secrets/totp_encryption_key_old
+     +      file: ./secrets/totp_encryption_key_old
      ```
 
-     Step 5 below removes the edit and the retired-key file after rotation. Until then the host copy
-     differs from the repository's (the drift 2.5 of `docs/runbook/2_deployment.md` checks for), so
-     a release waits for step 5.
+     Step 5 below removes the edit and the retired-key file after rotation. Until then
+     `shekel-deploy` refuses, since an installed file has changed (`docs/runbook/2_deployment.md`
+     2.5), so a release waits for step 5: its install would take the retired key's mount away before
+     step 4 had re-wrapped what that key encrypted.
 
    If `TOTP_ENCRYPTION_KEY_OLD` already has a value (e.g. from an earlier in-progress rotation),
    append the new retired value with a comma -- the application reads the value as a comma-separated
@@ -334,17 +333,17 @@ The full rotation has four steps and one optional cleanup deploy:
    file-backed posture, this takes the block's place:
 
    ```bash
-   cd /opt/docker/shekel/secrets
-   { printf ','; cat totp_encryption_key; } >> totp_encryption_key_old \
-       && python3 -I -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' \
-           > totp_encryption_key; echo "exit=$?"
+   sudo sh -c 'cd /etc/shekel/secrets \
+       && { printf ,; cat totp_encryption_key; } >> totp_encryption_key_old \
+       && python3 -I -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end=\"\")" \
+           > totp_encryption_key'; echo "exit=$?"
    ```
 
 3. **Make the application container again so the new key list takes effect.**
 
    ```bash
-   cd /opt/docker/shekel   # or /opt/shekel, Posture 1
-   docker compose up -d app
+   cd /etc/shekel      # or /opt/shekel, Posture 1, with no sudo here and below
+   sudo docker compose up -d app
    ```
 
    Compose makes the app container again, after the deploy runs in the migrate service: in Posture 1
@@ -363,7 +362,7 @@ The full rotation has four steps and one optional cleanup deploy:
 4. **Re-wrap every existing ciphertext under the new primary.**
 
    ```bash
-   docker compose run --rm --no-deps --pull never app python scripts/rotate_totp_key.py --confirm
+   sudo docker compose run --rm --no-deps --pull never app python scripts/rotate_totp_key.py --confirm
    ```
 
    A one-shot container of the app service, which holds both keys (`docs/runbook.md` 1, Script
@@ -381,7 +380,8 @@ The full rotation has four steps and one optional cleanup deploy:
    - `skipped` -- rows that could not be decrypted under any configured key.
      **A non-zero `skipped` count means the script exits with code 2.** Do not proceed to step 5;
      instead inspect the application log for the row id(s) and reconcile manually (typically by
-     resetting MFA for the affected user via `scripts/reset_mfa.py`).
+     resetting MFA for the affected user via `scripts/reset_mfa.py`, which also removes their
+     passkeys, so they sign in with their password and add any passkey again).
 
 5. **Prune `TOTP_ENCRYPTION_KEY_OLD` at the next deploy** (optional but recommended). Once
    `scripts/rotate_totp_key.py` reports zero skipped rows, the retired key is no longer needed.
@@ -393,16 +393,18 @@ The full rotation has four steps and one optional cleanup deploy:
      +TOTP_ENCRYPTION_KEY_OLD=
      ```
 
-   - **Posture 2 (file-backed):** undo step 2's edit of the host's override,
-     `/opt/docker/shekel/docker-compose.override.yml` (remove the `totp_encryption_key_old` entries
-     from the app's `secrets:` list and the top-level `secrets:` block), and delete the file:
+   - **Posture 2 (file-backed):** undo step 2's edit by installing the installed version's files
+     again, since an edit taken back by hand still reads as a changed file
+     (`docs/runbook/2_deployment.md` 2.5), and delete the retired-key file:
 
      ```bash
-     rm /opt/docker/shekel/secrets/totp_encryption_key_old
+     pacman -Q homelab-shekel       # prints: homelab-shekel r<count>.<commit>-1
+     sudo shekel-install <that commit>
+     sudo rm /etc/shekel/secrets/totp_encryption_key_old
      ```
 
-   Run `docker compose up -d app`, which makes the app container again without the retired key,
-   after a deploy. The retired key is now permanently retired -- if it was leaked, the leak no
+   Run step 3's `docker compose up -d app`, which makes the app container again without the retired
+   key, after a deploy. The retired key is now permanently retired -- if it was leaked, the leak no
    longer confers access to the MFA secrets.
 
    You may leave `TOTP_ENCRYPTION_KEY_OLD` populated longer than necessary if you want a rollback
@@ -415,12 +417,12 @@ If something goes wrong before step 4 completes:
 
 - Restore the previous primary value to `TOTP_ENCRYPTION_KEY` (and clear `TOTP_ENCRYPTION_KEY_OLD`
   if you set it), then run `docker compose up -d app`, as a `restart` would keep the container as it
-  was made. In Posture 2, undo step 2's edit of the override first, then, where the retired-key file
-  holds that one key:
+  was made. In Posture 2, undo step 2's edit of the override first, as step 5 does, then, where the
+  retired-key file holds that one key:
 
   ```bash
-  cd /opt/docker/shekel/secrets \
-      && cat totp_encryption_key_old > totp_encryption_key && rm totp_encryption_key_old; echo "exit=$?"
+  sudo sh -c 'cd /etc/shekel/secrets \
+      && cat totp_encryption_key_old > totp_encryption_key && rm totp_encryption_key_old'; echo "exit=$?"
   ```
 
   No ciphertexts have been mutated yet, so the application returns to its previous state, but for a
@@ -449,7 +451,10 @@ seconds while the deploy ran. With one row under a key the stack did not hold, s
 `Rotated 2; already current 0; skipped 1.` and exited 2; after that user's `scripts/reset_mfa.py` it
 printed `Rotated 0; already current 2; skipped 0.` and exited 0, and in the migrate service it
 exited 1. The rollback before step 4, and a rotation begun over one still in progress, each kept the
-user's sign-in working too.
+user's sign-in working too. The files were then the operating user's, and their blocks ran without
+root: as root, on files laid out as above, step 2's block, its append and the rollback's were
+measured 2026-12-22 in a throwaway container, each `exit=0` with owner, group and mode kept, and a
+second run of step 2's block was refused with `exit=1`.
 
 ### Rotating APP_ROLE_PASSWORD and OWNER_ROLE_PASSWORD
 
@@ -457,18 +462,20 @@ A login's password is set in one place, the database container's provisioning sc
 `deploy/postgres/provision_roles.sh` (ruling#3413), which reads it where that container holds it:
 the file in Posture 2, the container's environment in Posture 1. So a rotation writes the new value
 there, runs the script, and then brings up the service that logs in with it. Run from the directory
-that holds the compose files, `/opt/docker/shekel` (Posture 2) or `/opt/shekel` (Posture 1).
+that holds the compose files: `/etc/shekel` (Posture 2), where each `docker compose` command takes
+`sudo`, or `/opt/shekel` (Posture 1).
 
 1. **Write the new value where the database container reads it.**
 
    - **Posture 2:** write the file in place, the value never printed:
 
      ```bash
+     # or owner_role_password
      python3 -I -c 'import secrets; print(secrets.token_urlsafe(32), end="")' \
-         > secrets/app_role_password        # or secrets/owner_role_password
+         | sudo tee /etc/shekel/secrets/app_role_password > /dev/null; echo "exit=$?"
      ```
 
-     `>` rewrites the file that is there, so it keeps its mode (0644) and the database container,
+     `tee` rewrites the file that is there, so it keeps its mode (0644) and the database container,
      which mounted that file, reads the new value. A file replaced by a rename (`mv`, or an editor
      that saves that way) stays unseen there until the container restarts.
 
@@ -487,13 +494,14 @@ that holds the compose files, `/opt/docker/shekel` (Posture 2) or `/opt/shekel` 
    docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
    ```
 
-   It sets both logins' passwords from what the container holds and, on a database it already ran
+   It sets every login's password from what the container holds and, on a database it already ran
    on, changes nothing else: it ends
-   `NOTICE: shekel_owner and shekel_app provisioned; 0 object(s) handed to shekel_owner.`
+   `NOTICE: shekel_owner and shekel_app provisioned; 0 object(s) handed to shekel_owner.`, and in
+   production names `postgres_exporter` with them.
 
 3. **Bring up the service that logs in with it.**
 
-   - **The web login's:** in Posture 2, `docker compose restart app`, which runs no deploy; the
+   - **The web login's:** in Posture 2, `docker restart shekel-prod-app`, which runs no deploy; the
      entrypoint reads the file at every start. In Posture 1, `docker compose up -d`, which makes the
      migrate and app containers again with their new environment, the deploy first. From step 2
      until then the running app's new connections are refused: its `/health` answered 500 in that
@@ -517,6 +525,24 @@ at once: step 1 made the database container again and left the app's, step 2 end
 app's `/health` answered 500 until step 3, and step 4 printed each login. Posture 2 was measured
 2026-11-12, the file written in place and step 3's restart.
 
+### Rotating the monitoring exporter's password
+
+Production's alone, as the two above are rotated in Posture 2: write the file in place, run the
+script, restart the service that logs in with it.
+
+```bash
+python3 -I -c 'import secrets; print(secrets.token_urlsafe(32), end="")' \
+    | sudo tee /etc/shekel/secrets/postgres_exporter_password > /dev/null; echo "exit=$?"
+docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
+docker restart shekel-postgres-exporter && sleep 2
+docker exec shekel-postgres-exporter wget -qO- http://127.0.0.1:9187/metrics | grep '^pg_up'
+```
+
+It must print `exit=0`, the script's line naming `postgres_exporter`, the container's name, then
+`pg_up 1`. Until the restart the exporter logs in with the password it started with and answers
+`pg_up 0`; Shekel itself never uses this login. (Measured 2026-12-22 on throwaway containers of both
+pins, PostgreSQL 19.0 and the exporter's v0.21.1.)
+
 ### Rotating POSTGRES_PASSWORD
 
 Nothing logs in with the superuser's password. Every command that acts as the superuser (the
@@ -530,8 +556,8 @@ database's can part unseen: change both together.
 - **Posture 2:** write the file in place, then set the database from it:
 
   ```bash
-  cd /opt/docker/shekel
-  python3 -I -c 'import secrets; print(secrets.token_urlsafe(32), end="")' > secrets/postgres_password
+  python3 -I -c 'import secrets; print(secrets.token_urlsafe(32), end="")' \
+      | sudo tee /etc/shekel/secrets/postgres_password > /dev/null; echo "exit=$?"
   docker exec -i shekel-prod-db psql -U shekel_user -d shekel -v ON_ERROR_STOP=1 --no-psqlrc <<'SQL'
   \set password `cat /run/secrets/postgres_password`
   ALTER ROLE shekel_user PASSWORD :'password';
@@ -556,9 +582,38 @@ Measured 2026-11-13 on the throwaway stack above: after the Posture 1 form, and 
 form read from a file in the database container, a network login as `shekel_user` with the new
 password connected, and one with another password was refused (`password authentication failed`).
 
+### Rotating the deploy's alert token
+
+`ntfy_token` is the token of the ntfy account `shekel-deploy`, which may only post to the topic
+`alerts` (ruling#5544). Nothing else reads it. Rotate it by deleting the account, which ends its
+token at once, and making it again. First:
+
+```bash
+docker exec ntfy ntfy user del shekel-deploy
+```
+
+Then the account and its token, written straight into root's file and never shown, and a test sent
+with it. The account's password is random and kept nowhere, since only the token is used:
+
+```bash
+NTFY_PASSWORD=$(openssl rand -hex 32) \
+    docker exec -e NTFY_PASSWORD ntfy ntfy user add shekel-deploy \
+    && docker exec ntfy ntfy access shekel-deploy alerts write-only \
+    && docker exec ntfy ntfy token add --label=shekel-deploy shekel-deploy 2>&1 \
+    | grep -oE 'tk_[a-z0-9]+' | sudo install -m 0600 /dev/stdin /etc/shekel/secrets/ntfy_token
+sudo grep -cE '^tk_[a-z0-9]{29}$' /etc/shekel/secrets/ntfy_token
+sudo sed 's/^/Authorization: Bearer /' /etc/shekel/secrets/ntfy_token \
+    | curl -fsS -o /dev/null -H @- -H 'Title: Shekel deploy token' -d 'A test of the new token.' \
+    https://ntfy.saltyreformed.com/alerts; echo "exit=$?"
+```
+
+It must print `1`, then `exit=0`, and the phone shows the test. A deploy that finds no file skips
+each alert with a `WARN` line. (Measured 2026-12-22 on a throwaway ntfy of production's version:
+once the account was deleted its token was refused everything.)
+
 ## Disaster Recovery: Reconstructing Secrets
 
-If the Proxmox host is lost and must be rebuilt from scratch (the whole sequence is
+If the host is lost and must be rebuilt from scratch (the whole sequence is
 `docs/runbook/7_troubleshooting.md` 7.3, "Complete disaster recovery"):
 
 1. **Reconstruct the secrets store** for your posture:
@@ -573,39 +628,41 @@ If the Proxmox host is lost and must be rebuilt from scratch (the whole sequence
        (`deploy/postgres/provision_roles.sh`).
      - All other variables have defaults or are non-sensitive.
 
-   - **Posture 2 (file-backed):** restore `/opt/docker/shekel/secrets/` from your encrypted backup
-     tarball, extracting it as root (`sudo tar -xzf -`) so each file keeps its owner and group (the
-     app's two are group 65520); the reconcile script ("Migrating to Docker secrets") sets any group
-     or mode it did not keep. If the backup is lost too, put new values in `.env` as for Posture 1,
-     and the reconcile script writes each to its file.
+   - **Posture 2 (file-backed):** restore `/etc/shekel/secrets/`, from the homelab's backups or your
+     encrypted tarball, extracting it as root (`sudo tar -xzf -`) so each file keeps its owner and
+     group (the app's two are group 65520), and give any file the group and mode Posture 2's table
+     names where it did not keep them. `.env` is restored beside it. If the backup is lost too, make
+     each value new as Posture 1's list above says, and write it to its file with that group and
+     mode.
 
-2. **Start the application** on its empty database volume, whose first boot makes the three logins:
+2. **Start the application** on its empty database volume, whose first boot makes the superuser and
+   every login whose password the database container holds:
 
    ```bash
-   docker compose up -d
+   docker compose up -d      # in /etc/shekel, with sudo
    ```
 
-3. **Restore the database** from NAS backups using `scripts/restore.sh` (see backup/restore
-   runbook), which hands the restored objects to the owner and runs the deploy before the app serves
-   again.
+3. **Restore the database** (`docs/runbook/3_backup_and_restore.md` 3.2), which hands the restored
+   objects to the owner and runs the deploy before the app serves again.
 
 ### Recommendation: Back Up the secrets store
 
-The shape of the backup depends on your posture:
+The homelab's two nightly backups, each encrypted, hold production's `/etc/shekel`, `.env` and
+`secrets/` with it (`docs/runbook.md` 1, Schedule). A backup of your own depends on your posture:
 
 ```bash
 # Posture 1 (env-backed) -- back up the .env file.  Add to the
 # backup cron job (after the database backup):
-cp /opt/docker/shekel/.env /mnt/nas/backups/shekel/env_backup
+cp /opt/shekel/.env /mnt/nas/backups/shekel/env_backup
 
 # Posture 2 (file-backed) -- back up the secrets directory.  Encrypt
 # at rest because the tarball is the master credential bundle.
-sudo tar -czf - -C /opt/docker/shekel secrets | \
+sudo tar -czf - -C /etc/shekel secrets | \
     gpg --encrypt --recipient backup-key \
     > /mnt/nas/backups/shekel/secrets-$(date +%Y%m%d).tar.gz.gpg
 ```
 
-Either backup serves as the recovery source for step 2 above.
+Either backup serves as the recovery source for step 1 above.
 
 ### Recommendation: Document Secrets in a Password Manager
 
@@ -616,9 +673,10 @@ Create a secure note in your password manager with:
 - `POSTGRES_PASSWORD` value
 - `OWNER_ROLE_PASSWORD` value
 - `APP_ROLE_PASSWORD` value
+- The monitoring exporter's password, in production
 - Date each secret was last rotated
 - Posture in use (env-backed vs. file-backed)
 
 This is the fastest disaster recovery path: copy values from the password manager into either a
-fresh `.env` file or fresh secret files under `/opt/docker/shekel/secrets/`, depending on the
-posture you are restoring to.
+fresh `.env` file or fresh secret files under `/etc/shekel/secrets/`, depending on the posture you
+are restoring to.

@@ -75,15 +75,30 @@ def _frozen(monkeypatch):
     freeze_today(monkeypatch, _TODAY)
 
 
+def _region(page, due_key):
+    """The markup of the warning listed under *due_key*, to the end of its own form.
+
+    The form is the last thing a warning draws, so nothing below it on the page
+    is read as the warning's: not the next warning, and not, under the last one,
+    the cash back card's Redeem form, whose box is named ``amount`` too
+    (task#5577).
+    """
+    region, closed, _below = page.split(
+        f'id="card-statement-{due_key}"', 1,
+    )[1].partition("</form>")
+    assert closed and '<div class="alert' not in region, (
+        f"the warning listed under {due_key} draws no form of its own"
+    )
+    return region
+
+
 def _words(page, due_key):
     """The text of the warning listed under *due_key*, its form's labels included.
 
     The tags are dropped and the whitespace closed up, so a sentence reads as
     the owner reads it.
     """
-    region = page.split(f'id="card-statement-{due_key}"', 1)[1]
-    region = region.split('<div class="alert', 1)[0]
-    return " ".join(re.sub(r"<[^>]+>", "", region).split())
+    return " ".join(re.sub(r"<[^>]+>", "", _region(page, due_key)).split())
 
 
 def _drawn(page):
@@ -100,7 +115,7 @@ def _cancel_after(template, day):
 
 
 def _cut_cycle(seed_user):
-    """A Visa closing on the 20th and due the 19th; from Mar 1, closing the 5th and due the 6th.
+    """A Visa due the 19th, 27 days after its close; from Mar 1, due the 6th, 1 day after.
 
     ``test_card_statements_to_fall_due``'s cut cycle: Mar 19 pays the Mar 5
     statement, which holds all of the Feb 20 statement's balance, so that
@@ -109,8 +124,8 @@ def _cut_cycle(seed_user):
     Returns:
         The card, flushed.
     """
-    card = _service_card(seed_user, close_day=20, due_day=19)
-    set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 6))
+    card = _service_card(seed_user, due_day=19, days=27)
+    set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(6, 1))
     db.session.commit()
     return card
 
@@ -483,11 +498,11 @@ class TestTheFoldIsByStatement:
     def test_a_statement_listed_twice_is_named_once(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Close 20 due 19, then close 5 due 6 from Mar 1: the Mar 5 statement counts once.
+        """Due the 19th, then the 6th from Mar 1: the Mar 5 statement counts once.
 
         The seam lists the Mar 5 statement under Mar 6 and Mar 19
         (``test_card_statements_to_fall_due``'s cut cycle).  With the minimum
-        scheduled on each due date and $800 bought Jan 3, the Jan 20 statement,
+        scheduled on each due date and $800 bought Jan 3, the Jan 23 statement,
         due Feb 19, is the nearest paid in part; after it come the Mar 5
         statement (Mar 6 and Mar 19), Apr 5 (Apr 6) and May 5 (May 6): three
         statements, not four listings.
@@ -509,7 +524,7 @@ class TestTheFoldIsByStatement:
     ):
         """The same terms, $800 bought Feb 25 instead: the Mar 5 statement is the nearest.
 
-        Feb 25 is in the Feb 20 - Mar 4 cycle, so nothing is owed before the Mar
+        Feb 25 is in the Feb 21 - Mar 5 cycle, so nothing is owed before the Mar
         5 statement, which the seam lists under Mar 6 and Mar 19.  Its note
         names the Apr 5 and May 5 statements alone: its own later listing is
         no other statement.
@@ -584,7 +599,7 @@ class TestEachWarningPostsItsOwnForm:
         """The cut cycle's Mar 5 statement under Mar 6 and Mar 19: Mar 19's press plans Mar 19.
 
         With the minimum scheduled on each due date and $800 bought Jan 3,
-        Feb 19's row pays the Jan 20 statement's ``25.00``, so the Mar 5
+        Feb 19's row pays the Jan 23 statement's ``25.00``, so the Mar 5
         statement holds ``800.00 - 25.00 = 775.00``, its minimum
         ``max(25.00, 0.02 x 775.00 = 15.50) = 25.00``.  The Mar 6 and Mar 19
         rows cancelled, it is below that minimum under both due dates, each
@@ -645,8 +660,7 @@ class TestTypingAnAmountPicksAnotherAmount:
             drawn = _drawn(page)
             assert drawn == ["2026-01-27", "2026-02-27", "2026-03-27", "2026-04-27"]
             for due_key in drawn:
-                region = page.split(f'id="card-statement-{due_key}"', 1)[1]
-                region = region.split('<div class="alert', 1)[0]
+                region = _region(page, due_key)
                 (box,) = re.findall(r'<input[^>]*name="amount"[^>]*>', region)
                 assert f'data-picks-choice="card-statement-{due_key}-typed"' in box
                 assert 'autocomplete="off"' in box

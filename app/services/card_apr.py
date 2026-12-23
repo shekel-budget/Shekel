@@ -112,8 +112,8 @@ def apr_in_effect(aprs: list[CardApr], day: date) -> CardApr | None:
     the escrow versions' too; the two walks with fallbacks of their own that
     ledger row **BAL-524** folds onto it are plan step ``balance:X-ct``'s)
     over the card's rows, in any input order.
-    Before the earliest row there IS no rate -- the card's series does not
-    hold flat backwards the way an amount series does
+    Before the earliest row there IS no rate -- the card's series has no
+    undated first row to answer every earlier day, as a price series has
     (:func:`app.services.template_amount_service.amount_as_of`), because
     nothing the owner stated applies there -- and ``None`` says so rather than
     a zero that would price a finance charge at nothing.

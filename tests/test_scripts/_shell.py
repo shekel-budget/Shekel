@@ -100,7 +100,7 @@ def trap_line(script: Path) -> str:
 
 
 def run_bash(program: str, *args: str, path_prefix: Path | None = None,
-             ) -> subprocess.CompletedProcess:
+             started_as: str = "_") -> subprocess.CompletedProcess:
     """Run *program* under the swept scripts' own ``set -euo pipefail``.
 
     A function its script calls inside a command substitution is called the
@@ -114,6 +114,7 @@ def run_bash(program: str, *args: str, path_prefix: Path | None = None,
         program: Bash source, reading its inputs from ``$1``, ``$2`` ...
         args: The positional parameters.
         path_prefix: A directory to put first on ``PATH`` (the stubs).
+        started_as: What ``$0`` is, for a script that names itself.
 
     Returns:
         The completed process, stdout and stderr captured.
@@ -125,7 +126,7 @@ def run_bash(program: str, *args: str, path_prefix: Path | None = None,
             "DOCKER_HOST": f"unix://{path_prefix}/no-daemon.sock",
         }
     return subprocess.run(
-        ["bash", "-c", f"set -euo pipefail\n{program}", "_", *args],
+        ["bash", "-c", f"set -euo pipefail\n{program}", started_as, *args],
         capture_output=True, text=True, timeout=30, check=False, env=env,
     )
 

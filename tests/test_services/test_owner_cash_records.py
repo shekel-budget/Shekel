@@ -83,6 +83,7 @@ def _owner_with_records(seed_user, seed_periods):
         opening=opening_service.BooksOpening(
             opened_on=account_opening_fact(checking.id).opened_on,
             equity=Decimal("1234.56"),
+            rewards=None,
         ),
         source=AccountOpeningSourceEnum.USER_DECLARED,
     )
@@ -168,6 +169,7 @@ class TestEachWalkIsItsAccountsOwn:
                 account=account,
                 opening=opening_service.BooksOpening(
                     opened_on=date(2026, 1, 1), equity=Decimal("500.00"),
+                    rewards=None,
                 ),
                 source=AccountOpeningSourceEnum.USER_DECLARED,
             )

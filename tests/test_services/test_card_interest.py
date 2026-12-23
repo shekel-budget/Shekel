@@ -25,7 +25,8 @@ days  growth at 29%
 31    0.024925941
 ====  ===============
 
-The cycle is ``[Jan 5, Feb 5)`` 2026, 31 days, but where a test states another.
+The cycle is Jan 5 through Feb 4, 2026, 31 days with both ends in it, but where a
+test states another.
 
 Pure: no database, no app context.
 """
@@ -45,8 +46,8 @@ _JAN_8 = date(2026, 1, 8)
 _JAN_20 = date(2026, 1, 20)
 _JAN_27 = date(2026, 1, 27)
 _JAN_30 = date(2026, 1, 30)
-_FEB_5 = date(2026, 2, 5)
-_CYCLE = CycleWindow(opens=_JAN_5, closes=_FEB_5)
+_FEB_4 = date(2026, 2, 4)
+_CYCLE = CycleWindow(previous_close=date(2026, 1, 4), closes=_FEB_4)
 _ZERO = Decimal("0.00")
 
 
@@ -141,15 +142,15 @@ class TestACyclesInterest:
         That day's own interest on 10,000 would add 7.95.
         """
         accruing = _from(_CYCLE, (_JAN_5, "300.00"))
-        accruing[_CYCLE.valuation_date + timedelta(days=1)] = Decimal("10000.00")
+        accruing[_FEB_4 + timedelta(days=1)] = Decimal("10000.00")
         assert cycle_interest(_CYCLE, accruing, [_apr("0.29")]) == Decimal("7.48")
 
     def test_a_leap_year_divides_by_365_too(self):
-        """$800.00 on the 29 days of ``[Feb 5, Mar 5)`` 2028: x 0.023299231 = $18.64.
+        """$800.00 on the 29 days Feb 5 through Mar 4, 2028: x 0.023299231 = $18.64.
 
         Divided by 366, the savings account's rule across a Feb 29, it is $18.59.
         """
-        cycle = CycleWindow(opens=date(2028, 2, 5), closes=date(2028, 3, 5))
+        cycle = CycleWindow(previous_close=date(2028, 2, 4), closes=date(2028, 3, 4))
         assert cycle_interest(
             cycle, _from(cycle, (cycle.opens, "800.00")), [_apr("0.29")],
         ) == Decimal("18.64")

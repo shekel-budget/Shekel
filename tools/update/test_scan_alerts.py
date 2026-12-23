@@ -212,23 +212,23 @@ def test_seven_cves_in_the_interpreter_are_one_found_alert(quill, monkeypatch, c
         "title": _PYTHON_TITLE, "body": _found_body(_PYTHON), "in_image": [5, 12]}]
 
 
-def test_each_component_is_an_alert_the_most_severe_sent_last(quill, monkeypatch, capsys):
+def test_each_component_is_an_alert_the_most_severe_sent_first(quill, monkeypatch, capsys):
     """CVEs in the interpreter, one CRITICAL, and a Debian package's, known exploited at
-    MEDIUM: one alert for each component, the Debian package's first and the interpreter's,
-    holding the most severe, last, so the card it files is first in the High group; each holds
-    its own CVEs alone, and each ``quill`` answer is printed."""
+    MEDIUM: one alert for each component, the interpreter's, holding the most severe, first, so
+    its card is built first (step#5781's Decision 17), then the Debian package's; each holds its
+    own CVEs alone, and each ``quill`` answer is printed."""
     deb = scan.Counted("CVE-2026-1999201", "deb", "libexample1", "1.0-1", (),
                        scan.RATINGS.index("medium"), True)
     quill.answer((0, "filed task#4401\n", ""), (0, "filed step#4402\n", ""))
     assert _ran(monkeypatch, _done(*_SEVEN, deb)) == 0
     assert capsys.readouterr().out.endswith("filed task#4401\nfiled step#4402\n")
     sent = quill.inputs()
-    assert [inputs["place"] for inputs in sent] == [_LIBEXAMPLE, _PYTHON]
-    assert sent[0]["marks"] == ["CVE-2026-1999201"]
-    assert sent[0]["lines"] == [
+    assert [inputs["place"] for inputs in sent] == [_PYTHON, _LIBEXAMPLE]
+    assert sent[0]["marks"] == [item.vulnerability for item in _SEVEN]
+    assert sent[1]["marks"] == ["CVE-2026-1999201"]
+    assert sent[1]["lines"] == [
         "CVE-2026-1999201, rated medium, known exploited: deb libexample1 1.0-1, no fix known"]
-    assert sent[0]["title"] == "Production image CVEs: " + _LIBEXAMPLE
-    assert sent[1]["marks"] == [item.vulnerability for item in _SEVEN]
+    assert sent[1]["title"] == "Production image CVEs: " + _LIBEXAMPLE
 
 
 def test_a_cve_in_two_packages_of_one_source_is_marked_once_for_each(quill, monkeypatch):
@@ -239,7 +239,7 @@ def test_a_cve_in_two_packages_of_one_source_is_marked_once_for_each(quill, monk
     found = (_debian(301, "libexample-bin"), _debian(301, "libexample1"),
              _debian(302, "libother2"))
     assert _ran(monkeypatch, _done(*found)) == 0
-    other, libexample = quill.inputs()
+    libexample, other = quill.inputs()
     assert (other["place"], other["marks"]) == ("deb source package other", ["CVE-2026-1999302"])
     assert libexample["place"] == _LIBEXAMPLE
     assert libexample["marks"] == ["CVE-2026-1999301", "CVE-2026-1999301"]
@@ -299,17 +299,16 @@ def test_there_is_no_dry_run(quill, monkeypatch, capsys):
 # -- what the plan answers --------------------------------------------------------------------
 
 @pytest.mark.parametrize(("answers", "ending"), [
-    ([(1, "", "refused: the alert for deb source package other takes nothing\n"),
-      (0, _TAKEN, "")],
-     (1, "refused: the alert for deb source package other was refused\n")),
+    ([(1, "", f"refused: the alert for {_LIBEXAMPLE} takes nothing\n"), (0, _TAKEN, "")],
+     (1, f"refused: the alert for {_LIBEXAMPLE} was refused\n")),
     ([(2, "", "failed: no plan server is listening\n"), (0, _TAKEN, "")],
-     (2, "failed: the alert for deb source package other failed\n")),
+     (2, f"failed: the alert for {_LIBEXAMPLE} failed\n")),
     ([(3, "", "Traceback (most recent call last):\n")],
-     (2, "failed: the alert for deb source package other failed; the alert for "
-         f"{_LIBEXAMPLE} failed\n")),
+     (2, f"failed: the alert for {_LIBEXAMPLE} failed; the alert for deb source package other "
+         "failed\n")),
     ([(1, "", "refused: no\n"), (2, "", "failed: no\n")],
-     (2, "failed: the alert for deb source package other was refused; the alert for "
-         f"{_LIBEXAMPLE} failed\n")),
+     (2, f"failed: the alert for {_LIBEXAMPLE} was refused; the alert for deb source package "
+         "other failed\n")),
 ], ids=["one refused", "one failed", "another exit", "the worse winning"])
 def test_an_alert_not_taken_is_said_last_and_exits_as_the_worse(answers, ending, quill,
                                                                 monkeypatch, capsys):
@@ -433,7 +432,7 @@ sys.exit(scan_alerts.main([], Path(sys.argv[1]),
 
 @pytest.mark.parametrize(("outcome", "answers", "log"), [
     ("found", [(2, "", "resending: the answer was lost\nfailed: no answer came\n"),
-               (0, "put 1 thing told at deb source package libexample on plan#7\n",
+               (0, "put 1 thing told at deb source package other on plan#7\n",
                 "resending: the answer was lost\n")],
      ["scan: production's image sha256:" + "4f19" * 16 + ", built from " + "0" * 40,
       "scan: CVEs with a fix rated HIGH or CRITICAL, or known exploited: 2",
@@ -441,8 +440,8 @@ sys.exit(scan_alerts.main([], Path(sys.argv[1]),
       "  CVE-2026-1999302, rated high: deb libother2 1.0-1, fixed in 1.0-2",
       "resending: the answer was lost", "failed: no answer came",
       "resending: the answer was lost",
-      "put 1 thing told at deb source package libexample on plan#7",
-      "failed: the alert for deb source package other failed"]),
+      "put 1 thing told at deb source package other on plan#7",
+      "failed: the alert for deb source package libexample failed"]),
     ("failed", [(0, _TAKEN, "")],
      [_TAKEN.rstrip("\n"), "failed: docker save exited 1: no space"]),
 ], ids=["found", "failed"])

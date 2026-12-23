@@ -18,7 +18,12 @@ The builders live in this package's modules, one subject each.  This module
 imports every name they define, so a case imports any builder from here.
 """
 
-from ._ledger_rows import a_transaction, a_purchase, an_assertion
+from ._ledger_rows import (
+    a_transaction,
+    a_purchase,
+    an_assertion,
+    an_unpriced_bill,
+)
 from ._statement_rows import (
     an_import,
     a_merchant,
@@ -29,7 +34,7 @@ from ._statement_rows import (
     a_rule,
     an_account_whose_books_hide_a_line,
 )
-from ._adding import add_income, add_purchase, answered
+from ._adding import add_income, add_purchase, answered, redeemed_by_hand
 from ._transfers import shown_by_the_other_statement
 from ._filing_and_the_pass import (
     a_one_off_envelope,
@@ -45,6 +50,7 @@ from ._filing_and_the_pass import (
     a_bars,
     an_answers,
     no_bars,
+    no_cash_back,
     nothing_said,
     a_purchase_in_a_minted_envelope,
     a_basis,

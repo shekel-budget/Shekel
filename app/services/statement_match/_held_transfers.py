@@ -3,13 +3,15 @@
 step#5047, ruling#5258 and ruling#5461.  The Transfer button makes the
 transfer a bank line is, and the books may already hold that same money: a
 $450.00 card payment planned for the paycheck, and the bank's $500.00 line
-paying it, or a $480.00 "Capital One payment" the owner wrote on Checking.
-Made beside either, the money leaves Checking twice.  So TRANSFER asks
+paying it, or a $480.00 "Capital One payment" the owner wrote on Checking,
+where that line is Checking's.  Made beside either, the money leaves Checking
+twice.  So TRANSFER asks
 first, and **it asks ADD's question through ADD's producer**
 (:func:`~._already_held.already_held`, ruling#5461), with one more place to
-look (:class:`~._already_held.TransferHome`): the rows named for the line's
-merchant, the transfers between the line's account and the one the owner
-named, and the rows another line's suggestion took that name this merchant.
+look (:class:`~._homes.TransferHome`): the rows named for the line's
+merchant on any of the owner's accounts, the transfers between the line's
+account and the one the owner named, and the rows another line's suggestion
+took that name this merchant.
 The owner answers one of two ways:
 
 * **it is that row**: they MATCH the line to it.  A transfer takes the
@@ -31,12 +33,23 @@ was drawn, or one the page showed and the owner has edited since, is asked
 about rather than passed.  A row this press's own MATCH claimed is no longer
 held, and so no longer asked about.
 
-**Its one miss, stated.**  A transfer only PLANNED is held only where this
-account's statement could have shown it (ruling#4889,
-``_reads._could_have_been_shown``): one planned in the next paycheck is not
-asked about when the line is the newest the file holds, which is step#5198's
-question for a deposit.  A card payback was a second (finding#5475) until
-step#1034 retired the paybacks.
+**Its three misses, stated.**
+
+* A transfer only PLANNED is held only where this account's statement could
+  have shown it (ruling#4889, ``_covered.covered_paychecks``): one planned in
+  the next paycheck is not asked about when the line is the newest the file
+  holds, which is step#5198's question for a deposit.
+* A transfer recorded from the WRONG account has no side on this one: $500.00
+  planned from Savings to the card, which the bank took from Checking, is made
+  a second time unasked (step#6032).
+* The same money written as a bill or a deposit on the OTHER account moves the
+  other way from this line, and only a row moving the line's way is asked
+  about.  That "Capital One payment" on Checking is asked about from
+  Checking's line and not from the card's own, which shows the money arriving
+  (step#6032).
+
+A card payback was one more (finding#5475) until step#1034 retired the
+paybacks.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, no
 Flask import, no query.  It READS and never writes.
@@ -47,7 +60,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ._adding import Act, reject_suggested_line, reject_unanswered_rows
-from ._already_held import TransferHome, already_held
+from ._already_held import already_held
+from ._homes import TransferHome
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.account import Account

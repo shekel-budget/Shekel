@@ -143,10 +143,8 @@ class TestTheRecurringPage:
         twelve a year and $200.00 a month.
         """
         with app.app_context():
-            # Closing on the 20th and due on the 15th: the first 15th
-            # strictly after each close is next month's, so every due date
-            # is a 15th.
-            card = _card(seed_user, close_day=20, due_day=15)
+            # Every statement falls due on the 15th, whatever day it closes.
+            card = _card(seed_user, due_day=15, days=25)
             _payment(seed_user, card, starts_on=seed_periods_today[0].start_date)
             db.session.commit()
             today = date.today()

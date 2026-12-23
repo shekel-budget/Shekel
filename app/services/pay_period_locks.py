@@ -86,6 +86,7 @@ from app.services import transfer_legs
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.utils import archive_helpers
 from app.utils.balance_predicates import settled_status_ids
+from app.utils.money import money_text
 
 logger = logging.getLogger(__name__)
 
@@ -382,13 +383,14 @@ def movements_held_in(periods: "list[int] | Query") -> "list[HeldMovement]":
 
     Returns:
         The movements, ordered by period, then item name, then item, then
-        the order they were recorded in.
+        ``TransactionEntry.listed_order``: a row's purchases as its own list
+        names them.
     """
     held = []
     copies_named = set()
     for model, query in _movement_arms(periods):
         for period_id, item_id, name, covers, description, amount in (
-            query.order_by(TransactionEntry.id)
+            query.order_by(*TransactionEntry.listed_order())
         ):
             item, item_name = item_of(model, item_id, name)
             if model is Transfer and covers:
@@ -398,7 +400,7 @@ def movements_held_in(periods: "list[int] | Query") -> "list[HeldMovement]":
             held.append(HeldMovement(
                 period_id, item, item_name, covers, description, amount,
             ))
-    # Stable, so the recorded order survives inside one item.
+    # Stable, so the listed order survives inside one item.
     return sorted(
         held, key=lambda each: (each.period_id, each.item_name, each.item),
     )
@@ -545,21 +547,10 @@ def _named(movement: HeldMovement) -> str:
     Returns:
         The clause.
     """
-    figure = _money(movement.amount)
+    figure = money_text(movement.amount)
     if movement.is_payment:
         return f"{movement.item_name}'s payment, {figure}"
     return f"{movement.description}, {figure}, in {movement.item_name}"
-
-
-def _money(amount: Decimal) -> str:
-    """Return *amount* as the grid shows a purchase: ``$87.43``, a refund ``-$12.00``.
-
-    The ``money`` macro's spelling (``templates/_money_macros.html``), so a
-    refusal names the figure the owner sees in the row's purchase list.
-    """
-    if amount < 0:
-        return f"-${-amount:,.2f}"
-    return f"${amount:,.2f}"
 
 
 def settled_items(periods: "list[int] | Query") -> "tuple[Query, Query]":

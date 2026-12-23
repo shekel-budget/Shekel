@@ -188,7 +188,7 @@ class TestARowNobodyAnsweredFor:
                     ),
                 ),
                 AddPass.after_the_matches(
-                    a_scope(seed_user), applied_by_rule=False,
+                    a_scope(seed_user), filed_at_import=False,
                 ),
                 minted,
             )
@@ -749,7 +749,7 @@ class TestARulesOwnFiling:
             groceries.id, Decimal("54.12"),
         )
         match = db.session.query(StatementMatch).one()
-        assert match.applied_by_rule is True
+        assert match.filed_at_import is True
         assert line.id in {
             member.bank_statement_line_id for member in match.members
         }
@@ -762,13 +762,15 @@ class TestARulesOwnFiling:
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         scope = a_scope(seed_user)
         searches = []
-        real = statement_match._reads.propose
+        real = statement_match._cash_back_lines.propose
 
         def _counted(*args, **kwargs):
             searches.append(args)
             return real(*args, **kwargs)
 
-        monkeypatch.setattr(statement_match._reads, "propose", _counted)
+        monkeypatch.setattr(
+            statement_match._cash_back_lines, "propose", _counted,
+        )
 
         filing = file_new_swipes(scope, statement.id)
 
@@ -785,7 +787,7 @@ class TestARulesOwnFiling:
         refusal = _refused(_press(
             seed_user,
             PurchaseCreation(line_id=line.id, transaction_id=groceries.id),
-            consent=Consent.STANDING_RULE,
+            consent=Consent.STANDING,
         ))
 
         assert _on_the_books(db) == before
@@ -800,7 +802,7 @@ class TestAReviewThatNeverSawTheLine:
     ):
         """A review read before the line was imported holds no card for it."""
         scope = a_scope(seed_user)
-        stale = AddPass.after_the_matches(scope, applied_by_rule=False)
+        stale = AddPass.after_the_matches(scope, filed_at_import=False)
         line = _a_charge(seed_user, statement)
 
         with pytest.raises(RuntimeError, match="holds no card for it"):

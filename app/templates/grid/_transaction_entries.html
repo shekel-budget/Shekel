@@ -5,9 +5,9 @@
 
    Expected context:
      txn               -- parent Transaction object
-     entries           -- list of TransactionEntry objects (ordered by purchased_on)
-     accounts          -- the accounts a NEW purchase may be paid from, in
-                          picker order with the row's own first, then every
+     entries           -- list of TransactionEntry objects (in its ``listed_order``)
+     accounts          -- the accounts a NEW purchase may be paid from:
+                          the row's own, then every
                           account of the owner's that holds cash
                           (ruling#3227: ``movement_account.paid_from_accounts``,
                           the purchase door's own predicate).  The add form renders its
@@ -61,9 +61,12 @@
      owner_viewing     -- bool: whether the session's user owns the row, so
                           the controls may name the owner's bank lines
                           (rulings R-CC130 / R-CC132); the same producer.
-     purchases_closed  -- str or None: why the row takes no purchase
-                          change, in the purchase doors' own sentence
+     purchases_closed  -- str or None: why the row takes no purchase added
+                          by hand, in the add door's own sentence
                           (ruling#4901); the same producer.
+     is_cash_back      -- bool: whether the row is one of its card's Cash
+                          back item (step#1038), which budgets nothing, so no
+                          Remaining is drawn; the same producer.
      page_refusal      -- str, optional -- ``PageOutOfDate.facts`` when the
                           last X or edit was refused because this list named
                           other bank lines than the press would free (ruling
@@ -73,6 +76,10 @@
                           was rejected by the optimistic-lock check.
                           See commit C-18 of the 2026-04-15 security
                           remediation plan.
+     cash_back_short   -- str, optional -- on a Cash back row, after an edit
+                          or a delete that leaves a redemption the card's cash
+                          back does not cover: what was saved stands, and this
+                          says which day is short (task#6168).
      error             -- str, optional -- rejection message.  When set,
                           surface a danger banner naming why the last
                           submission was refused; the route wraps the
@@ -122,6 +129,12 @@
        role="alert">
     <i class="bi bi-exclamation-triangle text-warning" aria-hidden="true"></i>
     <span>This entry was changed by another action.  The list below shows the latest values.</span>
+  </div>
+  {% elif cash_back_short is defined and cash_back_short %}
+  <div class="alert alert-warning py-1 px-2 mb-2 small d-flex align-items-center gap-1"
+       role="alert">
+    <i class="bi bi-exclamation-triangle text-warning" aria-hidden="true"></i>
+    <span>{{ cash_back_short }}</span>
   </div>
   {% endif %}
   {% if entries %}
@@ -259,7 +272,7 @@
                 class="form-select form-select-sm mw-px-130"
                 title="The card this purchase went on, when CC is ticked">
           <option value="">Which card</option>
-          {% for card in tick_cards %}
+          {% for card in tick_cards|sort(attribute='name') %}
           <option value="{{ card.id }}"{% if its_card and card.id == its_card.id %} selected{% endif %}>{{ card.name }}</option>
           {% endfor %}
         </select>
@@ -297,14 +310,13 @@
         {{ entry.purchased_on.strftime('%m/%d') }}
       </span>
       {#- On a card (task#3143): a card other than the row's account,
-          whose chip below names it. -#}
+          which the marker below names. -#}
       {% if on_a_card[entry.id] %}
       <span class="badge bg-warning-subtle text-warning" title="Credit card">CC</span>
       {% endif %}
       {#- The account this purchase's money moved through, when it is not the
           row's own (plan step credit_card:CC-5-2, ruling R-CC15: a card swipe
-          in a checking envelope is a movement ON the card).  The same neutral
-          chip the grid row carries for a row on another account (CC-4-2);
+          in a checking envelope is a movement ON the card);
           ``entry.account_id`` is the movement's own column since CC-5-1.
           Whitespace-controlled so a purchase on its row's account emits no
           bytes here. -#}
@@ -395,16 +407,18 @@
   {% endif %}
   {% endfor %}
   {% else %}
-  <div class="text-muted small py-2 text-center">No purchases recorded yet</div>
+  <div class="text-muted small py-2 text-center">{{ "No redemptions recorded" if is_cash_back else "No purchases recorded yet" }}</div>
   {% endif %}
 
   {# Remaining balance #}
+  {% if not is_cash_back %}
   <div class="d-flex justify-content-between py-1 small fw-semibold">
     <span>Remaining</span>
     <span class="font-mono{% if remaining < 0 %} text-danger{% endif %}">
       {{ money(remaining) }}
     </span>
   </div>
+  {% endif %}
 
   {# The add form, or why there is none (ruling#4901): the doors' own
      sentence, which says what to do instead.  Nothing above asks it: a row
@@ -453,7 +467,7 @@
           credit_card:CC-5-2, ruling R-CC15): the row's own, or one of the
           owner's accounts that hold cash, never a card (ruling#3227)
           -- ``accounts`` is the purchase door's own tuple, the row's account
-          first and selected.  Rendered ONLY when there is a choice (ruling
+          selected.  Rendered ONLY when there is a choice (ruling
           R-CC34): with one account the form carries no control and the door
           files the purchase on the row's account.  The CC tick beside it
           puts the purchase on a card (task#2930), so ticking it
@@ -464,7 +478,7 @@
       <select name="account_id" aria-label="Paid from"
               class="form-select form-select-sm mw-px-130"
               title="The account this purchase was paid from">
-        {% for acct in accounts %}
+        {% for acct in accounts|sort(attribute='name') %}
         <option value="{{ acct.id }}"{% if acct.id == txn.account_id %} selected{% endif %}>{{ acct.name }}</option>
         {% endfor %}
       </select>
@@ -490,7 +504,7 @@
               class="form-select form-select-sm mw-px-130"
               title="The card this purchase went on, when CC is ticked">
         <option value="" selected>Which card</option>
-        {% for card in tick_cards %}
+        {% for card in tick_cards|sort(attribute='name') %}
         <option value="{{ card.id }}">{{ card.name }}</option>
         {% endfor %}
       </select>

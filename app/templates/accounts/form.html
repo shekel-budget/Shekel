@@ -31,10 +31,11 @@
       <div class="mb-3">
         <label for="account_type_id" class="form-label">Account Type</label>
         <select id="account_type_id" name="account_type_id" class="form-select" required>
-          {% for at in account_types %}
+          {% for at in account_types|sort(attribute='name') %}
           <option value="{{ at.id }}"
             {{ 'selected' if account and account.account_type_id == at.id else '' }}
-            {%- if not account and at.id in owed_type_ids %} data-asks-owed{% endif %}>
+            {%- if not account and at.id in owed_type_ids %} data-asks-owed{% endif %}
+            {%- if not account and at.id in revolving_type_ids %} data-revolving{% endif %}>
             {{ at.name }}
           </option>
           {% endfor %}
@@ -112,6 +113,31 @@
           today? Pick yesterday</strong> -- otherwise today's deposit is
           treated as already included, and the account will read low until
           your next balance update.
+        </div>
+      </div>
+
+      {# A CARD'S CASH BACK AT THE SAME CLOSE (step#1038, ruling#5567): the
+         rewards a card had earned and not yet redeemed when its books open,
+         the level its rewards walk starts from.  Blank is "not stated", and
+         nothing is pre-filled, for R-EX's reason above: a taken default is an
+         assertion the app cannot tell from a considered one.
+         ``js/account_form.js`` shows the box only while a credit card type is
+         picked (the route marks those options ``data-revolving``) and
+         DISABLES it otherwise, so it submits nothing for another kind.
+         Rendered without the script it stays visible, its label saying whose
+         it is; a figure typed for another kind is refused by the books-opening
+         writer with a sentence, never stored. #}
+      <div class="mb-3" id="opening-rewards-field">
+        <label for="opening_rewards" class="form-label">Cash back (credit cards only)</label>
+        <div class="input-group">
+          <span class="input-group-text">$</span>
+          <input type="number" step="0.01" min="0" id="opening_rewards"
+                 name="opening_rewards" class="form-control"
+                 aria-describedby="opening-rewards-help">
+        </div>
+        <div id="opening-rewards-help" class="form-text">
+          The cash back the card had earned and not yet redeemed at the end of
+          the day above. Leave it blank if you do not know it.
         </div>
       </div>
       {% endif %}

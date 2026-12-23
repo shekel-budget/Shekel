@@ -2,7 +2,7 @@
 
 Exit 1 from any of these says figures part, a question for the developer; 2 says nothing was
 measured.  Python's own status for an uncaught exception is 1, so before
-``tests/manual/exit_status.py`` a dump older than head's migrations, which raises in
+``tools/ci/exit_status.py`` a dump older than head's migrations, which raises in
 ``ref_cache.init`` before a row is read, ran ``measure_worked_out_read.py`` to exit 1, a count
 that moved (measured 2026-11-04, ``PRE_FICA_DEDUCTION``).
 
@@ -20,7 +20,7 @@ import sys
 import pytest
 from sqlalchemy import text
 
-from tests.test_scripts._production_child import production_env
+from tests._production_child import production_env
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _MANUAL = _REPO_ROOT / "tests" / "manual"
@@ -177,7 +177,7 @@ class TestTheHook:
         return _run(
             [sys.executable, "-c",
              "import sys\n"
-             "from tests.manual import exit_status\n"
+             "from tools.ci import exit_status\n"
              f"exit_status.arm({name!r})\n"
              "print('before', end='')\n"
              f"{body}\n"],

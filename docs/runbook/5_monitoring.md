@@ -63,8 +63,8 @@ docker logs shekel-prod-db --tail 20
 # View cloudflared tunnel logs.
 journalctl -u cloudflared --no-pager -n 20
 
-# View the nightly dump and local snapshot's log (docs/runbook.md 1, Schedule).
-journalctl -u restic-snapshot.service --no-pager -n 50
+# View the night's backups' log: the dumps, then the two snapshots (docs/runbook.md 1, Schedule).
+journalctl -u homelab-dumps -u restic-snapshot -u restic-offsite --no-pager -n 50
 ```
 
 **Flask log format (JSON, RFC3339Nano timestamps):** Each line is a single JSON object with these
@@ -81,7 +81,8 @@ stable keys; additional structured fields appear when the call site supplies the
   The full registry lives in `app/utils/log_events.py:EVENT_REGISTRY`.
 - `category` -- One of `auth`, `business`, `access`, `audit`, `error`, `performance`.
 - `remote_addr` -- Client IP (forwarded by nginx via `X-Forwarded-For`).
-- `user_id` -- Authenticated user ID, omitted on anonymous requests.
+- `user_id` -- Authenticated user ID, omitted on anonymous requests and on every request for a file
+  that is the same for everyone (`/static/`, `/sw.js`, `/manifest.json`, the icons).
 
 The Alloy `loki.process.shekel` stage promotes `level`, `logger`, and `event` to Loki labels so
 dashboards can filter on them without a `| json` parser stage in every query.

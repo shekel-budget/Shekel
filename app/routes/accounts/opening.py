@@ -62,6 +62,7 @@ from app.services import cash_ledger, liability_sign, opening_service
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
+    is_revolving,
 )
 from app.services.opening_service import OpeningRestatementOutcome
 from app.services.pay_calendar import calendar_for
@@ -87,6 +88,18 @@ logger = logging.getLogger(__name__)
 LOAN_OPENING_REFUSAL = (
     "A loan's opening is its original principal, recorded with the loan's "
     "terms. Correct it on the loan's own page."
+)
+
+#: The refusal a credit card's restatement gets when its form never asked for
+#: the cash back (step#1038, ruling#5567): a form rendered while the account
+#: was another kind, or before the box existed.  Appending what it sent would
+#: state "not stated" over the card's figure, which is the silent drop the
+#: box's pre-fill exists to prevent; the edit page it returns to renders the
+#: card's own form, figure and all.
+STALE_CASH_BACK_REFUSAL = (
+    "This account is a credit card, and the form you saved did not ask for "
+    "the cash back it held when its books opened, so nothing was changed. "
+    "Restate the books again on the form below."
 )
 
 
@@ -299,7 +312,10 @@ def books_opening_context(account: Account) -> "dict | None":
     Returns:
         The card's context -- ``opened_on``, ``equity`` (the amount OWED for a
         liability, whose card speaks owed: ``asks_owed``, plan step
-        credit_card:CC-5-5b), ``declared``
+        credit_card:CC-5-5b), ``asks_rewards`` and ``rewards`` (whether the
+        account is a credit card, whose books also open holding cash back,
+        and the governing figure, ``None`` where not stated: step#1038,
+        ruling#5567), ``declared``
         (whether a human stated the standing figure or the X-f3c-2a
         migration derived it) and ``ceiling``, the binding
         :class:`OpeningCeiling` carrying the date box's ``max`` and the
@@ -360,6 +376,12 @@ def books_opening_context(account: Account) -> "dict | None":
             account.account_type, opening.opening_equity,
         ),
         "asks_owed": liability_sign.asks_owed(account.account_type),
+        # A card's books open holding cash back too (ruling#5567), so its
+        # card shows the governing figure and pre-fills its box with it:
+        # restating the day alone then carries the figure rather than
+        # appending "not stated" over it.
+        "asks_rewards": is_revolving(account),
+        "rewards": opening.opening_rewards,
         # Whether a HUMAN stated the standing figure.  The card says so,
         # because a ``migration_derived`` opening is the pre-X-f3c-2a inference
         # frozen and may be WRONG -- findings **N-275** and **N-379** measure
@@ -376,6 +398,62 @@ def books_opening_context(account: Account) -> "dict | None":
             earliest, first_assertion, first_matched, first_planned,
         ),
     }
+
+
+def _stale_form_refusal(account: Account, data: dict) -> "str | None":
+    """Return why a restatement saved from a form rendered for another kind is refused.
+
+    The card's two stale-form gates, in the order an owner can act on them,
+    each asked of the account as it stands under the save's write lock:
+
+    * **Ruling R-CC61**: a card rendered under the other meaning (the account
+      crossed asset <-> liability in another tab) is refused before the
+      figure is crossed into its held sign, and the edit page it returns to
+      re-renders the card under the meaning the account has now.
+    * **The cash back's** (step#1038, ruling#5567): a credit card's form
+      renders the box, so a save for a card carrying no box at all came from a
+      form rendered while the account was another kind (or before the box
+      existed).  ABSENT, not blank: a blank box loads as ``None`` and is the
+      owner clearing the figure, while no key at all is a form that never
+      asked (``_cash_back_field``).  Saving it would append "not stated" over
+      the card's figure.
+
+    Args:
+        account: The owned account being restated.
+        data: The loaded ``OpeningRestatementSchema`` payload.
+
+    Returns:
+        The refusal to flash, or ``None`` when the form was rendered for the
+        account as it is.
+    """
+    stale = door_meaning_refusal(account, data["asks_owed"])
+    if stale is not None:
+        return stale
+    if is_revolving(account) and "opening_rewards" not in data:
+        return STALE_CASH_BACK_REFUSAL
+    return None
+
+
+def _cash_back_said(account: Account, rewards: "Decimal | None") -> str:
+    """Return the clause a restatement's flash adds for a card's cash back.
+
+    A card's books open holding cash back too (step#1038, ruling#5567), so
+    both of the door's messages say what the figure now is; every other
+    account's say nothing of it.
+
+    Args:
+        account: The account restated.
+        rewards: The figure the restatement states, ``None`` for not stated.
+
+    Returns:
+        ``", with $R of cash back"``, ``", cash back not stated"``, or ``""``
+        for an account that is not a card.
+    """
+    if not is_revolving(account):
+        return ""
+    if rewards is None:
+        return ", cash back not stated"
+    return f", with ${rewards} of cash back"
 
 
 def _restatement_failure(account_id: int, message: str) -> ResponseReturnValue:
@@ -428,7 +506,13 @@ def restate_opening(account_id):
     the owner as a 500.  The route's second gate is the card's MEANING
     (``_door_meaning.door_meaning_refusal``, ruling **R-CC61**): a card
     rendered under the other of asset and liability is refused before the
-    figure is crossed into its held sign.
+    figure is crossed into its held sign.  Its third is the cash back's
+    (step#1038, ruling#5567): a credit card's form renders the box, so a
+    save for a card that sent no box at all came from a form rendered for
+    another kind, and is refused (:data:`STALE_CASH_BACK_REFUSAL`) rather
+    than appending "not stated" over the card's figure.  A figure sent for
+    an account that is not a card is the service's refusal, since the one
+    writer asks it of every door.
 
     **It tells the owner what a restatement does NOT do**, and that sentence is
     measured rather than cautious: the account's later assertions still say
@@ -451,14 +535,12 @@ def restate_opening(account_id):
             account_id, flatten_schema_errors(errors),
         )
     data = _opening_schema.load(request.form)
-    # Ruling R-CC61: a card rendered under the other meaning (the account
-    # crossed asset <-> liability in another tab) is refused before anything is
-    # written, and the edit page it returns to re-renders the card under the
-    # meaning the account has now.
-    stale = door_meaning_refusal(account, data["asks_owed"])
+    stale = _stale_form_refusal(account, data)
     if stale is not None:
         return _restatement_failure(account_id, stale)
     asks_owed = data["asks_owed"]
+    raw_rewards = data.get("opening_rewards")
+    rewards = None if raw_rewards is None else Decimal(str(raw_rewards))
 
     try:
         outcome = opening_service.apply_opening_restatement(
@@ -476,6 +558,9 @@ def restate_opening(account_id):
                     account.account_type,
                     Decimal(str(data["opening_equity"])),
                 ),
+                # Positive whatever the account: cash back held, never owed,
+                # so no sign crossing.
+                rewards=rewards,
             ),
         )
     except ValidationError as exc:
@@ -492,7 +577,8 @@ def restate_opening(account_id):
         flash(
             "These books already open on "
             f"{data['opened_on'].isoformat()} at ${data['opening_equity']}"
-            f"{' owed' if asks_owed else ''}. Nothing was changed.",
+            f"{' owed' if asks_owed else ''}{_cash_back_said(account, rewards)}. "
+            "Nothing was changed.",
             "info",
         )
     else:
@@ -500,7 +586,8 @@ def restate_opening(account_id):
             "Books restated: this account now opens on "
             f"{data['opened_on'].isoformat()} "
             f"{'owing' if asks_owed else 'holding'} "
-            f"${data['opening_equity']}. Balances you recorded afterwards are "
+            f"${data['opening_equity']}{_cash_back_said(account, rewards)}. "
+            "Balances you recorded afterwards are "
             "unchanged, so the difference shows up as a correction against "
             "them -- reported as a gain or as interest on a savings, "
             "investment or property account. Your balance stays right; "

@@ -235,7 +235,9 @@ jobs:
           install: all
 
       # ``forge/host``'s tests build and install Arch packages as homelab-apply
-      # does on the host (step#5337), with the Ubuntu packages
+      # does on the host (step#5337), and the test of each package under
+      # packages/ builds its own through homelab-apply's build (task#5459,
+      # task#6281), all with the Ubuntu packages
       # forge/ci-runner/forge-host-test-packages lists, which says why each.
       # CI's machines carry them on their root disk and have no sudo; GitHub's
       # image lacks some.  So the step installs only those the runner lacks,
@@ -276,8 +278,13 @@ jobs:
       # a change reaches what root runs on the host, and root-inputs-check;
       # step#5337) and ``forge/scheduled-checks`` (the daily read of the two
       # scheduled checks' runs on Gitea, and the daily workflow audit's runner
-      # and units; step#4378).  A job of its own, beside lint and the shards
-      # rather than ahead of them.  ``yaml`` (PyYAML, in the lock's dev group)
+      # and units; step#4378) and ``forge/app-image`` (root's build of
+      # production's image from ``main``; step#4380).  Then the packages
+      # homelab-apply installs from here, production's
+      # (``packages/homelab-shekel``, task#5459) and the forge's
+      # (``packages/homelab-forge``, task#6281), whose tests build each
+      # through homelab-apply's build.  A job of its own, beside lint and
+      # the shards rather than ahead of them.  ``yaml`` (PyYAML, in the lock's dev group)
       # is what ``tools/ci/test_ci_workflow.py`` reads THIS file with, which is
       # why the step follows the install.
       #
@@ -306,6 +313,12 @@ jobs:
           pytest forge/host -c /dev/null -q
           pylint forge/scheduled-checks/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest forge/scheduled-checks -c /dev/null -q
+          pylint forge/app-image/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest forge/app-image -c /dev/null -q
+          pylint packages/homelab-shekel/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest packages/homelab-shekel -c /dev/null -q
+          pylint packages/homelab-forge/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest packages/homelab-forge -c /dev/null -q
 
   tax-law:
     runs-on: ubuntu-26.04
@@ -604,9 +617,10 @@ jobs:
   # secret.
   #
   # ONE RECIPE, THE RELEASE'S.  The build is .github/actions/build-image's,
-  # which the release builds by too (ruling#2752); its header says what
-  # the two share and why, and which of its refusals is read rather than
-  # measured.  This job runs on the release's runner label.
+  # which the release builds by too (ruling#2752): both run
+  # scripts/build_app_image.sh, whose header says what they share and why, and
+  # which of its refusals is read rather than measured.  This job runs on the
+  # release's runner label.
   #
   # In a CI machine of this computer's (2560 MiB, 2 vCPUs), main's release
   # built too, it took 157 s alone and 164 s beside a whole run's other
@@ -966,7 +980,11 @@ jobs:
       - name: docker compose schema validation
         run: |
           for f in docker-compose.yml docker-compose.dev.yml docker-compose.scan.yml \
-              forge/gitea/docker-compose.yml forge/updates/docker-compose.yml; do
+              forge/updates/docker-compose.yml; do
               docker compose -f "${f}" config --no-interpolate -q
           done
           docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml config --no-interpolate -q
+          for layer in live throwaway; do
+              docker compose -f forge/gitea/docker-compose.yml \
+                  -f "forge/gitea/docker-compose.${layer}.yml" config --no-interpolate -q
+          done

@@ -103,6 +103,12 @@ DIRECTORY_LIMIT: int = 200
 #: reads as a screen that failed to render rather than as a state.
 NOT_SAID: str = "You have not said"
 
+#: Where a merchant the card's own statement calls cash back goes (step#1038,
+#: ruling#5675): an import records its lines there with no answer asked or read,
+#: and a line its guards hold back goes there too once the owner adds it, so the
+#: row says this whatever the owner has or has not said.
+_CASH_BACK_GOES: str = "This card's Cash back item, at import"
+
 
 class MerchantWanted(enum.Enum):
     """Which merchants a render of the directory is about.
@@ -207,7 +213,9 @@ class MerchantEntry:
             (:func:`~._section.merchant_summary`).  *That read "all four" while
             the review queue and the register had controls of their own; plan
             step ``bank_import:X-gi-3`` deleted the last of them.*
-        says: What the stored answer says, in words -- or :data:`NOT_SAID`.
+        says: Where the merchant's lines go, in words: what the stored answer
+            says, :data:`NOT_SAID` without one, or the card's Cash back item for
+            its cash back, whatever is answered (:func:`_goes_in`).
             **Derived here and never in Jinja**: the four answers are told
             apart by :class:`~._rules.RuleAnswer` identity, and a template
             branching on ``answer.value == 'never'`` would be the string
@@ -277,8 +285,8 @@ class MerchantDirectory:
             whole record, which is the disclosure ruling **bank_import:R-GX**
             already requires of the accepted register.
         templates: The recurring definitions a rule on this account may name,
-            ``(id, name)`` ascending by name -- the option list the open row
-            renders, and the same set :func:`~._stating.state_rules` checks a
+            ``(id, name)`` -- the option list the open row renders, which
+            sorts it, and the same set :func:`~._stating.state_rules` checks a
             submission against, so the control cannot offer what the door
             refuses.
     """
@@ -488,6 +496,30 @@ def says_of(
     )
 
 
+def _goes_in(
+    summary: MerchantSummary, view: RuleView, categories: "dict[int, str]",
+) -> str:
+    """Return where this merchant's lines go, in words: the row's *Goes in*.
+
+    What the owner's answer says (:func:`says_of`), but for a merchant this
+    card's statement calls cash back (step#1038): its lines are recorded under
+    the card's Cash back item whatever is answered
+    (:meth:`~._bars.CreationBars.redeems_cash_back`), so an answer, or having
+    none, says nothing about where they go.
+
+    Args:
+        summary: The merchant row (:func:`~._section.merchant_summary`).
+        view: What the owner has said and what it can resolve against.
+        categories: What each of this owner's active categories is called.
+
+    Returns:
+        The phrase the row prints.
+    """
+    if summary.redeems_cash_back:
+        return _CASH_BACK_GOES
+    return says_of(summary, view, categories)
+
+
 def _income_phrase(rule, view: RuleView) -> str:
     """Return what an INCOME-CATEGORY answer says, in words.
 
@@ -678,7 +710,7 @@ def merchant_directory(
     entries = tuple(
         MerchantEntry(
             summary=summary,
-            says=says_of(summary, view, categories),
+            says=_goes_in(summary, view, categories),
             activity=activity.get(
                 summary.merchant_id, MerchantActivity(0, None),
             ),

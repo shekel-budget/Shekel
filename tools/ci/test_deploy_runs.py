@@ -13,6 +13,7 @@ import dataclasses
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -20,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from app.utils.passkey_origin import relying_party_id
+from scripts import postgres_pin
 from tools.ci import arcs, deploy_runs
 from tools.ci.deploy_runs import (
     FIND_PASSWORDS,
@@ -68,6 +71,16 @@ DEPLOYED = {
     "{{.State.Health.Status}} shekel-prod-app": "healthy",
     "{{.State.Health.Status}} shekel-prod-nginx": "healthy",
 }
+
+
+#: The PostgreSQL major the checkout's compose file pins.
+PINNED = str(postgres_pin.major(postgres_pin.pinned_image(
+    git(arcs.REPO, "show", "HEAD:docker-compose.yml"))))
+
+
+def _runs_major(major: str) -> dict[str, str]:
+    """The row of a database that runs PostgreSQL ``major``, as its image prints its version."""
+    return {"exec shekel-prod-db postgres --version": f"postgres (PostgreSQL) {major}.6"}
 
 
 def _rows(answers: dict[str, str], status: int = 0) -> str:
@@ -127,11 +140,17 @@ def _asked(tmp_path: Path) -> list[str]:
 @pytest.fixture(name="install")
 def _install(tmp_path) -> Install:
     """An install in a folder not made yet, the image under test and main's release each of the
-    checkout's own commit."""
-    head = git(arcs.REPO, "rev-parse", "HEAD").strip()
-    readme = git(arcs.REPO, "show", "HEAD:README.md")
+    checkout's own index: ``HEAD``'s files in CI, and in the commit hook those of the commit
+    being made, so a commit that breaks a step the README names is refused and one that mends it
+    is not.  A tree stands where a release has a commit: each is a name git reads files at."""
+    # Written from a copy, since git locks the index it writes a tree from, which tests running
+    # beside this one would then find locked.
+    index = tmp_path / "index"
+    shutil.copy(arcs.REPO / git(arcs.REPO, "rev-parse", "--git-path", "index").strip(), index)
+    tree = git(arcs.REPO, "write-tree", environment={"GIT_INDEX_FILE": str(index)}).strip()
+    readme = git(arcs.REPO, "show", f"{tree}:README.md")
     return Install(tmp_path / "install", 8080, _Owner(), arcs.REPO,
-                   Release(UNDER_TEST, head, readme), Release(MAIN, head, readme))
+                   Release(UNDER_TEST, tree, readme), Release(MAIN, tree, readme))
 
 
 # ------------------------------------------------------------------- the README's blocks
@@ -208,7 +227,7 @@ def test_an_install_is_laid_out_by_the_readme_s_own_steps(install, answer):
     assert (install.folder / "deploy/postgres/provision_roles.sh").stat().st_mode & 0o100
     required = re.findall(r"^\| `(\w+)` \| (?:Yes|With `SEED_USER_EMAIL`) \|",
                           install.under_test.readme, re.MULTILINE)
-    assert len(required) == 8, required
+    assert len(required) == 9, required
     settings = _settings(install)
     example = git(arcs.REPO, "show", f"{install.under_test.revision}:.env.example")
     for name in required:
@@ -216,6 +235,16 @@ def test_an_install_is_laid_out_by_the_readme_s_own_steps(install, answer):
         assert f"\n{name}={settings[name]}\n" not in example, name
     assert settings["SHEKEL_IMAGE"] == UNDER_TEST
     assert settings["NGINX_PORT"] == "8080"
+    assert settings["PASSKEY_ORIGIN"] == "http://localhost:8080"
+
+
+@pytest.mark.parametrize(("port", "origin"), [(80, "http://localhost"),
+                                              (8080, "http://localhost:8080")])
+def test_an_install_s_origin_is_what_a_browser_writes(install, port, origin):
+    """HTTP's own port is left out, as a browser leaves it out: the app's production
+    configuration refuses to start on ``http://localhost:80`` (step#2538)."""
+    assert dataclasses.replace(install, port=port).origin == origin
+    assert relying_party_id(origin) == "localhost"
 
 
 def test_a_release_s_blocks_install_its_own_image_and_files(install, answer, tmp_path):
@@ -235,9 +264,9 @@ def test_a_release_s_blocks_install_its_own_image_and_files(install, answer, tmp
 
 def test_an_update_hands_the_database_over_only_where_it_has_no_owner_login(
         install, tmp_path, answer):
-    """README "Updating" step 3, "once": an install whose ``.env`` names no owner password gets
+    """README "Updating" step 4, "once": an install whose ``.env`` names no owner password gets
     one and the provisioning run, before the new release starts; a second update runs neither."""
-    answer({})
+    answer(_runs_major(PINNED))
     install.lay_out(install.under_test)
     env = install.folder / ".env"
     env.write_text(re.sub(r"^OWNER_ROLE_PASSWORD=.*\n", "", env.read_text("utf-8"),
@@ -253,6 +282,58 @@ def test_an_update_hands_the_database_over_only_where_it_has_no_owner_login(
     assert _settings(install)["OWNER_ROLE_PASSWORD"] == password
 
 
+def test_an_update_moves_the_database_only_where_the_files_pin_another_major(
+        install, tmp_path, answer):
+    """README "Updating" step 3: the app stopped, the dump written and read back, the volume
+    emptied, the new major started on it and the dump loaded, in that order and before the new
+    release starts; and none of it where the database runs the major the files pin."""
+    answer(_runs_major("9"))
+    install.lay_out(install.under_test)
+    acts = ["stop shekel-prod-app", "exec shekel-prod-db pg_dump",
+            "exec -i shekel-prod-db pg_restore -f /dev/null", "volume rm shekel-prod-pgdata",
+            "volume create shekel-prod-pgdata", "compose up --pull missing -d --wait db",
+            "exec -i shekel-prod-db pg_restore -U shekel_user -d shekel --single-transaction",
+            "exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh",
+            "compose up --pull missing -d --remove-orphans"]
+
+    def ran() -> list[str]:
+        """Which of ``acts`` docker was asked for, in the order it was asked."""
+        return [act for line in _asked(tmp_path) for act in acts if line.startswith(act)]
+
+    install.update_to(install.under_test)
+    assert ran() == acts
+    answer(_runs_major(PINNED))
+    install.update_to(install.under_test)
+    assert ran() == [*acts, acts[-1]]
+
+
+def test_an_update_that_cannot_read_the_running_major_is_refused(install, tmp_path, answer):
+    """Not taken for the same major: a stack that is moved without need or started on another
+    major's files would be graded as the README's."""
+    answer({})
+    install.lay_out(install.under_test)
+    with pytest.raises(DeployFailed, match="named not both"):
+        install.update_to(install.under_test)
+    assert not [line for line in _asked(tmp_path) if line.startswith(("compose", "stop"))]
+
+
+def test_an_update_names_the_passkey_origin_only_where_the_install_predates_it(
+        install, answer):
+    """README "Updating" step 6, "once": an install from before passkeys, whose ``.env`` has no
+    line for the origin, gets one; an update of an install that names its own leaves it."""
+    answer(_runs_major(PINNED))
+    install.lay_out(install.under_test)
+    env = install.folder / ".env"
+    env.write_text(re.sub(r"^PASSKEY_ORIGIN=.*\n", "", env.read_text("utf-8"),
+                          flags=re.MULTILINE), encoding="utf-8")
+    assert "PASSKEY_ORIGIN" not in _settings(install)
+    install.update_to(install.under_test)
+    assert _settings(install)["PASSKEY_ORIGIN"] == "http://localhost:8080"
+    install.set("PASSKEY_ORIGIN", "https://shekel.example.com")
+    install.update_to(install.under_test)
+    assert _settings(install)["PASSKEY_ORIGIN"] == "https://shekel.example.com"
+
+
 def test_the_upgrade_starts_from_main_s_release_and_asks_no_registry(
         install, tmp_path, answer, monkeypatch):
     """Run 2: main's release, the image the job built from main's commit (ruling#5132), laid out
@@ -263,7 +344,7 @@ def test_the_upgrade_starts_from_main_s_release_and_asks_no_registry(
     for name in ("_check_deployed", "_check_verified", "_check_web_credentials"):
         monkeypatch.setattr(deploy_runs, name,
                             lambda *_args, name=name: checked.append(name))
-    answer({"{{.State.Health.Status}} shekel-prod-app": "healthy"})
+    answer({"{{.State.Health.Status}} shekel-prod-app": "healthy", **_runs_major(PINNED)})
     upgrade(install)
     asked = _asked(tmp_path)
     assert not [line for line in asked if line.startswith("pull")]

@@ -28,6 +28,7 @@ held at Jan 2, so every paycheck is in the pass's window.  A due day of 20 falls
 on Jan 20, Feb 20, Mar 20, Apr 20 and May 20.
 """
 
+import html
 from datetime import date
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -53,6 +54,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
 from tests._test_helpers import priced_alone, state_template_price
+from tests.test_routes._card_terms_page import emitted_form, terms_form
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_services.test_due_date_repeat_read_pass import (
@@ -64,11 +66,12 @@ from tests.test_services.test_due_date_repeat_read_pass import (
     _terms,
 )
 
-#: The form's every control, due on the 20th from the first version's own day.
+#: The form's every control, due on the 20th from the first version's own day: the
+#: two dates say the 20th and 15 days, so it still closes on the 5th.
 _DUE_ON_20_FORM = {
     "effective_date": _TERMS_FROM.isoformat(),
-    "statement_close_day": "5",
-    "payment_due_day": "20",
+    "statement_closes_on": "2026-01-05",
+    "payment_due_on": "2026-01-20",
     "min_payment_percent": "2.00",
     "min_payment_floor": "25.00",
     "cashback_rate": "1.50",
@@ -85,10 +88,24 @@ _DUE_ON_20 = [
 
 @pytest.fixture(autouse=True)
 def _today_is_the_first_payday(monkeypatch):
-    """Hold the pass's window open at Jan 2, ahead of every row here."""
-    monkeypatch.setattr(
-        "app.routes.card._payments_follow.display_today",
-        lambda: date(2026, 1, 2),
+    """Hold the pass's window open at Jan 2, ahead of every row here.
+
+    The save door reads the same day, to say when the next statement closes.
+    """
+    for module in ("_payments_follow", "terms"):
+        monkeypatch.setattr(
+            f"app.routes.card.{module}.display_today", lambda: date(2026, 1, 2),
+        )
+
+
+def _saved_saying(due):
+    """What a save says on Jan 2, its next statement closing Jan 5 and due *due*.
+
+    Both sets of terms here close it then: the 27th less 22 days, and the 20th
+    less 15.
+    """
+    return (
+        f"Card terms saved. Your next statement closes Jan 5, 2026 and is due {due}."
     )
 
 
@@ -228,7 +245,7 @@ class TestTheUnpaidPaymentsMove:
             )
 
             assert response.status_code == 302
-            assert _flashes(auth_client) == ["Card terms saved."]
+            assert _flashes(auth_client) == [_saved_saying("Jan 20, 2026")]
             assert _due_days(card) == [(_TERMS_FROM, 20)]
             assert _live_dates(template) == _DUE_ON_20
             moved = _row_on(template, date(2026, 2, 20))
@@ -453,7 +470,7 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             response = auth_client.post(
                 f"/accounts/{card.id}/card/terms",
                 data={
-                    **_DUE_ON_20_FORM, "payment_due_day": "27",
+                    **_DUE_ON_20_FORM, "payment_due_on": "2026-01-27",
                     "credit_limit": "9000.00",
                 },
             )
@@ -532,6 +549,30 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             assert _due_days(card) == [(_TERMS_FROM, 27)]
             assert _live_dates(template) == _DUE_ON_27
             assert _figure(typed, seed_user) == Decimal("300.00")
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_correction_of_the_starting_terms_is_asked_about_by_name(
+        self, app, auth_client, seed_user, monkeypatch,
+    ):
+        """Terms with no date, corrected by a form with none: the question names them so.
+
+        The form is a first save's, so its statement must have closed: the
+        schema's today is Jan 5, the closing date it copies.
+        """
+        monkeypatch.setattr(
+            "app.schemas.validation.cards.display_today", lambda: date(2026, 1, 5),
+        )
+        with app.app_context():
+            card, template = _card_with_payment(seed_user)
+            load_card_term_versions(card.id)[0].effective_date = None
+            db.session.commit()
+            _typed_over(seed_user, template, date(2026, 2, 27))
+            undated = {k: v for k, v in _DUE_ON_20_FORM.items() if k != "effective_date"}
+
+            response = auth_client.post(f"/accounts/{card.id}/card/terms", data=undated)
+
+            assert "You changed the starting terms of Visa." in response.data.decode()
+            assert _due_days(card) == [(None, 27)]
 
     @pytest.mark.usefixtures("seed_periods")
     def test_move_drops_the_figure_and_leaves_one_payment_on_the_new_date(
@@ -616,7 +657,11 @@ class TestATypedOverPaymentIsAskedAboutFirst:
     def test_a_typed_over_payment_on_a_date_that_did_not_move_is_not_asked_about(
         self, app, auth_client, seed_user,
     ):
-        """From Mar 1: Feb 27 is still a due date, so nothing asks, and it stands."""
+        """From Mar 1: Feb 27 is still a due date, so nothing asks, and it stands.
+
+        The statement closing Jan 5 is the old terms' too, so it is still due
+        Jan 27, and the save says so.
+        """
         with app.app_context():
             card, template = _card_with_payment(seed_user)
             typed = _typed_over(seed_user, template, date(2026, 2, 27))
@@ -627,7 +672,7 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             )
 
             assert response.status_code == 302
-            assert _flashes(auth_client) == ["Card terms saved."]
+            assert _flashes(auth_client) == [_saved_saying("Jan 27, 2026")]
             assert date(2026, 3, 20) in _live_dates(template)
             assert _figure(typed, seed_user) == Decimal("300.00")
 
@@ -650,7 +695,7 @@ class TestATypedOverPaymentIsAskedAboutFirst:
 
             response = auth_client.post(
                 f"/accounts/{card.id}/card/terms",
-                data={**_DUE_ON_20_FORM, "payment_due_day": "22"},
+                data={**_DUE_ON_20_FORM, "payment_due_on": "2026-01-22"},
             )
 
             assert response.status_code == 302
@@ -845,7 +890,7 @@ class TestWhatTheDoorsDoNotMove:
             assert response.status_code == 302
             flashes = _flashes(auth_client)
             assert any(LEFT_IN_PLACE in f for f in flashes)
-            assert "Card terms saved." in flashes
+            assert _saved_saying("Jan 20, 2026") in flashes
             assert db.session.get(Transfer, noted).occurs_on == date(2026, 2, 27)
             assert date(2026, 2, 20) in _live_dates(template)
 
@@ -871,10 +916,13 @@ class TestWhatTheDoorsDoNotMove:
                 f"/accounts/{card.id}/card/terms", data=_DUE_ON_20_FORM,
             )
 
-            assert response.status_code == 302
-            flashes = _flashes(auth_client)
-            assert len(flashes) == 1
-            assert flashes[0].startswith("Could not move this card's payments: ")
+            assert response.status_code == 422
+            form = html.unescape(terms_form(response.text))
+            assert "Nothing was saved. Could not move this card's payments: " in form
+            assert {
+                name: text for name, text in emitted_form(form).items()
+                if name in _DUE_ON_20_FORM
+            } == _DUE_ON_20_FORM
             assert _due_days(card) == [(_TERMS_FROM, 27)]
             assert _live_dates(template) == _DUE_ON_27
 
@@ -883,7 +931,7 @@ class TestTheScheduleSaysWhenAStatementFallsDue:
     """``DueDateSchedule.falls_due_on``, the question a moved date asks."""
 
     def test_a_due_date_and_the_day_beside_it(self, app, seed_user):
-        """Under close 5, due 27: Feb 27 is a due date, Feb 26 and Feb 28 are not."""
+        """Due the 27th: Feb 27 is a due date, Feb 26 and Feb 28 are not."""
         with app.app_context():
             card = _card(seed_user)
             schedule = DueDateSchedule.of(load_card_term_versions(card.id))
@@ -893,10 +941,10 @@ class TestTheScheduleSaysWhenAStatementFallsDue:
             assert schedule.falls_due_on(date(2026, 2, 28)) is False
 
     def test_a_short_transitional_cycle_is_asked_in_date_order(self, app, seed_user):
-        """Close 20 due 19, then close 5 due 6 from Mar 1: Mar 6 falls before Mar 19."""
+        """Due the 19th, 27 days, then the 6th, 1 day, from Mar 1: Mar 6 falls before Mar 19."""
         with app.app_context():
-            card = _card(seed_user, close_day=20, due_day=19)
-            set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(5, 6))
+            card = _card(seed_user, due_day=19, days=27)
+            set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(6, 1))
             schedule = DueDateSchedule.of(load_card_term_versions(card.id))
 
             assert schedule.falls_due_on(date(2026, 3, 6)) is True

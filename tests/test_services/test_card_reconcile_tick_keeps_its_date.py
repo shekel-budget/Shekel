@@ -7,7 +7,7 @@ ticking a bill or a swipe on the card's "Has your bank taken these yet?" panel r
 the day the card already counts it from, where it recorded the statement's day.
 
 **The one example**: $800 dated Jan 3, on a card whose books open Jan 1, closing on the
-5th and falling due on the 27th, so the Jan 5 statement is valued at the end of Jan 4
+5th and falling due on the 27th, so the Jan 5 statement is valued at the end of Jan 5
 and falls due Jan 27.  The card is trued up to $800 owed on Jan 20 and its panel is
 ticked against that true-up; every read is held at Jan 21.  **Paydays are Jan 2, Jan
 16, Jan 30, Feb 13 and Feb 27.**  Checking opens at $1,000.00.
@@ -153,7 +153,7 @@ class TestABillOnTheCard:
     def test_the_statement_it_is_on_still_pays_it(self, seed_user, seed_periods):
         """Jan 27 $800.00 and Feb 27 $0.00, ticked as unticked.
 
-        The Jan 5 statement is valued at the end of Jan 4: 0 - 800 = $800.00 owed,
+        The Jan 5 statement is valued at the end of Jan 5: 0 - 800 = $800.00 owed,
         due Jan 27.  The control: ticked on the statement's day, Jan 27 $0.00 and
         Feb 27 $800.00.
         """

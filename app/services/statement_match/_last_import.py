@@ -2,10 +2,11 @@
 
 Plan step ``bank_import:X-gj-1b``.  The locked direction
 (``docs/design/bank_import_audit.md``, "The page") puts one line right of the
-hero's four figures -- *Last import <day> - N lines recorded - N filed by
-rules - receipt* -- so that a routine session reads *import, read the receipt,
-work the inbox, see the difference reach zero*.  This module is the whole of
-what that line states.
+hero's four figures -- *Last import <day> - N lines recorded - N filed at
+import - receipt* (*filed by rules* until step#1038, ruling#5726, when a
+card's cash back, which no rule files, joined the count) -- so that a routine
+session reads *import, read the receipt, work the inbox, see the difference
+reach zero*.  This module is the whole of what that line states.
 
 **It is PROVENANCE and not a figure that answers "am I done"**, which is why
 it is its own value rather than three more fields on
@@ -20,19 +21,19 @@ import WROTE is DERIVED from the sightings since plan step
 sight, read off the one aggregate the statements page's *New* column reads
 (:meth:`~app.models.statement_import.StatementLineSighting.counts_by_import`),
 so the two surfaces cannot report one import two ways.  How many of those
-lines a STANDING RULE filed is a fact about the acts that name them.
+lines the import filed with no press is a fact about the acts that name them.
 Counting the lines rather than the acts is what makes the sentence's halves
-comparable: a rule files one line per act today
-(:func:`~._filing.file_new_swipes` submits one
-:class:`~._creations.PurchaseCreation` per line), so the two agree on every
-input that exists, and counting lines stays true of a multi-line act that
-does not exist yet.
+comparable: an import files one line per act today
+(:func:`~._filing.file_new_swipes` submits one creation per line), so the two
+agree on every input that exists, and counting lines stays true of a multi-line
+act that does not exist yet.
 
-**The rule-filed count is EXACT rather than an approximation of one.**
-``applied_by_rule`` is written only by a :attr:`~._batch.Consent.STANDING_RULE`
-pass, the only door that assembles one is :func:`~._filing.file_new_swipes`,
-and it reaches ``_fresh_line_ids(account_id, import_id)`` alone (ruling
-**bank_import:R-GI**) -- so a rule-filed act naming a line import X first
+**The filed count is EXACT rather than an approximation of one.**
+``filed_at_import`` is written ``TRUE`` only by a
+:attr:`~._batch.Consent.STANDING` pass, the only door that assembles one is
+:func:`~._filing.file_new_swipes`, and it reaches
+``_fresh_line_ids(account_id, import_id)`` alone (ruling
+**bank_import:R-GI**) -- so an act filed at import naming a line import X first
 sighted was performed by import X's own filing run, and no second column has
 to record that.
 
@@ -45,7 +46,7 @@ states what was RECORDED rather than what the file contained.
 **The two reads narrow by DIFFERENT columns, and that is deliberate rather
 than an oversight.**  The ACTS are narrowed by owner and account, which is
 what :func:`~._accepted_view.accepted_counts` and
-:func:`~._filing.rule_filed_acts` both do and for the reason recorded there.
+:func:`~._filing.import_filed_acts` both do and for the reason recorded there.
 The IMPORT is narrowed by account ALONE, exactly as
 :func:`~app.services.statement_import.import_history` narrows it: an import
 belongs to one account, the route has already proved that account is the
@@ -94,8 +95,10 @@ class LastImport:
             fact.  It is not the size of the file: a re-import of an
             overlapping span records 0, which is what makes idempotency
             visible rather than merely true.
-        filed_by_rules: How many of those lines a STANDING RULE filed by
-            itself (**R-GH**, **R-GT**).  A SUBSET of *recorded_count* by
+        filed_at_import: How many of those lines the import filed with no
+            press (**R-GH**, **R-GT**): under a standing rule, or as a card's
+            cash back, which no rule files (step#1038, ruling#5675).  A
+            SUBSET of *recorded_count* by
             construction -- every line it counts was first sighted by that
             import -- so the sentence's two halves can be read against each
             other.
@@ -103,11 +106,11 @@ class LastImport:
 
     at: "datetime"
     recorded_count: int
-    filed_by_rules: int
+    filed_at_import: int
 
 
-def _filed_by_rules(owner_id: int, account_id: int, import_id: int) -> int:
-    """Return how many of *import_id*'s lines a standing rule filed.
+def _filed_at_import(owner_id: int, account_id: int, import_id: int) -> int:
+    """Return how many of *import_id*'s lines the import filed with no press.
 
     **Joined on the COMPOSITE keys the model states**, so the account equality
     travels IN the join as well as in this reader's own ``WHERE`` -- the
@@ -126,8 +129,9 @@ def _filed_by_rules(owner_id: int, account_id: int, import_id: int) -> int:
             .first_import_of_each_line`, the one spelling of *first*).
 
     Returns:
-        The number of lines of that import which a rule-filed act names.
-        ``0`` for an account whose rules have never fired.
+        The number of lines of that import which an act filed with no press
+        names.
+        ``0`` for an account no import has filed anything on.
 
         **One row per line, with no ``DISTINCT`` to make it so.**
         ``uq_statement_match_members_line`` is a UNIQUE partial index on
@@ -158,7 +162,7 @@ def _filed_by_rules(owner_id: int, account_id: int, import_id: int) -> int:
             BankStatementLine.account_id == account_id,
             first.c.import_id == import_id,
             StatementMatch.user_id == owner_id,
-            StatementMatch.applied_by_rule.is_(True),
+            StatementMatch.filed_at_import.is_(True),
         )
         .scalar()
     )
@@ -170,7 +174,7 @@ def last_import(owner_id: int, account_id: int) -> "LastImport | None":
     Args:
         owner_id: The user the route proved owns the account.  It narrows the
             ACTS, which is the narrowing :func:`~._accepted_view
-            .accepted_counts` and :func:`~._filing.rule_filed_acts` both apply
+            .accepted_counts` and :func:`~._filing.import_filed_acts` both apply
             for the reason recorded there: a reader feeding a screen narrows
             by the same columns the write door does.
         account_id: The account whose imports to read.  It alone narrows the
@@ -209,5 +213,5 @@ def last_import(owner_id: int, account_id: int) -> "LastImport | None":
     return LastImport(
         at=created_at,
         recorded_count=0 if counted is None else counted.first,
-        filed_by_rules=_filed_by_rules(owner_id, account_id, import_id),
+        filed_at_import=_filed_at_import(owner_id, account_id, import_id),
     )

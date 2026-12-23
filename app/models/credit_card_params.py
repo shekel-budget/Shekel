@@ -23,6 +23,16 @@ existed.  Before the earliest row
 the earliest governs (:func:`app.services.card_statement.terms_in_effect`),
 so a card with one row derives exactly as the undated row did.
 
+**A card's STARTING TERMS carry no date** (step#6149, Decision 13,
+**ruling#6358**).  The first save's form asks for none (**ruling#6321**), and the
+column says "a change began this day", which nobody has said of them.  A day
+worked out for them would do nothing while they are the earliest, and become a
+change nobody stated once a real one was entered from before it: 1.5% cash back
+redeemed by hand, first saved from an Apr 12 statement, then redeemed
+automatically at $25.00 from Feb 1, went back to redeeming by hand on Apr 12.
+A price history's first price carries none for the same reason
+(:mod:`app.models.template_amount_version`).
+
 **The series is OPTIONAL, and nothing writes it but the owner** (design 3.4:
 "no auto-create").  A Credit Card account with no row here is a dormant plain
 liability -- its balance is the cash fold every non-loan account rides
@@ -37,10 +47,22 @@ deliberately.
 unchanged, effective-dated and account-scoped, through a card-gated loader and
 write door of its own (plan step CC-3); the statement itself is DERIVED from
 these terms and the fold at the close instant, never stored (**R-CC2**, CC-3's
-``card_statement.py``); the payment definition is CC-6's; rewards ACCRUE as a
-derived figure and only a REDEMPTION is a recorded event (**R-CC4**, CC-9).
-These rows are the terms those derivations read, each the version in force on
-the day it governs: a statement's at its close, a reward's at its purchase.
+``card_statement.py``); the payment definition is CC-6's; the card's cash back
+is a derived figure, and so is a redemption the card has yet to make by itself
+(**R-CC4** as amended by **ruling#5569**, CC-9:
+:mod:`app.services.balance_at._card_rewards`), while a redemption made is a
+recorded entry (:mod:`app.models.card_cash_back_item`).  These rows are the
+terms those derivations read, each the version in force on the day it governs:
+a statement's at its close, a purchase's cash back at its purchase, an automatic
+redemption's on the day the cash back reaches the threshold.
+
+**Redeeming by hand and redeeming automatically are both the series'.**  A card
+redeemed by hand until the owner turned the issuer's automatic redemption on
+holds two versions, the first with no ``auto_redeem_threshold`` and the second,
+dated the day it was turned on, with one; no automatic redemption is worked out
+under the first, and a redemption by hand is recorded under either
+(**ruling#5569**, the developer's note: "the app needs to accommodate both
+manual and automatic redemptions").
 
 **Every rate is stored as a FRACTION** (``0.0200`` for 2%), the E-28 / HIGH-06
 convention every rate column in this schema holds: the form takes a percent,
@@ -67,7 +89,12 @@ from app.models.mixins import (
     TimestampMixin,
     UserScopedMixin,
 )
-from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
+from app.utils.dates import (
+    CALENDAR_DATE_MAX,
+    CALENDAR_DATE_MIN,
+    DAYS_FROM_CLOSE_TO_DUE_MAX,
+    DAYS_FROM_CLOSE_TO_DUE_MIN,
+)
 
 #: The one-version-per-effective-date key, named ONCE where the table declares
 #: it: the terms door names it as the ``ON CONFLICT`` target of its set-by-date
@@ -85,38 +112,45 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
       ``effective_date``    -- the first day this version's terms govern; they
           govern until the next version's day (supersession, no end date, so
           two versions can never overlap -- the escrow versions' argument).
-          One version per card per day
-          (``uq_credit_card_params_account_effective_date``): a same-day save
-          CORRECTS that version (developer ruling **R-CC27**'s set-by-date
-          shape, the APR's), a later day appends one.
-      ``statement_close_day`` -- the day of the month the issuer closes a
-          statement (1-31; a 31 means the month's last day in a shorter month,
-          clamped by :func:`app.utils.dates.clamped_day` where CC-3 derives the
-          cycle).  A purchase posted AT the close belongs to the NEXT cycle
-          (closed-open window; CC-3).
-      ``payment_due_day``   -- the day of the month the closed statement's
-          payment is due (1-31, same clamp).  The due DATE is the first
-          occurrence of this day strictly after the close date
-          (:func:`app.services.card_statement.due_date_for`, developer ruling
-          **R-CC26**): the same month when its clamped date falls after the
-          close date (closes the 5th, due the 28th), the next month
-          otherwise (closes the 20th, due the 15th) -- so no ordering
-          between the two days is a rule here.
+          ``NULL`` is the card's starting terms, before every dated version.
+          One version per card per day, and one with no day
+          (``uq_credit_card_params_account_effective_date``, NULLS NOT
+          DISTINCT): a same-day save CORRECTS that version (developer ruling
+          **R-CC27**'s set-by-date shape, the APR's), another day appends one.
+      ``payment_due_day``   -- the day of the month every statement's payment
+          is due (1-31; a 31 means the month's last day in a shorter month,
+          clamped by :func:`app.utils.dates.clamped_day`).  The issuer holds
+          this day to the same one each month (12 CFR 1026.7(b)(11)), so it is
+          the fact stored.
+      ``days_from_close_to_due`` -- how many days before its due date a
+          statement closes, 1 to 28 (step#6149).  The close is counted back
+          from the due date (:mod:`app.services.card_statement`), so it falls
+          on a different day of the month after a short month: 25 days before
+          the 7th is Feb 10, then Mar 13.  The column took the place of
+          ``statement_close_day``, one day of the month, which could not say
+          that.  The owner never types it: the form takes two dates off a
+          statement (**ruling#6321**) and
+          :func:`~app.services.card_statement.terms_printed_on` works out both
+          of these.
       ``min_payment_percent`` -- the fraction of the statement balance the
           issuer requires (``0.0200`` for 2%); the minimum is
           ``max(min_payment_floor, round_money(pct x balance))`` clamped to
           the balance and never below zero
           (:func:`app.services.card_statement.minimum_payment`, **R-CC29**).
       ``min_payment_floor``   -- the dollar floor of that minimum.
-      ``cashback_rate``       -- the flat reward fraction on purchases
-          (**R-CC4**); ``0`` is a value, not missing (E-12), and the default
-          is in the SAFE direction: a card whose owner never stated a rate
-          accrues nothing.
-      ``auto_redeem_threshold`` -- the accrued balance at which rewards are
-          redeemed automatically (**R-CC4**: "auto-redeem at
-          ``auto_redeem_threshold`` (nullable, e.g. $25)"); NULL means manual
-          redemption only, so a stored value is always a real threshold, above
-          zero.
+      ``cashback_rate``       -- the flat cash back fraction on purchases
+          (**R-CC4**).  Each purchase bought while this version is in force
+          earns ``round_money(cashback_rate x amount)`` on its own, on the day
+          it posts, and a refund takes back its own rounded figure
+          (**ruling#5566**, **ruling#5571**).  ``0`` is a value, not missing
+          (E-12), and the default is in the SAFE direction: a card whose owner
+          never stated a rate earns nothing.
+      ``auto_redeem_threshold`` -- the cash back at which the card redeems by
+          itself, and exactly what it redeems: on the day after one whose cash
+          back closes at or above it, this much and no more, again while what
+          is left is still at or above it (**ruling#5569**).  NULL means
+          redeemed by hand only, so a stored value is always a real threshold,
+          above zero.
       ``credit_limit``        -- the issuer's limit, read for utilization only
           (CC-11); NULL means not tracked, so a stored value is above zero.
 
@@ -145,18 +179,21 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
 
     __tablename__ = "credit_card_params"
     __table_args__ = (
-        # One version per card per day; the as-of read's index too (its
-        # leading column is the card).
+        # One version per card per day, and at most one with no day (NULLS NOT
+        # DISTINCT); the as-of read's index too (its leading column is the
+        # card).
         db.UniqueConstraint(
             "account_id", "effective_date",
             name=CREDIT_CARD_TERMS_UNIQUE_CONSTRAINT,
+            postgresql_nulls_not_distinct=True,
         ),
         # The window a stated date may fall in, the schema's bound
         # (``app.utils.dates.CALENDAR_DATE_MIN`` / ``_MAX``) at the storage
         # tier for a writer no schema stands in front of.  An HTML date input
         # accepts a four-digit-year typo, and the series holds flat
         # backwards: a stray ``0202`` would become the card's earliest
-        # version and govern every day before the next one.
+        # version and govern every day before the next one.  The starting
+        # terms have no date, and a NULL passes this check.
         db.CheckConstraint(
             f"effective_date BETWEEN DATE '{CALENDAR_DATE_MIN.isoformat()}' "
             f"AND DATE '{CALENDAR_DATE_MAX.isoformat()}'",
@@ -164,12 +201,15 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
         ),
         # The day-of-month domain, stated as the loan's ``payment_day`` is.
         db.CheckConstraint(
-            "statement_close_day >= 1 AND statement_close_day <= 31",
-            name="ck_credit_card_params_statement_close_day",
-        ),
-        db.CheckConstraint(
             "payment_due_day >= 1 AND payment_due_day <= 31",
             name="ck_credit_card_params_payment_due_day",
+        ),
+        # The bound the statement walks look back by (``app.utils.dates``),
+        # so no stored row can fall due later than they look.
+        db.CheckConstraint(
+            f"days_from_close_to_due >= {DAYS_FROM_CLOSE_TO_DUE_MIN} "
+            f"AND days_from_close_to_due <= {DAYS_FROM_CLOSE_TO_DUE_MAX}",
+            name="ck_credit_card_params_days_from_close_to_due",
         ),
         # Both rates are FRACTIONS pinned to ``[0, 1]`` at the storage tier,
         # the counterpart of the schema's ``Range`` in the same domain (E-28):
@@ -210,9 +250,11 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    effective_date = db.Column(db.Date, nullable=False)
-    statement_close_day = db.Column(db.SmallInteger, nullable=False)
+    # NULL is the card's starting terms, which name no day they began: a day on
+    # them would be a change nobody stated (the module docstring).
+    effective_date = db.Column(db.Date, nullable=True)
     payment_due_day = db.Column(db.SmallInteger, nullable=False)
+    days_from_close_to_due = db.Column(db.SmallInteger, nullable=False)
     min_payment_percent = db.Column(db.Numeric(5, 4), nullable=False)
     min_payment_floor = db.Column(db.Numeric(12, 2), nullable=False)
     # Default 0 on BOTH tiers, the ``loan_payment_settings.extra_principal``
@@ -230,5 +272,6 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
         return (
             f"<CreditCardParams account_id={self.account_id} "
             f"from={self.effective_date} "
-            f"close={self.statement_close_day} due={self.payment_due_day}>"
+            f"due={self.payment_due_day} "
+            f"closes={self.days_from_close_to_due} days before>"
         )

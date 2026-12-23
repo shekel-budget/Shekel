@@ -7,11 +7,10 @@ the transfer itself -- keyed by the transfer's id on the screen's account --
 where the matcher offered the transfer's SHADOW row until this leaf.  Its own
 module because :mod:`._valuation` crossed the 1,000-line bound when this
 subject joined it (ruling **balance:R-IR**: the session that breaks a module
-splits it, by SUBJECT); the seam is the KIND.  What a leg is called
-(:func:`leg_candidate_label`), the one
-construction the offer set and the re-price share (:func:`leg_candidate`) and
-the re-price's LEG arm (:func:`repriced_leg`), and the one loader both
-read their legs through (:func:`offered_legs`), live here.  Which side is a LEG
+splits it, by SUBJECT); the seam is the KIND.  The one construction the offer
+set and the re-price share (:func:`leg_candidate`), the re-price's LEG arm
+(:func:`repriced_leg`) and the one loader both read their legs through
+(:func:`offered_legs`) live here.  Which side is a LEG
 is the loader's (``transfer_legs.offerable_transfer_legs``: its transfer
 Projected, whose sides hold no dated record by the status-band rule); a
 side whose money has moved is its dated record, a SETTLEMENT (ruling
@@ -65,7 +64,7 @@ def offered_legs(
     The LEG arm's ONE loader, for the offer set
     (``_transfer_sides._leg_candidates``) and the re-price (:func:`repriced_leg`),
     so the two cannot load differently: ``transfer_legs.offerable_transfer_legs``
-    with what a candidate reads beside its price (the endpoints the label
+    with what a candidate reads beside its price (the endpoints the name
     composes from and the status ride the transfer row itself,
     ``lazy="joined"``), and each side's record, which :func:`leg_candidate`
     reads for the leg's day: every leg's loaded in ONE statement
@@ -92,28 +91,6 @@ def offered_legs(
     )
     transfer_legs.preload_side_records(leg.transfer for leg in legs)
     return legs
-
-
-def leg_candidate_label(leg: TransferLeg) -> str:
-    """Return what to call a transfer *leg* on the review screen.
-
-    The leg's own label -- "Transfer to <account>" on the from side, "Transfer
-    from <account>" on the to side, composed from the endpoints' CURRENT
-    names (``transfer_legs.leg_label``, ruling **R-BAL87**) -- with the side
-    named: two accounts hold a leg each, so a reviewer reading a checking
-    statement has to be told they are being offered one side of a transfer.
-    Until leaf ``balance:X-bi-6-4c-1`` the name was the SHADOW's stored
-    ``name``, written by the same composition when the transfer was made; a
-    renamed account now re-labels the leg (the display change leaf
-    ``X-bi-6-1`` made on the grid).
-
-    Args:
-        leg: The leg being offered, or whose payment is.
-
-    Returns:
-        Its display label.
-    """
-    return f"{leg.name} (transfer leg)"
 
 
 def matched_elsewhere(
@@ -195,6 +172,11 @@ def leg_candidate(
     transfer (ruling#5258,
     :attr:`~._subjects.CandidateRow.figure_is_correctable`).
 
+    Its name is the leg's: "Transfer to" or "Transfer from" and the account
+    at the other end, composed from the endpoints' CURRENT names
+    (``transfer_legs.leg_label``, ruling **R-BAL87**), so a renamed account
+    renames the leg.
+
     Args:
         leg: The still-planned leg (its transfer Projected --
             ``transfer_legs.offerable_transfer_legs``).
@@ -222,7 +204,7 @@ def leg_candidate(
     return CandidateRow(
         kind=RowKind.LEG,
         row_id=leg.transfer.id,
-        label=leg_candidate_label(leg),
+        name=leg.name,
         cash_amount=amount,
         settled_on=leg.settled_on,
         is_settled=leg.status.is_settled,

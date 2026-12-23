@@ -41,7 +41,7 @@ would MODIFY a row they made by hand still needs its tick, which is
 :func:`~._accept.accept_match`'s door and not this one.  Nothing about the
 purchase changes: the destination is resolved from the same offer set, the
 figure and both days come from the same recorded line, and the act records
-WHICH consent it had (``applied_by_rule``) so an owner reading the receipt can
+WHICH consent it had (``filed_at_import``) so an owner reading the receipt can
 tell the two apart and undo either.
 
 **...but some lines have no answer at all, and this door refuses them** (ruling
@@ -104,14 +104,13 @@ from ._container import (
     ActReads,
 )
 from ._resolve import load_lines
-from ._candidates import MatchedSubjects, matched_subjects
+from ._claims import MatchedSubjects, matched_subjects
 from ._creations import (
     CreatedPurchase,
-    CreatedSubject,
     PurchaseCreation,
+    created_with_its_row,
 )
 from ._offers import as_bank_line, day_made, merchant_label
-from ._subjects import CandidateRow, RowKind
 from ._outcome import FiledMerchant
 from ._naming import name_the_filed_definition
 from ._rules import LinePipeline, is_inflow
@@ -211,8 +210,16 @@ def _load_line(
     # exactly the lines the screen renders no create control for, and the two
     # cannot come to disagree.
     # On a CARD the owner's pick on this line is claim enough for a refund, and
-    # what is turned away here is its cash back (task#5052).
+    # what is turned away here is its cash back (task#5052), whichever way it
+    # went: its own sentence, because one taken back is not money coming in
+    # (task#5679).
     if answers.pipeline_of(line) is not LinePipeline.PURCHASE:
+        if answers.bars.redeems_cash_back(line.merchant_id):
+            raise ValidationError(
+                "This card's statement calls that line cash back, so it is "
+                "not a refund or a purchase: it is recorded under the card's "
+                "Cash back item. Nothing was changed."
+            )
         raise ValidationError(
             "That line is money coming IN, and you have not said where this "
             "merchant's spending goes -- so it is not a refund this app can "
@@ -239,46 +246,6 @@ def _observed(line: BankStatementLine) -> SettleDay:
     """
     return SettleDay(
         day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED,
-    )
-
-
-def _made_by_this_act(
-    candidate: CandidateRow, envelope: Transaction, container_created: bool,
-) -> "tuple[CreatedSubject, ...]":
-    """Return what this act BROUGHT INTO EXISTENCE, which is not what it names.
-
-    Ruling **R-GG**, plan step ``bank_import:X-f6f``.  The purchase is both --
-    created, and named, because it is what the bank line IS.  The envelope is
-    created and never named: naming a container beside its own purchase would
-    count the same money twice, so the act names the purchase alone.
-    That asymmetry is exactly why the record is its own relation rather than a
-    column on the membership, and it is why this function exists rather than
-    the door passing its own rows through.
-
-    **The envelope's revision is read AFTER the act's writes are flushed**, by
-    the caller: a container is written twice here -- born Projected, then
-    closed on the bank's day -- so the revision this act LEFT is the only one
-    an undo can compare against without reporting the door's own second write
-    as somebody else's edit.
-
-    Args:
-        candidate: The purchase this act created, already priced.
-        envelope: The budget line it went into.
-        container_created: Whether THIS act made that budget line.
-
-    Returns:
-        One :class:`~._creations.CreatedSubject` per row, purchase first.
-    """
-    purchase = CreatedSubject.of(candidate)
-    if not container_created:
-        return (purchase,)
-    return (
-        purchase,
-        CreatedSubject(
-            kind=RowKind.TRANSACTION,
-            row_id=envelope.id,
-            version_id=envelope.version_id,
-        ),
     )
 
 
@@ -417,7 +384,7 @@ def _match_content(
     candidate = purchase_candidate(entry, calendar)
     return MatchContent(
         lines=[line], rows=[candidate],
-        created=_made_by_this_act(candidate, envelope, created),
+        created=created_with_its_row(candidate, envelope, created),
     )
 
 
@@ -462,7 +429,7 @@ def create_purchase_from_line(
             what their page showed them for it.
         adds: What every ADD in this pass reads (:class:`~._adding.AddPass`):
             the scope, the review as the pass's matches left it, what the owner
-            has said about this account's merchants, and whether a STANDING RULE
+            has said about this account's merchants, and whether an IMPORT
             performed the act rather than a person ticking it (ruling **R-GT**).
             One value because one pass reads each once, and two of them taken
             separately could come from two instants.
@@ -583,7 +550,7 @@ def create_purchase_from_line(
         # identical purchase in the identical place.  The only fact that
         # differs is who asked, which is why it arrives as an argument instead
         # of being read off anything here.
-        applied_by_rule=adds.applied_by_rule,
+        filed_at_import=adds.filed_at_import,
     )
 
     recorded = CreatedPurchase(

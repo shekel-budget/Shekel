@@ -25,7 +25,7 @@ def _recorded_steps(account, scenario):
     """Return the ACTUAL tier's whole step list, independently reassembled.
 
     ``dated_deltas`` (the SOURCE facts) plus the assertion RESETS -- which is
-    now exactly what ``_cash_fold._actual_steps`` merges, with nothing added
+    now exactly what ``_cash_steps._actual_steps`` merges, with nothing added
     and nothing held back.  The two pieces travel separately since plan step
     X-f3c-1: applying an assertion to a running total is a policy an account's
     KIND decides (ruling R-FO for the modelled kinds, plan step X-f3c for the

@@ -2,11 +2,11 @@
 # Shekel's forge: the secret check (task#4444, task#4463, task#4628, task#4772; ruling#4437,
 # ruling#4461, ruling#4621, ruling#4773; runbook: forge/gitea/README.md).
 #
-# Gitea runs this for each push into a repository holding the shim install-hook.sh writes, and
-# hands it the push's "<old> <new> <ref>" lines and, in its environment, its options. It refuses
-# the push when gitleaks finds a secret in a commit or tag the repository does not already hold, in
-# a ref's name or in a push option, and whenever it cannot show that the scan ran in full: a check
-# that cannot run refuses, never passes.
+# git runs this for each push into any repository Gitea holds, by Gitea's own settings
+# (config/app.ini, [git.config]), and hands it the push's "<old> <new> <ref>" lines and, in its
+# environment, its options. It refuses the push when gitleaks finds a secret in a commit or tag the
+# repository does not already hold, in a ref's name or in a push option, and whenever it cannot
+# show that the scan ran in full: a check that cannot run refuses, never passes.
 #
 # Before it reads anything it refuses a push no account made, a CI job's above all
 # (ruling#4773): what a branch here names, this computer fetches from the internet
@@ -43,7 +43,7 @@
 # What it reads them by: its own rules (gitleaks.toml, beside this file: gitleaks's rules with no
 # path exempt, ruling#4620; never Shekel's .gitleaks.toml, the working-tree scan's) and the
 # reviewed list of the findings already in Shekel's history (known-findings, beside this file),
-# both as the server's clone of Shekel holds them and never as the push carries them, so a push
+# both as the forge's approved set holds them and never as the push carries them, so a push
 # cannot loosen its own check. For the same reason the inline `gitleaks:allow` comment, an
 # exemption a commit carries, counts for nothing (--ignore-gitleaks-allow). Each scan takes only
 # its own entries from the list: gitleaks's git mode reads an entry of three fields as
@@ -66,9 +66,8 @@ self=$(readlink -f "$0")
 here=${self%/*}
 rules=$here/gitleaks.toml
 known=$here/known-findings
-# Gitea's container mounts the pinned build here (docker-compose.yml), which
-# forge/ci-inputs/install-tools.sh installed on the host.
-PATH=/srv/gitleaks:$PATH
+# The package homelab-forge puts the pinned gitleaks beside this file.
+PATH=$here:$PATH
 
 refuse() {
     printf 'secret check: %s\n' "$@" >&2

@@ -360,64 +360,37 @@ def _resolved_or_refusal(txn, basis):
 def _superseded(txn):
     """Whether *txn*'s template prices it from a version a later one supersedes.
 
-    **A property of the TEMPLATE, not of the row's rule**, and the census no
-    longer prints it unguarded: 25 of the 32 rows it answers ``True`` for on the
-    2026-09-09 clone are OWN rows, priced by rule 1 from their own column and
-    reading no version at all.  What GRADES the time dimension is
-    :func:`_resolves_to_newest_version`, which is not this predicate's negation;
-    this one survives as the record field a pre-X-bl-1 ``diff`` aligns on.
+    **A property of the TEMPLATE, not of the row's rule**, so the census and
+    ``_amount_resolver_perturbations.py``'s
+    :func:`_expect_newest_transaction_version` both ask the rule first: 25 of the
+    32 rows it answered ``True`` for on the 2026-09-09 clone were OWN rows, priced
+    by rule 1 from their own column and reading no version at all.
 
-    Args:
-        txn: The Transaction to test.
+    It is the whole of the series' TIME dimension: a TEMPLATE row it answers
+    ``False`` for reads its template's NEWEST version.  That took a second
+    predicate until step#5313, because a series held flat before its earliest
+    date, so a row due before the one version of a series read the newest version
+    and a later-dated one at once.  A first price has no date now, so nothing is
+    later than the version a row reads except a change dated after its due date.
 
-    Returns:
-        ``True`` when the template states a later price than the one this row
-        resolves to.
-    """
-    if txn.template_id is None or txn.due_date is None:
-        return False
-    versions = template_amount_service.amount_versions(txn.template)
-    if not versions:
-        return False
-    return any(version.effective_date > txn.due_date for version in versions)
-
-
-def _resolves_to_newest_version(txn):
-    """Whether *txn*'s answer comes from the LATEST version its template states.
-
-    The partition ``_amount_resolver_perturbations.py``'s
-    :func:`_expect_newest_transaction_version` grades, and it is
-    **NOT** ``not _superseded(txn)``.  A first draft used that and it is wrong
-    for a row whose due date PRECEDES every version its template holds:
-    ``template_amount_service.amount_as_of`` back-projects and holds FLAT at the
-    earliest price (ruling **R-I**), so on a template stating a SINGLE version
-    such a row resolves to the newest one while :func:`_superseded` reports
-    ``True``.  **22 rows on the 2026-09-09 clone are in exactly that shape**, and
-    the arm passed only because every one of them is an OWN row -- a
-    TEMPLATE-rule row there would have been reported as a failure of a CORRECT
-    resolver, which is a control crying wolf rather than one that cannot fail,
-    but is still a control that is wrong.
-
-    Two date comparisons over stored columns rather than a second
-    implementation of that resolver's supersession walk, which is the
+    One date comparison over stored columns rather than a second implementation
+    of ``template_amount_service.amount_as_of``'s supersession walk, which is the
     hand-rolled-replay shape this project refuses.
 
     Args:
         txn: The Transaction to test.
 
     Returns:
-        ``True`` when the template's latest version is the one pricing this row.
+        ``True`` when the template states a price change dated after this row's
+        due date.
     """
     if txn.template_id is None or txn.due_date is None:
         return False
-    versions = template_amount_service.amount_versions(txn.template)
-    if not versions:
-        return False
-    if versions[-1].effective_date <= txn.due_date:
-        return True
-    # No version is in effect on this row's due date, so the series back-
-    # projects to its EARLIEST -- which IS the latest only when there is one.
-    return len(versions) == 1
+    return any(
+        version.effective_date is not None
+        and version.effective_date > txn.due_date
+        for version in template_amount_service.amount_versions(txn.template)
+    )
 
 
 @dataclass(frozen=True)
@@ -522,7 +495,6 @@ def _baseline_records():
                 ),
                 "rule": rule.value,
                 "prices_from_a_superseded_version": _superseded(txn),
-                "resolves_to_newest_version": _resolves_to_newest_version(txn),
                 "resolved": _money(resolved),
                 "stored": _money(txn.estimated_amount),
                 "refusal": refusal,
@@ -638,7 +610,7 @@ def _report_pass_one(records):
     observable = sum(
         1 for rec in records
         if rec["rule"] == AmountRule.TEMPLATE.value
-        and not rec["resolves_to_newest_version"]
+        and rec["prices_from_a_superseded_version"]
     )
     print(
         "TEMPLATE rows priced from a version a later one supersedes (the only "

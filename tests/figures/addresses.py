@@ -1,0 +1,329 @@
+"""Every address the app answers a GET on, for one owner: which are read, and what each is called.
+
+They come from the app's own route table and never from the links a page draws, so two versions
+read the same ones.  A route takes its ids from the owner's records (:func:`_ids`) and, where its
+page shows one window at a time, its windows from :data:`WINDOWS`.  **A route this file can
+neither fill nor find in** :data:`LEFT_OUT` **ends the run**, so a page a later step adds is read
+or is left out for a reason somebody wrote.
+
+An address is asked for once.  What a page draws open for one movement, one purchase's edit row
+or one bank line's Match pane, is asked for by that movement's id, so it is not read; nor is the
+same page drawn for another box or another corner of the screen.
+"""
+
+import re
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
+from datetime import date
+from itertools import product
+
+from flask import Flask
+from werkzeug.routing import Rule
+
+from app.extensions import db
+from app.login_gate import PUBLIC_ENDPOINTS
+from app.models.credit_card_params import CreditCardParams
+from app.models.pay_stub import PayStub
+from app.models.pension_profile import PensionProfile
+from app.models.salary_profile import SalaryProfile
+from app.models.savings_goal import SavingsGoal
+from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
+from app.models.user import User
+from app.services import liability_sign
+from app.services.account_resolver import list_grid_accounts
+from app.services.balance_at import BalanceContext
+from app.services.statement_import import last_import_page
+from app.services.statement_match import Tab
+from app.utils.dates import days_in_range, display_today
+from tests.figures.names import NothingMeasured, plan_name
+from tests.figures.owners import accounts_of, grid_window, saved_paychecks
+from tests.figures.plans import planned
+from tests.figures.report_days import windows_over
+
+#: Why a page is not read, by its route.  Those anyone may open without signing in
+#: (``login_gate.PUBLIC_ENDPOINTS``) are left out too: they are the front door.
+LEFT_OUT: "Mapping[str, str]" = {
+    "/": "it is /dashboard",
+    "/mfa/setup": "it starts a two-factor setup",
+    "/reauth": "it asks for a password",
+    "/templates/preview-recurrence": "it answers a repeat rule being typed, in days",
+    "/transactions/empty-cell": "it is a blank form for a plan not made yet",
+    "/transactions/new/full": "it is a blank form for a plan not made yet",
+    "/transactions/new/quick": "it is a blank form for a plan not made yet",
+}
+
+#: What a name calls the one version of a card's terms that has no date, as its page does.
+_STARTING = "starting"
+#: A part of an address's name.
+_Part = int | str | date
+#: What goes in an address for the ids its route takes: the ids, and what a name calls each.
+_Filled = tuple[tuple[int, ...], tuple[_Part, ...]]
+#: One window of a page: what a name calls it, and the query that asks for it.
+_Window = tuple[str, dict[str, object]]
+
+
+@dataclass(frozen=True)
+class Address:
+    """One address to read.
+
+    Attributes:
+        name: The parts of its figure's name: the path, each id as the names allow it, then the
+            window and, where a companion asks, which.
+        url: The path and query to ask for.
+        asked_by: The user whose browser asks.
+    """
+
+    name: "tuple[_Part, ...]"
+    url: str
+    asked_by: int
+
+
+def addresses(app: Flask, ctx: BalanceContext) -> "list[Address]":
+    """Return every address read for the owner *ctx* reads, in the route table's order by path.
+
+    The companion's own pages are asked for by each companion of theirs that can sign in, and
+    everything else by the owner.
+
+    Raises:
+        NothingMeasured: A route takes an id nothing here says how to fill.
+    """
+    ids, urls = _ids(ctx), app.url_map.bind("localhost")
+    companions = _companions_of(ctx.user_id)
+    read = []
+    for rule in sorted(app.url_map.iter_rules(), key=lambda rule: rule.rule):
+        if (
+            "GET" not in rule.methods or rule.endpoint in PUBLIC_ENDPOINTS
+            or rule.rule in LEFT_OUT
+        ):
+            continue
+        askers = companions if rule.endpoint.startswith("companion.") else [ctx.user_id]
+        for values, called in _filled(rule, ids):
+            for window, query in WINDOWS.get(rule.rule, _whole)(ctx, values):
+                for asker in askers:
+                    name = [*_named_path(rule, called), *([window] if window else [])]
+                    if asker != ctx.user_id:
+                        name.append(f"as-{asker}")
+                    read.append(Address(
+                        name=tuple(name), asked_by=asker,
+                        url=urls.build(rule.endpoint, {**values, **query}),
+                    ))
+    return read
+
+
+def _companions_of(user_id: int) -> "list[int]":
+    """Return the owner's companions whom the app would let in, by id."""
+    linked = db.session.query(User).filter(
+        User.linked_owner_id == user_id, User.is_active.is_(True),
+    ).order_by(User.id)
+    return [user.id for user in linked if user.has_two_factor]
+
+
+# ── The ids an address takes ────────────────────────────────────────
+
+
+def _ids(ctx: BalanceContext) -> "dict[tuple[str, ...], list[_Filled]]":
+    """Return what fills each id, or ids that go together, by the names routes give them.
+
+    ``template_id`` names a row of two tables, so it is told apart by its blueprint.
+    """
+    owner = ctx.user_id
+    return {
+        ("account_id",): [((row.id,), (row.id,)) for row in accounts_of(owner)],
+        ("account_id", "row_id"): [
+            ((row.account_id, row.id), (row.account_id, row.effective_date or _STARTING))
+            for row in _owned(CreditCardParams, owner)
+        ],
+        ("period_id",): [
+            ((period.period_id,), (period.start_date,)) for period in saved_paychecks(ctx)
+        ],
+        ("txn_id",): [((row.id,), (plan_name(row.id),)) for row in planned(Transaction, ctx)],
+        ("xfer_id",): [((row.id,), (f"transfer-{row.id}",)) for row in planned(Transfer, ctx)],
+        ("templates.template_id",): _by_id(_owned(TransactionTemplate, owner)),
+        ("transfers.template_id",): _by_id(_owned(TransferTemplate, owner)),
+        ("goal_id",): _by_id(_owned(SavingsGoal, owner)),
+        ("pension_id",): _by_id(_owned(PensionProfile, owner)),
+        ("profile_id",): _by_id(_owned(SalaryProfile, owner)),
+        ("stub_id",): _by_id(
+            db.session.query(PayStub).join(SalaryProfile)
+            .filter(SalaryProfile.user_id == owner).order_by(PayStub.id)
+        ),
+    }
+
+
+def _owned(model: type, owner: int) -> "list":
+    """Return the owner's rows of *model*, by id."""
+    return db.session.query(model).filter(model.user_id == owner).order_by(model.id).all()
+
+
+def _by_id(rows: "list") -> "list[_Filled]":
+    """Return what fills an id whose row is called by that id."""
+    return [((row.id,), (row.id,)) for row in rows]
+
+
+#: One part of a route that takes an id: ``<int:account_id>``.
+_TAKES_AN_ID = re.compile(r"<(?:[^:<>]+:)?([^:<>]+)>")
+
+
+def _filled(
+    rule: Rule, ids: "dict[tuple[str, ...], list[_Filled]]",
+) -> "Iterator[tuple[dict[str, int], dict[str, _Part]]]":
+    """Yield the ids of each address of *rule*, and what a name calls each, by the route's names.
+
+    Raises:
+        NothingMeasured: *ids* has nothing for one the route takes.
+    """
+    taken = tuple(_TAKES_AN_ID.findall(rule.rule))
+    if taken in ids:
+        each = [ids[taken]]
+    else:
+        blueprint = rule.endpoint.partition(".")[0]
+        each = [ids.get((name,), ids.get((f"{blueprint}.{name}",))) for name in taken]
+        if None in each:
+            raise NothingMeasured(
+                f"nothing says how to fill {rule.rule}: give its ids in "
+                "tests/figures/addresses.py, or leave it out there with the reason"
+            )
+    for several in product(*each):
+        values = [value for filled, _ in several for value in filled]
+        called = [part for _, parts in several for part in parts]
+        yield dict(zip(taken, values, strict=True)), dict(zip(taken, called, strict=True))
+
+
+def _named_path(rule: Rule, called: "dict[str, _Part]") -> "list[_Part]":
+    """Return the route's path as the parts of a name, each id as *called* has it."""
+    parts = rule.rule.strip("/").split("/")
+    takes = [_TAKES_AN_ID.fullmatch(part) for part in parts]
+    return [
+        part if taken is None else called[taken[1]]
+        for part, taken in zip(parts, takes, strict=True)
+    ]
+
+
+# ── The windows of a page that shows one at a time ──────────────────
+
+
+def _whole(_ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """The page as it opens, which takes no window."""
+    return [("", {})]
+
+
+def _over_the_paychecks(ctx: BalanceContext, kind: str) -> "list[_Window]":
+    """Return each saved paycheck, or each month or year they touch, less the kind's own field."""
+    saved = saved_paychecks(ctx)
+    return [
+        (name, {field: value for field, value in fields.items() if field != "window_type"})
+        for name, fields in windows_over(
+            saved, days_in_range(saved[0].start_date, saved[-1].end_date),
+        )
+        if fields["window_type"] == kind
+    ]
+
+
+def _paychecks(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """Each saved paycheck, by ``period_id``."""
+    return _over_the_paychecks(ctx, "pay_period")
+
+
+def _months(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """Each month, by ``year`` and ``month``."""
+    return _over_the_paychecks(ctx, "month")
+
+
+def _years(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """Each year, by ``year``."""
+    return _over_the_paychecks(ctx, "year")
+
+
+def _calendar(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """The calendar's month and year views."""
+    return [
+        (name, {"view": view, **query})
+        for view in ("month", "year") for name, query in _over_the_paychecks(ctx, view)
+    ]
+
+
+def _income(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """The income statement of each paycheck, month and year."""
+    return [
+        (name, {"window": kind, **query})
+        for kind in ("pay_period", "month", "year")
+        for name, query in _over_the_paychecks(ctx, kind)
+    ]
+
+
+def _grid(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """Every saved paycheck at once, for each account the grid shows."""
+    return [
+        (f"on-{account.id}", {"account_id": account.id, **grid_window(ctx)})
+        for account in list_grid_accounts(ctx.user_id)
+    ]
+
+
+def _paydays_so_far(field: str) -> "Callable[[BalanceContext, dict[str, int]], list[_Window]]":
+    """Return the windows of a page of one day, asked by *field*: each payday up to today."""
+    def windows(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+        """Each payday that has come."""
+        return [
+            (period.start_date.isoformat(), {field: period.start_date.isoformat()})
+            for period in saved_paychecks(ctx) if period.start_date <= display_today()
+        ]
+    return windows
+
+
+def _import_pages(_ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_Window]":
+    """Each page of the table of bank files imported."""
+    last = last_import_page(ids_given["account_id"])
+    return [(f"page-{page}", {"page": page}) for page in range(1, last + 1)]
+
+
+def _tabs(_ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """Each list of the statement's Reconcile page, whole."""
+    return [(tab.value, {"tab": tab.value, "all": 1}) for tab in Tab]
+
+
+def _a_typed_zero(ctx: BalanceContext, ids_given: "dict[str, int]") -> "list[_Window]":
+    """A balance of ``0.00`` typed, since the preview says what the records hold only then."""
+    [account] = [
+        account for account in accounts_of(ctx.user_id) if account.id == ids_given["account_id"]
+    ]
+    owes = {"asks_owed": "true"} if liability_sign.asks_owed(account.account_type) else {}
+    return [("typed-0.00", {"anchor_balance": "0.00", **owes})]
+
+
+def _salary(ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """The salary page of each job at each paycheck."""
+    return [
+        (f"job-{job.id}-{name}", {"profile": job.id, "period": query["period_id"]})
+        for job in _owned(SalaryProfile, ctx.user_id)
+        for name, query in _over_the_paychecks(ctx, "pay_period")
+    ]
+
+
+def _settings(_ctx: BalanceContext, _ids_given: "dict[str, int]") -> "list[_Window]":
+    """The sections of Settings that state an amount or a paycheck."""
+    return [(section, {"section": section}) for section in ("general", "pay-periods", "tax")]
+
+
+#: The windows of each page that shows one at a time, by its route.  A page not here is read as
+#: it opens.
+WINDOWS: "Mapping[str, Callable[[BalanceContext, dict[str, int]], list[_Window]]]" = {
+    "/accounts/<int:account_id>/anchor-difference": _a_typed_zero,
+    "/accounts/<int:account_id>/statements": _import_pages,
+    "/accounts/<int:account_id>/statements/agreement/day": _paydays_so_far("day"),
+    "/accounts/<int:account_id>/statements/lines": _paydays_so_far("day"),
+    "/accounts/<int:account_id>/statements/reconcile": _tabs,
+    "/analytics/balance-sheet": _paydays_so_far("as_of"),
+    "/analytics/calendar": _calendar,
+    "/analytics/income-statement": _income,
+    "/analytics/spending": _months,
+    "/analytics/taxes": _years,
+    "/grid": _grid,
+    "/grid/balance-row": _grid,
+    "/grid/subtotal-rows": _grid,
+    "/grid/this-period-summary": _paychecks,
+    "/salary": _salary,
+    "/settings": _settings,
+}

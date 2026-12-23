@@ -1,0 +1,180 @@
+# packages/homelab-shekel/PKGBUILD -- production's files, one local Arch
+# package.
+#
+# Production's deploy and the repository's files production's stack reads,
+# installed root's under /etc/shekel, which root alone writes (step#5223,
+# ruling#5292).  `shekel-install <commit>` installs it from a
+# commit of main (ruling#5413); its version names that commit whole
+# (ruling#5434), and the deploy refuses an image whose commit is another
+# (deploy/shekel-deploy.sh, PRODUCTION_PACKAGE, which names this folder).
+#
+# Built by homelab-apply's convention (step#5337, ruling#5333): pkgver from the
+# commit, pkgrel 1, no install script and no backup= file.
+#
+# Each file has one home, the place in the commit's tree the repository keeps
+# it, and package() copies it from there: the build exports the whole commit
+# and runs makepkg in this folder, so the tree is two folders up.  A link stays
+# a link.  A file's mode is the one git records, 0755 where it is executable
+# and 0644 where not, and each folder's is 0755, as the build unpacks them
+# (forge/host/build.py) and cp carries them, so the repository's executable
+# bit decides it here as everywhere else (provision_roles.sh must stay
+# executable: the postgres image runs an executable hook and sources any
+# other).
+#
+# Installed:
+#   /etc/shekel/docker-compose.yml           the stack, docker-compose.yml
+#   /etc/shekel/docker-compose.override.yml  production's override,
+#                                            deploy/docker-compose.prod.yml
+#   /etc/shekel/deploy/                      the deploy: its script, the five
+#                                            files it loads beside it, its
+#                                            settings file, the launcher, and
+#                                            the entries of the emergency
+#                                            command and the two restores,
+#                                            links to the script
+#   /etc/shekel/deploy/valkey/               valkey's folder, which compose
+#                                            mounts whole
+#   /etc/shekel/deploy/postgres/provision_roles.sh
+#                                            the database's first-boot hook
+#   /etc/shekel/scripts/_container_lib.sh    the deploy's library at
+#                                            ../scripts/ from it
+#   /etc/shekel/scripts/restore.sh           the restore the restore command
+#   /etc/shekel/scripts/_backup_lib.sh       runs, and the library it loads
+#   /etc/shekel/scripts/generate_pg_cert.sh  postgres's certificate and key's
+#                                            maker, so root runs its own copy;
+#                                            it writes beside
+#                                            provision_roles.sh by default
+#   /usr/local/bin/shekel-deploy             links to the launcher, which
+#   /usr/local/bin/shekel-deploy-unchecked   starts the deploy, or, started by
+#   /usr/local/bin/shekel-restore            the second name, the emergency
+#   /usr/local/bin/shekel-restore-unchecked  command, by the third, the restore,
+#                                            or by the fourth, the restore
+#                                            asking no record
+#   /usr/lib/sysusers.d/homelab-shekel.conf  the groups shekel-dumps and
+#                                            shekel-deployers, and
+#   /usr/lib/tmpfiles.d/homelab-shekel.conf  /var/lib/shekel, its dumps and
+#                                            its builds, which pacman's hooks make
+#                                            at the install (ruling#5487),
+#                                            from the two files beside this one
+#   /usr/lib/systemd/system/shekel-audit-cleanup.service
+#   /usr/lib/systemd/system/shekel-audit-cleanup.timer
+#                                            the audit log's nightly cleanup,
+#                                            from production's stack
+#                                            (ruling#5827), and
+#   /usr/lib/systemd/system/timers.target.wants/shekel-audit-cleanup.timer
+#                                            its timer, enabled by this
+#                                            package's own link, as
+#                                            homelab-apply's convention says
+#   /usr/lib/homelab-shekel/*.py             the build of production's image
+#                                            from main (step#4380): the program
+#                                            the unit below runs, the removal of
+#                                            old builds, and the modules they
+#                                            import.  Those of forge/host are
+#                                            copies of homelab-apply's own, so
+#                                            the build never waits for a newer
+#                                            homelab-apply
+#   /usr/lib/systemd/system/shekel-build.service
+#                                            its unit, which nothing enables
+#   /usr/local/bin/shekel-build              the command that starts it
+#   /etc/sudoers.d/homelab-shekel            the sudo rule for the group
+#                                            shekel-deployers (ruling#5828),
+#                                            0440 in a folder 0750, the modes
+#                                            Arch's sudo package gives them:
+#                                            pacman -Qkk finds a package's
+#                                            folder of another mode altered
+#                                            (measured 2026-12-22), and the
+#                                            deploy then refuses
+#
+# It depends on homelab-apply, whose homelab-apply-hold the launcher starts
+# every run by, and the build its removal of old builds (forge/host/alone.py),
+# so pacman refuses it without.  One from
+# before that command cannot install this package: its sources name no branch
+# that does.
+#
+# Made on the host and in no package: .env and secrets/ in /etc/shekel, and
+# postgres's certificate and key beside provision_roles.sh, which the
+# installed generate_pg_cert.sh makes.  /var/lib/shekel
+# and its folders are made by the tmpfiles entry above, not installed:
+# the dumps folder's group is one pacman cannot give a package's entry, and
+# what a deploy writes there is no package's.
+
+# shellcheck shell=bash disable=SC2034,SC2154 # makepkg sources this file with bash, reads the package's variables below and sets startdir and pkgdir for package().
+pkgname=homelab-shekel
+pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"
+pkgrel=1
+pkgdesc="Shekel production's deploy and its stack's files, root's"
+arch=(any)
+depends=(homelab-apply)
+
+package() {
+    local tree="${startdir}/../.." stack="${pkgdir}/etc/shekel"
+
+    install -d "${stack}/deploy/postgres" "${stack}/scripts" "${pkgdir}/usr/local/bin"
+
+    cp --no-dereference "${tree}/docker-compose.yml" "${stack}/"
+    cp --no-dereference "${tree}/deploy/docker-compose.prod.yml" \
+        "${stack}/docker-compose.override.yml"
+    cp --no-dereference \
+        "${tree}/deploy/shekel-deploy.sh" \
+        "${tree}/deploy/_shekel_deploy_lib.sh" \
+        "${tree}/deploy/_shekel_deploy_refusals.sh" \
+        "${tree}/deploy/_shekel_deploy_run.sh" \
+        "${tree}/deploy/_shekel_deploy_major.sh" \
+        "${tree}/deploy/_shekel_deploy_restore.sh" \
+        "${tree}/deploy/shekel-deploy.conf" \
+        "${tree}/deploy/shekel-deploy-launcher.sh" \
+        "${tree}/deploy/shekel-deploy-unchecked.sh" \
+        "${tree}/deploy/shekel-restore.sh" \
+        "${tree}/deploy/shekel-restore-unchecked.sh" \
+        "${stack}/deploy/"
+    cp --recursive --no-dereference "${tree}/deploy/valkey" "${stack}/deploy/"
+    cp --no-dereference "${tree}/deploy/postgres/provision_roles.sh" \
+        "${stack}/deploy/postgres/"
+    cp --no-dereference \
+        "${tree}/scripts/_container_lib.sh" \
+        "${tree}/scripts/restore.sh" \
+        "${tree}/scripts/_backup_lib.sh" \
+        "${tree}/scripts/generate_pg_cert.sh" \
+        "${stack}/scripts/"
+
+    ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh "${pkgdir}/usr/local/bin/shekel-deploy"
+    ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh \
+        "${pkgdir}/usr/local/bin/shekel-deploy-unchecked"
+    ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh "${pkgdir}/usr/local/bin/shekel-restore"
+    ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh \
+        "${pkgdir}/usr/local/bin/shekel-restore-unchecked"
+
+    # install sets each mode itself, whatever the umask: the folders 0755 and
+    # the files 0644.
+    install -d "${pkgdir}/usr/lib/sysusers.d" "${pkgdir}/usr/lib/tmpfiles.d"
+    install -m 0644 "${startdir}/${pkgname}.sysusers" \
+        "${pkgdir}/usr/lib/sysusers.d/${pkgname}.conf"
+    install -m 0644 "${startdir}/${pkgname}.tmpfiles" \
+        "${pkgdir}/usr/lib/tmpfiles.d/${pkgname}.conf"
+
+    local units="${pkgdir}/usr/lib/systemd/system"
+    install -d -m 0755 "${units}/timers.target.wants"
+    install -m 0644 -t "${units}" \
+        "${startdir}/shekel-audit-cleanup.service" \
+        "${startdir}/shekel-audit-cleanup.timer" \
+        "${tree}/forge/app-image/shekel-build.service"
+    ln -s ../shekel-audit-cleanup.timer "${units}/timers.target.wants/shekel-audit-cleanup.timer"
+
+    local lib="${pkgdir}/usr/lib/${pkgname}"
+    install -d -m 0755 "${lib}"
+    install -m 0755 -t "${lib}" \
+        "${tree}/forge/app-image/shekel_build.py" \
+        "${tree}/forge/app-image/remove_old_builds.py"
+    install -m 0644 -t "${lib}" \
+        "${tree}/forge/app-image/builds.py" \
+        "${tree}/forge/app-image/engine.py" \
+        "${tree}/forge/app-image/image_archive.py" \
+        "${tree}/forge/host/fetch.py" \
+        "${tree}/forge/host/mirror.py" \
+        "${tree}/forge/host/refusal.py" \
+        "${tree}/forge/host/sources.py" \
+        "${tree}/forge/host/terminal.py"
+    install -m 0755 "${tree}/forge/app-image/shekel-build.sh" "${pkgdir}/usr/local/bin/shekel-build"
+
+    install -d -m 0750 "${pkgdir}/etc/sudoers.d"
+    install -m 0440 "${startdir}/${pkgname}.sudoers" "${pkgdir}/etc/sudoers.d/${pkgname}"
+}

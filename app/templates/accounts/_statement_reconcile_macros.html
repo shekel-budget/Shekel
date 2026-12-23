@@ -174,7 +174,7 @@ under <strong>{{ add.income_category }}</strong>.
       <p class="small mb-0">
         <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id, tab=tab.value, open=card.line.line_id, _anchor='rec-card-' ~ card.line.line_id) }}">Show
         the rows this could be</a>, which reopens this card here on its MATCH
-        tab with every unexplained row on the account listed. Ticking them does
+        tab with every row it could be matched to listed. Ticking them does
         not re-price without JavaScript: tick the rows that come to the same
         total as the bank, and OK records the match; if they do not, OK shows
         you the difference and asks you to agree to what happens to it.
@@ -227,7 +227,7 @@ under <strong>{{ add.income_category }}</strong>.
             hx-swap="innerHTML"
             hx-disabled-elt="unset">
       <option value=""{% if not chosen %} selected{% endif %}>-- choose where this goes --</option>
-      {% for destination in card.panel.add.destinations %}
+      {% for destination in card.panel.add.destinations|sort(attribute='label') %}
       <option value="{{ destination.transaction_id }}"{% if chosen == destination.transaction_id|string %} selected{% endif %}>
         {{ destination.label }}{% if destination.is_settled %} -- closed{% endif %}
       </option>
@@ -284,10 +284,12 @@ under <strong>{{ add.income_category }}</strong>.
        about what the door actually applied. #}
   </div>
   {# WHAT THE BOOKS MAY ALREADY HOLD THIS AS (ruling bank_import:R-BI19 and
-     ruling#5151): the rows named for this merchant or inside the envelope the line
-     would go in, BELOW the control that says which envelope that is, because
-     picking another one redraws them.  The element is always here, so there is
-     somewhere to draw them on a card that opened with none. #}
+     ruling#5151): the rows on this account named for this merchant or inside the
+     envelope the line would go in, and the rows on the owner's other accounts
+     named for it or at exactly the bank's amount (ruling#6153).  BELOW the
+     control that says which envelope that is, because picking another one
+     redraws them.  The element is always here, so there is somewhere to draw
+     them on a card that opened with none. #}
   <div class="rec-held mt-2" id="held-{{ card.line.line_id }}">
     {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
   </div>
@@ -307,7 +309,9 @@ under <strong>{{ add.income_category }}</strong>.
 
   {% elif offer.is_add and card.panel.add.credits_this_card %}
   {# THE SAME ARM ON A CREDIT CARD, worded for what the row is there
-     (ruling#5048): cash back lowers what the card is owed and is not income. #}
+     (ruling#5048): a credit lowers what the card is owed and is not income.
+     Since step#1038 it is a deposit a rule names a category for; cash back
+     is the redemption arm below. #}
   <p class="small mb-2">
     Add records this as a credit on this card, lowering what you owe on it,
     dated <span class="font-mono">{{ card.line.posted_on }}</span>,
@@ -363,7 +367,7 @@ under <strong>{{ add.income_category }}</strong>.
           hx-swap="innerHTML"
           hx-disabled-elt="unset">
     <option value=""{% if not transfer.chosen %} selected{% endif %}>-- choose the account --</option>
-    {% for end in transfer.accounts %}
+    {% for end in transfer.accounts|sort(attribute='name') %}
     <option value="{{ end.account_id }}"{% if end == transfer.chosen %} selected{% endif %}>{{ end.name }}</option>
     {% endfor %}
   </select>
@@ -372,6 +376,32 @@ under <strong>{{ add.income_category }}</strong>.
     {% with refusal=transfer.refusal, line=card.line, question=transfer.question %}{% include "accounts/_statement_reconcile_transfer.html" %}{% endwith %}
     {% endif %}
   </div>
+
+  {% elif offer.is_add and card.panel.add.redeems_cash_back %}
+  {# CASH BACK ON A CREDIT CARD (step#1038, ruling#5568): the same door,
+     recording a redemption, an entry under the card's one Cash back item, so
+     the pane names the item and the category the item files it under. #}
+  <p class="small mb-2">
+    Add records this as cash back redeemed under this card's
+    <strong>{{ card.panel.add.cash_back_item }}</strong> item, lowering what you
+    owe on it, dated <span class="font-mono">{{ card.line.posted_on }}</span>,
+    {{ filed_under(card.panel.add) }}
+  </p>
+  <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
+
+  {% elif offer.is_add and card.panel.add.takes_back_cash_back %}
+  {# CASH BACK THE CARD TOOK BACK (task#5679): the redemption arm above the
+     other way, an entry above zero under the same item, so it raises what is
+     owed.  No envelope is offered: a reward taken back is not spending. #}
+  <p class="small mb-2">
+    Add records this as cash back the card took back, under this card's
+    <strong>{{ card.panel.add.cash_back_item }}</strong> item, raising what you
+    owe on it, dated <span class="font-mono">{{ card.line.posted_on }}</span>,
+    {{ filed_under(card.panel.add) }}
+  </p>
+  <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
 
   {% elif offer.is_skip %}
   {# THE FOURTH VERB, LIT (plan step bank_import:X-gj-4b, rulings R-JG and
@@ -710,13 +740,13 @@ under <strong>{{ add.income_category }}</strong>.
            fifty.  The sentence names the ROW the act explains, which is the
            thing a reader is scanning for. #}
         <span class="font-mono">{{ card.act.posts_on }}</span>
-        {# NO "filed by your rule" BADGE, and its absence is the tab.
-           `applied_by_rule` is the one fact about a match that is not
+        {# NO "filed at import" BADGE, and its absence is the tab.
+           `filed_at_import` is the one fact about a match that is not
            derivable from what it names (R-GT), and on the register -- which
            listed BOTH halves in one table -- a badge was the only way to tell
            them apart.  Here it is the axis the two tabs partition on:
-           `_tab_sections` asks `accepted_register` for `applied_by_rule=False`
-           on Explained and `True` on Filed by rules, so the flag is uniformly
+           `_tab_sections` asks `accepted_register` for `filed_at_import=False`
+           on Explained and `True` on Filed at import, so the flag is uniformly
            False on one tab and uniformly True on the other.  A badge would
            have been a branch that is dead on one tab and always taken on the
            other, restating the tab's own name -- and it shipped for one

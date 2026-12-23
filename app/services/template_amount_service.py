@@ -10,7 +10,7 @@ in this app carried as a bare scalar (plan step X-bp dropped it, rulings
 :class:`~app.models.template_amount_version.TemplateAmountVersion`; its
 docstring holds the supersession argument and this one holds the rules.
 
-**Four rules, and each answers a question the scalar could not.**
+**Three rules, and each answers a question the scalar could not.**
 
 1. **Which definitions have a series** (:func:`owns_its_amount`).  A version
    records an amount somebody STATED.  A salary-linked transaction template, a
@@ -20,35 +20,41 @@ docstring holds the supersession argument and this one holds the rules.
    manufacture a price history nobody ever set.  None gets one.
 
 2. **What a definition is worth on a date** (:func:`amount_as_of`).  The version
-   with the greatest ``effective_date`` at or before the date; before the
-   earliest version the series HOLDS FLAT at that earliest amount.  Holding flat
-   rather than answering ``None`` is ruling **R-I**'s shape, and it is what makes
-   this resolver TOTAL: a template generates rows into historical pay periods as
-   readily as future ones, so a partial resolver would refuse to price a row the
-   app itself created.  ``None`` is reserved for the one honest gap -- a
-   definition with no version at all.
+   with the greatest ``effective_date`` at or before the date, and before every
+   dated version the FIRST price, the one version whose ``effective_date`` is
+   NULL.  **The first price has no date because nobody stated one** (step#5313):
+   it was the price until the first change, whenever that is, and a date stored
+   on it said nothing until a price was stated from an earlier day, when it
+   became a price change nobody had made and won on every row due from it.  With
+   no date, the price stated last from a day wins from that day until the next
+   change somebody stated.  ``None`` is reserved for the one honest gap, a
+   definition with no first price.
 
-3. **How an amount is stated** (:func:`set_amount`, the write door).  Setting an
-   amount as of a date writes the series, and it refuses a definition rule 1
-   gives no series (plan step X-bp).  It
-   is a no-op on the series when the series ALREADY answers that amount on that
-   date, so a rename or a cadence edit appends nothing, and a version already
-   standing on that exact date is CORRECTED in place rather than joined by a
-   second (the escrow model's same-day rule).  **A ONE-OFF's price is
-   corrected in place through a second door** (:func:`restate_in_effect`,
+3. **How an amount is stated.**  :func:`open_series` states the first price, once,
+   with no date.  :func:`set_amount` states a price from a day, and it refuses a
+   definition rule 1 gives no series (plan step X-bp).  A version already
+   standing on that exact day is CORRECTED in place, and so is a first price
+   recorded today and restated today: both correct one fact, and neither is a
+   change.  **After every write, a version that states no change from the one
+   before it is dropped** (:func:`_keep_only_changes`), so a rename, a cadence
+   edit or a re-saved form leaves nothing behind, and a rise taken back leaves
+   nothing standing on its day to outrank a later price.  **A ONE-OFF's price is
+   corrected in place through a third door** (:func:`restate_in_effect`,
    plan step ``balance:X-bi-7b``, ruling **R-BAL29**): its series holds one
    version and a typed figure corrects the version the row's date reads,
    so the series never grows past one.
 
-4. **How a mis-dated version is withdrawn** (:func:`delete_amount_version`).  A
-   restatement writes a version at the date it NAMES, so it cannot fix one
-   recorded against the wrong date; that is what this exists for.  The EARLIEST
-   version is refused, because rule 2 answers every date before the series
-   begins from it -- withdrawing it would silently reprice all of pre-history,
-   and it also happens to be the only version of a one-version series, so an
-   empty series is unreachable by hand.  A mis-dated earliest is corrected the
-   way the model already allows: state the amount at the right date, which
-   becomes the new earliest, then withdraw the old one.
+**Nothing in a series is removed by hand** (step#5313).  A version that states
+no change is dropped as the write that made it so is saved, and removing any
+other would move a price, which is stated rather than removed.  So a change
+recorded from the wrong day is put right by stating prices: moved EARLIER, by
+stating its amount from the earlier day, which leaves the later one stating no
+change; moved LATER, by stating the old amount from the wrong day, which takes
+the change back, and then the new one from the right day.  Taking back a change
+that a later one ENDED takes the end too: $100.00, $120.00 from June, $100.00
+from September, with June's taken back, is $100.00 throughout, so moving that
+rise to July means stating September's $100.00 again.  The edit forms name the
+entry that went (``routes/_edit_form_amount.say_which_later_entry_went``).
 
 **Back-dating is allowed, and deliberately** (developer, 2026-08-11).  Stating
 that a premium rose last April moves no money that has already moved: a settled
@@ -62,10 +68,10 @@ principal/interest split and a template amount does not.
 stayed authoritative at X-au-a, with no row priced from this table; plan step
 **X-au-b** built the resolver that reads it, **X-au-e** and **X-au-f-2** cut
 generated rows over, and **X-bp** re-pointed the column's last readers and
-dropped it.  A definition whose series is empty is not silently wrong --
+dropped it.  A definition with no first price is not silently wrong --
 :func:`amount_as_of` answers ``None`` and the resolver REFUSES rather than
-fall back, so a writer that forgets this door fails loud instead of publishing
-a plausible figure.
+fall back, so a writer that forgets :func:`open_series` fails loud instead of
+publishing a plausible figure.
 
 Boundary discipline: no Flask import.  Inputs are ORM rows and plain data,
 outputs are plain data (``CLAUDE.md::Architecture``).
@@ -80,6 +86,7 @@ from sqlalchemy import inspect
 from app.extensions import db
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
+from app.utils.dates import display_today, to_display_date
 
 
 def is_salary_linked_template(template) -> bool:
@@ -173,20 +180,28 @@ def amount_versions(template) -> list[TemplateAmountVersion]:
     tie that the partial unique indexes make unreachable in the database but
     which two pending inserts in one session could still produce.
 
+    The first price, whose ``effective_date`` is ``None``, sorts before every
+    dated version.  The key's leading flag is what says so, and it also keeps
+    ``None`` from ever being compared with a date.
+
     Args:
         template: The transaction or transfer template to read.
 
     Returns:
-        The template's versions ascending by ``(effective_date, id or 0)``;
-        empty for a template that has none.
+        The template's versions ascending by ``(effective_date, id or 0)``, an
+        undated one first; empty for a template that has none.
     """
     return sorted(
         template.amount_versions,
-        key=lambda version: (version.effective_date, version.id or 0),
+        key=lambda version: (
+            version.effective_date is not None,
+            version.effective_date,
+            version.id or 0,
+        ),
     )
 
 
-def series_image(template) -> tuple[tuple[date, Decimal], ...]:
+def series_image(template) -> tuple[tuple[date | None, Decimal], ...]:
     """Return *template*'s price history as plain values, oldest first.
 
     ``((effective_date, amount), ...)`` off :func:`amount_versions`, for a
@@ -201,8 +216,8 @@ def series_image(template) -> tuple[tuple[date, Decimal], ...]:
         template: The transaction or transfer template to read.
 
     Returns:
-        One ``(effective_date, amount)`` pair per version, ascending; empty for
-        a template with no series.
+        One ``(effective_date, amount)`` pair per version, ascending, the date
+        ``None`` for the first price; empty for a template with no series.
     """
     return tuple(
         (version.effective_date, Decimal(str(version.amount)))
@@ -214,21 +229,20 @@ def amount_as_of(template, on_date: date) -> Decimal | None:
     """Return the amount *template* states for ``on_date``, or ``None``.
 
     Supersession resolution: the version with the greatest ``effective_date`` at
-    or before ``on_date``, which is the one no later version has superseded.
-    **Before the earliest version the series holds FLAT** at that earliest
-    amount rather than answering ``None`` -- ruling **R-I**'s shape, and the
-    reason this resolver is TOTAL for any template that has a version at all.
-    Generation writes rows into historical pay periods as readily as future
-    ones, so answering "no amount" for a date before the first recorded price
-    would refuse to price a row the app itself created; the honest answer there
-    is the earliest price on record.
+    or before ``on_date``, which is the one no later version has superseded, and
+    the undated first price where every change is later than ``on_date``.  A
+    definition with a first price is therefore priced on EVERY day, which
+    generation needs: it writes rows into historical pay periods as readily as
+    future ones, so answering "no amount" for an early day would refuse to price
+    a row the app itself created.
 
-    ``None`` means the series is EMPTY, which is the one gap this function does
-    not paper over: it is either a template whose amount is derived
-    (:func:`owns_its_amount` is ``False``) or one whose creator did not state an
-    amount through :func:`set_amount`.  Plan step X-au-b's resolver refuses
-    rather than falling back, so that gap surfaces as a refusal instead of a
-    plausible wrong figure.
+    ``None`` means the series holds NO FIRST PRICE that answers, which is the
+    one gap this function does not paper over: it is either a template whose
+    amount is derived (:func:`owns_its_amount` is ``False``) or one whose
+    creator did not state an amount through :func:`open_series`.  The amount
+    model refuses rather than falling back
+    (``cash_ledger._definition_cash._stated_amount``), so that gap surfaces as
+    a refusal instead of a plausible wrong figure.
 
     Args:
         template: The transaction or transfer template to resolve.
@@ -238,8 +252,7 @@ def amount_as_of(template, on_date: date) -> Decimal | None:
             payment's escrow).
 
     Returns:
-        The stated amount on ``on_date``, or ``None`` when the template holds no
-        version.
+        The stated amount on ``on_date``, or ``None`` when no version answers it.
     """
     resolved = _version_in_effect(template, on_date)
     if resolved is None:
@@ -248,15 +261,15 @@ def amount_as_of(template, on_date: date) -> Decimal | None:
 
 
 def _version_in_effect(template, on_date: date) -> TemplateAmountVersion | None:
-    """Return the version that answers ``on_date``, or ``None`` for an empty series.
+    """Return the version that answers ``on_date``, or ``None`` when none does.
 
     **The ONE walk behind rule 2**, shared by :func:`amount_as_of` (which
-    reads its amount) and :func:`restate_in_effect` (which corrects it in
-    place, **R-BAL29**), so what a row is priced at and what a restatement
-    corrects cannot be two different versions.  The version with the
-    greatest ``effective_date`` at or before ``on_date``; before the earliest
-    version, the earliest -- the series holds FLAT there, which is what makes
-    the resolver total (see :func:`amount_as_of`).
+    reads its amount), :func:`set_amount` and :func:`restate_in_effect` (which
+    correct it in place) and :func:`build_amount_history` (which marks it
+    Current), so what a row is priced at, what a restatement corrects and what
+    the panel calls current cannot be different versions.  The version with the
+    greatest ``effective_date`` at or before ``on_date``, the undated first
+    price standing before every date.
 
     Args:
         template: The transaction or transfer template to resolve.
@@ -264,44 +277,71 @@ def _version_in_effect(template, on_date: date) -> TemplateAmountVersion | None:
 
     Returns:
         The :class:`~app.models.template_amount_version.TemplateAmountVersion`
-        in effect, or ``None`` when the template holds no version.
+        in effect, or ``None`` when the template holds no first price and no
+        version dated on or before *on_date*.
     """
-    versions = amount_versions(template)
-    if not versions:
-        return None
-    in_effect = [v for v in versions if v.effective_date <= on_date]
-    return in_effect[-1] if in_effect else versions[0]
+    in_effect = [
+        version for version in amount_versions(template)
+        if version.effective_date is None or version.effective_date <= on_date
+    ]
+    return in_effect[-1] if in_effect else None
 
 
-def _states_something_new(template, amount: Decimal, effective_on: date) -> bool:
-    """Whether stating *amount* from ``effective_on`` records a fact the series lacks.
+def _is_corrected_from(version: TemplateAmountVersion, effective_on: date) -> bool:
+    """Whether a price stated from *effective_on* corrects *version* rather than joining it.
 
-    Two ways it can, and the second was missing until an adversarial review
-    walked the repair path this module documents:
+    *version* is the one in effect on that day (:func:`_version_in_effect`).
 
-    * the series answers a DIFFERENT amount on that date -- the ordinary price
-      change; or
-    * the date precedes the series' EARLIEST version.  A new earliest is always
-      new information even at an unchanged amount, because it moves where
-      pre-history is anchored: :func:`amount_as_of` holds flat before it, and
-      :func:`delete_amount_version` refuses to withdraw it.  Without this arm the
-      documented repair for a mis-dated earliest entry -- "state the amount at
-      the date you want first, then withdraw the old one" -- wrote NOTHING, since
-      back-projection made the restatement compare equal, leaving that entry
-      permanently uncorrectable.
+    * **A dated version standing on that very day is corrected.**  Two prices from
+      one day are one fact and its correction, and the partial unique index makes
+      the second unrepresentable anyway.
+    * **The first price is corrected when it was recorded today and the price is
+      stated from today**: a figure typed wrong and put right the same day.
+      Worked: a bill made today at $1,000.00 by mistake for $100.00, with a row
+      due last week, put right today.  Corrected, last week's row reads $100.00;
+      joined, it would keep $1,000.00.  From the next day on, the first price is
+      history and the new figure is a change to it.
+
+    Both halves of the second are needed.  A price typed today from the day a
+    bill was made, months ago, is a change from that day, and one typed from
+    today on a bill made months ago is a change from today: correcting the first
+    price for either would re-price every row before it.
 
     Args:
-        template: The transaction or transfer template being stated.
-        amount: The stated amount.
-        effective_on: The date it takes effect.
+        version: The version in effect on *effective_on*.
+        effective_on: The day the new price is stated from.
 
     Returns:
-        ``True`` when a version should be appended.
+        ``True`` when *version* takes the new amount in place.
     """
-    versions = amount_versions(template)
-    if versions and effective_on < versions[0].effective_date:
-        return True
-    return amount_as_of(template, effective_on) != amount
+    if version.effective_date is None:
+        return effective_on == display_today() == to_display_date(version.created_at)
+    return version.effective_date == effective_on
+
+
+def _keep_only_changes(template) -> None:
+    """Drop every version that states the price already in effect before it.
+
+    A dated version is a price CHANGE (rule 2), and one whose amount is the
+    version's before it changes nothing on any day, so dropping it moves no
+    price.  Keeping it would: it goes on standing on its day, and a price stated
+    later from an earlier day would lose to it there.  Worked: $100.00, raised to
+    $120.00 from 06-01 and then taken back to $100.00 from 06-01, leaves the
+    first price alone, so $110.00 stated from 05-01 holds past June.
+
+    Called after every write, so at most the versions next to the one written can
+    match; the whole series is walked because that states the rule rather than
+    where it can break.  The first price has none before it and always stays.
+
+    Args:
+        template: The transaction or transfer template just written.
+    """
+    stated = None
+    for version in amount_versions(template):
+        amount = Decimal(str(version.amount))
+        if amount == stated:
+            template.amount_versions.remove(version)
+        stated = amount
 
 
 def _series_changed(template) -> None:
@@ -345,69 +385,95 @@ def _series_changed(template) -> None:
         template.version_id = template.version_id + 1
 
 
-def _version_on(template, effective_on: date) -> TemplateAmountVersion | None:
-    """Return *template*'s version standing on exactly ``effective_on``, or None.
+def _refuse_a_worked_out_amount(template, amount: Decimal) -> None:
+    """Raise when *template*'s amount is a computation, so no price can be stated for it.
 
-    The same-day lookup :func:`set_amount` and :func:`delete_amount_version`
-    both need.  At most one can exist -- the partial unique indexes on
-    ``(<template fk>, effective_date)`` say so -- which is what makes a same-day
-    restatement a CORRECTION of one row rather than a second row racing it.
+    **REFUSED since plan step X-bp**: there is no price to state, because the
+    definition's rows are priced by a computation -- the paycheck engine, the
+    loan's contract or the card's balance -- and the Recurring and savings pages
+    read that computation live (``obligations_aggregator.todays_price``).  Both
+    update doors refuse a typed amount for such a template before they reach a
+    write door (``routes/_edit_form_amount.refuse_a_typed_worked_out_amount``),
+    so a call for one is a caller's defect.
 
     Args:
-        template: The transaction or transfer template to read.
-        effective_on: The exact effective date to match.
+        template: The transaction or transfer template being stated.
+        amount: The amount, for the message.
 
-    Returns:
-        The version on that date, or ``None``.
+    Raises:
+        ValueError: *template* does not own its amount (:func:`owns_its_amount`).
     """
-    for version in template.amount_versions:
-        if version.effective_date == effective_on:
-            return version
-    return None
+    if not owns_its_amount(template):
+        raise ValueError(
+            f"{type(template).__name__} {template.id} does not own its "
+            f"amount (a salary profile's, a loan-tracking payment's or a "
+            f"card's worked-out payment's), so {amount} cannot be stated for "
+            f"it: its rows are priced by the computation, not by a price series."
+        )
+
+
+def open_series(template, amount: Decimal) -> None:
+    """State *template*'s FIRST price, which has no date.
+
+    The door every CREATE states its price through: the two recurring forms, the
+    investment contribution, a loan payment whose base the operator typed, and
+    the one-off and one-time transfer producers.  Rule 2 of the module docstring
+    says why the first price names no day.  **It takes no day, so a create door
+    has none to choose wrong**: each chose one until step#5313 -- the day the item
+    was made, or the due date of the row it placed -- and a price then stated from
+    any earlier day lost to it on every row due from it.
+
+    Appended through the relationship, so a template that has not been flushed
+    yet still records it.  It bumps no counter, for
+    :func:`_series_changed`'s reason: no form has been shown a price yet.
+
+    Args:
+        template: The transaction or transfer template being created.
+        amount: Its first price.
+
+    Raises:
+        ValueError: *template* does not own its amount
+            (:func:`_refuse_a_worked_out_amount`), or it holds a version
+            already, so this is not its first price and :func:`set_amount` is
+            the door.
+    """
+    with db.session.no_autoflush:
+        _refuse_a_worked_out_amount(template, amount)
+        if template.amount_versions:
+            raise ValueError(
+                f"{type(template).__name__} {template.id} already states a "
+                f"price, so {amount} is not its first.  A change is stated from "
+                f"a day, through set_amount."
+            )
+        template.amount_versions.append(
+            TemplateAmountVersion(effective_date=None, amount=amount),
+        )
 
 
 def set_amount(template, amount: Decimal, *, effective_on: date) -> None:
     """State *template*'s amount as ``amount``, in effect from ``effective_on``.
 
-    **The one write door for a recurring definition's amount.**  It kept a
-    scalar copy (``default_amount``, the NEWEST stated price) in step with the
-    series until plan step X-bp dropped the column from both template tables
-    (rulings **R-IY**, **R-BAL16**), so the series is the only place a price
-    is stated.
+    **The door for a CHANGE of price**: the two edit forms, and a salary
+    profile's archive, whose template starts owning its amount at that moment
+    (today's paycheck becomes its price).  A series holding nothing yet, which
+    only the archive can meet, takes *amount* as its first price
+    (:func:`open_series`), so its day is not recorded.
 
-    Every route that states a template's amount goes through this door: the
-    two create forms, the two edit forms, the investment contribution
-    creator, the loan payment creator for a payment whose base the operator
-    typed, the one-off producer, and a salary profile's archive (which opens
-    the template's series at today's paycheck, the moment the template starts
-    owning its amount).
+    What *amount* does to a series, in order:
 
-    Three outcomes on the series, and the order is the rule:
+    1. The version in effect on *effective_on* is CORRECTED in place where the
+       new figure corrects it rather than changing it
+       (:func:`_is_corrected_from`).
+    2. Otherwise a version is appended on that day.
+    3. Whatever then states no change is dropped (:func:`_keep_only_changes`):
+       the version just appended, where the series already answered *amount*,
+       or a later one it overtook.
 
-    1. A version already stands on ``effective_on`` -- its amount is CORRECTED
-       in place.  A same-day restatement is a correction of one fact, not two
-       competing facts, and the partial unique index makes the second
-       unrepresentable anyway.
-    2. Otherwise the series already answers ``amount`` on that date -- nothing
-       is written.  This is what stops a rename, a cadence change or a re-saved
-       form from littering the history with versions that state no change.
-    3. Otherwise a version is appended through the relationship, so a template
-       that has not been flushed yet still records its opening amount.
-
-    **A template that does NOT own its amount (:func:`owns_its_amount`) is
-    REFUSED** (plan step X-bp): there is no price to state, because its rows
-    are priced by a computation -- the paycheck engine, or the loan's
-    contract -- and the Recurring and savings pages read that computation
-    live (``obligations_aggregator.todays_price``).  This door wrote the
-    computation's latest answer into the scalar for such a template until
-    X-bp, a copy nothing read once those pages stopped reading the column;
-    its three writers went with X-bp (``salary_regeneration``'s restatement
-    on every salary save, and a derive-mode loan payment's at its creation
-    and at Track), and both update doors refuse a typed amount for such a
-    template before they reach here
-    (``routes/_amount_version_actions.refuse_a_typed_worked_out_amount``).
-    So a call here for one is a caller's defect, and it raises rather than
-    recording a figure nobody stated.
+    So a price stated from a day holds from that day until the next change
+    somebody stated, and never loses to one nobody did.  Worked, a yearly bill
+    made at $100.00, its amount changed to $120.00 on 12-22 and next due 01-15:
+    the series reads $120.00 on 01-15.  With a rise to $130.00 already stated
+    from 06-01, rows before June read $120.00 and later ones $130.00.
 
     **It reads under ``no_autoflush``, and that is a correctness requirement
     rather than a tuning choice.**  Both templates carry an optimistic-lock
@@ -429,31 +495,24 @@ def set_amount(template, amount: Decimal, *, effective_on: date) -> None:
             restating a past price moves no money that has already moved.
 
     Raises:
-        ValueError: *template* does not own its amount -- a salary-linked
-            transaction template or a derive-mode loan payment.  No door
-            reaches here with one (above), so this names a caller's defect
-            rather than handling a state the app writes.
+        ValueError: *template* does not own its amount
+            (:func:`_refuse_a_worked_out_amount`).
     """
     with db.session.no_autoflush:
-        if not owns_its_amount(template):
-            raise ValueError(
-                f"{type(template).__name__} {template.id} does not own its "
-                f"amount (a salary profile's or a loan-tracking payment's), so "
-                f"{amount} cannot be stated for it from {effective_on}: its "
-                f"rows are priced by the computation, not by a price series."
-            )
-
-        existing = _version_on(template, effective_on)
-        if existing is not None:
-            if Decimal(str(existing.amount)) != amount:
-                existing.amount = amount
-                _series_changed(template)
-        elif _states_something_new(template, amount, effective_on):
+        _refuse_a_worked_out_amount(template, amount)
+        if not template.amount_versions:
+            open_series(template, amount)
+            return
+        before = series_image(template)
+        standing = _version_in_effect(template, effective_on)
+        if standing is not None and _is_corrected_from(standing, effective_on):
+            standing.amount = amount
+        else:
             template.amount_versions.append(
-                TemplateAmountVersion(
-                    effective_date=effective_on, amount=amount,
-                ),
+                TemplateAmountVersion(effective_date=effective_on, amount=amount),
             )
+        _keep_only_changes(template)
+        if series_image(template) != before:
             _series_changed(template)
 
 
@@ -462,27 +521,24 @@ def restate_in_effect(template, amount: Decimal, *, on: date) -> None:
 
     **A ONE-OFF's price is restated in place, never appended** (rulings
     **R-BAL21** and **R-BAL29**, plan step ``balance:X-bi-7b``).  A one-off
-    is a rule-less definition whose series holds ONE version dated on its
-    row's due date, and the row is priced through amount rule 3 by that
-    series as of its own due date.  A figure typed for such a row at the
-    grid is a correction of the one price the definition states, so the
-    version the row's date READS takes the figure and the series stays one
-    version -- whatever the date has done since.  :func:`set_amount` cannot
-    say this: with ``effective_on=today`` it APPENDS and leaves the row on
-    the old figure (R-BAL21's rejected crossing); with
-    ``effective_on=row.due_date`` it corrects in place only while a version
-    stands on that EXACT date, so once the owner has moved the date from
-    05-07 to 05-10 it appends ``{05-07: 162.25, 05-10: 170.00}`` and moving
-    the date back silently re-reads ``$162.25``.  This door finds the
-    version :func:`amount_as_of` answers for ``on`` -- the same walk,
-    :func:`_version_in_effect` -- and corrects THAT one, so the series
-    stays ``{05-07: 170.00}`` and one version stays one.
+    is a rule-less definition whose series holds ONE version, its first price,
+    and the row is priced through amount rule 3 by that series as of its own due
+    date.  A figure typed for such a row at the grid is a correction of the one
+    price the definition states, so the version the row's date READS takes the
+    figure and the series stays one version.  :func:`set_amount` cannot say
+    this: it states a price FROM a day, so on any day after the row was made it
+    appends, and a row due before that day keeps the old figure.  This door
+    finds the version :func:`amount_as_of` answers for ``on`` -- the same walk,
+    :func:`_version_in_effect` -- and corrects THAT one, whatever the row's date
+    has done since.  Where the definition's own form has since stated a change,
+    the figure corrects the version the row reads, and a change it leaves
+    stating nothing is dropped (:func:`_keep_only_changes`).
 
     A no-op when the version already states *amount*; it reads under the
     same ``no_autoflush`` as :func:`set_amount`, for the same reason (the
     optimistic-lock counter must bump once per edit, not once per read).
 
-    Not an arm inside :func:`set_amount`: exact-date semantics behind a flag
+    Not an arm inside :func:`set_amount`: a second meaning behind a flag
     is the override-parameter shape rule 1 forbids, and the two answer
     different questions -- one STATES a price from a date, this CORRECTS the
     price a date already reads.  Both are the series' own write doors,
@@ -498,128 +554,23 @@ def restate_in_effect(template, amount: Decimal, *, on: date) -> None:
             AFTER whatever this same edit did to it.
 
     Raises:
-        ValueError: *template* holds no version, so no date reads anything.
-            A definition reaches here only through the one-off producer or
-            the template form, both of which open the series, so this names
-            a state the app does not write rather than handling one.
+        ValueError: No version answers *on*: *template* holds no first price.
+            Every door that makes a definition states one
+            (:func:`open_series`), so this names a state the app does not
+            write rather than handling one.
     """
     with db.session.no_autoflush:
+        before = series_image(template)
         in_effect = _version_in_effect(template, on)
         if in_effect is None:
             raise ValueError(
-                f"Template {template.id} holds no amount version, so there is "
+                f"Template {template.id} holds no first price, so there is "
                 f"nothing in effect on {on} to restate."
             )
-        if Decimal(str(in_effect.amount)) != amount:
-            in_effect.amount = amount
+        in_effect.amount = amount
+        _keep_only_changes(template)
+        if series_image(template) != before:
             _series_changed(template)
-
-
-def _may_withdraw(versions, index: int) -> bool:
-    """Return whether ``versions[index]`` may be withdrawn from the series.
-
-    **THE one statement of the withdrawal rule**, so
-    :func:`delete_amount_version` and :func:`build_amount_history`'s
-    ``is_deletable`` cannot disagree -- the UI offering a Remove the service
-    then refuses is two spellings of one rule, which is what
-    :class:`AmountVersionRow`'s docstring already claimed was not happening
-    (``CLAUDE.md`` rule 14).  It was ``index > 0`` in the builder against a
-    newest-price test in the service, and after plan step balance:X-au-e the
-    two disagreed about every middle version as well as the newest.
-
-    A version may go only when the version BEFORE it states the same amount:
-    every date it answered is then answered identically without it, so no row,
-    no projection and no balance can move.  The earliest version is never
-    withdrawable -- :func:`amount_as_of` holds flat before it, so removing it
-    re-anchors the whole pre-history.
-
-    Args:
-        versions: The template's versions, ascending (:func:`amount_versions`).
-        index: The position of the version being considered.
-
-    Returns:
-        ``True`` when withdrawing it changes what the series answers on no
-        date at all.
-    """
-    if index == 0:
-        return False
-    return Decimal(str(versions[index - 1].amount)) == Decimal(
-        str(versions[index].amount),
-    )
-
-
-def delete_amount_version(template, version_id: int) -> bool:
-    """Withdraw one amount version from *template*'s series.
-
-    The correction path for a version recorded against the wrong DATE, which
-    restating the amount cannot fix (a restatement writes a version at the date
-    it names and leaves the mis-dated one standing).  Scoped to ``template``'s
-    own versions, so the caller's ownership check on the template is the whole
-    authorisation: a ``version_id`` belonging to anyone else simply is not found.
-
-    **The EARLIEST version is refused**, for the reason :func:`amount_as_of`
-    holds flat before it: that version answers every date before the series
-    begins, so withdrawing it reprices all of pre-history without saying so.
-    It is also the only version of a one-version series, which makes an EMPTY
-    series -- the gap :func:`amount_as_of` reports as ``None`` -- unreachable by
-    hand.  A mis-dated earliest is still correctable: state the amount at the
-    right date, which becomes the new earliest, then withdraw the old one.
-
-    **A withdrawal that would change the PRICE on ANY DATE is refused too**,
-    and that is what keeps this a correction of the RECORD rather than a
-    money-moving act.  Unlike every other amount-changing path in the app, this
-    one runs no regeneration and offers no conflict chooser, so a moved price
-    here moves silently.
-
-    **The predicate compared only the NEWEST price until plan step
-    balance:X-au-e, and that was a live defect the moment rows started
-    resolving.**  While generation copied ``default_amount`` onto each row, a
-    MIDDLE version's withdrawal moved no stored figure and the newest-price
-    test was sufficient.  A generated row resolves through
-    :func:`amount_as_of` on its own due date now, so withdrawing a middle
-    version re-prices every row inside that version's window.  Measured on a
-    production clone 2026-09-03: Geico's series was
-    ``[2026-04-01 $178.00, 2026-06-01 $178.32, 2026-09-01 $165.30]``, the
-    2026-06-01 entry was WITHDRAWABLE, and taking it moved one row from
-    ``$178.32`` to ``$178.00`` under a flash reading only "Amount history entry
-    removed".
-
-    **The rule that replaces it is one sentence and subsumes the old one**: a
-    version may be withdrawn only when the version BEFORE it states the same
-    amount, so the series answers identically on every date once it is gone.
-    For the newest entry that is exactly the old test -- its predecessor
-    becomes the newest -- so the special case disappears rather than being kept
-    beside the general one.
-
-    **The correction path stays complete**, because a restatement is what
-    changes a price and a withdrawal is what tidies the record afterwards.  An
-    entry dated wrongly is repaired by stating the same amount at the right date
-    -- which appends (see :func:`_states_something_new`) and leaves the newest
-    price untouched -- and then withdrawing the old entry, which is now neither
-    earliest nor price-bearing.  Cancelling a SCHEDULED rise is a price change,
-    so it belongs in the Amount field: restating the old figure on that date
-    corrects the entry in place.
-
-    Args:
-        template: The transaction or transfer template that owns the version.
-        version_id: The
-            :class:`~app.models.template_amount_version.TemplateAmountVersion`
-            primary key to withdraw.
-
-    Returns:
-        ``True`` when the version was removed; ``False`` when no such version
-        belongs to this template, when it is the earliest one, or when
-        withdrawing it would change what the series answers on any date.
-    """
-    versions = amount_versions(template)
-    for index, version in enumerate(versions):
-        if version.id != version_id:
-            continue
-        if not _may_withdraw(versions, index):
-            return False
-        template.amount_versions.remove(version)
-        return True
-    return False
 
 
 @dataclass(frozen=True)
@@ -629,42 +580,40 @@ class AmountVersionRow:
     Every cell is precomputed here so the edit form renders without arithmetic
     and without comparing a status string ("templates display, never compute"),
     mirroring :class:`~app.services.escrow_calculator.EscrowVersionDisplay`.
-    ``status_key`` is a CSS-modifier token and ``status_label`` its caption;
-    ``is_deletable`` is :func:`delete_amount_version`'s own verdict for this row,
-    read off the same rule rather than restated in the template.
+    ``status_key`` is a CSS-modifier token and ``status_label`` its caption.
+    ``effective_date`` is ``None`` for the first price, which the panel's line
+    reads as "Starting price" (ruling#6104).
     """
 
-    id: int
-    effective_date: date
+    effective_date: date | None
     amount: Decimal
     status_key: str
     status_label: str
-    is_deletable: bool
 
 
-def _version_status(version, current_id: int | None, is_earliest: bool,
+def _version_status(version, is_current: bool, is_earliest: bool,
                     on_date: date) -> tuple[str, str]:
     """Classify one amount version for the history display: ``(key, label)``.
 
-    A future-dated version is ``scheduled`` (a price change already queued); the
-    version in effect on ``on_date`` is ``current``; the oldest version, when it
-    is neither, is ``earliest`` -- named because it is the one every date before
-    the series answers from, and the one :func:`delete_amount_version` refuses.
-    Anything else is a superseded ``past`` version.
+    The version in effect on ``on_date`` is ``current``; a future-dated one is
+    ``scheduled`` (a price change already queued); the oldest version, when it
+    is neither, is ``earliest`` -- named because it is the one that answers every
+    date before the first change.  Anything else is a superseded ``past`` version.
 
     Args:
         version: The :class:`~app.models.template_amount_version.TemplateAmountVersion`.
-        current_id: The id of the version in effect on ``on_date``, or ``None``.
+        is_current: Whether this is the version in effect on ``on_date``
+            (:func:`_version_in_effect`).
         is_earliest: Whether this is the oldest version of the series.
         on_date: Today (the cutoff the ``scheduled`` classification uses).
 
     Returns:
         ``(status_key, status_label)`` for the version.
     """
-    if version.effective_date > on_date:
-        return ("scheduled", "Scheduled")
-    if version.id is not None and version.id == current_id:
+    if is_current:
         return ("current", "Current")
+    if version.effective_date is not None and version.effective_date > on_date:
+        return ("scheduled", "Scheduled")
     if is_earliest:
         return ("earliest", "Earliest")
     return ("past", "Past")
@@ -673,11 +622,11 @@ def _version_status(version, current_id: int | None, is_earliest: bool,
 def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
     """Build a recurring definition's price history for display, NEWEST first.
 
-    The edit form's read-and-correct surface for the series this module writes
-    (developer, 2026-08-11).  Until plan step X-au-e prices rows from it, the
-    series is a fact the app records and nothing renders, and a fact nobody can
-    see is a fact nobody can find wrong -- a price stamped against a mistyped
-    date would surface only once it started moving money.
+    What the edit form shows of the series this module writes (developer,
+    2026-08-11).  The series prices the definition's rows, and a price nobody can
+    see is one nobody can find wrong: one stated from a mistyped day would show
+    only in the rows it priced.  The panel only shows it; the form's Amount box
+    is where a price is stated (rule 3).
 
     Newest first because the current price is what a reader came for; the
     resolution order is ascending and stays inside :func:`amount_versions`.
@@ -688,7 +637,8 @@ def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
             in-effect lookup resolve against.
 
     Returns:
-        One :class:`AmountVersionRow` per version, descending by effective date;
+        One :class:`AmountVersionRow` per version, descending by effective date,
+        the undated first price last;
         empty for a template with no series, and empty for one whose amount is
         DERIVED even when it holds versions from an earlier mode.
     """
@@ -698,26 +648,20 @@ def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
         # as the record of what was stated then.  Rendering them would state
         # something false: an adversarial review measured the transfer edit form
         # offering "Current $531.94" from that dormant series while the app was
-        # using the $1,910.95 the loan derives, with a live Remove button beside
-        # it.  A price nothing prices from is history, not a control.
+        # using the $1,910.95 the loan derives.
         return []
     versions = amount_versions(template)
-    if not versions:
-        return []
-    in_effect = [v for v in versions if v.effective_date <= on_date]
-    current_id = in_effect[-1].id if in_effect else None
+    in_effect = _version_in_effect(template, on_date)
     rows = []
     for index, version in enumerate(versions):
         status_key, status_label = _version_status(
-            version, current_id, index == 0, on_date,
+            version, version is in_effect, index == 0, on_date,
         )
         rows.append(AmountVersionRow(
-            id=version.id,
             effective_date=version.effective_date,
             amount=Decimal(str(version.amount)),
             status_key=status_key,
             status_label=status_label,
-            is_deletable=_may_withdraw(versions, index),
         ))
     rows.reverse()
     return rows
@@ -728,8 +672,8 @@ __all__ = [
     "amount_as_of",
     "amount_versions",
     "build_amount_history",
-    "delete_amount_version",
     "is_salary_linked_template",
+    "open_series",
     "owns_its_amount",
     "restate_in_effect",
     "series_image",

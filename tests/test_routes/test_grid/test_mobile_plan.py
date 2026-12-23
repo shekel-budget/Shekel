@@ -60,12 +60,6 @@ class TestMobilePlanTab:
         ``app.jinja_globals.register_ref_id_globals``.
         """
         template = app.jinja_env.get_template("grid/_mobile_plan.html")
-        # The balance line is a REQUIRED key of the partial since plan step
-        # credit_card:CC-4-2 (the static row decides its account chip against
-        # it); ``None`` is the "no balance line" value and draws no chip, so
-        # the structural assertions below see the rows they always did.  A
-        # caller that names its own passes it through ``ctx``.
-        ctx.setdefault("account", None)
         with app.test_request_context("/"):
             return template.render(**ctx)
 

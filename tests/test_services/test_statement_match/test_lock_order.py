@@ -75,7 +75,6 @@ from app.services.statement_match import (
 # the mechanism reaches into it, the allowance every sibling here takes.
 from app.services.statement_match import _resolve  # pylint: disable=protected-access
 
-from app.utils.dates import display_today
 from tests._test_helpers import capture_sql_statements, create_account_of_type
 
 from ._builders import (
@@ -194,7 +193,6 @@ def _every_arm(seed_user):
     batch = ReviewedBatch(
         transfers=(TransferCreation(
             line_id=to_transfer.id, other_account_id=savings.id,
-            made_on=display_today(),
         ),),
         consent=Consent.TICKED,
         matches=(a_submission(a_scope(seed_user), lines=matched, transactions=rows),),

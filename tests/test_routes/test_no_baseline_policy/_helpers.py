@@ -101,7 +101,8 @@ _CONVERTER_TOKEN = re.compile(r"<(?:[^<>:]+:)?([^<>:]+)>")
 
 
 #: What fills every converter but the account axis: ``(blueprint, name)`` ->
-#: the key into the world dict holding a row of exactly that kind.  **It is
+#: the key into the world dict holding a row of exactly that kind, or, for the
+#: one variable that names no row, a form of the icon's name.  **It is
 #: TOTAL over the GET route table and graded BOTH WAYS against it**, which is
 #: what replaced the ``_UNREACHED_RULES`` allowlist the sweep's file carried until
 #: plan step balance:X-be-3 (finding **N-388**).  Seventeen GET rules -- 17.5%
@@ -159,6 +160,7 @@ _CONVERTER_ROWS = {
     ("salary", "profile_id"): "salary_profile",
     ("salary", "stub_id"): "pay_stub",
     ("savings", "goal_id"): "goal",
+    ("static_pass", "_form"): "touch_icon_form",
     ("templates", "template_id"): "transaction_template",
     ("transactions", "period_id"): "period",
     ("transactions", "txn_id"): "transaction",
@@ -333,7 +335,7 @@ def _build_baseline_less_owner(db):
     # every day.  Made-up terms.
     card_terms = CreditCardParams(
         account_id=card.id, user_id=user.id, effective_date=anchor.start_date,
-        statement_close_day=20, payment_due_day=15,
+        payment_due_day=15, days_from_close_to_due=25,
         min_payment_percent=Decimal("0.0200"),
         min_payment_floor=Decimal("25.00"), cashback_rate=Decimal("0.0150"),
     )
@@ -371,6 +373,8 @@ def _build_baseline_less_owner(db):
         "period": periods[4].id,
         "salary_profile": salary_profile.id,
         "pay_stub": pay_stub.id,
+        # No row: what an iPhone puts after ``/apple-touch-icon`` (step#2538).
+        "touch_icon_form": "-120x120",
         "card_terms": card_terms.id,
         "pension": pension.id,
         "goal": goal.id,

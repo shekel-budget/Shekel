@@ -27,7 +27,7 @@ import logging
 from flask import Response, flash, url_for
 
 from app.extensions import db
-from app.routes._form_errors import load_form_or_redirect
+from app.routes._form_errors import flash_and_go_to, load_form_or_redirect
 from app.routes.card._bp import card_bp
 from app.routes.card._helpers import (
     back_to_card,
@@ -93,6 +93,7 @@ def save_payment(account_id):
             f"You changed how {account.name} is paid.",
             url_for("card.save_payment", account_id=account.id),
             back,
+            flash_and_go_to(back),
         ), ctx)
         if followed is not None:
             return followed

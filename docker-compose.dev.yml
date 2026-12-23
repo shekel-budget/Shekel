@@ -66,7 +66,7 @@ services:
     # same commit, which
     # tests/test_deploy/test_image_supply_chain/test_compose_pins.py
     # holds (ruling#2560, until step#2561 gives the pin one home).
-    image: postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     container_name: shekel-dev-db
     restart: unless-stopped
     environment:
@@ -97,17 +97,10 @@ services:
     volumes:
       # Mount target is the PARENT directory ``/var/lib/postgresql``,
       # not the legacy ``/var/lib/postgresql/data`` path used under
-      # PG 16.  PG 18+ docker-library images (docker-library/postgres
-      # PR #1259) switched to the pg_ctlcluster layout: PGDATA
-      # defaults to ``/var/lib/postgresql/$PG_MAJOR/docker`` and the
-      # entrypoint refuses to start when a legacy mount exists at
-      # ``/var/lib/postgresql/data``.  Mounting at the parent lets
-      # the per-major-version subdirectory live inside the named
-      # volume and stays correct across future major-version bumps
-      # (PG 19, PG 20...) without another mount-path edit.  Mirrors
-      # the same migration applied to the test-db cluster in Phase 2a
-      # (that service was deleted at ``balance:X-br-4``; its own comment
-      # block carried the fuller version of this note).
+      # PG 16, as docker-compose.yml mounts production's: that file says
+      # why, and why the path survives a major move and the data does
+      # not, so a move to another major carries each database across:
+      # tools/release/move_dev_database.sh, which /release runs.
       - pgdata:/var/lib/postgresql
       # The logins' provisioning script, as the image's first-boot hook,
       # mounted as docker-compose.yml mounts it (that file says why each
@@ -236,7 +229,7 @@ services:
       # reading the file itself.  So the knob must live here to take
       # effect; ${IDLE_TIMEOUT_MINUTES:-10080} still lets .env or the
       # shell override it.  Prod is unaffected -- it reads
-      # /opt/docker/shekel/.env and its own compose, never this file.
+      # /etc/shekel/.env and its own compose, never this file.
       IDLE_TIMEOUT_MINUTES: ${IDLE_TIMEOUT_MINUTES:-10080}
       # The log level .env or the shell names; empty, the app picks DEBUG,
       # since FLASK_DEBUG is on (app/utils/logging_config.py).

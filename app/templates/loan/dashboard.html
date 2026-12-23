@@ -392,7 +392,7 @@
           <div class="col-auto">
             <label for="source_account_id" class="form-label form-label-sm mb-0">From</label>
             <select class="form-select form-select-sm" id="source_account_id" name="source_account_id" required>
-              {% for acct in source_accounts %}
+              {% for acct in source_accounts|sort(attribute='name') %}
               <option value="{{ acct.id }}" {% if acct.id == default_source_id %}selected{% endif %}>
                 {{ acct.name }}
               </option>
@@ -451,7 +451,7 @@
             <label for="collateral_account_id" class="form-label">Securing property</label>
             <select class="form-select form-select-sm" id="collateral_account_id" name="collateral_account_id">
               <option value="">None</option>
-              {% for prop in collateral_candidates %}
+              {% for prop in collateral_candidates|sort(attribute='name') %}
               <option value="{{ prop.id }}" {% if account.collateral_account_id == prop.id %}selected{% endif %}>{{ prop.name }}</option>
               {% endfor %}
             </select>

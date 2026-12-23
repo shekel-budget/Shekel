@@ -141,8 +141,7 @@ These were uncovered during exploration. They are flagged here, not silently wor
 ├── .env                          # chmod 600
 ├── secrets/                      # chmod 700
 │   ├── grafana_admin_password
-│   ├── shekel_pg_exporter_password
-│   └── immich_pg_exporter_password
+│   └── immich_pg.env             # Immich's exporter's connection string
 ├── grafana/
 │   ├── data/                     # +C, owned by grafana UID
 │   └── provisioning/
@@ -357,7 +356,8 @@ Add: `alloy`, `cadvisor`, `smartctl-exporter`, `intel-gpu-exporter`, `nginx-expo
 ### Files
 
 - `/opt/docker/monitoring/alloy/config/config.alloy`
-- `/opt/docker/monitoring/secrets/{shekel,immich}_pg_exporter_password`
+- `/opt/docker/monitoring/secrets/immich_pg.env`; Shekel's exporter reads
+  `/etc/shekel/secrets/postgres_exporter_password`
 
 ### Alloy River config
 
@@ -512,17 +512,23 @@ AUDIT.md convention. Each service gets a comment in compose explaining why.
 
 `nginx-exporter` args: `--nginx.scrape-uri=http://nginx:8088/stub_status`.
 
-### Postgres exporter prerequisite SQL (run once per instance, by superuser)
+### The Postgres exporters' logins
 
-```sql
-CREATE USER pg_exporter WITH PASSWORD '<from secrets file>';
-GRANT pg_monitor TO pg_exporter;          -- built-in read-only role since PG10
-ALTER USER pg_exporter SET search_path = pg_catalog, public;
-```
+Each logs in as `postgres_exporter`, a member of `pg_monitor`. (A name beginning `pg_` is reserved:
+PostgreSQL refuses to make it.)
 
-Apply to **shekel-prod-db** and **immich_postgres** separately. Connection strings via
-`DATA_SOURCE_NAME_FILE=/run/secrets/<name>_pg_exporter_password` (postgres_exporter ≥ v0.15 supports
-`_FILE`).
+- **shekel-prod-db:** made by that container's own script, `deploy/postgres/provision_roles.sh`,
+  from `/etc/shekel/secrets/postgres_exporter_password`, which the exporter mounts too and is given
+  by `--datasource.pass-file` (`docs/runbook_secrets.md`, "Rotating the monitoring exporter's
+  password").
+
+- **immich_postgres:** made once by hand, as the superuser, and the exporter reads its whole
+  connection string from `secrets/immich_pg.env`:
+
+  ```sql
+  CREATE USER postgres_exporter WITH PASSWORD '<from the env file>';
+  GRANT pg_monitor TO postgres_exporter;
+  ```
 
 ### Native metrics endpoints — flips required
 
@@ -814,13 +820,16 @@ Total: ~5.6G limit / ~1.5G reservation — well within your 60G headroom.
 
 ## Backups
 
-Add to your existing `/opt/docker/backup.sh`:
+The host's two nightly restic snapshots take `/opt/docker` whole, and with it the two pieces worth
+backing up:
 
-- `/opt/docker/monitoring/grafana/data/grafana.db` (SQLite — only piece worth backing up; dashboards
-  are provisioned from disk and self-restore)
+- `/opt/docker/monitoring/grafana/data/grafana.db` (SQLite; dashboards are provisioned from disk and
+  self-restore)
 - `/opt/docker/monitoring/secrets/` (chmod 700)
 
-Prometheus and Loki data are time-bounded and re-creatable; skip them.
+Prometheus and Loki data are time-bounded and re-creatable, and the snapshots skip them. What is
+saved and skipped is the homelab repository's `packages/homelab-backup`, `local.toml` and
+`offsite.toml`.
 
 ---
 
@@ -830,7 +839,7 @@ Prometheus and Loki data are time-bounded and re-creatable; skip them.
 
 - `/opt/docker/monitoring/docker-compose.yml`
 - `/opt/docker/monitoring/.env`
-- `/opt/docker/monitoring/secrets/{grafana_admin_password,shekel_pg_exporter_password,immich_pg_exporter_password}`
+- `/opt/docker/monitoring/secrets/{grafana_admin_password,immich_pg.env}`
 - `/opt/docker/monitoring/loki/config/loki.yaml`
 - `/opt/docker/monitoring/prometheus/config/prometheus.yml`
 - `/opt/docker/monitoring/alloy/config/config.alloy`

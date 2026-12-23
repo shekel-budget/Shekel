@@ -1,0 +1,139 @@
+{% from "_money_macros.html" import money %}
+{# The figures of a card's Cash back card (step#1038; rulings 5566, 5567, 5569,
+   5570 and 5571): what it has earned and not yet redeemed on the page's day,
+   the next redemption the card makes by itself, and the check against the
+   card company.  accounts/_card_rewards.html wraps this in
+   #card-rewards-region, redrawn on balanceChanged (card.cash_back) from the
+   builder the page uses (routes/card/_page.cash_back_context): a purchase
+   ticked posted under Outstanding purchases earns its cash back that day.
+   So it holds no form: a redraw would drop what is typed in one.
+
+   Every figure is the seam's (app.services.balance_at.card_rewards): each
+   purchase earns its own rounded figure at its purchase day's rate, on the
+   day it posts; a redemption is an entry under the card's Cash back item; and the
+   automatic redemptions are worked out from the books' opening to the saved
+   plan's end, never stored: one whose day has passed with no redemption recorded
+   for it is said to have been made (task#6167).
+
+   The check (task#5578, ruling#5570: "a rewards balance read off the issuer's
+   site is stored as a check beside the walk's figure, never a reset") is the
+   newest reading, the figure this app works out for its day and their
+   difference, with what can cause one.  Every figure and comparison is the
+   service's (app.services.card_cash_back_reading.CashBackCheck); a reading
+   moves none of the figures above it.
+
+   A redemption the cash back does not cover is recorded all the same, since the
+   card company is the authority on what it paid out; this says which day it
+   leaves short, and what can cause it, for as long as it does (task#6168).
+
+   Context: account, card_rewards (app.services.balance_at.CardRewards),
+   card_cash_back_short (card_cash_back.short_in_words: the sentence, or none
+   while every redemption is covered), card_cash_back_check (its CashBackCheck,
+   or none before the first reading). #}
+{# How a redemption the card made comes to be recorded.  Reconcile first: an
+   import files a cash back line only when the line is new to it, so importing
+   again records nothing for one an earlier import left waiting there. #}
+{% macro missing_redemption_remedy() -%}
+If the statement that shows it is already imported, its line waits on
+<a href="{{ url_for('accounts.statement_reconcile', account_id=account.id) }}">Reconcile</a>.
+If not, import that statement, or record it with Redeem.
+{%- endmacro %}
+{# What makes this app's figure wrong whichever way it is found out: the check
+   against the card company, or a redemption it does not cover. #}
+{% macro wrong_facts() %}
+      <li>A purchase or refund missing here, or recorded at another amount or day.</li>
+      <li>The cash back the card held when its books opened is not stated, or is wrong:
+        <a href="{{ url_for('accounts.edit_account', account_id=account.id) }}#books-opening">restate it</a>.</li>
+      <li>A change of the card's cash back rate not entered under Card terms.</li>
+{% endmacro %}
+<dl class="row small mb-0">
+  <dt class="col-7 fw-normal text-muted">Earned, not yet redeemed</dt>
+  <dd class="col-5 text-end font-mono fw-semibold mb-2" id="card-rewards-balance">{{ money(card_rewards.balance) }}</dd>
+  <dt class="col-7 fw-normal text-muted">Next automatic redemption</dt>
+  <dd class="col-5 text-end mb-0" id="card-rewards-next">
+    {% set upcoming = card_rewards.next_automatic %}
+    {% if upcoming is not none %}
+    <span class="font-mono">{{ money(upcoming.amount) }}</span> on {{ upcoming.on.strftime('%b %-d, %Y') }}
+    {% elif card_rewards.threshold is none %}
+    None: you redeem by hand
+    {% else %}
+    None by {{ card_rewards.through.strftime('%b %-d, %Y') }}
+    {% endif %}
+  </dd>
+</dl>
+<p class="text-muted small mt-3 mb-0" id="card-rewards-how">
+  {% if card_rewards.threshold is not none %}
+  The card redeems {{ money(card_rewards.threshold) }} by itself the day after its cash back reaches it.
+  {% else %}
+  The card's terms set no automatic redemption, so its cash back waits until you redeem it.
+  {% endif %}
+</p>
+{% if card_rewards.unrecorded %}
+<p class="text-muted small mt-2 mb-0" id="card-rewards-unrecorded">
+  {% set made = card_rewards.unrecorded %}
+  {% if made | length == 1 %}
+  The card redeemed {{ money(made[0].amount) }} by itself on {{ made[0].on.strftime('%b %-d, %Y') }}, as this app
+  works it out, and no redemption recorded here shows it. It is already taken off what the card owes.
+  {% else %}
+  The card redeemed {{ money(card_rewards.unrecorded_total) }} by itself in {{ made | length }} redemptions from
+  {{ made[0].on.strftime('%b %-d, %Y') }} to {{ made[-1].on.strftime('%b %-d, %Y') }}, as this app works them out,
+  and no redemptions recorded here show them. They are already taken off what the card owes.
+  {% endif %}
+  {{ missing_redemption_remedy() }}
+</p>
+{% endif %}
+{% if card_cash_back_short is not none %}
+<div class="small mt-2" id="card-rewards-short">
+  <p class="mb-1">{{ card_cash_back_short }} What can cause it:</p>
+  <ul class="text-muted mb-0 ps-3">
+    <li>A purchase no statement has shown yet: it earns its cash back once it posts.</li>
+    {{ wrong_facts() }}
+    <li>A redemption recorded twice, or at another amount or day than the card made it.</li>
+  </ul>
+</div>
+{% endif %}
+{% if card_rewards.opening is none %}
+<p class="text-muted small mt-2 mb-0" id="card-rewards-opening">
+  The cash back this card held when its books opened on {{ card_rewards.opened_on.strftime('%b %-d, %Y') }}
+  is not stated, so this counts from {{ money(0) }}.
+  <a href="{{ url_for('accounts.edit_account', account_id=account.id) }}#books-opening">State it</a>.
+</p>
+{% endif %}
+<section class="mt-3 pt-3 border-top" id="card-rewards-check" aria-labelledby="card-rewards-check-title">
+  <h6 class="fs-6 mb-2" id="card-rewards-check-title">Checked against the card company</h6>
+  {% set check = card_cash_back_check %}
+  {% if check is none %}
+  <p class="small text-muted mb-2" id="card-rewards-check-none">
+    Read the cash back on the card company's site and record it here. This card sets it beside
+    the figure this app works out for that day.
+  </p>
+  {% elif check.worked_out is none %}
+  <p class="small text-muted mb-2" id="card-rewards-check-before">
+    Your newest reading, {{ money(check.read) }} on {{ check.read_on.strftime('%b %-d, %Y') }}, is dated
+    before this card's books open on {{ check.opened_on.strftime('%b %-d, %Y') }}, so this app has no figure
+    to set beside it. Record one dated then or later.
+  </p>
+  {% else %}
+  <dl class="row small mb-2" id="card-rewards-check-figures">
+    <dt class="col-7 fw-normal text-muted">On the card company's site, {{ check.read_on.strftime('%b %-d, %Y') }}</dt>
+    <dd class="col-5 text-end font-mono mb-1" id="card-rewards-check-read">{{ money(check.read) }}</dd>
+    <dt class="col-7 fw-normal text-muted">This app, that day</dt>
+    <dd class="col-5 text-end font-mono mb-0" id="card-rewards-check-worked-out">{{ money(check.worked_out) }}</dd>
+  </dl>
+  {% if check.agrees %}
+  <p class="small text-muted mb-2" id="card-rewards-check-agrees">They agree.</p>
+  {% else %}
+  <div class="small mb-2" id="card-rewards-check-differs">
+    <p class="mb-1">
+      The card company shows {{ money(check.gap) }} {{ 'more' if check.site_shows_more else 'less' }}
+      than this app works out. This app's figure stays as it is; what can cause the difference:
+    </p>
+    <ul class="text-muted mb-0 ps-3" id="card-rewards-check-remedies">
+      {{ wrong_facts() }}
+      <li>A redemption the card made that is not recorded here. {{ missing_redemption_remedy() }}</li>
+      <li>A mistyped reading: read the site again and record it. The newest reading is the one shown.</li>
+    </ul>
+  </div>
+  {% endif %}
+  {% endif %}
+</section>

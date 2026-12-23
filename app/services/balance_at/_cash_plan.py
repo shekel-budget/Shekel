@@ -56,6 +56,8 @@ from app.utils.books_boundary import books_hold, first_movement_day
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
 
+from ._assertions import CardLine
+
 _PlanItem = Transaction | TransferLeg | InFlightMovement  # one plan item
 
 
@@ -138,6 +140,15 @@ class OwnDatedItem:
             return self.item.after_balance_id
         return None
 
+    def as_line(self) -> CardLine:
+        """Return it as the line of the card's books it is (:class:`~._assertions.CardLine`)."""
+        return CardLine(
+            day=self.day, net=self.net, counts_on_top=self.counts_on_top,
+            after_balance_id=self.after_balance_id,
+            movement_id=self.item.entry_id if self.counts_on_top else None,
+            name=self.item.name,
+        )
+
 
 @dataclass(frozen=True)
 class HeldItem:
@@ -192,7 +203,7 @@ class _CashPlan:
             that date (ruling#2926; :func:`_day_it_counts_from`).  Apart
             from :attr:`by_day` because they are what the books hold rather than
             what is still to happen: they join the recorded steps
-            (:func:`~._cash_fold._recorded_steps`), and a true-up includes them
+            (:func:`~._cash_steps.recorded_steps`), and a true-up includes them
             (:func:`~._assertions.assertion_corrections`), all but a purchase
             nobody has seen post (:attr:`OwnDatedItem.counts_on_top`).  Empty on
             every other account.
@@ -247,13 +258,13 @@ class _CashPlan:
         """Each of :attr:`on_their_dates` with its day and its price, worked out once per plan.
 
         **What each is worth on its own date, stated once**
-        (task#4582): what a day's items net to (:attr:`nets_on_their_dates`),
-        what each is on a day (:func:`~._assertions.lines_on`), the
+        (task#4582): the lines the card's books hold
+        (:func:`~._cash_steps.card_lines`), which a day nets and lists, the
         money they bring into the card
         (:func:`~._card_credits._planned_credits`) and the card's books
-        (:func:`~._card_books.card_books`) all read this.  The first priced a
-        day's group and the next two each item again until then, agreeing only
-        because ``sum_projected`` was additive over groups.  Each price is the
+        (:func:`~._card_books.card_books`) all read this.  A day's net priced the
+        day's group and the next two readers each item again until then, agreeing
+        only because ``sum_projected`` was additive over groups.  Each price is the
         plan's one answer for the item (:attr:`deltas`, ruling#4568), which
         the budget clock files by paycheck instead
         (:func:`~._item_cash.item_cash`).
@@ -289,23 +300,6 @@ class _CashPlan:
             for priced in self.priced_on_their_dates
         )
         return (*landing, *own_dated)
-
-    @property
-    def card_items(self) -> "tuple[OwnDatedItem, ...] | None":
-        """:attr:`priced_on_their_dates` on a card, ``None`` off one: what the replay asks for.
-
-        :func:`~._assertions.assertion_corrections` must be told whether the account
-        is a card, which an empty tuple does not say.
-        """
-        return None if self.card is None else self.priced_on_their_dates
-
-    @cached_property
-    def nets_on_their_dates(self) -> "dict[date, Decimal]":
-        """``{day: net}`` over :attr:`priced_on_their_dates`, one entry per day holding an item."""
-        nets: "dict[date, Decimal]" = {}
-        for priced in self.priced_on_their_dates:
-            nets[priced.day] = nets.get(priced.day, ZERO) + priced.net
-        return nets
 
     @cached_property
     def worked_out_deltas(self) -> "dict[_PlanItem, Decimal]":
@@ -639,7 +633,7 @@ def dated_on_a_card(item: _PlanItem, calendar: PayCalendar) -> date:
 
     The rule read its worked-out payments, and a recorded credit, at its
     paycheck's clamp until task#4588, and its other planned credits at
-    their own dates: $800 bought Jan 3, close 5 due 27, the minimum on each due
+    their own dates: $800 bought Jan 3, closed Jan 5, due Jan 27, the minimum on each due
     date, and $200 into the card dated Jan 3 in the Jan 16 paycheck.
     Unmarked, the Jan 5 statement held $600.00 and Jan 27's row asked $25.00;
     marked as moved Jan 6, it counted from Jan 6, after the close, and they
@@ -967,7 +961,7 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
         ``{day: net}`` -- one entry per day carrying at least one planned row
         in :attr:`_CashPlan.by_day`, valued as signed income-minus-expense.
         ``{}`` for an account with no plan.  A card's rows on their own dates are
-        not in them (:attr:`_CashPlan.nets_on_their_dates`), and its worked-out
+        not in them (:attr:`_CashPlan.priced_on_their_dates`), and its worked-out
         payments join afterwards (:func:`~._cash_fold._assemble`).
     """
     return {

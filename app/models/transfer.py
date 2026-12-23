@@ -673,8 +673,8 @@ class Transfer(
         template's own joined load.  A :class:`DerivedFlag` for the reason
         its neighbours are: the answer lives on the rule's table, and a
         query keyed on the class-level name refuses to build rather than
-        restating that rule in SQL -- ``pay_period_gates
-        .count_discardable_items`` loads and asks (finding **BAL-492**).
+        restating that rule in SQL -- ``pay_period_discards
+        .count_lost_items`` loads and asks (finding **BAL-492**).
 
         **Until this leaf the due-date gate read a property of its own,
         ``due_date_is_its_definitions``**, kept on the row because the

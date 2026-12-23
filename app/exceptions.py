@@ -367,7 +367,7 @@ class PayPeriodLocked(ShekelError):
 
     **The message is the caller's** (plan step ``pay_calendar:C22``):
     ``pay_period_locks.locked_refusal`` words it and
-    ``pay_period_gates.gate_deletable_tail`` raises it -- per paycheck locked
+    ``pay_period_gates.gate_unlocked_tail`` raises it -- per paycheck locked
     for holding a movement, every payment and purchase it holds with its
     amount and its row (ruling **R-PC116**: "The 2026-11-16 paycheck holds 2
     payments or purchases you entered (Kroger, $87.43, in Groceries; Rent's
@@ -395,10 +395,12 @@ class PayPeriodLocked(ShekelError):
 class PayPeriodDiscardRequired(ShekelError):
     """A destructive pay-period op would discard unrecoverable rows.
 
-    Raised by truncate / regenerate when the affected window holds rows
-    regeneration cannot reproduce -- hand-entered (no template), manual
-    overrides, rows holding money carried from another paycheck, or
-    deliberately Credit/Cancelled rows -- and the caller has not passed
+    Raised by truncate / regenerate when the operation would lose rows no
+    schedule writes back as they stand -- hand-entered (no template), manual
+    overrides, rows holding money carried from another paycheck, deliberately
+    Credit/Cancelled rows, or ones on a date their schedule no longer gives
+    (``pay_period_discards.count_lost_items``; a rebuild keeps every bill it
+    can, **ruling#6242**) -- and the caller has not passed
     ``confirm_discard=True``.  Unlike :class:`PayPeriodLocked`, this gate is
     overridable: the user may confirm and proceed.  The operation deletes
     nothing until confirmed.

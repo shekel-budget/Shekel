@@ -268,7 +268,7 @@ class TestBirth:
 
 
 class TestTheDiscardableCount:
-    """BAL-492's transfer half: ``count_discardable_items`` loads and asks."""
+    """BAL-492's transfer half: ``count_lost_items`` loads and asks."""
 
     def test_a_one_time_transfer_in_the_tail_requires_confirm(
         self, app, auth_client, seed_user, seed_periods_today,

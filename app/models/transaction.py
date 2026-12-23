@@ -804,7 +804,7 @@ class Transaction(
         joined load.  A :class:`DerivedFlag` for the reason its neighbours
         are: the answer lives on the rule's table, and a query keyed on the
         class-level name refuses to build rather than restating that rule in
-        SQL -- ``pay_period_gates.count_discardable_items`` loads and asks,
+        SQL -- ``pay_period_discards.count_lost_items`` loads and asks,
         as **BAL-482**'s remedy did.
         """
         if self.template_id is None:

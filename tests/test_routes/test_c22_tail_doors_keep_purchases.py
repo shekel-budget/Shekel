@@ -191,12 +191,15 @@ class TestPC524AllSevenAreRefused:
                 _FORMS[door](periods, where),
             )
 
-    @pytest.mark.parametrize("door", ["truncate", "regenerate"])
-    @pytest.mark.parametrize("build", [_overridden_groceries, _one_off_groceries])
+    @pytest.mark.parametrize(("door", "build"), [
+        ("truncate", _overridden_groceries),
+        ("truncate", _one_off_groceries),
+        ("regenerate", _one_off_groceries),
+    ])
     def test_a_discardable_row_is_refused_even_through_the_confirm_panel(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, app, db, auth_client, seed_user, seed_periods_today, door, build,
     ):
-        """Cases 3, 4, 6 and 7: the panel that once confirmed the loss refuses too.
+        """Cases 3, 4 and 7: the panel that once confirmed the loss refuses too.
 
         The panel is rendered BEFORE the purchase exists -- the owner opens
         it, enters the purchase in another tab, then presses Confirm &
@@ -223,6 +226,35 @@ class TestPC524AllSevenAreRefused:
             self._refused_and_kept(
                 auth_client, seed_user, door, periods, _FUTURE, row_id,
                 confirmed,
+            )
+
+    def test_a_rebuild_keeps_an_override_unasked_and_its_purchase_still_stops_one(
+        self, app, db, auth_client, seed_user, seed_periods_today,
+    ):
+        """Case 6: no panel, since the rebuild keeps the $250.00 (ruling#6242).
+
+        "If nothing would be lost, the rebuild runs with no warning."  The purchase
+        entered on it afterwards refuses the next rebuild by name, as every case does.
+        """
+        with app.app_context():
+            periods = seed_periods_today
+            row_id = _overridden_groceries(seed_user, periods[_FUTURE]).id
+            db.session.commit()
+            form = _FORMS["regenerate"](periods, _FUTURE)
+
+            assert auth_client.post(
+                "/pay-periods/regenerate", data=form,
+            ).status_code == 302
+            assert _take_flashes(auth_client) == ["Rebuilt the schedule: 3 new period(s)."]
+            db.session.expire_all()
+            kept = db.session.get(Transaction, row_id)
+            assert (kept.pay_period_id, kept.estimated_amount) == (
+                periods[_FUTURE].id, Decimal("250.00"),
+            )
+
+            _purchase(auth_client, row_id)
+            self._refused_and_kept(
+                auth_client, seed_user, "regenerate", periods, _FUTURE, row_id, form,
             )
 
     @staticmethod

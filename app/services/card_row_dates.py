@@ -74,6 +74,26 @@ class RowDates(NamedTuple):
     on_card_from: date | None
     first_due_on: date | None
 
+    def put_on(
+        self, row: Transaction | Transfer, occurs_on: date, pay_period_id: int,
+    ) -> None:
+        """Write *row* onto the date its schedule now gives it, in that date's paycheck.
+
+        The one write of a schedule re-dating a row (**ruling#5682**), whether an edit
+        of the schedule or a rebuilt pay calendar moved the date.  A transfer's goes
+        through :func:`~app.services.transfer_service.re_date`, which calls this.
+
+        Args:
+            row: The row, unpaid and live.  Written through the ORM and not flushed.
+            occurs_on: The date it answers from now on.
+            pay_period_id: The saved paycheck that funds that date.
+        """
+        row.occurs_on = occurs_on
+        row.pay_period_id = pay_period_id
+        row.due_date = self.due_date
+        row.on_card_from = self.on_card_from
+        row.first_due_on = self.first_due_on
+
 
 def destination_id(side: object) -> int | None:
     """Return the account a card would count *side* on: a transfer's destination, else its own.

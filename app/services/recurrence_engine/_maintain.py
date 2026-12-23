@@ -399,12 +399,9 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
         row.place_in_line = place
 
     for move in work.re_dated:
-        dates = derived.re_dated[move.row.id]
-        move.row.occurs_on = move.placement.occurrence
-        move.row.pay_period_id = move.placement.period.period_id
-        move.row.due_date = dates.due_date
-        move.row.on_card_from = dates.on_card_from
-        move.row.first_due_on = dates.first_due_on
+        derived.re_dated[move.row.id].put_on(
+            move.row, move.placement.occurrence, move.placement.period.period_id,
+        )
 
     updated = []
     for row in work.update:

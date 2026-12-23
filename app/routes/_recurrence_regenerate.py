@@ -58,6 +58,7 @@ from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import DefinitionDay, stated_prices
 from app.services.generation_schedule import GenerationSchedule
+from app.services.period_population import retained_by_the_unedited_pass
 from app.services.recurrence import RowsComeOn, definition_recurs
 from app.utils.dates import display_today
 
@@ -477,16 +478,10 @@ def regenerate_unedited(template: Any, kind: RecurrenceConflictKind) -> None:
             baseline scenario.
         kind: The per-kind config (:class:`RecurrenceConflictKind`).
     """
-    ctx = BalanceContext.build(current_user.id)
-    if ctx.scenario is None or not template.recurs:
-        return
-    try:
-        kind.regenerate_fn(
-            template, GenerationSchedule.for_pass(ctx, reprices=False),
-            ctx.scenario_id, effective_from=display_today(),
-        )
-    except RecurrenceConflict as conflict:
-        flash_retained_notice(conflict.retained)
+    flash_retained_notice(retained_by_the_unedited_pass(
+        template, kind.regenerate_fn, BalanceContext.build(current_user.id),
+        display_today(),
+    ))
 
 
 __all__ = [

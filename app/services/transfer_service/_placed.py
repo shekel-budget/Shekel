@@ -299,11 +299,24 @@ def re_date(
         pay_period_id: The saved paycheck that funds that date.
         dates: Its :class:`~app.services.card_row_dates.RowDates` there.
     """
-    xfer.occurs_on = occurs_on
+    dates.put_on(xfer, occurs_on, pay_period_id)
+
+
+def follow_its_paycheck(xfer: Transfer, pay_period_id: int) -> None:
+    """Put *xfer* in the paycheck that took its own one's place, and change nothing else.
+
+    A rebuild of the pay calendar deletes the paycheck a transfer sits in and records
+    another in its place (:mod:`app.services.pay_period_lines`).  Like :func:`re_date` it
+    is no move of the owner's, so none of what
+    :func:`~app.services.transfer_service.update_transfer` does for one follows.
+
+    Args:
+        xfer: The transfer, in any state: one its owner put in this paycheck by hand, or
+            one credited, cancelled or deleted, keeps its own date.  A paycheck holding
+            one that moved money is never rebuilt.  Nothing is flushed here.
+        pay_period_id: The paycheck.
+    """
     xfer.pay_period_id = pay_period_id
-    xfer.due_date = dates.due_date
-    xfer.on_card_from = dates.on_card_from
-    xfer.first_due_on = dates.first_due_on
 
 
 def restate_definition_price(

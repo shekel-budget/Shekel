@@ -1,0 +1,602 @@
+"""
+Shekel Budget App -- What a change of paydays does to the bills that repeat
+
+A recurring definition's line is its occurrences in order, and each is known by its
+place in it (step#5216, **ruling#5682**): changing when a bill falls due creates none
+and drops none.  A rule stores where its line's current dates start as a day and a place
+(``starts_on``, ``starts_at_place``).  For one that repeats by paycheck that day IS a
+payday, so a change of the owner's paydays has to say which payday the place is on
+afterwards, and where each bill in a paycheck about to be deleted goes.
+
+**Worked out whole before anything is written** (:func:`planned`), from the calendar as
+it stands and the calendar the change leaves, so the page can say what a rebuild would
+really lose (**ruling#6242**) and a refusal writes nothing.
+:mod:`app.services.pay_period_write` carries it out beside the paydays, in one operation.
+
+Three answers, each stated once here:
+
+* **The payday that takes another's place** (:meth:`PaydayMove.taken_by`).  A kept one is
+  itself.  A rebuilt one is the payday in the same position after the last kept one,
+  wherever every step to it is as long as before: Feb 13 rebuilt three days later is
+  Feb 16, and June 19 paid before the holiday is June 18.  Where the rhythm changed no
+  position matches, and it is the first new payday on or after the old one.
+* **Where a line starts** (:func:`restated`).
+* **Where a kept bill goes** (:func:`_kept_bill`).
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): plain values and rows in, a plan
+out; no Flask symbol.  :meth:`LinesPlan.settle_bills` and :meth:`LinesPlan.restate_rules`
+are the writes, and they never commit.
+"""
+
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+from itertools import islice
+
+from sqlalchemy import or_
+
+from app import ref_cache
+from app.enums import RecurrenceUnitEnum
+from app.extensions import db
+from app.models.paycheck_line import PaycheckLine
+from app.models.recurrence_rule import RecurrenceRule
+from app.models.salary_profile import SalaryProfile
+from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
+from app.services import transfer_service
+from app.services._line_dates import put_by_hand
+from app.services.card_row_dates import RowDating
+from app.services.pay_calendar import (
+    DerivedPeriod,
+    PayCalendar,
+    era_index_at,
+    paychecks_from,
+    span_starting_on_or_after,
+)
+from app.services.pay_rhythm import FixedDays
+from app.services.recurrence import (
+    NEVER_ENDS,
+    Closing,
+    EndsOnDate,
+    Occurrence,
+    RecurrenceSpec,
+    occurrences,
+    period_of_occurrence,
+    reauthor_rule,
+    recurrence_spec,
+    resolve,
+    stored_cadence,
+)
+from app.utils.dates import CALENDAR_DATE_MAX
+
+
+@dataclass(frozen=True)
+class PaydayMove:
+    """An owner's calendar either side of one change of their paydays.
+
+    Attributes:
+        before: The calendar as it stands, or ``None`` for a change that keeps neither a
+            payday nor a bill (a reset), which is never read and may not be derivable.
+        after: The calendar the change leaves.  A payday not saved yet carries a
+            placeholder id, so the calendar answers for it as it will once it is.
+        kept: The paydays saved before and after, by the same row.
+    """
+
+    before: PayCalendar | None
+    after: PayCalendar
+    kept: frozenset[date]
+
+    @property
+    def last_kept(self) -> date | None:
+        """The last payday the change keeps, or ``None`` when it keeps none."""
+        return max(self.kept, default=None)
+
+    def taken_by(self, payday: date) -> date | None:
+        """Return the payday that takes *payday*'s place (the module docstring's rule).
+
+        Args:
+            payday: A payday of :attr:`before`, saved or projected.
+
+        Returns:
+            Its day afterwards, or ``None`` for a calendar left with no payday.
+        """
+        if payday in self.kept:
+            return payday
+        same_position = self._in_its_position(payday)
+        if same_position is not None:
+            return same_position
+        opening = span_starting_on_or_after(self.after, payday)
+        return None if opening is None else opening.start_date
+
+    def keeps_its_rhythm(self, payday: date) -> bool:
+        """Whether the paydays from the last kept one to *payday* only moved.
+
+        Args:
+            payday: A payday of :attr:`before`.
+
+        Returns:
+            ``True`` for a kept one, and for one whose position after the last kept
+            payday means the same paycheck as before.
+        """
+        return payday in self.kept or self._in_its_position(payday) is not None
+
+    def _in_its_position(self, payday: date) -> date | None:
+        """Return the payday in *payday*'s position, or ``None`` where positions do not match.
+
+        Args:
+            payday: A payday of :attr:`before`.
+
+        Returns:
+            The payday as many steps after the last kept one, where each step is of the
+            same length as it was.  ``None`` with no kept payday before it to count from.
+        """
+        anchor = self.last_kept
+        if anchor is None or self.before is None or payday < anchor:
+            return None
+        old = []
+        for day in _paydays_after(self.before, anchor):
+            if day > payday:
+                break
+            old.append(day)
+        new = list(islice(_paydays_after(self.after, anchor), len(old)))
+        if [_step_to(self.before, day) for day in old] != [
+            _step_to(self.after, day) for day in new
+        ]:
+            return None
+        return new[-1]
+
+
+@dataclass(frozen=True)
+class KeptBill:
+    """One bill the change keeps, and where it is afterwards.
+
+    Attributes:
+        row: The bill or transfer.
+        payday: The payday of the paycheck it is in.
+        due: The date it falls due on under its schedule, or ``None`` where the change
+            moves its paycheck alone: one paid, credited, cancelled or deleted, one its
+            owner put there by hand, and a card payback.
+    """
+
+    row: Transaction | Transfer
+    payday: date
+    due: date | None
+
+
+@dataclass(frozen=True)
+class LinesPlan:
+    """What one change of paydays does to the owner's recurring definitions.
+
+    Attributes:
+        rules: Each rule repeating by paycheck whose start or end moves, with its spec
+            afterwards.
+        bills: Every bill the change keeps out of a paycheck it deletes or rebuilds.
+        after: The calendar the change leaves (:attr:`PaydayMove.after`), or ``None`` for
+            a plan that moves nothing.
+    """
+
+    rules: tuple[tuple[RecurrenceRule, RecurrenceSpec], ...] = ()
+    bills: tuple[KeptBill, ...] = ()
+    after: PayCalendar | None = None
+
+    @property
+    def kept_ids(self) -> dict[type, frozenset[int]]:
+        """The ids of :attr:`bills`, by their model."""
+        return {
+            model: frozenset(
+                bill.row.id for bill in self.bills if isinstance(bill.row, model)
+            )
+            for model in (Transaction, Transfer)
+        }
+
+    def _saved(self, ids: Mapping[date, int]) -> PayCalendar:
+        """Return :attr:`after` with each payday's saved id.
+
+        Args:
+            ids: ``{payday: budget.pay_periods.id}``, every payday of :attr:`after` there.
+        """
+        return PayCalendar.from_paydays(
+            paydays=[(ids[payday], payday) for _placeholder, payday in self.after.paydays],
+            eras=self.after.eras, user_id=self.after.user_id,
+            history_opens_on=self.after.history_opens_on,
+        )
+
+    def settle_bills(self, ids: Mapping[date, int]) -> None:
+        """Put each kept bill in its paycheck, on its date.
+
+        Args:
+            ids: ``{payday: budget.pay_periods.id}``, the new paydays saved.
+        """
+        if not self.bills:
+            return
+        paychecks = {period.start_date: period for period in self._saved(ids).saved()}
+        dating: dict[object, RowDating] = {}
+        for bill in self.bills:
+            row, period = bill.row, paychecks[bill.payday]
+            if bill.due is None:
+                _follow_the_paycheck(row, period.period_id)
+                continue
+            if row.template not in dating:
+                dating[row.template] = RowDating.of(row.template)
+            dates = dating[row.template].of_a_kept_row(row, period, bill.due)
+            if isinstance(row, Transfer):
+                transfer_service.re_date(row, bill.due, period.period_id, dates)
+            else:
+                dates.put_on(row, bill.due, period.period_id)
+        db.session.flush()
+
+    def restate_rules(self, ids: Mapping[date, int]) -> None:
+        """Store where each line starts and ends on the new paydays.
+
+        Args:
+            ids: ``{payday: budget.pay_periods.id}``, the new paydays saved.
+        """
+        if not self.rules:
+            return
+        calendar = self._saved(ids)
+        for rule, spec in self.rules:
+            reauthor_rule(rule, spec, calendar)
+        db.session.flush()
+
+
+def planned(
+    user_id: int, move: PaydayMove, rebuilt: Collection[int] = (),
+) -> LinesPlan:
+    """Return what *move* does to every recurring definition of *user_id*.
+
+    Every definition that repeats by paycheck is asked, whatever it is and archived ones
+    included: a bill or income, a transfer, a line of a paycheck.
+
+    Args:
+        user_id: The owner.
+        move: The change, as the calendar either side of it.
+        rebuilt: The paychecks a rebuild deletes and records again, whose bills are kept.
+            Empty for a change that keeps no bill of the paychecks it deletes.
+
+    Returns:
+        The :class:`LinesPlan`.
+    """
+    if not move.after.periods:
+        return LinesPlan()
+    rules = []
+    for rule in _rules_by_paycheck(user_id):
+        spec = recurrence_spec(rule)
+        new = restated(spec, move)
+        rules.append((rule, spec, new))
+    return LinesPlan(
+        rules=tuple((rule, new) for rule, spec, new in rules if new != spec),
+        bills=_kept_bills(
+            move, rebuilt, {rule: (spec, new) for rule, spec, new in rules},
+        ),
+        after=move.after,
+    )
+
+
+def restated(spec: RecurrenceSpec, move: PaydayMove) -> RecurrenceSpec:
+    """Return *spec*, which repeats by paycheck, with its start and end on the new paydays.
+
+    **The start** is the first occurrence of the line that is on a kept payday or after
+    the last of them, with the place it has: the start itself in every change but a
+    removal of the first paychecks, where the line goes on from the first one left.  With
+    no payday kept, a start before the first new one is the owner's date and stands: the
+    line opens on that first payday either way.
+
+    **An end date follows the last bill it admits**, where the paydays only moved: to that
+    bill's new payday when that is later, and to the day before the next one's when that
+    now falls inside it, so the same bills are the ones it admits.  Where the rhythm
+    changed it is the owner's date and stands, never before the first bill still to come.
+
+    Args:
+        spec: The rule as stored.
+        move: The change.
+
+    Returns:
+        The spec to store; *spec* itself for a line already over, which has no bill for a
+        new payday to be about.
+    """
+    if move.last_kept is None:
+        if spec.starts_on < move.after.opening_bound():
+            return spec
+        start, place = move.taken_by(spec.starts_on), spec.starts_at_place
+    else:
+        first = next((
+            occurrence for occurrence in _endless(spec, move.before)
+            if occurrence.day in move.kept or occurrence.day > move.last_kept
+        ), None)
+        if first is None:
+            return spec
+        start, place = move.taken_by(first.day), first.place_in_line
+    new = replace(spec, starts_on=start, starts_at_place=place)
+    if spec.end_bound.end_date is None:
+        return new
+    end = _end_date(spec, new, move)
+    return spec if end is None else replace(new, end_bound=EndsOnDate(on=end))
+
+
+def _paydays_after(calendar: PayCalendar, day: date) -> Iterator[date]:
+    """Yield *calendar*'s paydays after *day*, saved and then projected."""
+    return (
+        period.start_date for period in paychecks_from(calendar, day)
+        if period.start_date > day
+    )
+
+
+def _step_to(calendar: PayCalendar, payday: date) -> object:
+    """Return how long the step to *payday* is, as two calendars' steps are compared.
+
+    Args:
+        calendar: The calendar *payday* is of.
+        payday: One of its paydays.
+
+    Returns:
+        The number of days for a fixed count of them; for a rhythm counted by the month,
+        its kind, since moving the day of the month leaves one paycheck (or two) a month.
+    """
+    cadence = calendar.eras[era_index_at(calendar.eras, payday)].rhythm.cadence
+    return cadence if isinstance(cadence, FixedDays) else type(cadence)
+
+
+def _endless(spec: RecurrenceSpec, calendar: PayCalendar) -> Iterator[Occurrence]:
+    """Yield *spec*'s occurrences on *calendar* as if it had no end.
+
+    Args:
+        spec: A rule repeating by paycheck.
+        calendar: The calendar to walk.
+
+    Returns:
+        Its occurrences in order: which of them its end admits is the caller's question.
+    """
+    return occurrences(
+        replace(resolve(spec, calendar), closing=Closing(authored=NEVER_ENDS)),
+        calendar, through=CALENDAR_DATE_MAX,
+    )
+
+
+def _end_date(
+    spec: RecurrenceSpec, new: RecurrenceSpec, move: PaydayMove,
+) -> date | None:
+    """Return the end date *new* stores (:func:`restated`), or ``None`` for a line already over.
+
+    Args:
+        spec: The rule as stored, with an end date.
+        new: The same with its new start.
+        move: The change.
+
+    Returns:
+        The date.
+    """
+    end = spec.end_bound.end_date
+    if move.before is None:
+        return end if end >= new.starts_on else None
+    last = None
+    for occurrence in _endless(spec, move.before):
+        if occurrence.day > end:
+            break
+        last = occurrence
+    if last is None or last.place_in_line < new.starts_at_place:
+        return None
+    if not move.keeps_its_rhythm(last.day):
+        return max(end, new.starts_on)
+    days = {
+        occurrence.place_in_line: occurrence.day for occurrence in islice(
+            _endless(new, move.after), last.place_in_line - new.starts_at_place + 2,
+        )
+    }
+    following = days.get(last.place_in_line + 1)
+    if following is not None and following <= end:
+        return following - timedelta(days=1)
+    return max(end, days.get(last.place_in_line, end))
+
+
+def _rules_by_paycheck(user_id: int) -> list[RecurrenceRule]:
+    """Return every rule of *user_id*'s that repeats by paycheck, by id.
+
+    Args:
+        user_id: The owner, reached through whichever definition owns the rule.
+
+    Returns:
+        The rules, one whose stored cadence the application cannot read left out: it has
+        no dates until its owner chooses another.
+    """
+    return [
+        rule for rule in db.session.query(RecurrenceRule)
+        .outerjoin(RecurrenceRule.transaction_template)
+        .outerjoin(RecurrenceRule.transfer_template)
+        .outerjoin(RecurrenceRule.paycheck_line)
+        .outerjoin(SalaryProfile, PaycheckLine.salary_profile_id == SalaryProfile.id)
+        .filter(
+            RecurrenceRule.unit_id == ref_cache.recurrence_unit_id(
+                RecurrenceUnitEnum.PERIOD,
+            ),
+            or_(
+                TransactionTemplate.user_id == user_id,
+                TransferTemplate.user_id == user_id,
+                SalaryProfile.user_id == user_id,
+            ),
+        )
+        .order_by(RecurrenceRule.id)
+        if stored_cadence(rule) is not None
+    ]
+
+
+@dataclass(frozen=True)
+class _MovedDates:
+    """The dates a rule gives its places either side of a change, through what is saved."""
+
+    before: Mapping[int, date]
+    after: Mapping[int, date]
+
+    def of(self, row: Transaction | Transfer) -> date | None:
+        """Return the date *row* falls due on afterwards.
+
+        Args:
+            row: A bill of the rule's, with a place.
+
+        Returns:
+            Its place's new date where it was on its place's old one, or ``None`` where
+            that is past the saved paychecks.  Its own date otherwise: one at a place
+            before the current dates start, or on a day it kept, is on no payday the
+            change moved.
+        """
+        if self.before.get(row.place_in_line) != row.occurs_on:
+            return row.occurs_on
+        return self.after.get(row.place_in_line)
+
+
+def _kept_bills(
+    move: PaydayMove, rebuilt: Collection[int],
+    specs: Mapping[RecurrenceRule, tuple[RecurrenceSpec, RecurrenceSpec]],
+) -> tuple[KeptBill, ...]:
+    """Return where every bill of the *rebuilt* paychecks goes, those with nowhere left out.
+
+    A bill in the last kept paycheck is asked too.  A schedule with an old gap in it, one no
+    door writes now (rulings **R-PC67**, **R-PC76**), has a paycheck running over paydays the
+    plan names, and a rebuild that records them takes those days, and their bills, from it.
+
+    Args:
+        move: The change.
+        rebuilt: The paychecks a rebuild deletes and records again.
+        specs: Each rule repeating by paycheck, with its spec either side.
+
+    Returns:
+        The :class:`KeptBill` values.
+    """
+    if not rebuilt:
+        return ()
+    last_kept = None if move.last_kept is None else (
+        move.before.period_containing(move.last_kept)
+    )
+    asked = set(rebuilt) | ({last_kept.period_id} if last_kept is not None else set())
+    dates: dict[RecurrenceRule, _MovedDates] = {}
+    bills = []
+    for row in _bills_in(asked):
+        bill = _kept_bill(row, move, specs, dates)
+        if bill is None:
+            continue
+        if row.pay_period_id in rebuilt or (
+            bill.due is not None and bill.payday != last_kept.start_date
+        ):
+            bills.append(bill)
+    kept = {bill.row.id for bill in bills if isinstance(bill.row, Transaction)}
+    return tuple(
+        bill for bill in bills
+        if not _repays_a_purchase_that_goes(bill.row, rebuilt, kept)
+    )
+
+
+def _repays_a_purchase_that_goes(
+    row: Transaction | Transfer, rebuilt: Collection[int], kept: Collection[int],
+) -> bool:
+    """Whether *row* is a card payback whose purchase the rebuild discards.
+
+    Args:
+        row: A row the change would keep.
+        rebuilt: The paychecks a rebuild deletes and records again.
+        kept: The ids of the transactions it keeps.
+
+    Returns:
+        ``True`` where the purchase is in a rebuilt paycheck and is not kept: the payback
+        goes with it, since a payback of nothing would be money its owner does not owe.
+    """
+    if not isinstance(row, Transaction) or row.credit_payback_for is None:
+        return False
+    purchase = row.credit_payback_for
+    return purchase.pay_period_id in rebuilt and purchase.id not in kept
+
+
+def _bills_in(period_ids: Collection[int]) -> list[Transaction | Transfer]:
+    """Return the rows of *period_ids* a rebuild keeps, whatever their state.
+
+    Args:
+        period_ids: The paychecks.
+
+    Returns:
+        Every row holding a place in its schedule's line, deleted ones included, and
+        every card payback: the app wrote that one for a purchase the rebuild keeps.
+    """
+    return [
+        *db.session.query(Transaction).filter(
+            Transaction.pay_period_id.in_(period_ids),
+            or_(
+                Transaction.place_in_line.isnot(None),
+                Transaction.credit_payback_for_id.isnot(None),
+            ),
+        ).order_by(Transaction.id),
+        *db.session.query(Transfer).filter(
+            Transfer.pay_period_id.in_(period_ids),
+            Transfer.place_in_line.isnot(None),
+        ).order_by(Transfer.id),
+    ]
+
+
+def _kept_bill(
+    row: Transaction | Transfer, move: PaydayMove,
+    specs: Mapping[RecurrenceRule, tuple[RecurrenceSpec, RecurrenceSpec]],
+    dates: dict[RecurrenceRule, _MovedDates],
+) -> KeptBill | None:
+    """Return where *row* goes, or ``None`` where no saved paycheck is left for it.
+
+    Args:
+        row: A row :func:`_bills_in` returned.
+        move: The change.
+        specs: Each rule repeating by paycheck, with its spec either side.
+        dates: The caller's memo of what each of those rules' places fall on.
+
+    Returns:
+        With its paycheck where its owner put it there, or where it is a card payback;
+        else in the paycheck its schedule funds its date from.
+    """
+    if row.place_in_line is None or put_by_hand(row, move.before):
+        paycheck = move.before.period_by_id(row.pay_period_id)
+        return _in_a_saved_paycheck(
+            row, move.after.span_containing(move.taken_by(paycheck.start_date)), None,
+        )
+    rule = row.template.recurrence_rule
+    due = row.occurs_on
+    if rule in specs:
+        if rule not in dates:
+            old, new = specs[rule]
+            dates[rule] = _MovedDates(
+                before=_dates_through_the_horizon(old, move.before),
+                after=_dates_through_the_horizon(new, move.after),
+            )
+        due = dates[rule].of(row)
+    if due is None:
+        return None
+    is_owed = not row.is_deleted and not row.status.is_immutable
+    return _in_a_saved_paycheck(
+        row, period_of_occurrence(rule, due, move.after), due if is_owed else None,
+    )
+
+
+def _in_a_saved_paycheck(
+    row: Transaction | Transfer, paycheck: DerivedPeriod | None, due: date | None,
+) -> KeptBill | None:
+    """Return *row* in *paycheck*, or ``None`` for one the schedule only projects."""
+    if paycheck is None or paycheck.is_projected:
+        return None
+    return KeptBill(row=row, payday=paycheck.start_date, due=due)
+
+
+def _dates_through_the_horizon(
+    spec: RecurrenceSpec, calendar: PayCalendar,
+) -> dict[int, date]:
+    """Return ``{place: payday}`` for *spec*'s places in *calendar*'s saved paychecks."""
+    return {
+        occurrence.place_in_line: occurrence.day for occurrence in occurrences(
+            resolve(spec, calendar), calendar, through=calendar.horizon(),
+        )
+    }
+
+
+def _follow_the_paycheck(row: Transaction | Transfer, pay_period_id: int) -> None:
+    """Put *row* in the paycheck that took its own one's place, and change nothing else."""
+    if isinstance(row, Transfer):
+        transfer_service.follow_its_paycheck(row, pay_period_id)
+    else:
+        row.pay_period_id = pay_period_id
+
+
+__all__ = ["KeptBill", "LinesPlan", "PaydayMove", "planned", "restated"]

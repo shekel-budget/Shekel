@@ -99,6 +99,7 @@ from app.services.transfer_service._create import (
 from app.services.transfer_service._delete import delete_transfer
 from app.services.transfer_service._placed import (
     date_after_move,
+    follow_its_paycheck,
     re_date,
     take_into_the_line,
     take_the_places_away,
@@ -128,6 +129,7 @@ __all__ = [
     "create_transfer",
     "date_after_move",
     "delete_transfer",
+    "follow_its_paycheck",
     "payoff_moves",
     "re_date",
     "record_balance_answer",

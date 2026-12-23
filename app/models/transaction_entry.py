@@ -629,8 +629,8 @@ class TransactionEntry(
     # here chains ``Account``'s own joined tree onto every movement load
     # (measured at CC-5-1's review: the fold's movement query went from 11
     # joins to 17).  Its readers are the transfer endpoint move, which
-    # assigns it, and the grid's account chip and the entry list's account
-    # name (plan step ``credit_card:CC-5-2``), which read ``.name`` only for
+    # assigns it, and the entry list's account
+    # name (plan step ``credit_card:CC-5-2``), which reads ``.name`` only for
     # a movement off its row's account -- an identity-map hit for an active
     # cash account or card of the owner's, which the page's
     # ``movement_account.owner_accounts`` read has loaded (measured: a card

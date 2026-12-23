@@ -133,18 +133,27 @@ run_deploy() {
                     record_version "$new_ref"
                 fi
             fi
-            log "already at target; nothing to do."
-            exit 0
+            # Nor while the files pin another PostgreSQL major than the server
+            # runs: the next start by them would bring no database up, and the
+            # data crosses in the run below, at this same version.
+            hold_stack_images
+            ask_majors
+            if ! $MOVES_MAJOR; then
+                log "already at target; nothing to do."
+                exit 0
+            fi
+            log "already at target, but on another PostgreSQL major than the compose files pin."
+        else
+            log "the pin is already at the target, and ${CONTAINER_NAME} does not run it"
+            log "  healthy (above).  The pin is not the problem, so re-running a deploy will"
+            log "  not fix it.  If an earlier run REFUSED a rollback, that run named the ways"
+            log "  out: a restart where one can help, or the restore and its dump."
+            log "    journalctl -u shekel-deploy"
+            log "    docker logs ${CONTAINER_NAME}"
+            ntfy_notify 4 "Shekel deploy did nothing, target NOT running" \
+                "The pin is already at ${new_short}, but ${CONTAINER_NAME} does not run it healthy. Deploying again cannot help; check whether an earlier run refused a rollback: it named the ways out."
+            exit 1
         fi
-        log "the pin is already at the target, and ${CONTAINER_NAME} does not run it"
-        log "  healthy (above).  The pin is not the problem, so re-running a deploy will"
-        log "  not fix it.  If an earlier run REFUSED a rollback, that run named the ways"
-        log "  out: a restart where one can help, or the restore and its dump."
-        log "    journalctl -u shekel-deploy"
-        log "    docker logs ${CONTAINER_NAME}"
-        ntfy_notify 4 "Shekel deploy did nothing, target NOT running" \
-            "The pin is already at ${new_short}, but ${CONTAINER_NAME} does not run it healthy. Deploying again cannot help; check whether an earlier run refused a rollback: it named the ways out."
-        exit 1
     fi
 
     # ── cosign verify ──────────────────────────────────────────────────
@@ -302,7 +311,7 @@ run_deploy() {
             refuse_unrecorded "docker compose up rejected ${new_short}."
         fi
         log "compose up failed; reverting .env to $old_ref."
-        check_installed_files "$old_ref" warn
+        say_whose_files
         save_failed_container_log
         write_env_pin "$old_ref"
         # shellcheck disable=SC2310 ## deliberate: the WARN is the handling.
@@ -369,7 +378,7 @@ run_deploy() {
     fi
 
     log "rolling back to $old_ref ..."
-    check_installed_files "$old_ref" warn
+    say_whose_files
     save_failed_container_log
     write_env_pin "$old_ref"
     # shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its

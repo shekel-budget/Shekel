@@ -203,6 +203,11 @@
 # database and the app are started again as they were.  The dry run says when
 # a deploy would move it.
 #
+# The data follows the files in place, whichever major they pin and whichever
+# version the run is of, the one at the pin among them.  So once a release has
+# moved the database, a rollback of it leaves the installed files alone and
+# says so (`say_files_stay`): the previous version's own pin the old major.
+#
 # ── What it asks the network ───────────────────────────────────────
 # A run holds the lock every other deploy, restore and install takes, and only
 # root can stop it, so it never waits on another machine without a limit

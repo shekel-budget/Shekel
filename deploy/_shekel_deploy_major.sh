@@ -18,8 +18,8 @@
 #   DB_START_TIMEOUT_S    how long a server started here may take to answer
 #   DOCKER_AS_TYPED       `docker` as a person types it in a printed command
 #   MOVE_STAGE            how far the move has gone, for the script's exit trap
-# The last part, `load_dump`, `move_database` and `undo_move`, is the deploy's
-# alone: its dump, the app it stops and starts, and its alerts.
+# The last part, from `load_dump` on, is the deploy's alone: its dump, the app it
+# stops and starts, what it says of the installed files, and its alerts.
 #
 # Why the deploy.  A database's files are its major's own, and an image cannot
 # open another's: the `up` that starts a release would make the database's
@@ -403,6 +403,34 @@ move_database() {
     move_cluster load_dump "${DOCKER_AS_TYPED} start ${DB_CONTAINER} ${CONTAINER_NAME}"
 }
 
+# shellcheck disable=SC2154 ## old_short is the run's, set by
+# deploy/shekel-deploy.sh before any run calls this.
+say_files_stay() {
+    # Say, of a run that has moved the database and goes back to the previous
+    # version or refuses to, that the files in place are to stay: those the
+    # stack ran under before pin the major the database has left, and made
+    # again on its image the database would not start (step#5603's Decision of
+    # 2026-12-23).
+    log "  Leave the installed files in place: they pin PostgreSQL ${PINNED_PG_MAJOR}, which the database"
+    log "  runs now.  The files ${old_short} ran under until this run pin ${RUNNING_PG_MAJOR}, which"
+    log "  cannot open its data and would bring no database up.  The way back to ${RUNNING_PG_MAJOR}"
+    log "  is docs/runbook/2_deployment.md 2.7."
+}
+
+# shellcheck disable=SC2154 ## old_ref is the run's, set by
+# deploy/shekel-deploy.sh before any run calls this.
+say_whose_files() {
+    # Say, as a failed release goes back to the previous version, whose files
+    # that version runs under: a warning naming the install of its own
+    # (`check_installed_files`), unless this run moved the database.  A run
+    # that was to move it reaches here only once it has.
+    if $MOVES_MAJOR; then
+        say_files_stay
+    else
+        check_installed_files "$old_ref" warn
+    fi
+}
+
 # shellcheck disable=SC2154 ## old_ref is the run's, set by
 # deploy/shekel-deploy.sh before any run calls this.
 undo_move() {
@@ -443,11 +471,13 @@ undo_move() {
         ntfy_notify 5 "Shekel deploy FAILED, Shekel is DOWN" \
             "The move to PostgreSQL ${PINNED_PG_MAJOR} stopped, and not everything came back. Nothing is lost. To start it: ${start}. Why: journalctl -u shekel-deploy"
     fi
-    if [ "$stage" != moved ]; then
+    if [ "$stage" = moved ]; then
+        say_files_stay
+    else
         # The files in place still pin the other major, so nothing but a
         # deploy may start this stack by compose until they are put back.
         log "The compose files in place pin PostgreSQL ${PINNED_PG_MAJOR}: until a deploy finishes the move,"
-        log "  or the files below are back, start nothing here with docker compose."
+        log "  or files that pin ${RUNNING_PG_MAJOR} are back, start nothing here with docker compose."
         # shellcheck disable=SC2310 ## it prints, and refuses nothing on `warn`.
         check_installed_files "$old_ref" warn || true
     fi

@@ -44,6 +44,10 @@ open_refusal() {
     log "REFUSING to roll back."
     log "  ${1}"
     log ""
+    if $MOVES_MAJOR; then
+        say_files_stay
+        log ""
+    fi
     say_previous_was_down
 }
 

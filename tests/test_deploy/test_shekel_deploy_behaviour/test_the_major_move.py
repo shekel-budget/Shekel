@@ -372,6 +372,21 @@ class TestAFailureBringsTheOldDatabaseBack:
         _is_as_it_was(stack, result, alerts, status=143)
 
 
+def _says_the_files_stay(result, said: str) -> None:
+    """The run says to leave the installed files, once, and names no install of the files before
+    them, which pin 18.
+
+    Args:
+        result: The run.
+        said: What it said, for a failure's message.
+    """
+    told = _as_read(result.stdout)
+    assert told.count("Leave the installed files in place: they pin PostgreSQL 19, which the "
+                      "database runs now.") == 1, said
+    assert "run pin 18, which cannot open its data" in told, said
+    assert "shekel-install" not in result.stdout, said
+
+
 class TestAFailureAfterTheMoveReturnsTheAppAlone:
     """The database is moved and checked, so it stays on 19 with the same rows."""
 
@@ -386,6 +401,7 @@ class TestAFailureAfterTheMoveReturnsTheAppAlone:
         assert _clusters(stack) == ["19"], said
         assert _server(stack) == ["19", "running"], said
         assert "bringing PostgreSQL" not in result.stdout, said
+        _says_the_files_stay(result, said)
 
     def test_a_pin_that_cannot_be_written_starts_the_app_on_19(self, stack):
         """The run stops between the move and its ``up``: the old version is started, on 19."""
@@ -407,6 +423,7 @@ class TestAFailureAfterTheMoveReturnsTheAppAlone:
         assert not _app_stopped(stack), said
         assert "are back, and nothing is lost." in result.stdout, said
         assert _titles(alerts) == ["Shekel deploy FAILED, nothing lost"], said
+        _says_the_files_stay(result, said)
 
     def test_a_refused_rollback_names_the_restore_as_before(self, stack):
         """Migrations committed on 19 and then a failure: the restore, onto 19."""
@@ -415,6 +432,47 @@ class TestAFailureAfterTheMoveReturnsTheAppAlone:
         assert "REFUSING to roll back." in result.stdout, said
         assert f"sudo shekel-restore {_OLD} '{stack.dumps[0]}'" in result.stdout, said
         assert _clusters(stack) == ["19"], said
+        _says_the_files_stay(result, said)
+
+
+class TestTheDataFollowsTheFilesAtTheSameVersion:
+    """19 runs, the version at the pin runs healthy, and its own files, back in place, pin 18."""
+
+    #: What the files pin and the server runs.
+    _BACK_TO_18 = {"FAKE_PINNED_MAJOR": "18", "FAKE_SERVER_MAJOR": "19"}
+
+    def test_a_rollback_to_the_version_at_the_pin_moves_it(self, stack):
+        """Not "nothing to do": the next start by those files would bring no database up."""
+        result = stack.run(rollback=_OLD, health="healthy", answers=self._BACK_TO_18,
+                           **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert "nothing to do" not in result.stdout, said
+        assert _clusters(stack) == ["18"], said
+        assert ROWS in _contents(stack, "18"), said
+        assert _server(stack) == ["18", "running"], said
+        assert not _app_stopped(stack), said
+        assert stack.pin == _OLD, said
+
+    def test_its_dry_run_says_so_and_moves_nothing(self, stack):
+        """The plan names the move, and 19 goes on running."""
+        result = stack.run(rollback=_OLD, health="healthy", dry_run=True,
+                           answers=self._BACK_TO_18, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert "nothing to do" not in result.stdout, said
+        assert ("dry-run: would stop probe-app and move the database from PostgreSQL 19 to 18."
+                in result.stdout), said
+        assert _clusters(stack) == ["19"] and stack.dumps == [], said
+
+    def test_a_major_that_cannot_be_read_is_not_nothing_to_do(self, stack):
+        """Refused, since whether the two agree is not known."""
+        result = stack.run(rollback=_OLD, health="healthy",
+                           answers={"FAKE_FAILS": "SHOW server_version_num"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 1, said
+        assert "nothing to do" not in result.stdout, said
+        assert "could not tell the PostgreSQL major" in result.stderr, said
 
 
 class TestNothingMovesOtherwise:

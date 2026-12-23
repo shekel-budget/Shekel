@@ -735,8 +735,11 @@ docker inspect "$C" --format '{{.Config.Image}} {{.State.Health.Status}} {{.Rest
 - A non-zero deploy rolled back or refused and named its dump: read `deploy.txt` whole, do not
   re-run, and tell Josh. After a rollback the previous version runs under this release's files, and
   the output names the install that puts its own back (`docs/runbook/2_deployment.md` 2.3): run it on
-  Josh's word. A block that died or was cut off did not stop the deploy, which is a unit of root's:
-  `journalctl -u shekel-deploy` holds its whole output.
+  Josh's word. Where the output says `Leave the installed files in place` instead, the release moved
+  the database to another PostgreSQL major: run no install of older files, whatever a later command
+  prints, since they would take the database down (2.7 there). A block that died or was cut off did
+  not stop the deploy, which is a unit of root's: `journalctl -u shekel-deploy` holds its whole
+  output.
 - Verify exits 0 with `VERIFY OK`; its first line names the container, `$C`. After an in-place
   RESTART (not a fresh deploy) it reads VERIFY FAILED on gunicorn's `Control server error: [Errno
   13]` line (BAL-628): read the ERROR line before treating a failure as real.

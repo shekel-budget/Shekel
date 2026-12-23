@@ -171,8 +171,10 @@ The audit's timer was turned on by `install.sh apply` on 2026-12-22, once step#4
 `dev` (16ea98f56); every installed file and unit equalled that commit's. The timer, off since the
 day before, started a run at once for the 07:00 it had missed. It audited GitHub's `dev` at its tip,
 31e7640fd, in 6.9 s with zizmor 1.33.1: it found nothing, printed no offline warning, and asked
-GitHub again for the advisories of the 8 actions pinned. Not run here yet: a run the timer started
-at its own hour, a failure told by the audit's alert, and `install.sh remove`.
+GitHub again for the advisories of the 8 actions pinned. The timer's first run at its own hour was
+on 2026-12-23, 7:01 AM EST, on a computer up since the day before: it audited `dev` at its tip then,
+dd2e76914, in 4.0 s, with the same result. Not run here yet: a failure told by the audit's alert,
+and `install.sh remove`.
 
 ## Replace a token
 

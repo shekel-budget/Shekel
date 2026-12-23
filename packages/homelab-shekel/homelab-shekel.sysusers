@@ -10,6 +10,6 @@
 # it once step#5227 serves sessions a copy without login secrets.
 g shekel-dumps -
 # shekel-deployers may run production's deploy, its installer and the build of
-# its image as root without a password (homelab-shekel.sudoers, ruling#5828), until step#5229
-# deletes the rule.
+# its image as root without a password (homelab-shekel.sudoers, ruling#5828,
+# ruling#6402), until step#5229 deletes the rule.
 g shekel-deployers -

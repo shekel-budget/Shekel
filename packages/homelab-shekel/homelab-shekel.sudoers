@@ -4,9 +4,9 @@
 # The members of the group shekel-deployers (homelab-shekel.sysusers) run
 # production's deploy, its installer and the build of its image as root without a
 # password, so a session can do each on Josh's word until his approval reaches
-# his phone (step#5226, ruling#5215, ruling#5295); step#5229 deletes this
-# file.  Josh's account joins the group at the cutover, by hand, since this
-# package names no account of a machine's.
+# his phone (step#5226, ruling#5215, ruling#5295; the build, ruling#6402);
+# step#5229 deletes this file.  Josh's account joins the group at the cutover,
+# by hand, since this package names no account of a machine's.
 #
 # The rule names the normal command alone.  The emergency command,
 # shekel-deploy-unchecked, and the restores, shekel-restore and

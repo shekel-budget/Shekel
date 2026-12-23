@@ -19,7 +19,7 @@ sudo shekel-build; echo "exit=$?"
 ```
 
 It takes no argument and refuses one. An account in the group `shekel-deployers` runs it with no
-password, and a session only on the developer's word. The build is a unit of root's,
+password, and a session only on the developer's word (ruling#6402). The build is a unit of root's,
 `shekel-build.service`, so a terminal that closes stops only what it was shown, and
 `journalctl -u shekel-build` holds every run's output. Started while a build runs, it waits for that
 one and starts no other.

@@ -1,0 +1,36 @@
+# forge/app-image/shekel-build.service -- the build of production's image from
+# main, installed by production's package (packages/homelab-shekel) and started
+# by the command shekel-build alone: nothing enables it (step#4380).
+#
+# Everything a build runs is this unit's, its sealed machine too, so stopping it,
+# or its time limit, ends the whole of it.  Two starts never cross: a start while
+# one runs waits for that one.
+[Unit]
+Description=Shekel: production's image, built from main in a sealed machine
+# The sealed network, and CI's journal, which the machine's console goes to.
+Requires=shekel-ci-network.service systemd-journald@shekel-ci.socket
+After=shekel-ci-network.service systemd-journald@shekel-ci.socket docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+# CI's limits, which hold its machine as they do every other; their memory has
+# room for this one (forge/ci-runner/README.md, "Sizing").
+Slice=shekel_ci.slice
+# The machine's slot, which no slot unit is on: CI's six are 0 to 5.
+Environment=SLOT=6
+# /run/shekel-build, the source it hands the machine, and /var/cache/shekel-build,
+# root's mirror of main.
+RuntimeDirectory=shekel-build
+RuntimeDirectoryMode=0700
+CacheDirectory=shekel-build
+CacheDirectoryMode=0700
+ExecStart=/usr/lib/homelab-shekel/shekel_build.py ${SLOT}
+# Old builds go under the lock a deploy holds.  "-": while one runs none goes, and
+# the build is no less built.
+ExecStartPost=-/usr/bin/homelab-apply-hold /usr/lib/homelab-shekel/remove_old_builds.py
+# The machine's jail, disks and tap, however the build ended.
+ExecStopPost=/usr/local/sbin/shekel-ci-slot clean ${SLOT}
+# A build took 58 to 80 seconds (measured 2026-12-23), so 20 minutes ends only one
+# that hangs.
+TimeoutStartSec=20min

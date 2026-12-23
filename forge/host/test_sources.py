@@ -128,3 +128,43 @@ def test_a_package_named_twice_is_refused(
     with pytest.raises(Refusal, match=f"names the package .* twice, {refused}: a package "
                                       f"installs from one branch"):
         read_sources(write_sources(BOTH.replace("packages = []", f"packages = {packages}")))
+
+
+# A source that is a folder on this host, and whose it is.
+FOLDER = """
+[shekel]
+url = "/srv/git/shekel.git"
+account = 1100
+
+[shekel.branches.main]
+rule = "reachable from branch"
+packages = ["homelab-shekel"]
+"""
+
+
+def test_a_folder_is_read_with_its_account(write_sources: Callable[[str], Path]) -> None:
+    """A source may say whose folder it is, by number."""
+    assert read_sources(write_sources(FOLDER)) == [
+        Source("shekel", "/srv/git/shekel.git",
+               (Branch("main", REACHABLE, ("homelab-shekel",)),), 1100)]
+
+
+@pytest.mark.parametrize(("was", "now", "refused"), [
+    ("account = 1100", "account = 0", "is the number of one other than root, not 0$"),
+    ("account = 1100", "account = -1", "is the number of one other than root, not -1$"),
+    ("account = 1100", "account = true", "is the number of one other than root, not True$"),
+    ("account = 1100", 'account = "git"', "is the number of one other than root, not 'git'$"),
+    ('"/srv/git/shekel.git"', '"http://127.0.0.1:3000/shekel.git"',
+     "its url is that account's folder, an absolute path, not 'http://127.0.0.1:3000/"),
+    ('"/srv/git/shekel.git"', '"srv/git/shekel.git"',
+     "its url is that account's folder, an absolute path, not 'srv/git/shekel.git'"),
+    ("reachable from branch", "descends from installed",
+     "by which root would write into its folder: main$"),
+])
+def test_an_account_that_does_not_fit_its_source_is_refused(
+        write_sources: Callable[[str], Path], was: str, now: str, refused: str) -> None:
+    """An account is a number other than root's, of a folder root never writes into: one beside
+    an address would be read by nobody's account, without a word."""
+    assert was in FOLDER
+    with pytest.raises(Refusal, match=refused):
+        read_sources(write_sources(FOLDER.replace(was, now)))

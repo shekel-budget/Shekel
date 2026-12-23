@@ -9,8 +9,9 @@
 # init-hook runs before load-plugins for exactly this.  homelab-apply's
 # modules, forge/host, go on the end of the path, so production's package's
 # test (packages/homelab-shekel), which builds the package through
-# homelab-apply's build, imports them by their flat names (`import build`) as
-# its conftest.py puts them on pytest's path.  At the end, a name they share
+# homelab-apply's build, and the build of production's image (forge/app-image),
+# which uses some of them, import them by their flat names (`import build`) as
+# each one's conftest.py puts them on pytest's path.  At the end, a name they share
 # with any other module, such as the root's conftest.py, is that module's.
 init-hook='import sys, os; sys.path.insert(0, os.path.abspath("tools/pylint")); sys.path.insert(0, os.path.abspath(".")); sys.path.append(os.path.abspath("forge/host"))'
 # Load the docparams extension (param/return description enforcement) plus the

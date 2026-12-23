@@ -23,6 +23,11 @@ repository, and each table under its ``branches`` one branch it installs from (r
     packages = ["homelab-notify", "homelab-backup"]
 
 - ``url`` is where root fetches the source from.
+- ``account``, which a source need not have, says ``url`` is a folder on this host and whose it
+  is, by number: that account's git reads the folder, and root's never does (``mirror.py``).
+  Gitea's folder is read so, never by the port Gitea answers on, which any account here may take
+  while Gitea is down (step#4380).  No branch of such a source has the rule ``descends from
+  installed``, since root would write into that account's folder to move it.
 - Each branch is fetched with every apply.  A fetch that would move it backwards, or onto another
   line of history, is refused.
 - A branch's ``rule`` says which of the source's commits it takes:
@@ -68,6 +73,7 @@ PREFIX = "homelab-"
 # Such a package's name, as makepkg takes it.
 _PACKAGE = re.compile(rf"{PREFIX}[a-z0-9][a-z0-9@._+-]*")
 _SOURCE_KEYS = frozenset({"url", "branches"})
+_ACCOUNT = "account"
 _BRANCH_KEYS = frozenset({"rule", "packages"})
 
 
@@ -83,11 +89,16 @@ class Branch:
 
 @dataclass(frozen=True)
 class Source:
-    """One repository homelab-apply installs from, and the branches it installs from."""
+    """One repository homelab-apply installs from, and the branches it installs from.
+
+    ``account`` is the number of the account, and of its group, whose folder ``url`` is: None when
+    ``url`` is no such folder.
+    """
 
     name: str
     url: str
     branches: tuple[Branch, ...]
+    account: int | None = None
 
 
 def read_sources(path: Path) -> list[Source]:
@@ -130,14 +141,36 @@ def _source(path: Path, name: str, table: object) -> Source:
         raise Refusal(f"{where}: a name is lower-case letters, digits and hyphens")
     if not isinstance(table, dict):
         raise Refusal(f"{where}: is not a table")
-    if set(table) != _SOURCE_KEYS:
-        raise Refusal(f"{where}: holds {sorted(table)}, not exactly {sorted(_SOURCE_KEYS)}")
+    if set(table) - {_ACCOUNT} != _SOURCE_KEYS:
+        raise Refusal(f"{where}: holds {sorted(table)}, not exactly {sorted(_SOURCE_KEYS)}, with "
+                      f"or without {_ACCOUNT!r}")
     if not isinstance(table["url"], str) or not table["url"]:
         raise Refusal(f"{where}: its url is a string that is not empty")
     if not isinstance(table["branches"], dict) or not table["branches"]:
         raise Refusal(f"{where}: its branches are a table holding at least one branch")
-    return Source(name, table["url"], tuple(_branch(where, branch, branch_table)
-                                            for branch, branch_table in table["branches"].items()))
+    source = Source(name, table["url"], tuple(
+        _branch(where, branch, branch_table)
+        for branch, branch_table in table["branches"].items()), table.get(_ACCOUNT))
+    if _ACCOUNT in table:
+        _check_account(where, source)
+    return source
+
+
+def _check_account(where: str, source: Source) -> None:
+    """Raise Refusal unless ``source``, which ``where`` says and which gives an account, is a
+    folder an account other than root's owns, and root moves none of its branches."""
+    # A bool is an int to Python, and TOML's true is no account's number.
+    number = isinstance(source.account, int) and not isinstance(source.account, bool)
+    if not number or source.account <= 0:
+        raise Refusal(f"{where}: its account is the number of one other than root, "
+                      f"not {source.account!r}")
+    if not source.url.startswith("/"):
+        raise Refusal(f"{where}: gives an account, so its url is that account's folder, "
+                      f"an absolute path, not {source.url!r}")
+    if moved := [branch.name for branch in source.branches if branch.rule == DESCENDS]:
+        raise Refusal(f"{where}: gives an account, so none of its branches has the rule "
+                      f"{DESCENDS!r}, by which root would write into its folder: "
+                      f"{', '.join(moved)}")
 
 
 def _branch(where: str, name: str, table: object) -> Branch:

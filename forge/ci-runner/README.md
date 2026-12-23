@@ -21,7 +21,8 @@ figure here was read on this host on the date beside it. The folder is beside Gi
 | `build.sh` | Runs one of the Dockerfile's targets on the rootless daemon, naming each file by its sha256. |
 | `runner.yaml` | The machine's `/etc/gitea-runner/config.yaml`: where its registration is, and no Node download. |
 | `kernel.config` | What the machine's kernel adds to Firecracker's microVM config. |
-| `init.sh` | The machine's first process, `/usr/sbin/shekel-init`: disks, Docker, then the runner for one job, or a shell on the console when it was handed no registration. |
+| `init.sh` | The machine's first process, `/usr/sbin/shekel-init`: disks, Docker, then the runner for one job, the app image's build, or a shell on the console when it was handed neither. |
+| `app-image.sh` | The machine's `/usr/local/sbin/shekel-app-image`: builds the app image with no runner ("Building the app image"). |
 | `as-runner.sh` | The machine's `/usr/local/sbin/shekel-as-runner`: a command run as the runner, in a job's environment. |
 | `daemon.json` | The machine's `/etc/docker/daemon.json`: Docker logs warnings and errors to the console. |
 | `uv.toml` | The machine's `/etc/uv/uv.toml`: uv trusts the system's authorities, the one of CI's inputs among them. |
@@ -455,7 +456,8 @@ each of its machines lives from one start of the unit to the next:
 4. `clean` deletes the jail, scratch disk and all, and the tap. systemd starts the unit again 5
    seconds later.
 
-A machine given no registration, booted by hand or by a test, opens a shell on its console instead.
+A machine given neither a registration nor an image to build, booted by hand or by a test, opens a
+shell on its console instead.
 
 **A slot's registration** is kept until a job on it has ended (ruling#5135), root's alone, in
 `/var/lib/shekel-ci/registrations/slot-N/`. Gitea gives an ephemeral runner one job, and as that job
@@ -522,7 +524,7 @@ dash would make it a child of `shekel.slice`, where it would have none. It sets:
 
 - `AllowedCPUs=6-11,18-23`: one CCD, whose CPUs share an L3 (measured 2026-12-14);
 - `CPUWeight=10`, against the default 100 of `system.slice` and `user.slice`;
-- `MemoryMax=17179869184` (16 GiB) and `MemorySwapMax=0`, so no machine's memory is swapped;
+- `MemoryMax=19864223744` (18.5 GiB) and `MemorySwapMax=0`, so no machine's memory is swapped;
 - `TasksMax=256`;
 - 1 GiB a second read and 512 MiB written, as a backstop, on the disk under
   `/var/lib/shekel-ci/jail`. systemd sets them on the whole disk, which production's data shares;
@@ -680,6 +682,43 @@ is, and lets it start machine after machine as every slot does. It requires that
 test needs what `job-test.sh` does, and deletes the same things when it ends. Slot 63 keeps its last
 registration, so the scratch repository lists one runner for it.
 
+## Building the app image
+
+A machine builds the app image with no runner, no registration and nothing secret, so this host can
+make a release's image itself (step#4380). Root's unit `shekel-build.service` runs it, from `main`
+alone (`forge/app-image/shekel_build.py`), on slot 6, which is its own: CI's six are 0 to 5. The
+steps are a slot's, with `source` in the place of `register`:
+
+```bash
+sudo shekel-ci-slot prepare 6
+sudo shekel-ci-slot source 6 SOURCE.tar IMAGE:TAG BUILDER
+# boot runs in a unit of CI's slice, as a slot's does
+sudo shekel-ci-slot clean 6
+```
+
+`SOURCE.tar` is what `git archive COMMIT` writes, `IMAGE:TAG` the image's name, and `BUILDER` the
+URI its provenance record names as its builder. `source` puts the source on a read-only drive, adds
+a blank one, `image.tar` in the jail, and prints that file's path. In the machine, `app-image.sh`:
+
+1. reads the commit from the archive, where `git archive` writes it, for the image's revision label;
+2. builds the image by the source's own recipe, `scripts/build_app_image.sh`, its downloads coming
+   from CI's inputs as a job's do;
+3. asks the source's `scripts/check_tax_law.py`, run in that image, whether next year's tax law is
+   in, which it refuses to be without from December 1;
+4. writes the image to the blank drive, as `docker save` does, and powers off.
+
+A build that fails says why on the console and powers off, with the drive still blank, or holding an
+archive that is not whole if it failed while writing. So root reads what comes back as a stranger's:
+from the drive itself, never by mounting a filesystem the machine wrote, and checking each part
+against its digest (`forge/app-image/image_archive.py`). The drive's zeros after the archive's end
+are no part of it.
+
+As the unit, the whole of a build took 62 and 77 seconds beside a full CI run, all six slots busy:
+the fetch, the machine, root's check and the load (measured 2026-12-23, task#6100). The machine
+alone took 58 to 80 seconds from boot to power-off, the longer with this host busy, its archive was
+108 MB, and its scratch disk grew to 1.3 GB (measured the same day without the jailer, the slice or
+systemd's relay).
+
 ## Rebuilding a host
 
 The nightly off-site copy holds `/etc`, so CI's units, its firewalld zone, its `/etc/fstab` line and
@@ -791,7 +830,7 @@ a disk, made and run by two scripts deleted since (`suite-inputs.sh` and `suite-
 | Memory, each machine | 2560 MiB (`machine.json`) | Each guest used at most 1,859-1,944 MiB (total less available), and 1,989-2,118 since step#4640 ("The writes" below); none ran out. |
 | Scratch disk | 20G, sparse (`slot.sh`) | Each machine's file grew to 2.3-2.8 GB; a sparse file costs nothing until written. |
 | CPUs, all of CI | 6-11,18-23, weight 10 | 10.2 of the 12 in use on average. |
-| Memory, all of CI | 16 GiB, no swap | It reached 16 GiB, 15.0 of it the machines' own; CI stalled on memory 0.02% of the time. |
+| Memory, all of CI | 18.5 GiB, no swap | The run had 16 GiB and reached it, 15.0 of it the machines' own; CI stalled on memory 0.02% of the time. The rest is the app image's build ("Slots and memory" below). |
 | Tasks, all of CI | 256 | 4 each machine, as it runs (2026-12-16). |
 | Disk, all of CI | 1 GiB/s read, 512 MiB/s written | 9.5 MB/s read and 95 MB/s written on average; written peaked at 537 MB/s over 2 s. |
 
@@ -816,11 +855,17 @@ limit. One machine wrote at most 230 MB/s over 2 s, so a per-machine limit below
 slow jobs. The suite here used no network, since its inputs came on a disk: each machine's network
 limits are in "What one machine may take" above.
 
-**Slots and memory go together.** Six machines of 2560 MiB are 15 GiB of the slice's 16 GiB. A
-seventh slot, or more memory per machine, needs the slice's memory raised and the sizing measured
-again, the server of CI's inputs with it (`forge/ci-inputs/shekel-ci-inputs.service`). So does a
-change in the shard count (step#4378), in the host, or a guest's memory nearing 2560 MiB as the
-suite grows.
+**Slots and memory go together.** Six machines of 2560 MiB are 15 GiB, and the app image's build
+runs a seventh beside them: 17.5 GiB of the slice's 18.5, with no swap to go to. That build touched
+2,029 MiB of its memory, and it also worked in 1,024 (measured 2026-12-23, "Building the app
+image"). Two builds then ran as the unit in the first four minutes of a full CI run (the same day,
+task#6100). The slice reached its 18.5 GiB, 16.8 of it the machines' own. Nothing was killed, and
+since the host's boot that morning CI had stalled on memory for 0.05 seconds in all. Production's
+`/health` took 10.2 and 11.4 ms at the 95th percentile during the two; one answer of the 274 took
+398 ms, and the next slowest 15. Another slot, or more memory per machine, needs the slice's memory
+raised and the sizing measured again, the server of CI's inputs with it
+(`forge/ci-inputs/shekel-ci-inputs.service`). So does a change in the shard count (step#4378), in
+the host, or a guest's memory nearing 2560 MiB as the suite grows.
 
 **The writes (ruling#4644).** In that run the six machines wrote 93 GB to their scratch disks,
 11.6-20.1 GB each, and CI's move (step#4378) waited for the suite to write less. step#4640 moved the

@@ -1,13 +1,14 @@
 """homelab-apply's fetch: a commit found in each kind of source, and each refusal."""
 
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from fetch import fetch
+from fetch import fetch, newest
 from install import record
 from mirror import Mirror
 from refusal import Refusal
@@ -199,3 +200,139 @@ def test_a_caller_that_is_not_root_is_refused() -> None:
     assert (ran.returncode, ran.stdout) == (1, "")
     assert ran.stderr == (
         "homelab-apply: refused: it runs only as root: sudo homelab-apply COMMIT\n")
+
+
+# The account a test's source gives.  No account of the machine's running the tests need hold it:
+# ``_setpriv`` stands in for the program that becomes it.
+ACCOUNT = 1100
+
+# The options with which root's git has a folder read as ``ACCOUNT``: its number and its group's,
+# no other group, and no right of root's.
+AS_THE_ACCOUNT = [f"--reuid={ACCOUNT}", f"--regid={ACCOUNT}", "--clear-groups", "--no-new-privs",
+                  "--bounding-set=-all", "--"]
+
+
+@pytest.fixture(name="read_as")
+def _read_as(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Stands in for setpriv, which only root may use to become another account: it notes each
+    argument it is given, a line each, in the file returned, then runs the command after ``--``."""
+    noted = tmp_path / "noted"
+    setpriv = tmp_path / "setpriv"
+    setpriv.write_text(f"""#!/bin/sh
+printf '%s\\n' "$@" >>'{noted}'
+while [ "$1" != -- ]; do shift; done
+shift
+exec "$@"
+""", encoding="utf-8")
+    setpriv.chmod(0o755)
+    monkeypatch.setattr("mirror.SETPRIV", str(setpriv))
+    return noted
+
+
+def _folder(repository: Repository) -> Source:
+    """``repository`` as a source whose folder is ``ACCOUNT``'s, taking commits of its main."""
+    return Source("shekel", str(repository.path), (Branch("main", REACHABLE, ()),), ACCOUNT)
+
+
+def test_a_side_branch_a_pull_request_and_a_tag_named_main_are_never_the_newest_of_main(
+        homelab: Repository, tmp_path: Path) -> None:
+    """main's newest commit is fetched, whatever a side branch, a pull request and a tag that is
+    named main hold, and nothing but main is fetched (step#4380)."""
+    homelab.commit("landed")
+    landed = homelab.commit("newest")
+    homelab.switch("side", create=True)
+    other = homelab.commit("never landed")
+    homelab.git("update-ref", "refs/pull/1/head", other)
+    homelab.git("tag", "main", other)
+    homelab.git("branch", "refs/heads/main", other)
+    source = Source("shekel", str(homelab.path), (Branch("main", REACHABLE, ()),))
+    fetched, commit = newest(source, "main", tmp_path / "mirrors")
+    assert commit == landed
+    assert fetched == Mirror(source, tmp_path / "mirrors" / "shekel.git")
+    assert fetched.output("for-each-ref", "--format=%(objectname) %(refname)").splitlines() == [
+        f"{landed} refs/heads/main"]
+
+
+@pytest.mark.parametrize("ref", ["refs/heads/refs/heads/main", "refs/tags/refs/heads/main"])
+def test_a_ref_whose_name_ends_as_main_s_does_never_stands_in_for_it(
+        homelab: Repository, tmp_path: Path, ref: str) -> None:
+    """While main is gone, a branch or a tag that is itself called refs/heads/main is refused, not
+    taken for it, though it descends from the main last fetched: git takes one so when it is asked
+    for main by name."""
+    source = Source("shekel", str(homelab.path), (Branch("main", REACHABLE, ()),))
+    mirror, landed = newest(source, "main", tmp_path / "mirrors")
+    homelab.switch("side", create=True)
+    homelab.git("update-ref", ref, homelab.commit("never landed"))
+    homelab.git("update-ref", "-d", "refs/heads/main")
+    with pytest.raises(Refusal, match=r"^shekel's branch main cannot be fetched from .*: "
+                                      r"it has no refs/heads/main$"):
+        newest(source, "main", tmp_path / "mirrors")
+    assert mirror.newest("main") == landed
+
+
+def test_the_newest_commit_is_asked_again_each_time_and_never_goes_backwards(
+        homelab: Repository, tmp_path: Path) -> None:
+    """A branch that moved on is followed, and one that then moved back is refused, not taken."""
+    source = Source("shekel", str(homelab.path), (Branch("main", REACHABLE, ()),))
+    first = homelab.git("rev-parse", "HEAD").strip()
+    assert newest(source, "main", tmp_path / "mirrors")[1] == first
+    second = homelab.commit("second")
+    assert newest(source, "main", tmp_path / "mirrors")[1] == second
+    homelab.git("reset", "--quiet", "--hard", first)
+    with pytest.raises(Refusal, match=r"(?s)^shekel's branch main cannot be fetched from .*"
+                                      r"\(non-fast-forward\)"):
+        newest(source, "main", tmp_path / "mirrors")
+
+
+def test_a_folder_that_gives_its_account_is_read_as_that_account(
+        homelab: Repository, tmp_path: Path, read_as: Path) -> None:
+    """Every read of the folder, for a branch and for a commit no branch of the source holds, is
+    ``git upload-pack`` run as the folder's account; root's own git never opens it."""
+    landed = homelab.commit("landed")
+    homelab.switch("side", create=True)
+    unlanded = homelab.commit("unlanded")
+    source = _folder(homelab)
+    assert newest(source, "main", tmp_path / "mirrors")[1] == landed
+    with pytest.raises(Refusal, match="main does not hold it"):
+        fetch([source], unlanded, tmp_path / "mirrors")
+    once = [*AS_THE_ACCOUNT, "/usr/bin/git-upload-pack", str(homelab.path)]
+    noted = read_as.read_text(encoding="utf-8").splitlines()
+    # Where main is, then its commit; where it is again, then the other commit.  Whether git reads
+    # the folder once more for a commit it holds already is git's affair.
+    assert noted == once * (len(noted) // len(once)) and len(noted) >= 4 * len(once)
+
+
+def test_a_bundle_in_the_folder_s_place_is_not_read_by_root(
+        homelab: Repository, tmp_path: Path, read_as: Path) -> None:
+    """A git bundle where the folder should be is left to the folder's account, whose git refuses
+    it: root's own reads one itself when it is given a path (step#4380)."""
+    bundle = tmp_path / "bundle"
+    homelab.git("bundle", "create", "--quiet", str(bundle), "main")
+    source = Source("shekel", str(bundle), (Branch("main", REACHABLE, ()),), ACCOUNT)
+    with pytest.raises(Refusal, match="^shekel's branch main cannot be fetched from "):
+        newest(source, "main", tmp_path / "mirrors")
+    assert read_as.read_text(encoding="utf-8").splitlines() == [
+        *AS_THE_ACCOUNT, "/usr/bin/git-upload-pack", str(bundle)]
+
+
+def test_a_source_that_gives_no_account_is_read_as_the_caller(
+        homelab: Repository, tmp_path: Path, read_as: Path) -> None:
+    """The control of the test above: with no account given, nothing becomes another."""
+    source = Source("shekel", str(homelab.path), (Branch("main", REACHABLE, ()),))
+    newest(source, "main", tmp_path / "mirrors")
+    assert not read_as.exists()
+
+
+def test_nothing_that_answers_on_a_port_stands_in_for_the_folder(
+        tmp_path: Path, read_as: Path) -> None:
+    """A source that gives an account reads a folder alone: a program listening at the address
+    given in its place is never connected to (step#4380)."""
+    with socket.create_server(("127.0.0.1", 0)) as listening:
+        address = f"http://127.0.0.1:{listening.getsockname()[1]}/shekel-budget/Shekel.git"
+        source = Source("shekel", address, (Branch("main", REACHABLE, ()),), ACCOUNT)
+        with pytest.raises(Refusal, match="^shekel's branch main cannot be fetched from http:"):
+            newest(source, "main", tmp_path / "mirrors")
+        listening.setblocking(False)
+        with pytest.raises(BlockingIOError):
+            listening.accept()
+    assert read_as.exists()

@@ -21,6 +21,11 @@ before its install refuses and prints the install to run. An account in the grou
 runs both with no password until step#5229 removes the rule (ruling#5828), and a session runs them
 only on the developer's word (ruling#5295).
 
+This host can also build production's image itself, by `sudo shekel-build`, from the `main` of its
+own Gitea (`forge/app-image/README.md`). The same group runs it with no password, and a session only
+on the developer's word (ruling#6402). Until the switch-over that `main` is a copy, which may hold
+commits that never landed here, and no deploy runs an image built so until step#6096.
+
 A self-hosted install runs the image CI builds and signs, and updates by 2.2. Development is
 `docker-compose.dev.yml`.
 

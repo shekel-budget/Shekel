@@ -2,11 +2,11 @@
 # package installs as /etc/sudoers.d/homelab-shekel, mode 0440 (ruling#5828).
 #
 # The members of the group shekel-deployers (homelab-shekel.sysusers) run
-# production's deploy and its installer as root without a password, so a
-# session can deploy and install on Josh's word until his approval reaches
-# his phone (step#5226, ruling#5215, ruling#5295); step#5229 deletes this
-# file.  Josh's account joins the group at the cutover, by hand, since this
-# package names no account of a machine's.
+# production's deploy, its installer and the build of its image as root without a
+# password, so a session can do each on Josh's word until his approval reaches
+# his phone (step#5226, ruling#5215, ruling#5295; the build, ruling#6402);
+# step#5229 deletes this file.  Josh's account joins the group at the cutover,
+# by hand, since this package names no account of a machine's.
 #
 # The rule names the normal command alone.  The emergency command,
 # shekel-deploy-unchecked, and the restores, shekel-restore and
@@ -17,6 +17,9 @@
 # command_matches_normal, read 2026-12-22), so a link of another name never
 # matches (measured on this host's sudo at the cutover, 2026-12-22).
 #
+# The build's command is named with "", which lets it be given no argument
+# (sudoers(5)): whoever runs it chooses nothing about what is built (step#4380).
+#
 # The rule arrives and leaves in the install that holds the link it names, so
 # it never names a file another package or account put at that path.
-%shekel-deployers ALL=(root) NOPASSWD: /usr/local/bin/shekel-deploy, /usr/bin/shekel-install
+%shekel-deployers ALL=(root) NOPASSWD: /usr/local/bin/shekel-deploy, /usr/bin/shekel-install, /usr/local/bin/shekel-build ""

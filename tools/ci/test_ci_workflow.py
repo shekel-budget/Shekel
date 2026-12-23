@@ -371,6 +371,13 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "pylint forge/host/*.py --fail-under=10 --fail-on=E,F" in run
         assert "pytest forge/host -c /dev/null -q" in run
 
+    def test_the_build_of_production_s_image_is_linted_and_tested(self):
+        """``forge/app-image`` (step#4380), which builds production's image from ``main`` as root,
+        holds the same floor in the same step."""
+        run = _steps("tools")[TOOLS_STEP]["run"]
+        assert "pylint forge/app-image/*.py --fail-under=10 --fail-on=E,F" in run
+        assert "pytest forge/app-image -c /dev/null -q" in run
+
     def test_production_s_package_is_linted_and_tested(self):
         """``packages/homelab-shekel`` (step#5223), production's files, whose test builds the
         package through homelab-apply's build and so needs the makepkg this job installs, holds

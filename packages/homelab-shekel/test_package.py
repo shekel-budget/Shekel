@@ -56,10 +56,24 @@ SUDO_RULE = f"etc/sudoers.d/{NAME}"
 SUDO_RULE_MODE = 0o440
 SUDO_FOLDER_MODE = 0o750
 
-#: What the rule lets its group run without a password: the normal command and homelab-apply's
-#: shekel-install.  The emergency command and the restore, links of other names to the same
-#: launcher (:data:`COMMANDS`), ask for the caller's password.
-SUDO_COMMANDS = {"/usr/local/bin/shekel-deploy", "/usr/bin/shekel-install"}
+#: What the rule lets its group run without a password: the normal command, homelab-apply's
+#: shekel-install, and the build of production's image, by ``""`` with no argument.  The
+#: emergency command and the restore, links of other names to the same launcher
+#: (:data:`COMMANDS`), ask for the caller's password.
+SUDO_COMMANDS = {"/usr/local/bin/shekel-deploy", "/usr/bin/shekel-install",
+                 '/usr/local/bin/shekel-build ""'}
+
+#: The build of production's image (step#4380): its command, its unit, and the folder of its
+#: programs, each with its place in the tree.
+BUILD = "usr/local/bin/shekel-build"
+BUILD_UNIT = f"{UNITS}/shekel-build.service"
+BUILD_LIB = f"usr/lib/{NAME}"
+BUILD_MODULES = {
+    f"{BUILD_LIB}/{name}.py": f"{folder}/{name}.py" for folder, names in {
+        "forge/app-image": ("shekel_build", "remove_old_builds", "builds", "engine",
+                            "image_archive"),
+        "forge/host": ("fetch", "mirror", "refusal", "sources", "terminal")}.items()
+    for name in names}
 
 #: Each file and link the package installs from the tree, by its path below the root folder, and
 #: its place in the tree.  valkey's folder is :data:`VALKEY`.
@@ -86,7 +100,9 @@ FROM_THE_TREE = {
     f"usr/lib/tmpfiles.d/{NAME}.conf": f"packages/{NAME}/{NAME}.tmpfiles",
     f"{UNITS}/{CLEANUP}.service": f"packages/{NAME}/{CLEANUP}.service",
     f"{UNITS}/{CLEANUP}.timer": f"packages/{NAME}/{CLEANUP}.timer",
-}
+    BUILD: "forge/app-image/shekel-build.sh",
+    BUILD_UNIT: "forge/app-image/shekel-build.service",
+} | BUILD_MODULES
 
 #: valkey's folder, which compose mounts whole, so the package installs every file it holds, at
 #: the same place below the stack.
@@ -256,11 +272,12 @@ def test_the_deploys_behaviour_tests_run_the_layout_it_installs(built: Built) ->
     assert {path: installed.get(path) for path in tested} == tested
 
 
-def test_the_sudo_rule_parses_and_lets_its_group_run_the_deploy_and_the_installer_alone(
+def test_the_sudo_rule_parses_and_lets_its_group_run_what_a_release_needs_alone(
         built: Built, tmp_path: Path) -> None:
     """The rule as installed parses (a rule sudo cannot parse refuses every sudo on the host), is
-    for a group the package makes, and runs without a password only the normal command and
-    shekel-install: never the emergency command or the restore (ruling#5828)."""
+    for a group the package makes, and runs without a password only the normal command,
+    shekel-install and the build of the image with no argument: never the emergency command or the
+    restore (ruling#5828)."""
     rule = built.entries[SUDO_RULE].content
     visudo = shutil.which("visudo")
     assert visudo is not None, "visudo is not installed: the sudo rule cannot be checked"
@@ -295,3 +312,36 @@ def test_the_audit_cleanup_runs_from_the_stack_the_deploy_runs(built: Built) -> 
         == deploys_in
     timer = built.entries[f"{UNITS}/{CLEANUP}.timer"].content.decode("utf-8")
     assert "[Install]" not in [line.strip() for line in timer.splitlines()]
+
+
+def test_the_builds_programs_import_what_the_package_installs_and_no_other(
+        built: Built, tmp_path: Path) -> None:
+    """The build and the removal of old builds, imported as root's python runs them from the
+    folder the package installs, import every module in it and miss none: homelab-apply's are
+    copies there, not that package's own files (step#4380)."""
+    for path in BUILD_MODULES:
+        (tmp_path / Path(path).name).write_bytes(built.entries[path].content)
+    asked = ("import sys; sys.path.insert(0, sys.argv[1]); "
+             "import shekel_build, remove_old_builds; "
+             "print(*sorted(module.__file__ for module in list(sys.modules.values()) "
+             "if (getattr(module, '__file__', None) or '').startswith(sys.argv[1])), sep='\\n')")
+    ran = subprocess.run(["/usr/bin/python3", "-EsB", "-c", asked, str(tmp_path)], check=True,
+                         capture_output=True, text=True, env={"PATH": "/usr/bin"})
+    assert ran.stdout.splitlines() == sorted(str(tmp_path / Path(path).name)
+                                             for path in BUILD_MODULES)
+
+
+def test_the_builds_unit_runs_what_the_package_installs(built: Built) -> None:
+    """Each program of the package's that the build's unit runs is there, executable; old builds
+    are removed under the lock a deploy holds, and a removal that is refused fails no build; the
+    command the sudo rule names starts that unit; and nothing enables it, so only that command
+    does."""
+    unit = built.entries[BUILD_UNIT].content.decode("utf-8")
+    run = re.findall(rf"^Exec\w+=.*?(/{BUILD_LIB}/\S+)", unit, re.MULTILINE)
+    assert run == [f"/{BUILD_LIB}/shekel_build.py", f"/{BUILD_LIB}/remove_old_builds.py"]
+    assert {built.entries[path.lstrip("/")].mode for path in run} == {0o755}
+    assert (f"ExecStartPost=-/usr/bin/homelab-apply-hold /{BUILD_LIB}/remove_old_builds.py"
+            in unit.splitlines())
+    command = built.entries[BUILD].content.decode("utf-8")
+    assert command.rstrip().endswith(f" {PurePosixPath(BUILD_UNIT).name}")
+    assert "[Install]" not in unit.splitlines()

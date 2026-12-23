@@ -3,9 +3,10 @@
 A step that changes where money is stored, or which function answers for it, has to show that
 no figure moved but the ones it means to move, on a copy of production's data (step#6228).
 This package is one version's half of that: it reads the database it is pointed at with the
-``app`` of its own tree and writes one file of names and values.  The runner in
-``tools/rehearsal/`` (task#6260) runs each version's own reader on a copy of one dump and
-compares the two files by name.
+``app`` of its own tree and writes one file of names and values.  The runner,
+``tools/rehearsal/figures.py``, runs each version's own reader on a copy of one dump and
+compares the two files by name.  A step that means to move figures says which in
+:mod:`tests.figures.moves`, and any other that moves fails the run.
 
 **A name is the contract between two versions**, so it is built only from what outlives a
 change of tables: an account, a plan (a row of ``budget.transactions`` or

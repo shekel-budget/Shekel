@@ -51,7 +51,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 # docstring): no import order resolves ``app`` before the bootstrap runs, or
 # arms before ``exit_status`` is imported.
 # pylint: disable=wrong-import-position,wrong-import-order
-from tests.manual import exit_status
+from tools.ci import exit_status
 
 exit_status.arm(__name__)
 

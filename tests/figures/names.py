@@ -1,5 +1,6 @@
 """What a figure is called and how its value is written: the form two versions are compared in."""
 
+import json
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import fields, is_dataclass
 from datetime import date
@@ -137,3 +138,8 @@ def figures_text(amounts: "Iterable[Decimal]") -> str:
     An amount holds no comma, so the text says where one ends and the next begins.
     """
     return ", ".join(figure_text(amount) for amount in amounts)
+
+
+def reading_text(figures: "Mapping[str, str]") -> str:
+    """Return a whole reading as the file of it holds it: one JSON object, a line a figure."""
+    return json.dumps(figures, ensure_ascii=False, indent=0, sort_keys=True)

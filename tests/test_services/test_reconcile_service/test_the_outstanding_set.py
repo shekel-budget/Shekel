@@ -491,26 +491,29 @@ class TestTheOutstandingSet:
 
         The panel is a checklist read against a paper statement, which is
         chronological; an unordered list would shuffle between renders of the
-        same data and make the two impossible to walk together.
+        same data and make the two impossible to walk together.  The later
+        entered of the two same-day purchases is WRITTEN first, so the day
+        alone lists them the wrong way round (step#2289: written in id order,
+        they pass whether or not the id is in the key).
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            second = _outstanding_debit(
+            entered_last = _outstanding_debit(
                 txn, seed_user, amount="20.00",
-                purchased_on=date(2026, 1, 7),
+                purchased_on=date(2026, 1, 7), entry_id=900_002,
             )
             first = _outstanding_debit(
                 txn, seed_user, amount="30.00",
                 purchased_on=date(2026, 1, 3),
             )
-            same_day_as_second = _outstanding_debit(
+            entered_first = _outstanding_debit(
                 txn, seed_user, amount="40.00",
-                purchased_on=date(2026, 1, 7),
+                purchased_on=date(2026, 1, 7), entry_id=900_001,
             )
             db.session.commit()
 
             assert self._listed(seed_user) == [
-                first.id, second.id, same_day_as_second.id,
+                first.id, entered_first.id, entered_last.id,
             ]
 
 

@@ -14,6 +14,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -248,6 +249,51 @@ def test_an_interrupt_waits_until_the_install_is_recorded(
     assert shared.machine.installed() == {"homelab-beta"}
     assert _recorded(tmp_path, "shekel", "main") == commit
     assert _free(shared.lock)
+
+
+def _running(mark: str) -> list[str]:
+    """The name of each process this account runs that was started with ``mark``, ``NAME=VALUE``,
+    in its environment."""
+    names = []
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if mark.encode() in (process / "environ").read_bytes().split(b"\0"):
+                names.append((process / "comm").read_text(encoding="utf-8").strip())
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            # It ended meanwhile, is still starting, or is another account's.
+            continue
+    return names
+
+
+def test_an_install_leaves_nothing_running(
+        shekel: Repository, shared: Host, tmp_path: Path) -> None:
+    """The lock holds SIGTERM off all an install starts, and fakeroot, under which the throwaway
+    machine's pacman runs, ends its helper by SIGTERM alone: the helper ends all the same.
+
+    Each process this machine's pacman starts carries a mark of the test's own, so another run's
+    helpers are not counted.  It can fail on this host alone, where fakeroot's shell is bash, which
+    keeps a signal held off.  On CI it is Ubuntu's dash, which lets it through, so the helper ends
+    there with or without ``throwaway._FAKEROOT``'s env (measured 2026-12-23)."""
+    mark = f"THROWAWAY={tmp_path}"
+    # The search finds a process that carries the mark, once it answers: until a program runs, its
+    # environment may not be there to read.
+    with subprocess.Popen(["/usr/bin/cat"], env=dict([mark.split("=", 1)]), bufsize=0,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as marked:
+        marked.stdin.write(b"running\n")
+        assert marked.stdout.readline() == b"running\n"
+        assert _running(mark) == ["cat"]
+    commit = shekel.commit("packages", NAMED)
+    shekel.git("branch", "main")
+    machine = dataclasses.replace(shared.machine, commands=dataclasses.replace(
+        shared.machine.commands,
+        pacman=("/usr/bin/env", mark, *shared.machine.commands.pacman)))
+    install_production(commit, dataclasses.replace(shared, machine=machine))
+    assert machine.installed() == {"homelab-beta"}
+    # A helper told to end takes a moment to.
+    patience = time.monotonic() + 10
+    while (left := _running(mark)) and time.monotonic() < patience:
+        time.sleep(0.05)
+    assert not left
 
 
 def _hold(lock: Path, *command: str) -> subprocess.CompletedProcess[str]:

@@ -5,9 +5,10 @@ window.
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from flask import Blueprint, Flask
+import time_machine
+from flask import Blueprint, Flask, session
 
-from app.utils.auth_helpers import fresh_login_required
+from app.utils.auth_helpers import fresh_login_left, fresh_login_required
 from app.utils.session_helpers import FRESH_LOGIN_AT_KEY
 
 
@@ -110,6 +111,12 @@ class TestFreshLoginRequiredDecorator:
             """Decorated test endpoint with explicit 1-min window."""
             return "strict-body"
 
+        @app.route("/decorated-leaving", methods=["POST"])
+        @fresh_login_required(leaving=timedelta(minutes=3))
+        def decorated_leaving():
+            """Decorated test endpoint that needs three minutes left."""
+            return "leaving-body"
+
         return app
 
     def test_fresh_session_passes(self):
@@ -168,6 +175,48 @@ class TestFreshLoginRequiredDecorator:
         # Strict endpoint: 2 min > 1 min, redirects.
         resp = client.post("/decorated-strict")
         assert resp.status_code == 302
+
+    @pytest.mark.parametrize("age, status", [
+        # The window is 5:00, so 3:00 are left at an age of 2:00 exactly.
+        (timedelta(minutes=2), 200),
+        (timedelta(minutes=2, milliseconds=1), 302),
+        (timedelta(minutes=6), 302),
+    ])
+    def test_a_view_may_ask_for_time_left(self, age, status):
+        """``leaving`` refuses a login still fresh once less than that is left of it."""
+        client = self._make_test_app().test_client()
+        with time_machine.travel(datetime.now(timezone.utc), tick=False):
+            with client.session_transaction() as sess:
+                sess[FRESH_LOGIN_AT_KEY] = (datetime.now(timezone.utc) - age).isoformat()
+
+            assert client.post("/decorated-leaving").status_code == status
+
+    def test_a_missing_fresh_login_leaves_nothing(self):
+        """No stamp is refused by a view that asks for time left, as by any other."""
+        client = self._make_test_app().test_client()
+
+        assert client.post("/decorated-leaving").status_code == 302
+
+    @pytest.mark.parametrize("age, window, left", [
+        (timedelta(0), None, timedelta(minutes=5)),
+        (timedelta(seconds=70), None, timedelta(minutes=3, seconds=50)),
+        (timedelta(seconds=70), 1, timedelta(seconds=-10)),
+        # A stamp in the future has had no time pass since it.
+        (timedelta(hours=-1), None, timedelta(minutes=5)),
+    ])
+    def test_what_is_left_of_a_fresh_login(self, age, window, left):
+        """The window less the stamp's age, less than nothing once it has lapsed."""
+        app = self._make_test_app()
+        with time_machine.travel(datetime.now(timezone.utc), tick=False):
+            with app.test_request_context():
+                session[FRESH_LOGIN_AT_KEY] = (datetime.now(timezone.utc) - age).isoformat()
+
+                assert fresh_login_left(window) == left
+
+    def test_nothing_is_said_to_be_left_with_no_fresh_login(self):
+        """No stamp is ``None``, not a length of time."""
+        with self._make_test_app().test_request_context():
+            assert fresh_login_left() is None
 
     def test_htmx_request_returns_204_with_hx_redirect(self):
         """HTMX requests get ``204 + HX-Redirect``, not 302.

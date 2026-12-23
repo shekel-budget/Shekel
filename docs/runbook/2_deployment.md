@@ -65,9 +65,10 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
 1. Resolves the target's full reference (pulls `:latest` from the repository's address, or an
    explicit `sha256:...` at that address; `--rollback`'s is its argument, held on the machine). A
    target the pin already names and the app runs healthy is nothing to deploy: it asks step 3 of it,
-   adds it to the record if it is not there and passes step 2, and stops. A target the pin names
-   that the app does not run healthy, as after a refused rollback (2.3), is exit 1 with an alert: a
-   deploy starts nothing there.
+   adds it to the record if it is not there and passes step 2, and stops, unless the files in place
+   pin another PostgreSQL major than the one running, which it then moves to (2.7). A target the pin
+   names that the app does not run healthy, as after a refused rollback (2.3), is exit 1 with an
+   alert: a deploy starts nothing there.
 2. `cosign verify` against the keyless OIDC identity of `.github/workflows/docker-publish.yml`.
    Aborts if `cosign` is missing. No argument skips it. Not for `--rollback`.
 3. **The installed files.** Refuses unless production's package was built from the image's own
@@ -82,12 +83,14 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
    (2.3). Nor is it where the previous version is not in the record. A version that is not, but that
    the app runs healthy and whose signature passes step 2's check, is added here first. Once the
    target has passed, it pulls the database's or Valkey's image where the compose files pin one the
-   machine does not hold. `--dry-run` does all of this without deploying, and is refused where a
-   deploy would be.
+   machine does not hold, and says whether those files pin another PostgreSQL major than the one
+   running: such a deploy **moves the database** (2.7). `--dry-run` does all of this without
+   deploying, and is refused where a deploy would be.
 5. **`pg_dump -Fc` of the whole database** into `/var/lib/shekel/dumps/`, root's and readable by the
    group `shekel-dumps` alone (ruling#5487), written to a `.part` file and renamed only after
    `pg_restore -f /dev/null` decodes every data block of it (a table-of-contents read passes a
    truncated archive). **No dump, no deploy** -- a dump failure aborts *before* the pin is touched.
+   A deploy that moves the database stops the app first, and carries this dump across here (2.7).
 6. Rewrites `SHEKEL_IMAGE` in `/etc/shekel/.env` and runs `docker compose up -d --pull never app`
    there, which starts only images the machine holds, each fetched by now. Compose runs the one-shot
    migrate service first, from the same image, and starts the app only once it exits 0. The deploy
@@ -210,8 +213,13 @@ health wait, and the automatic rollback of its own failure to the pin it found.
 
 **A rollback changes the image alone**, so the previous version runs under the failed release's
 files until its own are installed. Each kind of rollback, the restore too, warns of that and prints
-the install that ends it. Run it, then make the stack's containers again under those files, since
-compose does not see that a mounted file's text changed:
+the install that ends it.
+
+**After a release that moved the database to another PostgreSQL major, do not run it** (that
+release's run says `Leave the installed files in place`): the previous version's files pin the old
+major, and the second command below would take the database down (2.7). Otherwise run it, then make
+the stack's containers again under those files, since compose does not see that a mounted file's
+text changed:
 
 ```bash
 sudo shekel-install <the previous version's commit, as the warning printed it>
@@ -303,8 +311,9 @@ sudo shekel-restore <previous full reference> \
 It asks nothing before it starts, since the command typed is the answer. First it refuses, with
 nothing changed, a version root's record or the machine's docker does not hold, a dump outside
 `/var/lib/shekel/dumps` or one that does not decode end to end, a version that cannot resolve the
-stamp the dump holds or cannot run under the compose files in place, and a database or Valkey image
-those files pin that the machine does not hold and cannot pull. Then, in this order:
+stamp the dump holds or cannot run under the compose files in place, a database or Valkey image
+those files pin that the machine does not hold and cannot pull, and files that pin another
+PostgreSQL major than the one running (2.7). Then, in this order:
 
 1. It stops the app, so nothing is written between the safety dump and the restore.
 2. It puts the pin back on the previous version, so the failed release never starts on the restored
@@ -383,7 +392,8 @@ which `pacman -Q homelab-shekel` names.
 An install restarts no container. When the new text reaches the running stack:
 
 - **A compose file:** at the deploy, whose `up` makes the app's containers again, and the database's
-  or Valkey's where the file changed that service.
+  or Valkey's where the file changed that service. Where it pins another PostgreSQL major, only the
+  deploy may start it (2.7).
 - **`deploy/valkey/`:** once Valkey restarts, `docker restart shekel-prod-valkey` after the deploy,
   since compose does not see that a mounted file's text changed. Limited requests fail closed for
   the seconds it is down.
@@ -480,18 +490,19 @@ Shekel's parts of it.
 ### 2.6 Host Steps a Release Carries
 
 A release is two commands (2.1): `shekel-install` puts the files of production's package in place,
-and `shekel-deploy` changes the image pin, its automatic rollback re-pinning the previous image onto
-whatever files are in place, or refusing when that image cannot run under them (2.3). Neither writes
-what no package holds (`.env`, `secrets/`, postgres's certificate and key, the shared Nginx's
-files), and neither restarts a container because a mounted file's text changed (2.5). A card whose
-change needs one of those writes the steps here, one subsection naming the card, each with its
-rollback and what was measured; `/release` runs them at its step 11 for each card the release
-carries, after the developer's "Logged out, deploy now", from `~/projects/Shekel` at `main`. A step
-that needs root is the developer's to run, since the `sudo` rule names those two commands alone. A
-step marked as coming before the merge into `main` runs at `/release` step 5 instead, and one marked
-as coming before the dry run at step 9. Where a subsection says how its release runs, `/release`
-reads that before its step 1, and it wins over the skill's own words. Once production runs a card,
-its subsection is history, and the next change to this section deletes it.
+and `shekel-deploy` changes the image pin, and moves the database where those files pin another
+PostgreSQL major (2.7), its automatic rollback re-pinning the previous image onto whatever files are
+in place, or refusing when that image cannot run under them (2.3). Neither writes what no package
+holds (`.env`, `secrets/`, postgres's certificate and key, the shared Nginx's files), and neither
+restarts a container because a mounted file's text changed (2.5). A card whose change needs one of
+those writes the steps here, one subsection naming the card, each with its rollback and what was
+measured; `/release` runs them at its step 11 for each card the release carries, after the
+developer's "Logged out, deploy now", from `~/projects/Shekel` at `main`. A step that needs root is
+the developer's to run, since the `sudo` rule names those two commands alone. A step marked as
+coming before the merge into `main` runs at `/release` step 5 instead, and one marked as coming
+before the dry run at step 9. Where a subsection says how its release runs, `/release` reads that
+before its step 1, and it wins over the skill's own words. Once production runs a card, its
+subsection is history, and the next change to this section deletes it.
 
 #### The monitoring exporter's login (step#5603)
 
@@ -581,410 +592,128 @@ v0.21.1: the script's login answered `pg_up 1` over TLS 1.3 with the patch's set
 compose file as patched parses. A secret's file in a folder the account running compose cannot enter
 still reached the container, as `/etc/shekel/secrets` needs.
 
-#### Production moves to `/etc/shekel` and `/var/lib/shekel` (step#5223)
+**Going back from this release.** The deploy moves the database to PostgreSQL 19 (2.7). The version
+before this release has no such move in its package, so once the database is on 19 its files are
+never installed: they pin 18, and nothing installed with them carries the data back. A failed
+release leaves that version running on 19, under this release's files (ruling#6302), and the
+exporter then still needs step 2. The way back to 18 is a release whose files pin 18 again: it holds
+the move, which goes either way.
 
-The release carrying step#5223 takes production's files out of `/opt/docker/shekel` into root's own
-folders (ruling#5292), and its deploy from the main checkout's script to production's package,
-`homelab-shekel`, which `sudo shekel-install` installs from a commit of `main` (ruling#5413).
-Nothing in the database changes. The release deploys first, by today's command from today's folder.
-The cutover then moves the version that is running, and changes no image, so each of its steps is
-undone without undoing the release.
+### 2.7 The Database's PostgreSQL Major
 
-- **Why the release goes first.** The new deploy refuses an image whose commit is not the installed
-  package's (ruling#5433), and after a failure it returns only to a version in root's record
-  (ruling#5291). No commit before this release holds the package, so this release is the first
-  version the new deploy can check and record, and it can only once production runs it. Today's
-  command deploys it with today's automatic rollback.
-- **Why a copy and not a move.** Each file is copied, and today's folder stays whole until step 13.
-  A container finds its files by the path it was made with, so with the folder gone from under the
-  running stack none that reads a file there would start again, after a reboot either. With both
-  folders in place a cutover stopped after any step, overnight included, leaves production and its
-  nightly jobs working.
+The compose files pin the database's image, and with it PostgreSQL's major. One major cannot open
+another's files, so when the installed files pin another major than the one running, the deploy
+carries the data across by itself before it starts the release (ruling#5624). It goes to a newer
+major or an older one alike. An install, a restore and `docker compose` carry nothing. So from an
+install whose files pin another major until its deploy has ended, run no `docker compose up` in
+`/etc/shekel`: it would start that major on the other's files ("The image's own refusal", below).
 
-**Who and when.** The developer runs each block marked his, in a terminal of his own, one at a time,
-and the session reads each answer before it gives him the next. `C` is the release's merge commit on
-`main`, its full id, which the session writes into the block. All of it is one sitting between 6 AM
-and 1 AM Eastern, since the nightly jobs run from 1:30 AM to about 5:45. He stays logged out of
-Shekel from the deploy to the end of step 4. An answer that is not the one written here is a STOP.
-To go back, run the ways back of the steps done, the last one first.
+Below, 18 is the major before the move and 19 the one after it.
 
-**How this release runs.** It is `/release`, but for these:
+**What it does**, in the place of 2.1's step 5, once every check has passed and every image is held:
 
-- **The command is today's**, `shekel-deploy` with no `sudo`, wherever `/release` says
-  `sudo shekel-deploy` before step 2 below (its steps 4, 9 and 11): a link into `~/projects/Shekel`,
-  whose script writes its dumps to `~/shekel-backups/`, where they stay, and the pin to
-  `/opt/docker/shekel/.env`. What it does, and every way back from it, is 2.1 and 2.3 as they stood
-  at production's commit, never this file's: `git show "$BASE":docs/runbook/2_deployment.md`.
-- **`/release` step 1 reads the container's name** from `~/projects/Shekel/deploy/shekel-deploy.sh`,
-  since `/etc/shekel` is not there yet.
-- **`/release` step 9 installs nothing**, step 2 below being this release's install, and "Not now"
-  at its step 10 leaves no file to put back.
-- **`~/projects/Shekel` stays at production's commit until step 12**, so `/release` step 8's
-  fast-forward of it waits, and its `uv sync` with it; the resync of `dev` does not. At `C` that
-  script looks for production in `/etc/shekel` and refuses, `/etc/shekel/.env not readable`, with
-  nothing changed. If the checkout has moved,
-  `git -C ~/projects/Shekel checkout --detach <production's commit>` brings today's script back.
-- **Step 1 comes before the merge into `main`** (`/release` step 5), and steps 2 to 13 after
-  `/release` step 11's deploy and its `VERIFY OK`.
-- **Another card's host file** that this release's image needs goes into `/opt/docker/shekel` before
-  the deploy, by that card's own steps. The package brings the same file at step 2.
+1. It stops the app, so nothing more is written, and takes the pre-deploy dump.
+2. It starts 19 in a container and on a volume of its own, both named `shekel-prod-db-next`, while
+   18 still runs. It loads the dump there, makes the logins with `provision_roles.sh`, and compares
+   the two: each database and its settings, each role's name, every table's rows and every sequence.
+3. It stops 18, copies 19's files into the database's volume beside 18's, starts 19 on that copy,
+   which nothing outside its container can reach, and compares again.
+4. It puts the copy in its place and deletes 18's files. The pre-deploy dump is all that is kept of
+   them (ruling#5626).
 
-**1. The installer** (the developer's), before the merge into `main`. `shekel-install` is part of
-`homelab-apply`, installed from a commit of `dev` that holds this card: the release's cut. First,
-the line that has an upgrade leave the homelab's packages alone, without which `homelab-apply` does
-not run:
+The deploy then goes on at 2.1's step 6. Shekel is down from 1 until the release runs healthy.
 
-```bash
-pacman-conf IgnorePkg
+**The dry run**, and the deploy before it changes anything, says so:
+
+```text
+the compose files pin PostgreSQL 19, and the database runs 18: this
+  deploy MOVES the database.  The app is stopped, and the dump loaded into
+  19 and compared with 18 before 18's files are deleted.
 ```
 
-It must print `homelab-*`. If it does not, `forge/host/README.md`, "The line in pacman.conf", has
-the command that adds it.
+The dry run ends with
+`dry-run: would stop shekel-prod-app and move the database from PostgreSQL 18 to 19.` above its
+usual last lines. Where the two agree, it says
+`the database runs PostgreSQL 19, the major the compose files pin.` instead.
 
-If the cut's `forge/host/sources.toml` names the homelab, root's key for it comes next, by the three
-steps of `forge/host/README.md`, "Root's key for the homelab": the installer that names it fetches
-it at every later apply, so without the key this step's way back is refused. Then:
+**A failure before 19 is in place** brings 18 and the app back as they were, on files nothing has
+written to. The error that stopped it comes first, then
+`the move to PostgreSQL 19 did not finish; bringing PostgreSQL 18 back ...`, then one of these, and
+the alert says the same:
+
+- `PostgreSQL 18 and <version> are back, and nothing is lost.`
+- `NOT everything came back (above).` Shekel is down and its data is whole. Run the command printed
+  under it: `sudo docker start shekel-prod-db shekel-prod-app`.
+
+Where the error is `PostgreSQL 19 does not hold what 18 does`, it lists each line that differs and
+says what such a line means. Either way the release's files are still installed and pin 19. Once the
+cause is put right, run the deploy again, which starts the move over, or run the
+`sudo shekel-install` the output names, which puts the running version's files back. Until one of
+those, run no `docker compose up`, and a restore is refused.
+
+**A run cut off.** One stopped by `sudo systemctl stop shekel-deploy` first brings everything back,
+as above, within ten minutes. A power cut leaves it no time to, and `journalctl -u shekel-deploy`
+then says which command starts Shekel:
+
+- Without the line `PostgreSQL 19 is in place; deleting 18's files.`:
+  `sudo docker start shekel-prod-db shekel-prod-app`, and then all that the paragraph above says of
+  a failure.
+- With it: `cd /etc/shekel && sudo docker compose up -d app`. The data is on 19.
+
+**A failure after 19 is in place** leaves the database on 19, holding the same rows, and the
+previous version runs on it (ruling#6302). The deploy rolls back or refuses as 2.3 says, with one
+difference: where it would name the install of the previous version's files, it says
+`Leave the installed files in place: they pin PostgreSQL 19, which the database runs now.` Do that.
+Those files pin 18, and 2.3's install and `up -d --force-recreate` would take the database down. A
+later `--rollback` or restore does not know of the move, so it names that install again: do not run
+it. The restore 2.3 names works as it says there, onto 19.
+
+**The way back to 18** is a move like the first, made by the previous version's own files. It needs
+that version's package to hold the move, as each from step#5603's release on does. Run the two one
+after the other:
 
 ```bash
-pacman -Q homelab-apply
-sudo homelab-apply <the cut's full id>
+sudo shekel-install <the previous version's commit>
+sudo shekel-deploy --rollback <the previous version's full reference>; echo "exit=$?"
 ```
 
-The first line ends with the commit installed today: note it, as it is the way back. The second
-shows `/usr/bin/shekel-install` and `/usr/bin/homelab-apply-hold` as new and `sources.toml` naming
-`main`, asks for the commit's first characters, and installs. It ends `is installed, but:` with what
-root-inputs-check finds, which is an install done (`forge/host/README.md`). Then the session reads:
+Nothing written on 19 is lost: the dump is of 19 as it stands. A version already at the pin is moved
+too, and the run says
+`already at target, but on another PostgreSQL major than the compose files pin.` Where 18 cannot
+load 19's dump, 19 and the app come back as above, and the release's files are to be installed
+again. Where the release had migrated the database, that `--rollback` is refused, so 2.3's restore
+comes first, under the release's files, which discards what was written since its dump, and then
+these two. After `exit=0`, 2.3's `up -d --force-recreate` is safe.
+
+**The image's own refusal.** The database's container restarts over and over, and its log says
+`there appears to be PostgreSQL data in:`. The files in place pin another major than the data, and
+something other than the deploy started them. Nothing is lost, since the image refuses before it
+writes. A deploy refuses too, as it asks the running server, so first the files that pin the data's
+own major go back. They are usually those of the install before the last:
 
 ```bash
-pacman -Q homelab-apply; readlink -f /usr/bin/shekel-install /usr/bin/homelab-apply-hold
+docker logs --tail 30 shekel-prod-db 2>&1 | grep -A1 'appears to be'
+grep ' homelab-shekel ' /var/log/pacman.log | tail -3
+git -C ~/projects/Shekel show <commit>:docker-compose.yml | grep 'image: postgres'
 ```
 
-It must print the cut's id in the version, then `/usr/lib/homelab-apply/homelab_apply.py` and
-`/usr/lib/homelab-apply/alone.py`. The second is the lock every deploy is started by: without it
-none starts. Nothing of production's has changed. The way back is
-`sudo homelab-apply <the commit noted>`, until step 2 is done.
-
-**2. Production's package** (the developer's). The old command's link goes first, since pacman
-refuses to install over a file no package owns:
+The first prints a path that names the data's major, such as `/var/lib/postgresql/18/docker`. The
+second lists the last installs, each version `r<count>.<commit>-1`. The third must print that major
+for the commit chosen. Then:
 
 ```bash
-readlink /usr/local/bin/shekel-deploy
-sudo rm /usr/local/bin/shekel-deploy && sudo shekel-install C
-```
-
-The first line must print `/opt/docker/scripts/shekel-deploy.sh`. The install lists every file as
-new, and ends as step 1's did. Then:
-
-```bash
-sudo pacman -Qkk homelab-shekel; echo "exit=$?"
-stat -c '%a %U:%G %n' /var/lib/shekel /var/lib/shekel/dumps
-```
-
-It must print `0 altered files` and `exit=0`, then `755 root:root` and `750 root:shekel-dumps`.
-Nothing running changes: the containers still use today's folder, and so does the nightly audit
-cleanup, whose units in `/etc/systemd/system` come before the package's. The way back, in which
-pacman asks `Do you want to remove these packages?`, answered `y`:
-
-```bash
-sudo pacman -R homelab-shekel \
-    && sudo ln -s /opt/docker/scripts/shekel-deploy.sh /usr/local/bin/shekel-deploy
-```
-
-Where the install itself stopped, there is no package to remove (`target not found: homelab-shekel`)
-and the old command's link is already gone, so the way back is the `sudo ln -s` alone.
-
-**3. The host's own files** (the developer's): the pin, the secrets, postgres's certificate and key,
-and the nightly dumps, each root's. The two secrets the app reads through its group keep group 65520
-(step#5296), and postgres reads its key through group 70, its own in the image.
-
-```bash
-O=/opt/docker/shekel; N=/etc/shekel
-sudo install -m 0600 $O/.env $N/.env \
-    && sudo install -d -m 0700 $N/secrets \
-    && sudo install -m 0640 -g 65520 $O/secrets/secret_key $O/secrets/totp_encryption_key \
-        $N/secrets/ \
-    && sudo install -m 0644 $O/secrets/*_password $N/secrets/ \
-    && sudo install -m 0644 $O/deploy/postgres/server.crt $N/deploy/postgres/ \
-    && sudo install -m 0640 -g 70 $O/deploy/postgres/server.key $N/deploy/postgres/ \
-    && sudo cp -p $O/backups/shekel-*.dump /var/lib/shekel/dumps/; echo "exit=$?"
-```
-
-It prints `exit=0`. Then the read-back, which prints no secret's value:
-
-```bash
-sudo diff -rq /opt/docker/shekel/secrets /etc/shekel/secrets; echo "secrets=$?"
-sudo cmp /opt/docker/shekel/.env /etc/shekel/.env; echo "env=$?"
-sudo find /etc/shekel/.env /etc/shekel/secrets /etc/shekel/deploy/postgres /var/lib/shekel/dumps \
-    -printf '%m %U:%G %p\n'
-cd /etc/shekel && sudo docker compose config -q; echo "compose=$?"
-```
-
-It must print `secrets=0`, `env=0` and `compose=0`, with no line above any of them, and each entry
-`0:0` but the two at `640 0:65520`, the key at `640 0:70`, and the dumps' folder, whose group is
-`shekel-dumps`. `.env` is `600`, `secrets` `700`, and the four passwords `644`. The way back, while
-nothing reads them (the dumps can stay):
-
-```bash
-sudo rm -r /etc/shekel/.env /etc/shekel/secrets /etc/shekel/deploy/postgres/server.crt \
-    /etc/shekel/deploy/postgres/server.key
-```
-
-**4. The start from the new folder** (the developer's). It makes every container again, on the same
-data volume and the same image, and runs the deploy's steps in the migrate service first, which
-change nothing the release's own run left:
-
-```bash
+sudo shekel-install <commit>
 cd /etc/shekel && sudo docker compose up -d --force-recreate --wait; echo "exit=$?"
 ```
 
-`--force-recreate` is what moves them: compose does not see that a secret's file has another path,
-so a plain `up` leaves the app on today's folder, and it could not start again once step 13 removes
-that. It prints `exit=0`. Then the session reads where each container's files are:
+`exit=0` is Shekel running as it did. The release, or the way back, then goes by its usual two
+commands.
 
-```bash
-docker inspect shekel-prod-db shekel-prod-valkey shekel-prod-migrate shekel-prod-app \
-    --format '{{range .Mounts}}{{if eq .Type "bind"}}{{println .Source}}{{end}}{{end}}' \
-    | grep . | sort -u
-```
+**Measured** 2026-12-23, none of it on production:
 
-Every line must start `/etc/shekel/`. Then 2.3's check of the image's own release, from the time
-this step started, must print `VERIFY OK`, and the developer signs in, which reaches Valkey as
-`VERIFY OK` does not. The way back, which starts the same version from today's folder:
-
-```bash
-cd /opt/docker/shekel && docker compose up -d --force-recreate --wait; echo "exit=$?"
-```
-
-**5. The deploy's alert token** (the developer's, ruling#5544): an ntfy account that may only post
-to `alerts`, and its token, written straight into root's file and never shown. The account's
-password is random and kept nowhere, since only the token is used.
-
-The block is `docs/runbook_secrets.md`'s, "Rotating the deploy's alert token", its second, with what
-it must print; there is no account to delete first. The way back, after which a deploy skips each
-alert with a `WARN` line:
-
-```bash
-docker exec ntfy ntfy user del shekel-deploy; sudo rm /etc/shekel/secrets/ntfy_token
-```
-
-**6. The record's first line** (the developer's): the new deploy, given the version that is running.
-It is the first run of root's copy, and it changes nothing but its record.
-
-```bash
-D=$(docker inspect shekel-prod-app --format '{{.Config.Image}}')
-sudo shekel-deploy "${D##*@}"; echo "exit=$?"
-echo "$D"; cat /var/lib/shekel/checked-versions
-```
-
-It must print, among its lines, `installed files: homelab-shekel` with `C` in the version,
-`cosign verify OK.`, `added to the record of checked versions:` and
-`already at target; nothing to do.`, then `exit=0` and the same reference twice. A refusal names
-what it found and has changed nothing. The way back is `sudo rm /var/lib/shekel/checked-versions`.
-
-**7. The two groups** (the developer's): `shekel-dumps` reads the dumps (ruling#5487), and
-`shekel-deployers` runs the deploy and the installer without a password (ruling#5828).
-
-```bash
-sudo usermod -aG shekel-dumps,shekel-deployers "$USER" && id "$USER"; echo "exit=$?"
-```
-
-The line must name both. A program that is already running keeps the groups it started with, so each
-terminal and each session has them only once he has logged out of the desktop and in again, which he
-does after step 13; until then their `sudo shekel-deploy` asks for his password. The way back:
-
-```bash
-sudo gpasswd -d "$USER" shekel-deployers; sudo gpasswd -d "$USER" shekel-dumps
-```
-
-**8. The audit cleanup's hand copy** (the developer's, ruling#5827), which hides the package's:
-
-```bash
-sudo systemctl disable --now shekel-audit-cleanup.timer \
-    && sudo rm /etc/systemd/system/shekel-audit-cleanup.service \
-        /etc/systemd/system/shekel-audit-cleanup.timer \
-    && sudo systemctl daemon-reload \
-    && sudo systemctl start shekel-audit-cleanup.timer; echo "exit=$?"
-```
-
-It prints `Removed` with the timer's link in `timers.target.wants`, and `exit=0`. Then the session
-reads:
-
-```bash
-systemctl show shekel-audit-cleanup.timer -p FragmentPath,ActiveState,UnitFileState
-systemctl show shekel-audit-cleanup.service -p FragmentPath,WorkingDirectory
-```
-
-Both paths must start `/usr/lib/systemd/system/`, the timer be `active` and `static`, and the
-service's folder be `/etc/shekel`. The way back:
-
-```bash
-sudo cp /opt/docker/shekel/shekel-audit-cleanup.service \
-    /opt/docker/shekel/shekel-audit-cleanup.timer /etc/systemd/system/ \
-    && sudo systemctl daemon-reload \
-    && sudo systemctl enable --now shekel-audit-cleanup.timer
-```
-
-**9. The homelab's scripts** (the developer's, ruling#5829): one commit of the homelab repository,
-`H`, which this card names on the board. It points the nightly dump and both backups at the new
-folders. The session first checks that it merges clean, changing no file:
-
-```bash
-git -C /opt/docker status --short; git -C /opt/docker merge-tree --write-tree main H; echo "exit=$?"
-```
-
-It must print one tree id and `exit=0`. A file listed above them is an unsaved change: he runs
-`/opt/docker/scripts/git-snapshot.sh` first, which commits it.
-
-It changes no retention, so it deletes no backup that tonight's run would not: the snapshots taken
-before it keep a history of their own beside the new ones. He reads the change and merges it:
-
-```bash
-git -C /opt/docker diff main...H
-git -C /opt/docker merge --no-ff --no-edit H; echo "exit=$?"
-```
-
-It prints `exit=0`, and the scripts change at once, since the timers run them from this folder. The
-way back, before step 13: `git -C /opt/docker revert --no-edit -m 1 <the merge's id>`.
-
-**10. Each nightly job, once** (the developer's), one line at a time, each to `exit=0`:
-
-```bash
-sudo systemctl start shekel-audit-cleanup.service; echo "exit=$?"
-sudo /opt/docker/scripts/dump-databases.sh --force; echo "exit=$?"
-sudo systemctl start restic-snapshot.service; echo "exit=$?"
-sudo systemctl start restic-offsite.service; echo "exit=$?"
-sudo systemctl start docker-backup.service; echo "exit=$?"
-```
-
-On 2026-12-22 the four services took about 3 seconds, 5 minutes, 6 minutes and 2 minutes. The last
-stops Jellyfin, UniFi and Calibre-Web for most of its run. Then what the local backup now holds:
-
-```bash
-sudo RESTIC_PASSWORD_FILE=<the local backup's password file> restic -r /mnt/media/.restic \
-    ls latest /var/lib/shekel /var/lib/shekel/dumps /etc/shekel
-```
-
-The homelab's `RESTORE.md` names that file.
-
-It must list `checked-versions`, a `shekel-<stamp>.dump` stamped minutes ago, and `/etc/shekel`'s
-`.env` and `secrets`. A job that fails alerts, and its log is `journalctl -u <its name>.service`:
-step 9's way back puts the scripts back, or step 8's the audit cleanup.
-
-**11. The `sudo` rule, measured** (the developer's). The first line opens a shell that has step 7's
-groups, and the rest are typed in it:
-
-```bash
-sudo -iu "$USER"
-```
-
-```bash
-D=$(docker inspect shekel-prod-app --format '{{.Config.Image}}')
-sudo -k; sudo -n shekel-deploy --dry-run "${D##*@}"; echo "deploy=$?"
-sudo -k; sudo -n shekel-install --help > /dev/null; echo "install=$?"
-sudo -k; sudo -n shekel-deploy-unchecked --help; echo "unchecked=$?"
-sudo -k; sudo -n shekel-restore --help; echo "restore=$?"
-sudo -k; sudo -n shekel-restore-unchecked --help; echo "restore-unchecked=$?"
-exit
-```
-
-`-k` forgets a password typed before, and `-n` fails rather than ask for one. So it must print
-`already at target; nothing to do.` and `deploy=0`, then `install=0`, then
-`sudo: a password is required` three times, with `unchecked=1`, `restore=1` and
-`restore-unchecked=1`. The way back is step 7's.
-
-**12. The checkout** (the session's): `/release` step 8's fast-forward of `~/projects/Shekel` and
-its `uv sync`, which waited for this. Then the shared nginx's file, in which this card changes one
-comment, so nginx is not reloaded:
-
-```bash
-cp ~/projects/Shekel/deploy/nginx-shared/nginx.conf /opt/docker/nginx/nginx.conf \
-    && docker exec nginx nginx -t; echo "exit=$?"
-```
-
-It prints `exit=0`. The way back writes the old text into the file nginx holds open, which a
-`git checkout` would replace with another:
-`git -C /opt/docker show HEAD:nginx/nginx.conf > /opt/docker/nginx/nginx.conf`.
-
-**13. Today's folder goes** (the developer's), once every step above has held. What production reads
-in it was copied at step 3. The rest is older copies of the compose files and `.env`, the audit
-cleanup's reference copies, a note the homelab's history keeps, and two backups held nowhere else on
-this machine, which go to `~/shekel-backups/`. He looks first:
-
-```bash
-ls -A /opt/docker/shekel /opt/docker/shekel/backups
-```
-
-```bash
-B=/opt/docker/shekel/backups
-mv $B/n368 $B/pg16-prod-pre-pg18-upgrade-2026-05-13.sql ~/shekel-backups/ \
-    && sudo rm -r /opt/docker/shekel \
-    && /opt/docker/scripts/git-snapshot.sh "Shekel's production moved to /etc/shekel"
-echo "exit=$?"
-```
-
-`git-snapshot.sh` commits the six files the homelab repository held of that folder as deleted, and
-pushes that with step 9's merge. It prints `exit=0`. There is no way back but the backups.
-
-**This step also closes the easy way back past this release**, so a doubt about the release is
-settled before it. Root's record holds no earlier version, so from here a rollback to one is
-refused, and the emergency command, `sudo shekel-deploy-unchecked --rollback <its full reference>`,
-is the way to it while that version resolves the database's stamp. Where it does not, because this
-release added a migration, it is the unchecked restore (2.3) of the dump this release's deploy took,
-copied first out of `~/shekel-backups/`, where today's command wrote it, since a restore takes only
-a dump in root's folder:
-
-```bash
-sudo install -m 0644 ~/shekel-backups/<the release's pre-deploy dump> /var/lib/shekel/dumps/
-sudo shekel-restore-unchecked <the previous version's full reference> \
-    /var/lib/shekel/dumps/<that dump>; echo "exit=$?"
-```
-
-Last, the developer logs out of the desktop and in again, which gives every session step 7's groups.
-
-**Measured** on 2026-12-22, none of it on production:
-
-- **The whole of it**, steps 1 to 13 as written here, each block typed by an account like the
-  developer's into a virtual machine laid out as production was that day: Arch with this host's
-  releases of systemd, docker, compose, sudo and pacman, production's compose files, image and
-  nightly dump, the homelab's folder, its nightly jobs with stand-ins for its other services, and
-  ntfy behind the shared Nginx. The old command deployed the release first. Every step printed what
-  it says here, no row of the database changed, and steps 2, 3, 4, 5, 7 and 8 were each undone by
-  their way back and done again. The release was a throwaway image of this card's code, which a
-  stand-in for `cosign` passed as signed; the real one checked production's image and refused a
-  build CI had not signed. Three things here are later than it, and nobody has typed them there:
-  step 11's `shekel-restore-unchecked` line, step 13's two commands, and the homelab's commit as it
-  now is, whose first form also changed the backups' retention.
-- **After it**, on the same machine: a deploy and its dry run refused while the installed files were
-  another commit's, and accepted after the install; `--dump-only`; a rollback from the record, then
-  2.3's install and start; a rollback refused for a version outside the record; a failed release
-  rolled back by itself; one whose migration had committed refused, then undone by
-  `sudo shekel-restore`, which also restored a nightly dump; the emergency command; and a deploy and
-  an install each refused while the other's lock was held. Two things were written after it, so
-  there only their tests have run them: `shekel-restore-unchecked`, and the lock as it now is, held
-  by an install for its install alone and taken for a deploy by `homelab-apply-hold`, which
-  throwaway units of a user's own systemd have run too.
-- **The start** (step 4), on a throwaway project of the same shape on the rootless daemon: a
-  database, a one-shot and an app reading a secret's file, and a cache mounting a folder. From a
-  copy of its folder a plain `up -d app` made only the cache again, and once the first folder was
-  gone Docker refused to start the database and the app, `no such file or directory`.
-  `up -d --force-recreate` made all four again from the copy, kept the database's row, and started
-  after the first folder was removed; the same command from the first folder went back. With
-  `--wait` it exits 0 though the one-shot has exited.
-- **The copy** (step 3), its three blocks run as root in a throwaway container laid out as
-  production's folder is: every owner, group and mode came out as step 3 says, a second run gave the
-  same, the dump kept its time, and the way back left only the package's file. It compares the files
-  themselves because `docker compose config -q` exits 0 with a secret's file missing.
-- **The `sudo` rule** (step 11), the package's own file on Arch's sudo 1.9.17p2 in a throwaway
-  container, beside a rule asking the group `wheel` for a password: a member of `shekel-deployers`
-  ran `shekel-deploy` and `shekel-install` with none, and `shekel-deploy-unchecked` and
-  `shekel-restore`, links to the same file, were refused. A shell from before the account joined was
-  refused all four, and one opened by `sudo -iu` after it had the groups. `install -g` took 65520
-  and 70 as numbers, with no group of either number.
-- **The token** (step 5) on a throwaway ntfy of production's version, 2.38.4: it posted to `alerts`
-  (200), was refused another topic and reading `alerts` (403), and was refused everything once the
-  account was deleted (401).
-- **The audit cleanup's swap** (step 8), with units of another name on the user manager, systemd
-  262: the hand copy hid the package's until it was deleted, and then the package's timer was active
-  with its next run at 03:30.
-- **The signature check** (step 6) of production's image, with an empty home folder and no registry
-  login, as root's will be: it passed.
+- **The move**, by the functions the deploy calls, on a throwaway copy of dev's cluster, from 18.6
+  to 19.0: both comparisons equal for every database, in about 40 seconds.
+- **The image's refusal**, on a throwaway database and a service that waits on it, with both pins:
+  18's data under files that pin 19, and 19's under files that pin 18, each refused in those words
+  with the container `Restarting`. The files that pin the data's major and the `up` above exited 0,
+  with every row there.

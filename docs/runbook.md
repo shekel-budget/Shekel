@@ -129,9 +129,9 @@ naming the setting that service lacks (`DATABASE_URL`, `TOTP_ENCRYPTION_KEY`).
 ### Schedule
 
 The times were measured on the host 2026-12-21, but the backups', which are their package's from its
-cutover on (step#5884), and the folders are those production moved to (step#5223, 2.6). It has no
-cron: each scheduled job is a systemd timer, whose log is `journalctl -u <its name>.service`, and
-the backups' are under the names of the three jobs it starts. Times are the host's, Eastern, and
+cutover on (step#5884), and the folders are those production moved to on 2026-12-22 (step#5223). It
+has no cron: each scheduled job is a systemd timer, whose log is `journalctl -u <its name>.service`,
+and the backups' are under the names of the three jobs it starts. Times are the host's, Eastern, and
 each timer starts at random up to the delay shown after its time. `systemctl list-timers` says when
 each last ran and runs next.
 

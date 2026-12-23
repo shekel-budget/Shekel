@@ -15,7 +15,6 @@ from app.services.statement_match import (
     TransferCreation,
     apply_reviewed,
 )
-from app.utils.dates import display_today
 
 from .._builders import a_scope
 from ._helpers import MOVED, a_card, a_line, a_savings, transfers_of
@@ -23,9 +22,7 @@ from ._helpers import MOVED, a_card, a_line, a_savings, transfers_of
 
 def _creation(line, other):
     """Return the press of TRANSFER on *line*, naming *other*."""
-    return TransferCreation(
-        line_id=line.id, other_account_id=other.id, made_on=display_today(),
-    )
+    return TransferCreation(line_id=line.id, other_account_id=other.id)
 
 
 def _batch(*transfers, consent=Consent.TICKED):

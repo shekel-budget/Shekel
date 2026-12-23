@@ -418,7 +418,7 @@ class TestARuleWithholdsADepositThePassDidNotFinishLookingAt:
 
     **The two guards have DISJOINT fail sets, which is why one cannot stand in
     for the other.**  ``already_held`` reads only the plans a recorded
-    statement could have shown (``_reads._could_have_been_shown``), and the one
+    statement could have shown (``_covered.covered_paychecks``), and the one
     line here is later than both rows; the near tier reaches back past it by
     ``DAY_WINDOW``.  A row invisible to the first and visible to the second is
     the state this case stages.

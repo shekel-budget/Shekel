@@ -46,6 +46,11 @@ cosign.key.pub
 deploy/postgres/server.crt
 deploy/postgres/server.key
 
+# The production override's secret files, secrets/ beside the compose
+# files (deploy/docker-compose.prod.yml), which compose resolves into a
+# checkout when the override is run from one.
+/secrets/
+
 # Security audits.  They are written in the private repository
 # /opt/docker/git/shekel-audits.git on this machine
 # (~/projects/shekel-audits), never here, so an open finding is never

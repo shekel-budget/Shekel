@@ -150,7 +150,7 @@ def purchase_candidate(
     reason its twin always has: the row states the paycheck it is budgeted in
     (ruling **R-BI9**), and a purchase's is its ENVELOPE's --
     ``entry.transaction.pay_period_id``, which every caller already has loaded
-    beside the name this label reads.  Unlike the twin it never declines a row
+    beside the envelope's name.  Unlike the twin it never declines a row
     whose period the calendar lacks: a purchase is dated by its own day, and
     the offer set's period filter is what keeps such a row out of it
     (``TestTheCalendarIsTheOwnershipSCOPE``), so the placement is ``None``
@@ -168,7 +168,7 @@ def purchase_candidate(
     return CandidateRow(
         kind=RowKind.PURCHASE,
         row_id=entry.id,
-        label=f"{entry.transaction.name}: {entry.description}",
+        name=f"{entry.transaction.name}: {entry.description}",
         cash_amount=cash_ledger.movement_cash_leg(entry.transaction, entry),
         settled_on=entry.settled_on,
         is_settled=entry.settled_on is not None,
@@ -176,7 +176,7 @@ def purchase_candidate(
         envelope_definition_id=entry.transaction.template_id,
         category_id=entry.transaction.category_id,
         # WHERE it is budgeted: its envelope's paycheck, read off the parent
-        # this label already reads (plan step ``bank_import:X-gz``).
+        # the name already reads (plan step ``bank_import:X-gz``).
         period=calendar.period_by_id(entry.transaction.pay_period_id),
         # A purchase's budget clock is ONE day, so both ends of its window are
         # that day: it is not undated, it is dated on a clock the cash column
@@ -242,7 +242,7 @@ def transaction_candidate(
     return CandidateRow(
         kind=RowKind.TRANSACTION,
         row_id=txn.id,
-        label=txn.name,
+        name=txn.name,
         cash_amount=amount,
         settled_on=txn.settled_on,
         is_settled=txn.status.is_settled,
@@ -354,30 +354,6 @@ def row_is_offered_here(txn: Transaction, account_id: int) -> bool:
     return is_projected(txn) and txn.account_id == account_id
 
 
-def _settlement_label(txn: Transaction, account_id: int) -> str:
-    """Return what to call *txn*'s payment on *account_id*'s review screen.
-
-    The row's own name, and where the row is budgeted on
-    ANOTHER account -- a checking bill paid from the card, offered on the
-    card's screen -- the account it is budgeted on, so the reviewer reading
-    the card's statement is told which plan this payment settles.  The same fact
-    the grid's account chip states for a cell whose row is elsewhere
-    (plan step ``credit_card:CC-4-2``), spoken here in words because the
-    review pane has no chip.
-
-    Args:
-        txn: The row the payment covers, with ``account`` loaded or loadable.
-        account_id: The screen's account.
-
-    Returns:
-        The display label.
-    """
-    label = txn.name
-    if txn.account_id == account_id:
-        return label
-    return f"{label} (budgeted on {txn.account.name})"
-
-
 def settlement_candidate(
     entry: TransactionEntry, calendar: "PayCalendar", amount: Decimal,
     account_id: int,
@@ -430,8 +406,9 @@ def settlement_candidate(
             :func:`settlement_prices` -- taken rather than computed here so the
             caller can tell an UNPRICEABLE row (reported) from a zero-valued
             one (not offerable), exactly as :func:`transaction_candidate` does.
-        account_id: The screen's account, which decides the label and the
-            partition (:func:`row_is_offered_here`).
+        account_id: The screen's account, which decides whether the bill is
+            planned on another one (:attr:`~._subjects.CandidateRow
+            .budgeted_on`) and the partition (:func:`row_is_offered_here`).
 
     Returns:
         Its :class:`~._subjects.CandidateRow`, or ``None`` when the movement is
@@ -458,12 +435,15 @@ def settlement_candidate(
     return CandidateRow(
         kind=RowKind.SETTLEMENT,
         row_id=entry.id,
-        label=_settlement_label(txn, account_id),
+        name=txn.name,
         cash_amount=amount,
         settled_on=entry.settled_on,
         is_settled=entry.settled_on is not None,
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
+        budgeted_on=(
+            None if txn.account_id == account_id else txn.account.name
+        ),
         parent_id=txn.id,
         period=period,
         version_id=entry.version_id + txn.version_id,
@@ -589,7 +569,7 @@ def leg_settlement_candidate(
         or record.account_id != account_id
     ):
         return None
-    # **The leg's own candidate, re-keyed onto its record**: the label, the
+    # **The leg's own candidate, re-keyed onto its record**: the name, the
     # transfer and the paycheck are the LEG's (one construction,
     # :func:`~._leg_valuation.leg_candidate`, which also declines a zero
     # figure and a period the calendar lacks), and the movement contributes
@@ -667,10 +647,11 @@ def repriced(
             :func:`~._accept._reject_drifted_under_the_act`.
         account_id: The pass's account (:class:`~._scope.ReviewScope`), the
             screen a SETTLEMENT is re-read for (:func:`settlement_candidate`:
-            its partition and its label) -- so a payment re-pointed onto
-            another account since the screen offered it, or one whose row has
-            since become this screen's candidate as a row, re-prices to
-            nothing here and the act naming it is refused rather than booked
+            its partition and what it says of the bill's account) -- so a
+            payment re-pointed onto another account since the screen offered
+            it, or one whose row has since become this screen's candidate as
+            a row, re-prices to nothing here and the act naming it is refused
+            rather than booked
             against money this account never moved.
 
     Returns:

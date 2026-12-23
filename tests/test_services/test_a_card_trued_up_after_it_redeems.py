@@ -340,7 +340,7 @@ class TestTheBooks:
         )
         db.session.add(category)
         db.session.flush()
-        cash_back_item_for(card, priced_from=_day(1, 30)).category_id = category.id
+        cash_back_item_for(card).category_id = category.id
         db.session.commit()
 
         assert on_feb_4() == {

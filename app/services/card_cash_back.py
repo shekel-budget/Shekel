@@ -27,7 +27,8 @@ it is made:
   so is what books it to the per-owner Uncategorized fallback until they give
   it one (ruling **R-FN**'s rule, which ``statement_match._uncategorized``
   states for the row a bank line requires);
-* budgeting **$0.00**, one version (:data:`NO_PRICE`): nobody plans to be
+* budgeting **$0.00**, its first and only price (:data:`NO_PRICE`), which
+  like every first price has no date (step#5313): nobody plans to be
   paid back, so its rows cost what their redemptions come to and hold
   nothing in reserve;
 * **an envelope, and not a companion's**: its entries are its redemptions,
@@ -216,7 +217,7 @@ def redeemed_under(card_id: int) -> RedeemedUnder:
     )
 
 
-def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTemplate:
+def cash_back_item_for(card: Account) -> TransactionTemplate:
     """Return *card*'s Cash back item, making it the first time a write needs it.
 
     Write doors only: a page that reads redemptions reads the link and never
@@ -234,10 +235,6 @@ def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTempla
 
     Args:
         card: The account the redemption is on, owner-checked by the caller.
-        priced_from: The day the item's one $0.00 version is dated, when it is
-            made: the first day of the paycheck its first row is in.  The
-            series is flat before its earliest version
-            (``template_amount_service``), so the day decides no figure.
 
     Returns:
         The card's Cash back item.
@@ -266,7 +263,7 @@ def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTempla
     )
     db.session.add(item)
     db.session.flush()
-    template_amount_service.set_amount(item, NO_PRICE, effective_on=priced_from)
+    template_amount_service.open_series(item, NO_PRICE)
     db.session.add(CardCashBackItem(
         card_account_id=card.id,
         transaction_template_id=item.id,
@@ -358,7 +355,7 @@ def place_redemption(
             the redemption is dated after today, which both callers refuse
             first.
     """
-    item = cash_back_item_for(card, priced_from=period.start_date)
+    item = cash_back_item_for(card)
     row = _row_in(item, period, scenario_id)
     row_placed = row is None
     if row_placed:

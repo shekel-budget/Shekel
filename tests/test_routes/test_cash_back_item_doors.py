@@ -52,9 +52,9 @@ def _visa(seed_user):
     return create_account_of_type(seed_user, db.session, "Credit Card", "Visa")
 
 
-def _item_of(card, period):
-    """The card's Cash back item, made with its price dated *period*'s start, committed."""
-    item = cash_back_item_for(card, priced_from=period.start_date)
+def _item_of(card):
+    """The card's Cash back item, made as its first redemption makes it, committed."""
+    item = cash_back_item_for(card)
     db.session.commit()
     return item
 
@@ -111,12 +111,12 @@ class TestTheAccountEditDoor:
     """A card holding its Cash back item stays a card."""
 
     def test_re_typing_a_card_holding_its_item_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The edit names the card, and the type stands."""
         with app.app_context():
             card = _visa(seed_user)
-            _item_of(card, seed_periods_today[0])
+            _item_of(card)
             store_credit = _store_credit_type(seed_user)
             card_type = card.account_type_id
 
@@ -170,22 +170,22 @@ class TestTheDefinitionsDoors:
         assert stored.recurs is False
 
     def test_the_edit_form_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """GET of the item's edit form: refused to the grid."""
         with app.app_context():
-            item = _item_of(_visa(seed_user), seed_periods_today[0])
+            item = _item_of(_visa(seed_user))
             self._refused(
                 auth_client, auth_client.get(f"/templates/{item.id}/edit"), item,
             )
 
     def test_its_save_is_refused_before_the_form_is_read(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A save moving it to checking as income: refused, the item unchanged."""
         with app.app_context():
             card = _visa(seed_user)
-            item = _item_of(card, seed_periods_today[0])
+            item = _item_of(card)
             response = auth_client.post(f"/templates/{item.id}", data={
                 "name": "Cash back",
                 "account_id": str(seed_user["account"].id),
@@ -200,21 +200,21 @@ class TestTheDefinitionsDoors:
             )
 
     def test_its_archive_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Archive: refused, the item stays active."""
         with app.app_context():
-            item = _item_of(_visa(seed_user), seed_periods_today[0])
+            item = _item_of(_visa(seed_user))
             self._refused(
                 auth_client, auth_client.post(f"/templates/{item.id}/archive"), item,
             )
 
     def test_its_delete_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Delete: refused, the item stands."""
         with app.app_context():
-            item = _item_of(_visa(seed_user), seed_periods_today[0])
+            item = _item_of(_visa(seed_user))
             self._refused(
                 auth_client, auth_client.post(f"/templates/{item.id}/hard-delete"), item,
             )
@@ -239,7 +239,7 @@ class TestTheFullEditCard:
         """A placed row of the item: no link; a plain one-off's row: the link."""
         with app.app_context():
             period = seed_periods_today[0]
-            item = _item_of(_visa(seed_user), period)
+            item = _item_of(_visa(seed_user))
             row = place_row_of(
                 item, derived_span(period), scenario_id=seed_user["scenario"].id,
             )

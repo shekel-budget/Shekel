@@ -5,15 +5,14 @@ Shekel Budget App -- a card's one Cash back item, made where a write needs it (s
 the item every redemption on a card is an entry under (ruling#5568):
 
 * the first call makes the item, a spending envelope on the card with no
-  repeat, no category, named "Cash back", priced $0.00 from the day given
-  (ruling#5812: its entries are money back, never income), and the link
-  naming it;
+  repeat, no category, named "Cash back", its one price $0.00 with no date, as
+  every first price is (ruling#5812: its entries are money back, never income;
+  step#5313), and the link naming it;
 * every later call answers the same definition and writes nothing;
 * an account that is not a card is refused before anything is written;
 * the two questions the doors ask answer for the item and only for it.
 """
 
-from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -32,10 +31,6 @@ from app.services.card_cash_back import (
 )
 from app.services.card_cash_back_item import is_a_cash_back_item
 from tests._test_helpers import create_account_of_type
-
-#: The day the item's price is dated from in these tests; the series is flat,
-#: so any day reads the same.
-_DAY = date(2026, 3, 12)
 
 
 def _card(seed_user, name="Visa"):
@@ -59,7 +54,7 @@ class TestTheFirstCallMakesTheItem:
             card = _card(seed_user)
             db.session.commit()
 
-            item = cash_back_item_for(card, priced_from=_DAY)
+            item = cash_back_item_for(card)
             db.session.commit()
 
             assert item.account_id == card.id
@@ -72,7 +67,7 @@ class TestTheFirstCallMakesTheItem:
             assert item.companion_visible is False
             versions = template_amount_service.amount_versions(item)
             assert [(v.effective_date, v.amount) for v in versions] == [
-                (_DAY, Decimal("0.00")),
+                (None, Decimal("0.00")),
             ]
             link = db.session.query(CardCashBackItem).one()
             assert (link.card_account_id, link.transaction_template_id, link.user_id) == (
@@ -87,29 +82,30 @@ class TestLaterCallsAnswerTheSameItem:
         """The same definition, one link, one definition on the card."""
         with app.app_context():
             card = _card(seed_user)
-            first = cash_back_item_for(card, priced_from=_DAY)
+            first = cash_back_item_for(card)
             db.session.commit()
 
-            again = cash_back_item_for(card, priced_from=date(2026, 9, 4))
+            again = cash_back_item_for(card)
             db.session.commit()
 
             assert again.id == first.id
             assert db.session.query(CardCashBackItem).count() == 1
             assert [t.id for t in _definitions_on(card.id)] == [first.id]
-            # The later day dated nothing: the one version stands.
-            assert [v.effective_date for v in template_amount_service.amount_versions(again)] == [
-                _DAY,
-            ]
+            # The second call stated no price: the one version stands.
+            assert [
+                (v.effective_date, v.amount)
+                for v in template_amount_service.amount_versions(again)
+            ] == [(None, Decimal("0.00"))]
 
     def test_a_renamed_item_is_still_found(self, app, seed_user):
         """The item is found by its link, never by its name."""
         with app.app_context():
             card = _card(seed_user)
-            first = cash_back_item_for(card, priced_from=_DAY)
+            first = cash_back_item_for(card)
             first.name = "Venture rewards"
             db.session.commit()
 
-            assert cash_back_item_for(card, priced_from=_DAY).id == first.id
+            assert cash_back_item_for(card).id == first.id
 
 
 class TestOnlyACardHoldsOne:
@@ -123,7 +119,7 @@ class TestOnlyACardHoldsOne:
             with pytest.raises(ValidationError, match=(
                 f"Only a credit card holds cash back, and {checking.name} is not one"
             )):
-                cash_back_item_for(checking, priced_from=_DAY)
+                cash_back_item_for(checking)
             assert len(_definitions_on(checking.id)) == before
             assert db.session.query(CardCashBackItem).count() == 0
 
@@ -136,7 +132,7 @@ class TestTheDoorsQuestions:
         with app.app_context():
             card = _card(seed_user)
             other_card = _card(seed_user, name="Amex")
-            item = cash_back_item_for(card, priced_from=_DAY)
+            item = cash_back_item_for(card)
             other = TransactionTemplate(
                 user_id=card.user_id, account_id=card.id, category_id=None,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),

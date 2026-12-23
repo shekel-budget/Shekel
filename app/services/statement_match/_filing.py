@@ -102,7 +102,6 @@ from ._outcome import BatchOutcome
 from ._reads import ReviewSet, review_set
 from ._rules import RuleAnswer, RuleView
 from ._scope import ReviewScope
-from ._verdict import CHECK_FIRST
 
 
 @dataclass(frozen=True)
@@ -129,10 +128,15 @@ class WithheldLine:
             (:meth:`~._reads.ReviewSet.search_gap_for`) where the reason is a
             search bound, so the receipt and the screen cannot describe one
             limit two ways.
+        said_once: What the receipt says after every such line and not on
+            each, which is what to do where the line could be a row on another
+            of the owner's accounts
+            (:attr:`~._already_held.AlreadyHeld.said_once`).
     """
 
     line: BankLine
     reason: str
+    said_once: "tuple[str, ...]" = ()
 
 
 @dataclass(frozen=True)
@@ -518,9 +522,10 @@ def _rule_filings(
         if verdict is None:
             continue
         if verdict.withheld is not None:
-            withheld.append(
-                WithheldLine(line=item.line, reason=verdict.withheld),
-            )
+            withheld.append(WithheldLine(
+                line=item.line, reason=verdict.withheld,
+                said_once=verdict.said_once,
+            ))
             continue
         creations.append(verdict.creation)
     return creations, withheld
@@ -537,8 +542,8 @@ _THE_CARD_SAYS = "This card's statement calls this cash back"
 
 def _held_back(
     inflow: RecordableInflow, review: ReviewSet, says: str,
-) -> "str | None":
-    """Return why the door's guards keep *inflow* from being filed, or ``None``.
+) -> "WithheldLine | None":
+    """Return *inflow* held back by one of the door's guards, or ``None``.
 
     The guards every inflow filed with no press answers to, whether a rule
     files it or it is the card's cash back (ruling#5675: "under the same three
@@ -574,16 +579,20 @@ def _held_back(
             (:data:`_A_RULE_SAYS` or :data:`_THE_CARD_SAYS`).
 
     Returns:
-        One sentence for the owner, or ``None`` where every guard clears it.
+        The line with its one sentence for the owner, or ``None`` where every
+        guard clears it.
     """
     if inflow.withheld is not None:
-        return inflow.withheld
+        return WithheldLine(line=inflow.line, reason=inflow.withheld)
     gap = review.search_gap_for(inflow.line)
     if gap is not None:
-        return (
-            f"{says}, and this pass did not finish looking for a row you "
-            f"already hold that could be the same money: {gap}.  It is left "
-            f"for you to check."
+        return WithheldLine(
+            line=inflow.line,
+            reason=(
+                f"{says}, and this pass did not finish looking for a row you "
+                f"already hold that could be the same money: {gap}.  It is "
+                f"left for you to check."
+            ),
         )
     held = inflow.already_held
     if held is not None:
@@ -591,9 +600,16 @@ def _held_back(
         # ``bank_import:X-gj-2b``): the refund half composes the same
         # withholding, and a second spelling of it here drifted at once --
         # this printed a bare ``Decimal`` where the card beside it printed
-        # ``$2,473.38``.  The ADVICE is ``_verdict.CHECK_FIRST``, so the
-        # receipt and the screen send the owner to the same place.
-        return f"{says}, and {held.why_it_could_double_count}.  {CHECK_FIRST}"
+        # ``$2,473.38``.  The ADVICE is the value's too, so the receipt and
+        # the screen send the owner to the same place.
+        return WithheldLine(
+            line=inflow.line,
+            reason=(
+                f"{says}, and {held.why_it_could_double_count}.  "
+                f"{held.check_first}"
+            ),
+            said_once=held.said_once,
+        )
     return None
 
 
@@ -652,9 +668,9 @@ def _inflow_filings(
                 ))
                 continue
             says, creation = _A_RULE_SAYS, placement.creation_for(line_id)
-        reason = _held_back(inflow, review, says)
-        if reason is not None:
-            withheld.append(WithheldLine(line=inflow.line, reason=reason))
+        held_back = _held_back(inflow, review, says)
+        if held_back is not None:
+            withheld.append(held_back)
         elif creation is not None:
             incomes.append(creation)
     return incomes, withheld

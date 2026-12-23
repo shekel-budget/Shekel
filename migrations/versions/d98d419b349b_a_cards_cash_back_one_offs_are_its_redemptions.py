@@ -44,9 +44,9 @@ the item is, due on the paycheck's first day (``one_off.place_row_of``), Paid,
 and closed on the day of the earliest redemption it takes.  A card with no
 item is given one first, as ``card_cash_back.cash_back_item_for`` makes it:
 named ``CASH_BACK_ITEM_NAME``, an expense envelope with no category, not shown
-to a companion, one ``NO_PRICE`` version dated on the first day of the
-earliest paycheck it takes a redemption in, and its ``card_cash_back_items``
-link.  The emptied one-offs are then deleted, rows and definitions, as a
+to a companion, its first price ``NO_PRICE``, and its ``card_cash_back_items``
+link.  A first price has no date (``7c2e9f4b1d60``, step#5313), so neither
+direction here writes one.  The emptied one-offs are then deleted, rows and definitions, as a
 rule-less definition with no row defines nothing (ruling **R-BAL27**); their
 price series go with them by cascade.
 
@@ -93,7 +93,7 @@ item after it:**
 import made one before this step: an income definition and its one row, named
 as its line's merchant label (the line's merchant, else what the bank calls
 the line now: ``statement_match.merchant_label``), filed under the category
-its item has, priced by one version of its figure dated on the day it settled,
+its item has, its figure for its first price,
 due and Received that day, with the same movement as its settlement record.  A
 redemption whose match names several lines takes the label of the earliest
 posted.  It then deletes the items, their emptied rows and their links, so the
@@ -252,16 +252,13 @@ _CASH_BACK_ONE_OFFS_SQL = f"""
      ORDER BY t.id
 """
 
-#: The cards the one-offs in ``:rows`` are on that hold no item yet, each with
-#: the first day of the earliest paycheck one of them is in.
+#: The cards the one-offs in ``:rows`` are on that hold no item yet.
 _CARDS_WITH_NO_ITEM_SQL = """
-    SELECT t.account_id AS card, min(p.start_date) AS priced_from
+    SELECT DISTINCT t.account_id
       FROM budget.transactions t
-      JOIN budget.pay_periods p ON p.id = t.pay_period_id
      WHERE t.id = ANY(CAST(:rows AS integer[]))
        AND NOT EXISTS (SELECT 1 FROM budget.card_cash_back_items ci
                         WHERE ci.card_account_id = t.account_id)
-     GROUP BY t.account_id
      ORDER BY t.account_id
 """
 
@@ -277,10 +274,11 @@ _MAKE_ITEM_SQL = f"""
     RETURNING id, user_id
 """
 
-_PRICE_SQL = """
+#: A definition's first price, which has no date.
+_FIRST_PRICE_SQL = """
     INSERT INTO budget.template_amount_versions (
         transaction_template_id, effective_date, amount
-    ) VALUES (:definition, :effective, :amount)
+    ) VALUES (:definition, NULL, :amount)
 """
 
 _LINK_ITEM_SQL = """
@@ -600,17 +598,18 @@ def _make_items(bind, rows: list) -> int:
     Returns:
         How many items were made.
     """
-    cards = bind.execute(sa.text(_CARDS_WITH_NO_ITEM_SQL), {"rows": rows}).all()
+    cards = bind.execute(
+        sa.text(_CARDS_WITH_NO_ITEM_SQL), {"rows": rows},
+    ).scalars().all()
     for card in cards:
         item = bind.execute(sa.text(_MAKE_ITEM_SQL), {
-            **_names("expense"), "name": CASH_BACK_ITEM_NAME, "card": card.card,
+            **_names("expense"), "name": CASH_BACK_ITEM_NAME, "card": card,
         }).one()
-        bind.execute(sa.text(_PRICE_SQL), {
-            "definition": item.id, "effective": card.priced_from,
-            "amount": NO_PRICE,
+        bind.execute(sa.text(_FIRST_PRICE_SQL), {
+            "definition": item.id, "amount": NO_PRICE,
         })
         bind.execute(sa.text(_LINK_ITEM_SQL), {
-            "card": card.card, "item": item.id, "user_id": item.user_id,
+            "card": card, "item": item.id, "user_id": item.user_id,
         })
     return len(cards)
 
@@ -700,9 +699,8 @@ def restore_one_offs(bind, redemptions: list) -> int:
             **_names("income"), "item_row": redemption.item_row,
             "name": redemption.label,
         }).scalar_one()
-        bind.execute(sa.text(_PRICE_SQL), {
-            "definition": definition, "effective": redemption.settled_on,
-            "amount": redemption.paid_out,
+        bind.execute(sa.text(_FIRST_PRICE_SQL), {
+            "definition": definition, "amount": redemption.paid_out,
         })
         one_off = bind.execute(sa.text(_PLACE_ONE_OFF_SQL), {
             **_names("received", "template"), "definition": definition,

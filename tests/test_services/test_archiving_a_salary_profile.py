@@ -620,7 +620,7 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
             template = db.session.get(TransactionTemplate, template.id)
             assert template_amount_service.owns_its_amount(template)
             assert template_amount_service.series_image(template) == (
-                (today, paycheck),
+                (None, paycheck),
             )
             assert todays_price(
                 [template], BalanceContext.build(user_id, as_of=today),

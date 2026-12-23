@@ -2,8 +2,9 @@
 Shekel Budget App -- Audit Log Retention Cleanup
 
 Deletes audit_log rows older than the configured retention period.
-Runs daily, in production by the systemd timer shekel-audit-cleanup.timer
-(below; docs/runbook.md 1, Schedule).
+Runs daily, in production by the timer production's package installs
+(packages/homelab-shekel/shekel-audit-cleanup.timer; docs/runbook.md 1,
+Schedule).
 
 Usage:
     python scripts/audit_cleanup.py [--days N] [--dry-run]
@@ -19,14 +20,12 @@ Examples:
     python scripts/audit_cleanup.py --days 90       # Delete rows older than 90 days
     python scripts/audit_cleanup.py --dry-run       # Preview without deleting
 
-Production invocation (the shekel-audit-cleanup.timer unit): a one-shot
-container of the migrate service, the one that logs in as the database
-owner.  Its entrypoint (scripts/owner_entrypoint.sh) loads the owner's
-password and builds the owner's DATABASE_URL, and ``--no-deps`` runs no
-deploy first --
-
-    cd /opt/docker/shekel && docker compose run --rm --no-deps \
-        --pull never migrate python scripts/audit_cleanup.py
+Production invocation: a one-shot container of the migrate service, the
+one that logs in as the database owner, run in production's stack by the
+service the timer starts (packages/homelab-shekel/shekel-audit-cleanup.service,
+which holds the command).  Its entrypoint (scripts/owner_entrypoint.sh)
+loads the owner's password and builds the owner's DATABASE_URL, and
+``--no-deps`` runs no deploy first.
 
 ``docker exec <app> python scripts/audit_cleanup.py`` does NOT work:
 exec'd processes get the container's stored Config.Env, which holds the

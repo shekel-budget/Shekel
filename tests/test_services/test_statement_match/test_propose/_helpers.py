@@ -68,7 +68,7 @@ def _line(line_id, amount, posted_on=_DAY, description="ACH DEBIT",
     )
 
 
-def _row(row_id, amount, settled_on=_DAY, is_settled=True, label=None,
+def _row(row_id, amount, settled_on=_DAY, is_settled=True, name=None,
          period=_PERIOD):
     """Return one SETTLED candidate app row, whose window is that one day.
 
@@ -83,13 +83,13 @@ def _row(row_id, amount, settled_on=_DAY, is_settled=True, label=None,
     return CandidateRow(
         version_id=1,
         kind=RowKind.TRANSACTION, row_id=row_id,
-        label=label or f"row {row_id}", cash_amount=Decimal(amount),
+        name=name or f"row {row_id}", cash_amount=Decimal(amount),
         settled_on=settled_on, is_settled=is_settled,
         period=_period(*period),
     )
 
 
-def _bill(row_id, amount, period=_PERIOD, label=None):
+def _bill(row_id, amount, period=_PERIOD, name=None):
     """Return one UNSETTLED transaction budgeted in *period*.
 
     The shape finding **N-312** is about: a row the app has never marked as
@@ -100,7 +100,7 @@ def _bill(row_id, amount, period=_PERIOD, label=None):
     return CandidateRow(
         version_id=1,
         kind=RowKind.TRANSACTION, row_id=row_id,
-        label=label or f"bill {row_id}", cash_amount=Decimal(amount),
+        name=name or f"bill {row_id}", cash_amount=Decimal(amount),
         settled_on=None, is_settled=False,
         period=_period(*period),
     )

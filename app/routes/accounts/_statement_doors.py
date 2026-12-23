@@ -42,7 +42,6 @@ second spelling of ``try``.
 
 import logging
 from dataclasses import dataclass, replace
-from datetime import date
 from typing import Callable
 
 from flask import Response, flash, redirect, request
@@ -53,7 +52,6 @@ from app.extensions import db
 from app.exceptions import ValidationError
 from app.routes._commit_helpers import DbErrorContext, handle_db_error
 from app.schemas.validation import form_payload
-from app.utils.dates import display_today
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_BATCH_APPLIED,
@@ -608,10 +606,8 @@ def submitted_batch(submitted) -> ReviewedBatch:
             IncomeCreation(line_id=item["line_id"], **_what_add_was_shown(item))
             for item in submitted["incomes"]
         ),
-        # The Transfer pane's lines (step#5047), each pressed on the owner's
-        # civil day, read once here off the app's clock: the doors below read
-        # none, and the wire never carries one.
-        transfers=_transfer_creations(submitted["transfers"], display_today()),
+        # The Transfer pane's lines (step#5047).
+        transfers=_transfer_creations(submitted["transfers"]),
         skips=tuple(
             SkipRequest(line_id=item["line_id"])
             for item in submitted["skips"]
@@ -619,17 +615,13 @@ def submitted_batch(submitted) -> ReviewedBatch:
     )
 
 
-def _transfer_creations(
-    items: "list[dict]", made_on: date,
-) -> "tuple[TransferCreation, ...]":
+def _transfer_creations(items: "list[dict]") -> "tuple[TransferCreation, ...]":
     """Return the TRANSFER items of one loaded pass as the door takes them.
 
     Args:
         items: What
             :class:`~app.schemas.validation.statements.StatementTransferSchema`
             loaded, one per card.
-        made_on: The owner's civil day of the press
-            (:attr:`~app.services.statement_match.TransferCreation.made_on`).
 
     Returns:
         One :class:`~app.services.statement_match.TransferCreation` each, in
@@ -641,7 +633,6 @@ def _transfer_creations(
         TransferCreation(
             line_id=item["line_id"],
             other_account_id=item["other_account_id"],
-            made_on=made_on,
             separate_from=frozenset(item.get("separate_from", ())),
             loan_month=item.get("loan_month"),
         )

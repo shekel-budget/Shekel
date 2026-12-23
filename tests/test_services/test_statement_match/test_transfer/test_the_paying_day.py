@@ -409,8 +409,7 @@ class TestWhatAMatchLeavesWhereItIs:
             pay_calendar.calendar_for(seed_user["user"].id).period_containing(
                 PAYDAY,
             ),
-            scenario_id=seed_user["scenario"].id, today=display_today(),
-            due_date=PAYDAY,
+            scenario_id=seed_user["scenario"].id, due_date=PAYDAY,
         )
         transfer_service.settle_transfer(
             transfer.id, seed_user["user"].id,

@@ -31,7 +31,6 @@ from app.services.statement_match import (
     apply_reviewed,
     as_reviewed,
 )
-from app.utils.dates import display_today
 from tests._test_helpers import create_transfer, transfer_amount
 
 from .._builders import a_scope, a_submission, a_transaction
@@ -249,7 +248,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         """Checking's side names the card, and is correctable until the card's line is matched.
 
         Checking's statement holds a line, so the planned transfer is one it
-        could have shown (``_reads._could_have_been_shown``).
+        could have shown (``_covered.covered_paychecks``).
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -534,7 +533,6 @@ class TestThePassAsksAfterItsMatches:
                 transfers=(
                     TransferCreation(
                         line_id=second.id, other_account_id=card.id,
-                        made_on=display_today(),
                     ),
                 ),
                 skips=(), consent=Consent.TICKED,

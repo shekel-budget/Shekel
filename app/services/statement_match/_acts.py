@@ -159,7 +159,7 @@ def named_rows(
     a container, ruling **R-GG**); the ``covers_settlement`` mark is what
     tells the two entry members apart, read off the entry the loader joined
     (:data:`_WHOLE_ACT`), so a payment member is a row named and never a
-    purchase named.  The same rule :func:`~._candidates.matched_subjects`
+    purchase named.  The same rule :func:`~._claims.matched_subjects`
     applies in SQL to an owner's claims.  Public because
     :mod:`._accepted_view` asks the same question of the same act.
 

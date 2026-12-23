@@ -20,12 +20,17 @@ rule for what this holds:
 * WHICH accounts those are: the statement's own for its lines and its rows, and
   the owner's budget accounts for the envelopes
   (:class:`~._accounts.PassAccounts`, task#5051) -- nothing here opens,
-  archives or re-types an account.
+  archives or re-types an account;
+* the paychecks the recorded lines cover, and what is recorded on the owner's
+  OTHER accounts (step#5197) -- nothing here records a line, and an act writes
+  movements and claims on the statement's own account alone.  A transfer's far
+  side is the exception, and is not among the rows read there.  These two are
+  derived when first asked, so a press that only matches never reads them.
 
 **What is deliberately NOT here is what the pass DOES change**: which subjects
 a match has already claimed.  Every act re-reads that for itself
-(:func:`~._candidates.matched_subjects`) and narrows this scope through
-:func:`~._candidates.unmatched_rows`, and re-asks the destinations' own rows
+(:func:`~._claims.matched_subjects`) and narrows this scope through
+:func:`~._claims.unmatched_rows`, and re-asks the destinations' own rows
 (:func:`~._destinations.current_destinations`), so an item cannot be handed a
 row the item before it has just matched or settled.  A scope
 that had baked the claims in would have offered 15 of the developer's 91
@@ -65,6 +70,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
@@ -81,9 +87,11 @@ from app.services.cash_ledger import (
 
 from ._accounts import PassAccounts
 from ._candidates import candidates_for
+from ._covered import covered_paychecks
 from ._destinations import destinations_for
 from ._creations import PurchaseDestination
 from ._offers import BankLine
+from ._other_accounts import RowsOnOtherAccounts, rows_on_other_accounts
 from ._subjects import Candidates
 
 if TYPE_CHECKING:
@@ -327,6 +335,28 @@ class ReviewScope:
         one's.
         """
         return self.accounts.statement_id
+
+    @cached_property
+    def covered_paychecks(self) -> "frozenset[int]":
+        """Return the ids of the paychecks this account's recorded lines cover.
+
+        See :func:`~._covered.covered_paychecks`.  Read once for the pass: it
+        bounds the plans of this account and of the others alike.
+        """
+        return covered_paychecks(self.account_id, self.calendar)
+
+    @cached_property
+    def other_accounts(self) -> RowsOnOtherAccounts:
+        """Return what the owner recorded on every account but this statement's.
+
+        See :mod:`._other_accounts`.  **Beside** :attr:`candidates` **and never
+        in it**: nothing here may be matched to a line of this statement.
+        Claims and all, where :attr:`candidates` leaves the claims to each act,
+        because no act of this pass claims a row on another account.
+        """
+        return rows_on_other_accounts(
+            self.accounts, self.calendar, self.basis, self.covered_paychecks,
+        )
 
     def period_holding(self, day: "date", subject: str) -> "pay_calendar.DerivedPeriod":
         """Return the pay period covering *day*, refusing if none does.

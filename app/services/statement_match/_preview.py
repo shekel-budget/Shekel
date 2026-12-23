@@ -64,7 +64,7 @@ from decimal import Decimal
 
 from app.exceptions import ValidationError
 
-from ._candidates import matched_subjects
+from ._claims import matched_subjects
 from ._subjects import CandidateRow
 from ._resolve import resolve_lines, resolve_rows
 from ._scope import ReviewScope

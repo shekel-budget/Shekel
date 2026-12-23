@@ -269,7 +269,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         # later still, so no correction can legalise it (ruling R-FW).
         unreachable = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=600, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=600, name="Kroger",
             cash_amount=Decimal("-1000.00"), settled_on=None,
             is_settled=False, parent_id=900,
             purchased_on=_DAY + timedelta(days=3),
@@ -345,7 +345,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         dated = self._binary_rows(2)
         purchase = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=600, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=600, name="Kroger",
             cash_amount=Decimal("-1000.00"), settled_on=None,
             is_settled=False,
             parent_id=900, purchased_on=_DAY,
@@ -358,7 +358,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         # ...and a purchase made two months later joins nothing on this day.
         elsewhere = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=601, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=601, name="Kroger",
             cash_amount=Decimal("-1000.00"), settled_on=None,
             is_settled=False, parent_id=900,
             purchased_on=date(2026, 7, 1),

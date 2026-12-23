@@ -137,7 +137,7 @@ from app.utils.log_events import (
 from ._accept import MatchContent, record_match
 from ._adding import AddPass
 from ._bars import MerchantAnswers, reject_barred_line
-from ._candidates import MatchedSubjects, matched_subjects
+from ._claims import MatchedSubjects, matched_subjects
 from ._creations import (
     CreatedSubject,
     FiledUnder,

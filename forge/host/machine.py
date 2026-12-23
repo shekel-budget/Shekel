@@ -1,8 +1,8 @@
 """The machine an apply installs onto: what homelab-apply and root-inputs-check read of it (its
-files, the packages pacman holds, which its repositories hold, their files and whether one
-changed, what a transaction would add, pacman's hook folders, systemd's units and their state,
-its fonts and its accounts), and what
-homelab-apply does to it (the install, and the restart and start of its units).
+files, the packages pacman holds, which of them were signed, their files and whether one changed,
+what a transaction would add, which packages an upgrade leaves alone, pacman's hook folders,
+systemd's units and their state, its fonts and its accounts), and what homelab-apply does to it
+(the install, and the restart and start of its units).
 
 ``THIS`` is this host.  A test's machine is a throwaway folder with a pacman database of its own,
 whose files the test's account owns, a systemctl that notes what it is told and changes nothing
@@ -70,18 +70,35 @@ class Machine:
             return set()
         return set(self._output(ran, "say the installed packages").splitlines())
 
-    def native(self) -> set[str]:
-        """The names of the installed packages one of pacman's repositories holds: Arch's, on
-        this host, not the homelab's own.
+    def signed(self) -> set[str]:
+        """The names of the installed packages whose signature pacman accepted when it installed
+        each, as it recorded then: Arch's, on this host, never the homelab's own, which nobody
+        signs.
 
-        Raises Refusal when pacman cannot say, as when it has no repository.
+        Whose signature it accepts is its repository's ``SigLevel``: on this host, by default,
+        only a trusted key's.
+
+        Raises Refusal when pacman cannot say, or its answer cannot be read.
         """
-        ran = self._run("-Qnq")
-        # Measured on pacman 7.1: with no installed package in a repository, -Qnq exits 1 and
-        # prints nothing.
+        ran = self._run("-Qi")
+        # Measured on pacman 7.1: with no package installed, -Qi exits 1 and prints nothing.
         if ran.returncode == 1 and not ran.stdout and not ran.stderr:
             return set()
-        return set(self._output(ran, "say which packages its repositories hold").splitlines())
+        signed = set()
+        # An empty line ends each package's fields, ``KEY : VALUE``.  Each is split at a newline
+        # alone, the one character a package's own text cannot hold: str.splitlines would let
+        # another in it, such as a carriage return, begin a field.
+        for package in self._output(ran, "describe the installed packages").strip("\n").split(
+                "\n\n"):
+            fields = {key.rstrip(): value for key, _, value in (
+                line.partition(" : ") for line in package.split("\n"))}
+            if not {"Name", "Validated By"} <= fields.keys():
+                raise Refusal(f"pacman describes a package by {package!r}, not its name and how "
+                              f"it was validated")
+            # Measured on pacman 7.1: each way it was validated, two spaces between them.
+            if "Signature" in fields["Validated By"].split("  "):
+                signed.add(fields["Name"])
+        return signed
 
     def files(self, name: str) -> set[str]:
         """The files and links the installed package ``name`` holds, each a path below ``root``.
@@ -185,11 +202,25 @@ class Machine:
 
         Raises Refusal when pacman-conf cannot say.
         """
-        ran = subprocess.run([*self.commands.pacman_conf, "HookDir"], check=False,
+        return [SYSTEM_HOOKS, *(folder.rstrip("/") for folder in self._configured("HookDir"))]
+
+    def ignored(self) -> list[str]:
+        """The names, each a shell's pattern, of the packages an upgrade leaves alone: pacman's,
+        and yay's, which reads the same setting.
+
+        Raises Refusal when pacman-conf cannot say.
+        """
+        return self._configured("IgnorePkg")
+
+    def _configured(self, setting: str) -> list[str]:
+        """Each value pacman's configuration gives ``setting``: none when it does not name it.
+
+        Raises Refusal when pacman-conf cannot say.
+        """
+        ran = subprocess.run([*self.commands.pacman_conf, setting], check=False,
                              capture_output=True, text=True, encoding="utf-8",
                              errors="surrogateescape", env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
-        configured = self._output(ran, "say its hook folders").splitlines()
-        return [SYSTEM_HOOKS, *(folder.rstrip("/") for folder in configured)]
+        return self._output(ran, f"say its {setting}").splitlines()
 
     def font_files(self) -> list[str]:
         """The files of the fonts the machine's programs, the login screen among them, may draw
@@ -222,6 +253,27 @@ class Machine:
                           f"{ran.stderr.strip()}")
         return json.loads(ran.stdout)["data"]
 
+    def loaded(self) -> list[tuple[str, str, str]]:
+        """Each unit systemd holds, running or not: its name, its state and its path on systemd's
+        bus.
+
+        Raises Refusal when systemd cannot list them.
+        """
+        return [(row[0], row[3], row[6]) for row in self.call(
+            "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "ListUnits")[0]]
+
+    def running(self, pattern: str) -> dict[str, str]:
+        """Each instance of a template that is running now, by name, to its state: ``pattern``
+        is systemctl's for them, ``NAME@*.service``.
+
+        systemd holds one that has ended too, while another unit names it.  Raises Refusal when
+        systemd cannot list its units.
+        """
+        before, _, after = pattern.partition("*")
+        return {name: state for name, state, _ in sorted(self.loaded())
+                if name.startswith(before) and name.endswith(after)
+                and state not in ("inactive", "failed")}
+
     def states(self, units: list[str]) -> dict[str, str]:
         """Each of ``units``'s state now, as ``systemctl is-active`` says it: ``active`` when it
         is running.
@@ -248,9 +300,12 @@ class Machine:
                             "install the packages")
 
     def restart(self, units: list[str]) -> None:
-        """Have systemd read its units again, then restart each of ``units`` that is running.
+        """Have systemd read its units again, then restart each of ``units`` that is running, a
+        pattern among them naming each instance of a template.
 
-        Raises Refusal, quoting systemctl, when either fails.
+        Measured on systemd 262: a pattern restarts neither an instance that ended nor one that
+        failed, and one that names none is no failure.  Raises Refusal, quoting systemctl, when
+        the reload or the restart fails.
         """
         self._tell("daemon-reload")
         if units:
@@ -282,11 +337,15 @@ class Machine:
     def _run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         """pacman ``arguments`` on the machine, whatever its exit.
 
-        A path is text as Python names files, so it compares with a package's entries.
+        A path is text as Python names files, so it compares with a package's entries.  What
+        pacman printed is as it printed it: subprocess's own text would make each carriage return
+        a newline, and so a line of its own of what follows one in a package's text.
         """
-        return subprocess.run([*self.commands.pacman, *arguments], check=False,
-                              capture_output=True, text=True, encoding="utf-8",
-                              errors="surrogateescape", env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+        ran = subprocess.run([*self.commands.pacman, *arguments], check=False,
+                             capture_output=True, env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+        return subprocess.CompletedProcess(ran.args, ran.returncode,
+                                           ran.stdout.decode("utf-8", "surrogateescape"),
+                                           ran.stderr.decode("utf-8", "surrogateescape"))
 
     @staticmethod
     def _output(ran: subprocess.CompletedProcess[str], doing: str) -> str:

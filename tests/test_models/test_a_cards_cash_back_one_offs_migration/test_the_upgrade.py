@@ -175,7 +175,7 @@ class TestTheUpgrade:
             ]
 
     def test_each_paycheck_has_a_row_of_its_own(self, app, db, seed_user, card, books):
-        """A third redemption the next paycheck: two rows, the item priced from the first."""
+        """A third redemption the next paycheck: two rows, and one price for them."""
         with app.app_context():
             later = a_later_period(seed_user)
             offset = (later.start_date - _day(seed_user, 0)).days + 1
@@ -194,7 +194,7 @@ class TestTheUpgrade:
             assert sorted(
                 len(one.entries) for one in item.transactions
             ) == [1, 2]
-            assert _versions(item.id) == [(_day(seed_user, 0), NO_PRICE)]
+            assert _versions(item.id) == [(None, NO_PRICE)]
 
     def test_a_category_the_owner_filed_it_under_does_not_stay(
         self, app, db, seed_user, card,
@@ -219,7 +219,7 @@ class TestTheUpgrade:
     def test_the_item_is_the_one_the_producer_makes(
         self, app, db, seed_user, card, books,
     ):
-        """No category, a spending envelope, $0.00 from the paycheck's first day, linked."""
+        """No category, a spending envelope, $0.00 with no date, linked."""
         with app.app_context():
             run_migration_callable(_MIGRATION.upgrade, db.session)
 
@@ -235,7 +235,7 @@ class TestTheUpgrade:
             assert item.companion_visible is False
             assert item.is_active is True
             assert item.recurs is False
-            assert _versions(item.id) == [(_day(seed_user, 0), NO_PRICE)]
+            assert _versions(item.id) == [(None, NO_PRICE)]
             assert db.session.query(CardCashBackItem).count() == 1
 
     def test_the_emptied_one_offs_are_gone(

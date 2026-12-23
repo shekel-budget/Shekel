@@ -733,8 +733,8 @@ def _execute_transfer_update(xfer, data, *, amount_authored):
     # move or a date edit alone leaves a detached one as it stands, exactly
     # as on the transaction side; ``X-ci-3`` re-attaches the residue nobody
     # re-priced.  The service's ``restate_in_effect`` raises ``ValueError``
-    # for a definition holding no version, which every producer of one opens
-    # through ``set_amount``: a state the app does not write, so it is not
+    # for a definition holding no first price, which every producer of one
+    # states through ``open_series``: a state the app does not write, so it is not
     # caught here, as its twin does not catch it.
     figure = data.pop("amount", None)
     typed_on_placed = amount_authored and figure is not None and xfer.is_placed

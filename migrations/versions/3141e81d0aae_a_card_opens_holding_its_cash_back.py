@@ -1,7 +1,7 @@
 """a card's books open holding its cash back
 
 Revision ID: 3141e81d0aae
-Revises: 41dcb2a1f33f
+Revises: 7c2e9f4b1d60
 Create Date: 2026-12-21
 
 step#1038, task#5574; **ruling#5567**::
@@ -54,7 +54,7 @@ from alembic import op
 
 # Revision identifiers, used by Alembic.
 revision = "3141e81d0aae"
-down_revision = "41dcb2a1f33f"
+down_revision = "7c2e9f4b1d60"
 branch_labels = None
 depends_on = None
 

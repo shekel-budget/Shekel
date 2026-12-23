@@ -85,7 +85,7 @@ the next pass.
 **Each item FLUSHES before the next is validated**, and that is what makes one
 shared derivation safe rather than merely fast: the destination re-ask above
 reads the rows as the database holds them, and so does every act's read of
-what is already matched (:func:`~._candidates.matched_subjects`).
+what is already matched (:func:`~._claims.matched_subjects`).
 
 **The matches run first for a second reason** (card step#4856): what an ADD
 and a TRANSFER are checked against is the review as the matches LEFT it

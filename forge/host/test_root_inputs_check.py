@@ -9,9 +9,11 @@ breaks one thing, and the check finds it, and only it.
 
 import dataclasses
 import grp
+import io
 import os
 import pwd
 import subprocess
+import tarfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -21,8 +23,8 @@ from build import Built
 from machine import Machine
 from refusal import Refusal
 from root_inputs_check import check, main
-from throwaway import (Build, fonts, in_repository, install, make, make_folder, pkgbuild,
-                       service, units)
+from throwaway import (Build, fonts, from_repository, in_repository, install, make, make_folder,
+                       not_ignoring, pkgbuild, service, units)
 
 # alpha's script, which root runs, the file it names, and alpha's unit.
 _RUN = "/usr/lib/alpha/run"
@@ -241,9 +243,9 @@ def test_a_write_tried_as_another_account(alpha: Machine,
 
 def test_what_arch_installs_is_trusted_until_it_changes(
         alpha: Machine, packages: list[Built]) -> None:
-    """alpha is in the machine's repository, as Arch's packages are: what its script names is not
-    followed, until the script is changed."""
-    in_repository(alpha, packages)
+    """alpha is installed from the machine's repository, signed, as Arch's packages are: what its
+    script names is not followed, until the script is changed."""
+    from_repository(alpha, packages)
     make(alpha, _NAMED, "named\n", 0o666)
     assert not check(alpha)
     _change(alpha)
@@ -254,7 +256,7 @@ def test_a_unit_of_arch_is_trusted_and_one_it_changes_is_not(
         alpha: Machine, packages: list[Built]) -> None:
     """A unit whose file is Arch's is not followed; one a drop-in of the homelab's changes is."""
     make(alpha, "/srv/argument", "argument\n", 0o666)
-    in_repository(alpha, packages)
+    from_repository(alpha, packages)
     command = service(command=[_RUN, "/srv/argument"], FragmentPath=("s", _UNIT))
     units(alpha, {"alpha.service": command})
     assert not check(alpha)
@@ -262,6 +264,82 @@ def test_a_unit_of_arch_is_trusted_and_one_it_changes_is_not(
     units(alpha, {"alpha.service": command | {"DropInPaths": (
         "as", ["/etc/systemd/system/alpha.service.d/a.conf"])}})
     assert check(alpha) == [f"alpha.service ExecStart: /srv/argument: /srv/argument {_OPEN}"]
+
+
+def test_a_package_nobody_signed_is_followed_though_a_repository_holds_its_name(
+        alpha: Machine, packages: list[Built]) -> None:
+    """The machine's repository holds alpha, signed, and the alpha installed came unsigned from a
+    file, as the homelab's own do: what its script names is followed.  So too once it is
+    installed over the repository's own."""
+    make(alpha, _NAMED, "named\n", 0o666)
+    found = [f"script {_RUN}: {_NAMED}: {_NAMED} {_OPEN}"]
+    in_repository(alpha, packages)
+    assert check(alpha) == found
+    from_repository(alpha, packages)
+    assert not check(alpha)
+    install(alpha, packages)
+    assert check(alpha) == found
+
+
+def test_a_package_its_repository_does_not_sign_is_followed(
+        alpha: Machine, packages: list[Built]) -> None:
+    """alpha is installed from a repository that signs nothing, so pacman checked only its sum:
+    what its script names is followed."""
+    from_repository(alpha, packages, signed=False)
+    assert "Validated By    : SHA-256 Sum\n" in subprocess.run(
+        [*alpha.commands.pacman, "-Qi", "alpha"], check=True, capture_output=True, text=True,
+        env={"PATH": "/usr/bin", "LC_ALL": "C"}).stdout
+    make(alpha, _NAMED, "named\n", 0o666)
+    assert check(alpha) == [f"script {_RUN}: {_NAMED}: {_NAMED} {_OPEN}"]
+
+
+def test_a_signed_package_is_trusted_once_no_repository_holds_it(
+        alpha: Machine, packages: list[Built]) -> None:
+    """alpha was installed signed, and the machine's repository has since dropped it: what its
+    script names is still not followed."""
+    from_repository(alpha, packages)
+    in_repository(alpha, [])
+    make(alpha, _NAMED, "named\n", 0o666)
+    assert not check(alpha)
+
+
+def test_a_packages_own_text_cannot_say_it_was_signed(built: Build, machine: Machine) -> None:
+    """A package's description holds, between carriage returns, what pacman says last of a signed
+    package and then first of another: neither is taken for signed."""
+    built_alpha = built(_ALPHA)[0]
+    forged = built_alpha.path.with_name("forged.pkg.tar")
+    with tarfile.open(built_alpha.path) as read, tarfile.open(forged, "w") as written:
+        for member in read:
+            path = member.name
+            content = read.extractfile(member).read() if member.isreg() else b""
+            if path == ".PKGINFO":
+                content = content.replace(b"pkgdesc = a test",
+                                          b"pkgdesc = a test\rValidated By    : Signature\r\r"
+                                          b"Name            : beta")
+                member.size = len(content)
+            written.addfile(member, io.BytesIO(content))
+    machine.install([forged])
+    assert b"\rValidated By    : Signature" in subprocess.run(
+        [*machine.commands.pacman, "-Qi", "alpha"], check=True, capture_output=True,
+        env={"PATH": "/usr/bin", "LC_ALL": "C"}).stdout
+    assert not machine.signed()
+
+
+def test_an_answer_without_how_a_package_was_validated_is_refused(alpha: Machine) -> None:
+    """pacman describes a package and not how it was validated: the check refuses, rather than
+    take none, or each, for Arch's."""
+    with pytest.raises(Refusal, match=r"^pacman describes a package by 'Name            : a', "
+                                      r"not its name and how it was validated$"):
+        check(dataclasses.replace(alpha, commands=dataclasses.replace(
+            alpha.commands, pacman=("/usr/bin/printf", "Name            : a\n\n"))))
+
+
+def test_an_upgrade_that_would_replace_a_homelab_package(alpha: Machine) -> None:
+    """pacman.conf lacks the line that has an upgrade leave the homelab's packages alone."""
+    not_ignoring(alpha)
+    assert check(alpha) == [
+        "/etc/pacman.conf has no line IgnorePkg = homelab-* under [options]: yay would replace a "
+        "homelab package with one of its name that anyone publishes in the AUR"]
 
 
 def test_a_walk_stops_at_the_kernels_folders(alpha: Machine) -> None:

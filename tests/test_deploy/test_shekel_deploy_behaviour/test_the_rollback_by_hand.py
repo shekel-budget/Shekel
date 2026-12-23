@@ -18,7 +18,6 @@ import shlex
 import pytest
 
 from ._helpers import (
-    _DEPLOY_SCRIPT,
     _OLD,
     _OLD_DIGEST,
     _NEW,
@@ -204,7 +203,7 @@ def _printed_rollback(output: str) -> list[str]:
         output: What the refusing run printed.
 
     Returns:
-        The command's words: the script, ``--rollback`` and the reference.
+        The command's words: ``sudo``, the command, ``--rollback`` and the reference.
     """
     lines = [
         line.removeprefix("[shekel-deploy]").strip()
@@ -236,11 +235,11 @@ class TestTheRefusalsPrintARollbackThatRuns:
         assert refused.returncode == 1, _said(refused, stack.invocations)
         assert stack.pin == _NEW, _said(refused, stack.invocations)
         printed = _printed_rollback(refused.stdout)
-        assert printed == [str(_DEPLOY_SCRIPT), "--rollback", _OLD], (
+        assert printed == ["sudo", "shekel-deploy", "--rollback", _OLD], (
             _said(refused, stack.invocations))
         stack.log.write_text("", encoding="utf-8")
         result = stack.run(
-            rollback=printed[2], args=printed[1:], health="healthy",
+            rollback=printed[3], args=printed[2:], health="healthy",
             old_migrations="0001_a.py\n0002_b.py\n0003_c.py\n",
             new_migrations="0001_a.py\n", stamped="0001",
         )
@@ -251,9 +250,18 @@ class TestTheRefusalsPrintARollbackThatRuns:
         assert "compose-saw-dump" in calls, _said(result, calls)
 
     @_SENT_BACK
+    def test_the_emergency_commands_refusal_names_the_emergency_command(self, stack, failure):
+        """Met by a run of the emergency command, the way back is that command's, since the
+        version before it need not be in the record."""
+        refused = stack.run(script=stack.unchecked, recorded=[], **failure)
+        assert refused.returncode == 1, _said(refused, stack.invocations)
+        assert _printed_rollback(refused.stdout) == [
+            "sudo", "shekel-deploy-unchecked", "--rollback", _OLD], (
+                _said(refused, stack.invocations))
+
+    @_SENT_BACK
     def test_the_alert_names_the_same_command(self, stack, failure):
-        """The ntfy alert, which reaches the operator first, carries the command whole, as the
-        installed ``shekel-deploy``."""
+        """The ntfy alert, which reaches the operator first, carries the command whole."""
         token = stack.root / "token"
         token.write_text("t\n", encoding="utf-8")
         alerts = stack.root / "curl.log"
@@ -264,11 +272,11 @@ class TestTheRefusalsPrintARollbackThatRuns:
             encoding="utf-8",
         )
         curl.chmod(0o755)
-        result = stack.run(environment={"SHEKEL_NTFY_TOKEN_FILE": str(token)}, **failure)
+        result = stack.run(settings={"SHEKEL_NTFY_TOKEN_FILE": str(token)}, **failure)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         sent = [line.split("\t") for line in alerts.read_text(encoding="utf-8").splitlines()]
         bodies = [words[words.index("-d") + 1] for words in sent]
         assert len(bodies) == 1, f"{bodies}\n{_said(result, calls)}"
-        assert f"run: shekel-deploy --rollback {_OLD}. Dump: " in bodies[0], (
+        assert f"run: sudo shekel-deploy --rollback {_OLD}. Dump: " in bodies[0], (
             f"{bodies}\n{_said(result, calls)}")

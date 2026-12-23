@@ -1305,8 +1305,9 @@ resyncs, a moved due date changes nothing); B(a)'s balance-neutrality; the leaf 
 Every plan item has exactly one definition. A one-off is a rule-less definition plus one row.
 
 1. **Price** (fork A, `R-BAL21`): the definition's series prices the row through amount rule 3, and
-   a one-off's series holds ONE version, dated on the row's due date; a restatement corrects the
-   version the row's due date reads, in place, and never appends. The row states no figure.
+   a one-off's series holds ONE version; a restatement corrects the version the row's due date
+   reads, in place, and never appends. The row states no figure. That version was dated on the row's
+   due date until step#5313, since when no definition's first price holds a date.
 2. **Date** (fork B, `R-BAL22`): a one-off is due on its placed paycheck's start unless the owner
    states a date; the popover keeps the date editable and never clearable; the cutover migration
    writes that date onto every undated link-less row. The developer accepted the cost stated in

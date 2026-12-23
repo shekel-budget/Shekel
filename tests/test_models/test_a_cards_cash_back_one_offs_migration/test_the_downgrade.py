@@ -84,7 +84,7 @@ class TestTheDowngrade:
                     TxnTypeEnum.INCOME,
                 )
                 assert definition.is_envelope is False
-                assert _versions(definition.id) == [(_day(seed_user, 5), figure)]
+                assert _versions(definition.id) == [(None, figure)]
                 assert resolved_amount(row) == figure
                 assert row.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
                 assert row.due_date == row.settled_on == _day(seed_user, 5)
@@ -182,7 +182,7 @@ class TestTheDowngrade:
             db.session.expire_all()
             row = db.session.get(TransactionEntry, entry.id).transaction
             assert _versions(_one_off_of(row).id) == [
-                (_day(seed_user, 5), Decimal("20.00")),
+                (None, Decimal("20.00")),
             ]
             assert resolved_amount(row) == Decimal("20.00")
 

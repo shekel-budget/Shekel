@@ -428,6 +428,9 @@ def _counted(reasons: "list[str]") -> str:
     four sentences and a door's refusal repeats across every line it refuses,
     so a pass over a whole year's statement still says each thing once.
 
+    **A reason that ends in a full stop is printed without it**, because the
+    caller puts one after the last and this puts a semicolon after the rest.
+
     Args:
         reasons: One sentence per line, in the pass's own order, with
             repetitions.
@@ -439,7 +442,8 @@ def _counted(reasons: "list[str]") -> str:
     """
     counts: "dict[str, int]" = {}
     for reason in reasons:
-        counts[reason] = counts.get(reason, 0) + 1
+        said = reason.removesuffix(".")
+        counts[said] = counts.get(said, 0) + 1
     return "; ".join(
         reason if count == 1 else f"{reason} ({count} lines)"
         for reason, count in counts.items()
@@ -585,6 +589,12 @@ def filing_sentence(filing) -> str:
             f"were left for you to review instead: "
             f"{_counted([item.reason for item in filing.withheld])}."
         )
+        # What to do about a row on another account, each thing once however
+        # many lines it is about (``AlreadyHeld.said_once``).
+        parts.extend(dict.fromkeys(
+            f"  {advice}"
+            for item in filing.withheld for advice in item.said_once
+        ))
     if filing.outcome.refused:
         parts.append(
             f"  {filing.outcome.refused_count} line(s) this import tried to "

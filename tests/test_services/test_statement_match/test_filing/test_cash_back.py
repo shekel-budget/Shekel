@@ -21,6 +21,7 @@ from app.enums import (
     MovementFigureSourceEnum,
     SettledDayBasisEnum,
     StatementSourceEnum,
+    StatusEnum,
 )
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
@@ -276,6 +277,43 @@ class TestTheGuardsHoldCashBackBack:
         assert "could count the same money twice" in reason
         assert _entries() == [hand]
         assert _balance(seed_user, card, day + timedelta(days=2)) == before
+
+    def test_income_on_CHECKING_at_the_same_figure_is_withheld_and_said_so(
+        self, app, db, seed_user, card,
+    ):
+        """$25.00 the owner wrote down as received on Checking, and the card's line.
+
+        The one row that could be it is on another account (step#5197), and no
+        name is in common: the exact figure is what asks.  The receipt says
+        which account it is on, and what to do about it once, after the lines.
+        """
+        day = _day(seed_user)
+        checking = seed_user["account"]
+        a_transaction(
+            seed_user, name="Rewards", amount="25.00", income=True,
+            status=StatusEnum.RECEIVED, settled_on=day,
+        )
+        statement = _card_import(seed_user, card)
+        _cash_back(seed_user, statement, posted_on=day)
+        db.session.commit()
+        before = [entry.id for entry in _entries()]
+
+        filing = _file(seed_user, card, statement)
+
+        assert _story(filing) == {"filed": 0, "refused": [], "withheld": [
+            f"{_THE_CARD_SAYS}your records already hold $25.00 arriving that "
+            f"you have matched to no bank line, on {checking.name}, so "
+            f"recording it automatically could count the same money twice.  "
+            f"Check those rows before recording it as something new.",
+        ]}
+        (held_back,) = filing.withheld
+        assert held_back.said_once == (
+            review_set(a_scope(seed_user, card))
+            .recordable_inflows[0].already_held.said_once
+        ) != ()
+        assert [entry.id for entry in _entries()] == before
+        assert held_cash_back_item(card.id) is None
+        assert _balance(seed_user, card, day + timedelta(days=2)) == _OWED
 
     def test_a_redemption_the_pass_did_not_FINISH_LOOKING_at_is_withheld(
         self, app, db, seed_user, card,

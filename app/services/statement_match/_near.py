@@ -196,6 +196,14 @@ def names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
     -- so a source with no merchant field proposes no near misses at all, and
     the owner's own hand-build form is what R-FP reserves for asserting one.
 
+    **It reads the row's** :attr:`~._subjects.CandidateRow.name`, **never its
+    label** (finding#6072).  The label is what a screen calls the row, and it
+    says which account a payment's bill is planned on: ``Hotel (budgeted on
+    Amazon Savings)`` is a hotel, and an Amazon line is not named by it.  What
+    IS the row's own name can hold the merchant anywhere in it: the envelope a
+    purchase is in, which owners call after a store, and the account a
+    transfer moves to or from, which is where that money went.
+
     **The merchant must appear as a WHOLE WORD, and a bare substring was a
     real hole** rather than a tidiness point.  ``merchants.name``
     is a ``String(100)`` whose only constraint is that it is not blank, so a
@@ -212,13 +220,13 @@ def names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
         row: The candidate row.
 
     Returns:
-        Whether the row's label names the bank's merchant, case-blind.
+        Whether the row's name holds the bank's merchant, case-blind.
     """
     if line.merchant is None:
         return False
     return re.search(
         rf"(?<!\w){re.escape(line.merchant)}(?!\w)",
-        row.label,
+        row.name,
         re.IGNORECASE,
     ) is not None
 

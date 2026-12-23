@@ -884,9 +884,9 @@ def companion_reset_two_factor(companion_id: int) -> Response:
 
     A companion holding a passkey always has two-factor on, so the
     condition below never leaves one of hers in place: the login gate holds
-    a companion without it at setup, where no passkey can be added,
-    ``/mfa/disable`` refuses her, and every reset removes her passkeys with
-    her code.
+    a companion without it at setup, where no passkey can be added, no
+    account can turn it off (ruling#3604), and every reset removes her
+    passkeys with her code.
 
     A re-confirmed password first, as the other doors that change a
     companion's account ask.  **A companion whose two-factor is not on is
@@ -910,6 +910,8 @@ def companion_reset_two_factor(companion_id: int) -> Response:
     if not companion.has_two_factor:
         flash(f"{name} has no two-factor authentication to reset.", "info")
         return redirect(url_for("settings.show", section="companions"))
+    # Read before the act removes them.
+    held_passkeys = passkey_service.has_passkey(companion.id)
     # Her row is on, so the act always clears it: its False (nothing to
     # clear) cannot come back here.
     mfa_service.reset_two_factor(companion)
@@ -919,9 +921,14 @@ def companion_reset_two_factor(companion_id: int) -> Response:
         "MFA reset by the owner", user_id=current_user.id,
         reset_user_id=companion.id,
     )
+    passkeys_removed = (
+        " Their passkeys are removed: if their password manager still offers "
+        "one, they can delete it there too."
+    ) if held_passkeys else ""
     flash(
         f"Two-factor authentication reset for {name}. They are signed out "
-        f"everywhere and will set it up again the next time they use Shekel.",
+        f"everywhere and will set it up again the next time they use Shekel."
+        f"{passkeys_removed}",
         "success",
     )
     return redirect(url_for("settings.show", section="companions"))

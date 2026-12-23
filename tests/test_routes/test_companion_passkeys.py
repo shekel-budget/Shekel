@@ -54,6 +54,12 @@ _NEWER = datetime(2026, 3, 4, 15, 0, tzinfo=timezone.utc)
 #: How old a fresh-login stamp is made, so a step-up would ask again.
 _STALE = timedelta(minutes=6)
 
+#: What the page adds to a reset that removed any passkey of hers.
+_PASSKEYS_WENT = (
+    "Their passkeys are removed: if their password manager still offers one, "
+    "they can delete it there too."
+)
+
 #: The heading her row's passkey list opens with.
 _HEADING = ">Passkeys</div>"
 
@@ -334,6 +340,39 @@ class TestTheResetRemovesThem:
             "trusted devices are forgotten, and they set it up again with their "
             'authenticator app the next time they use Shekel."'
         ) in companion_row(page)
+
+    def test_the_page_says_her_passkeys_went_where_she_held_any(
+        self, auth_client, seed_companion,
+    ):
+        """After what a reset always says, that hers are removed and what is left to do.
+
+        Without any, the page says no more than it did
+        (``test_companion_two_factor_reset.py``, TestTheReset).
+        """
+        companion_id = seed_companion["user"].id
+        enable_mfa(db.session, companion_id)
+        add_committed(seed_companion["user"])
+
+        response = auth_client.post(_reset_url(companion_id), follow_redirects=True)
+
+        assert (
+            "Two-factor authentication reset for Companion User. They are "
+            "signed out everywhere and will set it up again the next time they "
+            f"use Shekel. {_PASSKEYS_WENT}"
+        ) in text_of(response.get_data(as_text=True))
+
+    def test_the_page_says_nothing_of_passkeys_where_she_held_none(
+        self, auth_client, seed_companion,
+    ):
+        """No passkey, so none is said to be removed."""
+        companion_id = seed_companion["user"].id
+        enable_mfa(db.session, companion_id)
+
+        response = auth_client.post(_reset_url(companion_id), follow_redirects=True)
+
+        shown = text_of(response.get_data(as_text=True))
+        assert "Two-factor authentication reset for Companion User." in shown
+        assert "Their passkeys are removed" not in shown
 
     def test_the_reset_removes_her_passkeys_and_her_add_and_no_one_elses(
         self, auth_client, seed_user, seed_companion,

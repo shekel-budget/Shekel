@@ -6,8 +6,10 @@ What an origin is, as a browser writes one, and the relying party id it gives
 
 Two layers read it.  The passkey service binds every ceremony to the origin
 configuration names (``app.services.passkey_service``), and ``ProdConfig``
-refuses to build on an origin no browser writes, so a production that could
-complete no passkey ceremony never starts (task#3488).  Its own module, with
+refuses to build on an origin no browser writes, which every ceremony would
+then refuse (task#3488).  An IP address passes, though no browser makes a
+passkey for one: an install opened at one signs in by password, and refusing it
+would keep that install from starting.  Its own module, with
 nothing but the standard library under it, because ``app.config`` is the first
 module of the app to load: the service imports the models, and a model imports
 ``app.config``, so a configuration that imported the service would import

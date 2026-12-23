@@ -4,12 +4,10 @@ import json
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
 
 from app.exceptions import NotFoundError
 from app.extensions import db
 from app.models.passkey import Passkey
-from app.models.user import User
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
 from tests._passkeys import ORIGIN, T0, Clock, SoftwareAuthenticator, add
@@ -76,7 +74,7 @@ def test_a_passkey_that_does_not_exist_is_not_found(user, clock):
 
 
 class TestHoldingAPasskey:
-    """The one statement of "holds a passkey", which step#3542 will close the password sign-in by."""
+    """Whether an account holds any passkey."""
 
     def test_an_account_with_none_holds_none(self, user, clock):
         """No row names it."""
@@ -96,17 +94,6 @@ class TestHoldingAPasskey:
         add(clock, second_user["user"])
         assert passkey_service.has_passkey(user.id) is False
         assert passkey_service.has_passkey(second_user["user"].id) is True
-
-    def test_the_clause_answers_in_the_statement_that_finds_the_account(
-        self, user, second_user, clock,
-    ):
-        """``passkey_held_by(User.id)`` beside each account, in one statement."""
-        add(clock, user)
-        held = dict(db.session.execute(
-            select(User.id, passkey_service.passkey_held_by(User.id))
-            .where(User.id.in_([user.id, second_user["user"].id]))
-        ).all())
-        assert held == {user.id: True, second_user["user"].id: False}
 
 
 class TestRemovingEvery:

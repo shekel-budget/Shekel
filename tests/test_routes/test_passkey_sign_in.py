@@ -59,13 +59,17 @@ from tests._test_helpers import (
 )
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 
-#: The sentence every refusal but a lapsed ceremony's says: one for a passkey
-#: no account holds, one that does not verify, one of a disabled account, so
-#: the answer names nothing about the account.
-_TRY_AGAIN = (
-    "That passkey could not be checked. Please try again. If it was removed from "
-    "Shekel, delete it from your password manager too."
-)
+#: The first sentence of every refusal but a lapsed ceremony's.
+_COULD_NOT_CHECK = "That passkey could not be checked. Please try again."
+
+#: The advice about a passkey removed from Shekel, which a refusal it would be
+#: untrue of leaves off.
+_IF_REMOVED = "If it was removed from Shekel, delete it from your password manager too."
+
+#: What a refusal says that a passkey no account holds could meet: one for that
+#: passkey, one that does not verify, one of a disabled account, so the answer
+#: names nothing about the account.
+_TRY_AGAIN = f"{_COULD_NOT_CHECK} {_IF_REMOVED}"
 
 #: The sentence a sign-in with no ceremony in flight says.
 _TOO_LONG = "That took too long. Please try again."
@@ -123,6 +127,14 @@ def _signed_in_as(client):
     with client.session_transaction() as session:
         signed_in = session.get("_user_id")
     return None if signed_in is None else int(signed_in)
+
+
+def _refusals(caplog):
+    """Return each refused passkey sign-in the log holds: why, and the account it named."""
+    return [
+        (record.refusal, record.user_id) for record in caplog.records
+        if getattr(record, "event", None) == "passkey_sign_in_failed"
+    ]
 
 
 def _refused_with(client, response):
@@ -329,11 +341,7 @@ class TestARefusalNamesNothing:
             )
 
         assert _TRY_AGAIN in page
-        refusals = [
-            (record.refusal, record.user_id) for record in caplog.records
-            if getattr(record, "event", None) == "passkey_sign_in_failed"
-        ]
-        assert refusals == [("unknown_credential", None)]
+        assert _refusals(caplog) == [("unknown_credential", None)]
 
     def test_a_signature_by_another_key(self, client, owner, caplog):
         """The passkey's id with another key's signature: the same sentence, the account logged."""
@@ -347,11 +355,7 @@ class TestARefusalNamesNothing:
 
         assert _TRY_AGAIN in page
         assert passkey_row(passkey_id).last_used_at == used_before
-        refusals = [
-            (record.refusal, record.user_id) for record in caplog.records
-            if getattr(record, "event", None) == "passkey_sign_in_failed"
-        ]
-        assert refusals == [("not_verified", user.id)]
+        assert _refusals(caplog) == [("not_verified", user.id)]
 
     def test_a_disabled_account(self, client, owner):
         """A disabled account's own passkey is refused with the same sentence."""
@@ -362,6 +366,53 @@ class TestARefusalNamesNothing:
         page = _refused_with(client, _sign_in(client, authenticator))
 
         assert _TRY_AGAIN in page
+
+    def test_a_disabled_accounts_passkey_signed_by_another_key(self, client, owner, caplog):
+        """The signature is judged first, so a stranger meets no word of the account's state."""
+        user_id, authenticator = owner[0].id, owner[2]
+        db.session.get(User, user_id).is_active = False
+        db.session.commit()
+        forger = SoftwareAuthenticator(credential_id=authenticator.credential_id)
+        forger.user_handle = authenticator.user_handle
+
+        with caplog.at_level(logging.WARNING):
+            page = _refused_with(client, _sign_in(client, forger))
+
+        assert _TRY_AGAIN in page
+        assert _refusals(caplog) == [("not_verified", user_id)]
+
+    def test_a_passkey_that_signed_in_elsewhere_since_the_page_opened(
+        self, client, owner, caplog,
+    ):
+        """It works, so the person is not told to delete it: the next try signs in."""
+        user_id, authenticator = owner[0].id, owner[2]
+        page, form = _page(client)
+        answer = authenticator.get(ask_options(client, page, form))
+        elsewhere = client.application.test_client()
+        _sign_in(elsewhere, authenticator)
+        assert _signed_in_as(elsewhere) == user_id
+
+        with caplog.at_level(logging.WARNING):
+            shown = _refused_with(client, post_answer(client, page, form, answer))
+
+        assert _refusals(caplog) == [("replayed", user_id)]
+        assert _COULD_NOT_CHECK in shown
+        assert _IF_REMOVED not in shown
+        _sign_in(client, authenticator)
+        assert _signed_in_as(client) == user_id
+
+    def test_a_counter_that_did_not_rise(self, client, owner, caplog):
+        """Shekel holds that passkey, so the person is not told to delete it."""
+        user_id, passkey_id, authenticator = owner[0].id, owner[1], owner[2]
+        passkey_row(passkey_id).sign_count = 7
+        db.session.commit()
+
+        with caplog.at_level(logging.WARNING):
+            page = _refused_with(client, _sign_in(client, authenticator, counter=7))
+
+        assert _refusals(caplog) == [("counter_did_not_rise", user_id)]
+        assert _COULD_NOT_CHECK in page
+        assert _IF_REMOVED not in page
 
     def test_a_passkey_removed_after_its_options(self, client, owner):
         """Removed between the options and the answer: the account is not found by it."""
@@ -399,6 +450,7 @@ class TestARefusalNamesNothing:
         shown = _refused_with(client, post_answer(client, page, form, answer))
 
         assert _TOO_LONG in shown
+        assert _IF_REMOVED not in shown
 
     @pytest.mark.parametrize("held", [True, False], ids=["its-passkey", "no-ones"])
     def test_an_answer_with_no_options_asked(self, client, owner, held):
@@ -418,7 +470,9 @@ class TestARefusalNamesNothing:
             lambda: post_answer(client, page, form, stray),
         )
 
-        assert _TOO_LONG in _refused_with(client, response)
+        shown = _refused_with(client, response)
+        assert _TOO_LONG in shown
+        assert _IF_REMOVED not in shown
         assert not any("auth.passkeys" in sql for sql, _ in statements)
 
 

@@ -1,15 +1,15 @@
 """A passkey signs in on its own: auth.passkeys, and two banner kinds
 
 step#2538, **ruling#3465** (a passkey signs in on its own) and
-**ruling#3467** (an account with a passkey signs in only by passkey).  Two
+**ruling#3541** (an account with a passkey keeps its password and code).  Two
 changes, one subject: the table the passkeys live in, and the two "was this
 you?" banners a passkey's adding and removing raise.
 
 **The table, ``auth.passkeys``.**
 
 * ``user_id`` -- whose passkey.  ``ON DELETE CASCADE``: a deleted user's keys
-  sign nobody in.  Indexed: the Security page, the closed-password-road
-  question and the re-confirm each ask for one user's passkeys.
+  sign nobody in.  Indexed: the Security page and the re-confirm each ask
+  for one user's passkeys.
 * ``credential_id`` -- the id the browser names the key by at every sign-in,
   which finds the account on its own, so ``uq_passkeys_credential_id`` makes
   one id name one row.  ``ck_passkeys_credential_id_length`` holds it to
@@ -39,8 +39,8 @@ upgrade drops it and creates it again with six kinds, in this migration's one
 transaction, so no write runs between the two.
 
 **The downgrade** drops the table, which forgets every passkey: each account
-signs in with its password and code again, the road ruling#3467 closes
-only while a passkey exists, so nothing is locked out.  It then puts the CHECK
+signs in with its password and code, which a passkey never closes
+(ruling#3541), so nothing is locked out.  It then puts the CHECK
 back to four kinds, and a user row whose unacknowledged banner is a passkey
 kind could not satisfy it, so that banner is cleared first (its kind and its
 time together, as ``ck_users_security_event_at_kind_paired`` requires): the

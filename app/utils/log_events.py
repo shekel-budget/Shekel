@@ -213,8 +213,9 @@ EVT_PASSKEY_ADD_REFUSED = _register(
 )
 EVT_PASSKEY_REMOVED = _register(
     "passkey_removed", AUTH,
-    "A passkey was removed on its user's Security page. user_id is who pressed "
-    "Remove, passkey_user_id whose passkey it was.",
+    "A passkey was removed: on its user's Security page, or a companion's by "
+    "the owner on Settings > Companions. user_id is who pressed Remove, "
+    "passkey_user_id whose passkey it was.",
 )
 EVT_MFA_ENABLED = _register(
     "mfa_enabled", AUTH,
@@ -236,9 +237,9 @@ EVT_TRUSTED_DEVICE_FORGOTTEN = _register(
 )
 EVT_MFA_RESET = _register(
     "mfa_reset", AUTH,
-    "A user's two-factor was reset (mfa_service.reset_two_factor): by "
-    "scripts/reset_mfa.py, or a companion's by the owner on Settings > "
-    "Companions.",
+    "A user's two-factor was reset and every passkey of theirs removed "
+    "(mfa_service.reset_two_factor): by scripts/reset_mfa.py, or a "
+    "companion's by the owner on Settings > Companions.",
 )
 EVT_BACKUP_CODES_REGENERATED = _register(
     "backup_codes_regenerated", AUTH,

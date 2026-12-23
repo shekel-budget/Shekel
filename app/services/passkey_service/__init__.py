@@ -15,8 +15,7 @@ some passkey managers report it without asking (Proton Pass among them, by
 passkeys.dev's known-issues page of 2026-04-09), so a passkey is as strong as
 the lock of the device or manager that holds it.  An account that holds one
 keeps its password and code too, for now (ruling#3541); passkey-only
-sign-in is step#3542, and :func:`passkey_held_by` is the one statement
-of "holds a passkey" it will close the password sign-in by.
+sign-in is step#3542.
 
 **The ceremonies' checks are fido2's** (ruling#3475): the signature, the
 challenge, the relying party's hash, user presence, user verification and a
@@ -106,7 +105,7 @@ Architecture:
 from collections.abc import Mapping
 
 from fido2.webauthn import UserVerificationRequirement
-from sqlalchemy import ColumnElement, delete, exists, select
+from sqlalchemy import delete, exists, select
 
 from app.exceptions import NotFoundError
 from app.extensions import db
@@ -146,7 +145,6 @@ __all__ = [
     "has_passkey",
     "list_passkeys",
     "may_be_kept",
-    "passkey_held_by",
     "re_confirm_options",
     "registration_options",
     "remove_every_passkey",
@@ -468,26 +466,8 @@ def remove_every_passkey(user_id: int) -> bool:
     return removed + abandoned > 0
 
 
-def passkey_held_by(user_id: int | ColumnElement[int]) -> ColumnElement[bool]:
-    """Return the ONE statement of "this account holds a passkey", as SQL.
-
-    True while any passkey names the account.  step#3542 closes the
-    password sign-in by it, for an account holding one.  A clause
-    rather than a query, so a statement that finds an account can ask it in
-    the same statement (``passkey_held_by(User.id)``), and :func:`has_passkey`
-    asks it of one id.
-
-    Args:
-        user_id: An ``auth.users.id``, or a column holding one.
-
-    Returns:
-        A boolean ``EXISTS`` clause over ``auth.passkeys``.
-    """
-    return exists().where(Passkey.user_id == user_id)
-
-
 def has_passkey(user_id: int) -> bool:
-    """Return whether *user_id* holds a passkey, by :func:`passkey_held_by`.
+    """Return whether *user_id* holds a passkey.
 
     Args:
         user_id: The ``auth.users.id`` to ask about.
@@ -495,4 +475,6 @@ def has_passkey(user_id: int) -> bool:
     Returns:
         True while the account holds one.
     """
-    return db.session.execute(select(passkey_held_by(user_id))).scalar_one()
+    return db.session.execute(
+        select(exists().where(Passkey.user_id == user_id))
+    ).scalar_one()

@@ -29,7 +29,8 @@ that names nothing about the account: with no live ceremony every answer is
 refused before any account is looked up, and with one, a passkey no account
 holds and one that does not verify read alike.  So the advice for a passkey
 that was removed from Shekel and that a password manager still offers
-(:data:`_IF_REMOVED`) follows every such refusal, whichever it was.  What the
+(:data:`_IF_REMOVED`) follows both, and every refusal but the few it would be
+untrue of (:data:`_NOT_OF_A_REMOVED_ONE`).  What the
 sentence cannot hide is time: a passkey that exists takes its owner's lock and
 has its signature checked, which tells someone who already holds its id that
 it is still registered, and nothing else.
@@ -112,12 +113,25 @@ _RE_CONFIRM_STATE_KEY = "_passkey_re_confirm_state"
 _CREDENTIAL_FIELD = "credential"
 
 #: What a refused sign-in adds: a passkey removed from Shekel stays in the
-#: password manager that holds it, which goes on offering it.  Said of every
-#: answer refused, not only of a passkey no account holds, which would tell a
-#: stranger which passkeys exist.
+#: password manager that holds it, which goes on offering it.  Said of an answer
+#: that does not verify as of a passkey no account holds, or a stranger could
+#: tell which passkeys exist, and of every other refusal but
+#: :data:`_NOT_OF_A_REMOVED_ONE`.
 _IF_REMOVED = (
     "If it was removed from Shekel, delete it from your password manager too."
 )
+
+#: The refusals that advice is left off.  A ceremony that lapsed says nothing of
+#: the passkey that answered it.  The other two are met only by a passkey Shekel
+#: holds, of an account that may sign in, once its signature has verified, so a
+#: person who took the advice would delete one that works, and only whoever holds
+#: its key can read the difference.  A disabled account's is not here: the app
+#: names that state to nobody signing in.
+_NOT_OF_A_REMOVED_ONE = frozenset({
+    PasskeyRefusal.EXPIRED,
+    PasskeyRefusal.REPLAYED,
+    PasskeyRefusal.COUNTER_DID_NOT_RISE,
+})
 
 
 @auth_bp.route("/login/passkey/options", methods=["POST"])
@@ -180,9 +194,8 @@ def passkey_sign_in():
             refusal=refused.refusal.value, user_id=user_id,
             ip=request.remote_addr,
         )
-        # A ceremony that lapsed says nothing of the passkey that answered it.
-        lapsed = refused.refusal is PasskeyRefusal.EXPIRED
-        flash(str(refused) if lapsed else f"{refused} {_IF_REMOVED}", "danger")
+        advice = "" if refused.refusal in _NOT_OF_A_REMOVED_ONE else f" {_IF_REMOVED}"
+        flash(f"{refused}{advice}", "danger")
         return redirect(url_for("auth.login"))
     passkey_id = passkey.id
     # The strangers' record is neither asked nor cleared (ruling#3469),

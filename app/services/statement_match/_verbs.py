@@ -170,10 +170,11 @@ TRANSFER_SHUT_NO_OTHER_END = (
 #: card company gave, or took back, so it came from no account of the owner's:
 #: a transfer of a $25.00 one took $25.00 out of Checking that never left it,
 #: and left the $25.00 in the card's cash back.
+#: **It names no other verb**: ADD can be shut on the same card, for a line
+#: the bank posts after today.
 TRANSFER_SHUT_CASH_BACK = (
-    "This card's statement calls this line cash back, and cash back does not "
-    "move between your accounts.  Add it instead, which records it as this "
-    "card's cash back, or match it to cash back you have already recorded."
+    "This card's statement calls this line cash back.  It is money the card "
+    "company gave you or took back, so it did not move between your accounts."
 )
 
 #: Why SKIP is shut for a line whose merchant a source files as paying an
@@ -232,8 +233,8 @@ MATCH_SHUT_NO_ROWS = (
 #: :data:`MATCH_SHUT_NO_ROWS` would be false.
 MATCH_SHUT_NO_REDEMPTION = (
     "This card's statement calls this line cash back, so it can be matched "
-    "only to cash back already recorded for this card, and none is waiting "
-    "for its bank line."
+    "only to cash back already recorded for this card, and there is none left "
+    "for this line."
 )
 
 

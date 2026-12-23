@@ -43,21 +43,16 @@ from ._offers import (
 )
 from ._already_held import (
     AlreadyHeld,
-    EnvelopeHome,
     HeldRow,
     HeldRows,
-    IncomeHome,
     already_held,
 )
 from ._bars import BarredLine, MerchantAnswers
-from ._cash_back_lines import (
-    PageMatches,
-    RedemptionHome,
-    propose_for_the_page,
-)
+from ._cash_back_lines import PageMatches, propose_for_the_page
 from ._container import MintedEnvelopes
 from ._creations import IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
+from ._homes import EnvelopeHome, IncomeHome, RedemptionHome
 from ._leftovers import CreatableLine, RecordableInflow, leftovers
 from ._scope import ReviewScope
 from ._section import MerchantSection

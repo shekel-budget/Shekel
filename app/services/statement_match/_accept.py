@@ -736,8 +736,8 @@ def record_match(
     # middle arm -- a match naming SEVERAL rows and one member to carry the
     # gap, which is ruling **R-HT(b)**'s *onto a named row, re-pricing it*.
     landing = DifferenceLanding.of(sides, rows, content.attributed)
-    reject_unrecordable(rows, sides, content.residual, landing)
     reject_a_new_row(lines, sides, landing, scope)
+    reject_unrecordable(rows, sides, content.residual, landing)
 
     # THE LATEST bank day for the posting, the EARLIEST stated day for the
     # purchase -- derived ONCE for the whole act, so no two members can be moved

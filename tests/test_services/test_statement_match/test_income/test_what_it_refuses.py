@@ -22,7 +22,7 @@ from app.services.statement_match import (
     ReviewedLine,
     review_set,
 )
-from app.services.statement_match._already_held import (  # pylint: disable=protected-access
+from app.services.statement_match._homes import (  # pylint: disable=protected-access
     IncomeHome,
 )
 

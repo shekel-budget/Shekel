@@ -493,8 +493,8 @@ class TestACashBackLinesOtherPanes:
         assert len(_consent_options(pane, line.id)) == 3
         assert pane.count("disabled>") == 1
         assert (
-            "what is left over cannot become a row outside this card's Cash "
-            "back item. Put the difference on one of the rows you ticked."
+            "the difference cannot become a row outside this card's Cash back "
+            "item. Put it on one of the rows you ticked."
         ) in unescape(_said(pane))
 
     def test_with_no_redemption_the_card_says_why_MATCH_and_TRANSFER_are_shut(
@@ -511,10 +511,10 @@ class TestACashBackLinesOtherPanes:
 
         assert (
             "so it can be matched only to cash back already recorded for this "
-            "card, and none is waiting for its bank line."
+            "card, and there is none left for this line."
         ) in said
         assert "Your records hold no unexplained row" not in said
-        assert "cash back does not move between your accounts." in said
+        assert "so it did not move between your accounts." in said
         assert f'name="other_account-{line.id}"' not in page
         assert (
             "delete that row, and then record this line here."
@@ -554,3 +554,21 @@ class TestACashBackLinesOtherPanes:
             "No cash back recorded for this card is left to pick."
         ) in _said(page)
         assert "Nothing on this account is still unexplained" not in page
+
+    def test_a_pane_whose_form_was_REFUSED_still_says_what_it_lists(
+        self, auth_client, db, seed_user, card,
+    ):
+        """A tick no page could send: the pane comes back with the refusal in it."""
+        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+
+        answered = auth_client.post(
+            _match_url(card.id, line.id),
+            data=MultiDict([
+                ("csrf_token", "x"), (f"rows-{line.id}", "not a row"),
+            ]),
+        )
+
+        assert answered.status_code == 400
+        said = _said(answered.get_data(as_text=True))
+        assert "so only cash back already recorded for this card is listed." in said
+        assert "is still unexplained" not in said

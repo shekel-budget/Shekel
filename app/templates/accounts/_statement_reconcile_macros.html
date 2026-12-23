@@ -174,7 +174,7 @@ under <strong>{{ add.income_category }}</strong>.
       <p class="small mb-0">
         <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id, tab=tab.value, open=card.line.line_id, _anchor='rec-card-' ~ card.line.line_id) }}">Show
         the rows this could be</a>, which reopens this card here on its MATCH
-        tab with every unexplained row on the account listed. Ticking them does
+        tab with every row it could be matched to listed. Ticking them does
         not re-price without JavaScript: tick the rows that come to the same
         total as the bank, and OK records the match; if they do not, OK shows
         you the difference and asks you to agree to what happens to it.

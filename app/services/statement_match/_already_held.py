@@ -36,10 +36,10 @@ task#5717 (finding#5716), after the paybacks did (ruling#5552).
 
 **What makes a candidate count** is that it names the line's merchant, or that
 it is where recording the line would put it: in one of the envelopes a charge
-or a refund would go in (:class:`EnvelopeHome`), among the income a deposit
-would join (:class:`IncomeHome`), or among the transfers between the two
-accounts a TRANSFER would make one more of (:class:`TransferHome`,
-ruling#5461: the Transfer button asks this question, not one of its own).
+or a refund would go in, among the income a deposit would join, or among the
+transfers between the two accounts a TRANSFER would make one more of
+(:mod:`._homes`; ruling#5461: the Transfer button asks this question, not one
+of its own).
 
 **A row on ANOTHER of the owner's accounts counts too** (step#5197), because
 the account written on a row can be the thing that is wrong.  A $50.00 shop in
@@ -47,8 +47,9 @@ Groceries is logged as paid from Checking, which the form opens on, and the
 card's file brings its $54.12: added beside it, Groceries shows $104.12 for one
 shop.  Such a row counts where it names the merchant or, for all but a
 TRANSFER (ruling#5461), where it is at exactly the bank's amount.  On one
-account an exact amount needs no asking here, because it is the line's own
-suggestion; no line is suggested a row of another account.
+account an exact amount needs no asking here, because the search has asked it:
+it is the line's own suggestion, or for cash back a row named here in its place
+(:attr:`HeldRows.turned_away`).  No line is suggested a row of another account.
 
 **Being where the line would go is no evidence there**, as it is on the line's
 own account, because money on another account is mostly that account's own:
@@ -68,8 +69,8 @@ deposit was counted twice with no warning.
 
 **A card's cash-back line may be matched to a redemption alone** (task#6256,
 :mod:`._cash_back_lines`), so any other row that is the same money is one to
-delete.  One the search would have suggested but for that rule counts too, in
-a paycheck the statements do not reach included.
+delete.  One the search paired it with and may not suggest counts too, in a
+paycheck the statements do not reach included.
 
 **A row the app has suggested for ANOTHER line** counts only where it names
 this line's merchant and not that line's (ruling#5151).  An exact figure is
@@ -95,15 +96,17 @@ from ._submission import as_reviewed
 from ._subjects import RowKind
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from ._cash_back_lines import CashBackLines, RedemptionHome
+    from ._cash_back_lines import CashBackLines
+    from ._homes import (
+        EnvelopeHome,
+        IncomeHome,
+        RedemptionHome,
+        TransferHome,
+    )
     from ._offers import BankLine
     from ._other_accounts import RowOnAnotherAccount
     from ._submission import ReviewedRow
     from ._subjects import CandidateRow
-
-
-#: :attr:`EnvelopeHome.not_twice` for both homes ADD records a line in.
-_DO_NOT_ADD = "do not add it too"
 
 
 def _could_be(row: "CandidateRow", line: "BankLine") -> bool:
@@ -164,19 +167,6 @@ class HeldRow:
             and not names_the_merchant(other, self.row)
         )
 
-    def is_offered_to(self, line: "BankLine") -> bool:
-        """Return whether the owner may match *line* against this row by hand.
-
-        Args:
-            line: The bank line whose MATCH pane this is about.
-
-        Returns:
-            Whether no suggestion names the row, or another line's took it
-            from this one.  ``False`` for a row *line*'s own suggestion names:
-            the pane draws those ticked, from the suggestion.
-        """
-        return self.suggested_for is None or self.is_suggested_away_from(line)
-
 
 @dataclass(frozen=True)
 class HeldRows:
@@ -206,8 +196,8 @@ class HeldRows:
             the sentences that tell a row on it from one on another.
         cash_back: Which lines are the card's cash back, and which rows one
             may be matched to.
-        turned_away: The rows the search would have suggested for a cash-back
-            line but for that rule, by the line's id
+        turned_away: The rows the search paired a cash-back line with and may
+            not suggest for it, by the line's id
             (:attr:`~._cash_back_lines.PageMatches.turned_away`).
     """
 
@@ -236,29 +226,65 @@ class HeldRows:
 
         Returns:
             Each of :attr:`unexplained` that is a candidate for it, in offer
-            order, then any other row the search turned it away from.
+            order, then any other row the search turned it away from: one in a
+            paycheck the statements do not reach, or one of a group it paired
+            with another line as well.  None is a row
+            :meth:`suggested_away_from` answers with, so no row counts twice.
         """
         near = tuple(row for row in self.unexplained if _could_be(row, line))
-        listed_already = {(row.kind, row.row_id) for row in near}
+        listed_already = {
+            (row.kind, row.row_id) for row in (
+                *near,
+                *(held.row for held in self.suggested_away_from(line)),
+            )
+        }
         return near + tuple(
             row for row in self.turned_away.get(line.line_id, ())
             if (row.kind, row.row_id) not in listed_already
         )
 
     def _offers(self, held: HeldRow, line: "BankLine") -> bool:
-        """Return whether *line*'s MATCH pane may list one row.
+        """Return whether the owner may match *line* against one row by hand.
 
         Args:
             held: One of :attr:`rows`.
-            line: The bank line whose pane it is.
+            line: The bank line whose MATCH pane it is.
 
         Returns:
-            Whether no other suggestion holds the row
-            (:meth:`HeldRow.is_offered_to`) and the line may be matched to it
-            at all.
+            Whether no suggestion names the row, or another line's took it
+            from this one, and the line may be matched to it at all.
+            ``False`` for a row *line*'s own suggestion names: the pane draws
+            those ticked, from the suggestion.
         """
-        return held.is_offered_to(line) and self.cash_back.may_match(
-            line, held.row,
+        return (
+            held.suggested_for is None or self._was_taken_from(held, line)
+        ) and self.cash_back.may_match(line, held.row)
+
+    def _was_taken_from(self, held: HeldRow, line: "BankLine") -> bool:
+        """Return whether another line's suggestion took one row from *line*.
+
+        By the row's name (:meth:`HeldRow.is_suggested_away_from`), and **a
+        redemption by what it is** (task#6256): its name is the app's own and
+        never the bank's, so for the card's cash back one suggested for a line
+        that is NOT cash back was taken from it.  Where the other line is cash
+        back too, nothing says which of them it is and the suggestion stands.
+
+        Args:
+            held: One of :attr:`rows`.
+            line: The bank line being asked about.
+
+        Returns:
+            Whether it was.
+        """
+        if held.is_suggested_away_from(line):
+            return True
+        other = held.suggested_for
+        return (
+            other is not None
+            and self.cash_back.is_one(line)
+            and not self.cash_back.is_one(other)
+            and self.cash_back.is_a_redemption(held.row)
+            and _could_be(held.row, line)
         )
 
     def suggested_away_from(self, line: "BankLine") -> "tuple[HeldRow, ...]":
@@ -268,11 +294,11 @@ class HeldRows:
             line: The bank line being asked about.
 
         Returns:
-            Each :class:`HeldRow` that
-            :meth:`HeldRow.is_suggested_away_from` answers for, in offer order.
+            Each :class:`HeldRow` that :meth:`_was_taken_from` answers for, in
+            offer order.
         """
         return tuple(
-            held for held in self.rows if held.is_suggested_away_from(line)
+            held for held in self.rows if self._was_taken_from(held, line)
         )
 
     def offered_to(self, line: "BankLine") -> "tuple[CandidateRow, ...]":
@@ -322,188 +348,6 @@ class HeldRows:
             and _could_be(held.row, line)
             and self._offers(held, line)
             for held in self.rows
-        )
-
-
-@dataclass(frozen=True)
-class EnvelopeHome:
-    """The envelopes recording a charge or a refund would put it in.
-
-    Attributes:
-        envelopes: What each is called, by its DEFINITION's id, which names an
-            envelope across pay periods (``transactions.template_id``).  A
-            definition and not one period's row, because the day on a purchase
-            logged by hand is a guess that crosses paydays.  Empty where no
-            rule names an envelope and the owner has picked none.
-    """
-
-    envelopes: "dict[int, str]"
-
-    #: What the glyph's title adds about where the rows were found.
-    glyph_where: ClassVar[str] = (
-        ", named for this merchant or inside its envelope"
-    )
-
-    #: What the owner must not do where the line is money they have already
-    #: written down on another account, after "If this line is that money".
-    not_twice: ClassVar[str] = _DO_NOT_ADD
-
-    #: Whether a row on ANOTHER account counts at exactly the bank's amount,
-    #: with no name in common.  :meth:`holds` is never asked of one.
-    exact_amount_counts_elsewhere: ClassVar[bool] = True
-
-    #: The rule limiting what the line may be matched to: a
-    #: :class:`~._cash_back_lines.RedemptionHome`'s alone, for cash back.
-    cash_back: ClassVar[None] = None
-
-    @property
-    def where(self) -> str:
-        """Return where a row this home holds was found, for a sentence.
-
-        Returns:
-            ``inside Groceries``, or ``inside Groceries or Household``.
-        """
-        return f"inside {' or '.join(self.envelopes.values())}"
-
-    def holds(self, row: "CandidateRow", _line: "BankLine") -> bool:
-        """Return whether *row* is already in one of these envelopes.
-
-        A purchase in one counts whatever it is called or worth, so this does
-        not read the line :meth:`IncomeHome.holds` does.
-
-        Args:
-            row: A candidate for the line.
-
-        Returns:
-            Whether the row is a purchase in one of them.  No other kind of
-            row is IN an envelope, so none carries an
-            ``envelope_definition_id``.
-        """
-        return row.envelope_definition_id in self.envelopes
-
-
-@dataclass(frozen=True)
-class IncomeHome:
-    """What recording a deposit as income would file it under.
-
-    Attributes:
-        category_id: The income category the owner's rule names for this payer,
-            or ``None`` where recording it would file it under none.
-    """
-
-    category_id: "int | None"
-
-    #: See :attr:`EnvelopeHome.glyph_where`.  A deposit has no envelope.
-    glyph_where: ClassVar[str] = ""
-
-    #: See :attr:`EnvelopeHome.where`.
-    where: ClassVar[str] = "dated near it"
-
-    #: See :attr:`EnvelopeHome.not_twice`.
-    not_twice: ClassVar[str] = _DO_NOT_ADD
-
-    #: See :attr:`EnvelopeHome.exact_amount_counts_elsewhere`.
-    exact_amount_counts_elsewhere: ClassVar[bool] = True
-
-    #: See :attr:`EnvelopeHome.cash_back`.
-    cash_back: ClassVar[None] = None
-
-    def holds(self, row: "CandidateRow", line: "BankLine") -> bool:
-        """Return whether *row* could be this deposit already written down.
-
-        **With no rule, every arriving row could be**, because nothing says
-        what the deposit is.  A refund logged by hand is one of them: it is
-        money arriving too.
-
-        **With a rule, a row the owner filed under some OTHER category is
-        weaker evidence, and only there does the amount have a say.**  A
-        ``$0.15`` dividend is not the ``$2,473.38`` salary beside it, and asking
-        would stop the rule filing any dividend near an unmatched paycheck.
-        But a payer's ``$312.00`` can be the ``$300.00`` reimbursement written
-        down under another category, and no one is there to notice when a rule
-        files it.  So such a row counts where the deposit covers it, as it did
-        before ruling#5150, which asked for more warnings and not fewer.
-
-        Args:
-            row: A candidate for *line*.
-            line: The deposit.
-
-        Returns:
-            Whether the row counts.
-        """
-        return (
-            self.category_id is None
-            or row.category_id in (None, self.category_id)
-            or row.cash_amount <= line.amount
-        )
-
-
-@dataclass(frozen=True)
-class TransferHome:
-    """The transfers a TRANSFER would make one more of: those with the other account.
-
-    step#5047, ruling#5258 and ruling#5461.  A transfer the owner planned or
-    recorded between the line's account and the one they named could be
-    this line at any figure: a $450.00 card payment planned, and the bank's
-    $500.00 paying it.
-
-    Attributes:
-        other_account_id: The account the owner named as the other end.
-        other_account_name: What it is called, for the sentences.
-    """
-
-    other_account_id: int
-    other_account_name: str
-
-    #: See :attr:`EnvelopeHome.not_twice`.
-    not_twice: ClassVar[str] = "do not make a transfer of it too"
-
-    #: See :attr:`EnvelopeHome.exact_amount_counts_elsewhere`.  Beside the
-    #: transfers :meth:`holds` finds, TRANSFER asks by name alone (ruling#5461).
-    exact_amount_counts_elsewhere: ClassVar[bool] = False
-
-    #: See :attr:`EnvelopeHome.cash_back`.
-    cash_back: ClassVar[None] = None
-
-    @property
-    def glyph_where(self) -> str:
-        """Return what the glyph's title adds about where the rows were found.
-
-        Returns:
-            The clause, naming the other account.
-        """
-        return (
-            f", named for this merchant or moving to or from "
-            f"{self.other_account_name}"
-        )
-
-    @property
-    def where(self) -> str:
-        """Return where a row this home holds was found, for a sentence.
-
-        Returns:
-            ``moving to or from Everyday Card``.
-        """
-        return f"moving to or from {self.other_account_name}"
-
-    def holds(self, row: "CandidateRow", _line: "BankLine") -> bool:
-        """Return whether *row* is one side of a transfer with the other account.
-
-        Planned or settled, at any figure: :func:`_could_be` has already asked
-        that it moves the line's way near its day, and the figure is what the
-        question is for.
-
-        Args:
-            row: A candidate for the line, on the line's account.
-
-        Returns:
-            Whether the row is a side of a transfer whose other end is the
-            account the owner named (:attr:`~._subjects.CandidateRow
-            .other_account_id`).
-        """
-        return (
-            row.transfer_id is not None
-            and row.other_account_id == self.other_account_id
         )
 
 
@@ -559,8 +403,9 @@ class AlreadyHeld:
             merchant (:func:`~._near.names_the_merchant`), at any figure.
         inside_destination: The unexplained rows :attr:`home` holds.  A row
             found both ways is in both.
-        suggested_elsewhere: The rows named for this merchant that the app has
-            suggested for another line (:meth:`HeldRows.suggested_away_from`).
+        suggested_elsewhere: The rows named for this merchant, and for cash
+            back the redemptions, that the app has suggested for another line
+            (:meth:`HeldRows.suggested_away_from`).
         on_other_accounts: The rows on the owner's other accounts that could
             be this line, each with what its account is called.  They are
             counted in :attr:`rows` and :attr:`total` and the owner's one
@@ -722,7 +567,12 @@ class AlreadyHeld:
         if self.inside_destination:
             found.append(self.home.where)
         if self.suggested_elsewhere:
-            found.append(f"named for {merchant} but suggested for another line")
+            # A redemption counts by what it is, whatever it is called.
+            named = (
+                f"named for {merchant} but " if self.home.cash_back is None
+                else ""
+            )
+            found.append(f"{named}suggested for another line")
         # Each place once, in the order its first row is listed.
         found.extend(dict.fromkeys(
             place for _, place in self._placed_elsewhere

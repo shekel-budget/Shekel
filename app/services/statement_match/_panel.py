@@ -39,7 +39,8 @@ load-bearing:
   ``Health Insurance Allowance`` `$100.00` + ``Data Manager`` `$2,473.38`, a
   difference of `$0.04` (finding **salary:N-391**, which is the bank half
   of the retired **N-239**);
-* the SEARCH is over every unexplained row on the account, because a bound
+* the SEARCH is over every unexplained row the line may be matched to (every
+  one on the account, but for cash back, task#6256), because a bound
   that cannot be widened is the cap finding **N-374** refused -- *the row that
   explains a line may be number 51*.  Measured on the same data: all 9 of the
   9 card payments had rows to match that their own period did NOT hold (CC

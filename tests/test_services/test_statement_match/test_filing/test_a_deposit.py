@@ -199,7 +199,7 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
 
     **The rule here files under Salary and every row is under Groceries**, so
     a row counts only where the deposit is at least as big as it (ruling#5172,
-    :class:`~app.services.statement_match._already_held.IncomeHome`).  Which
+    :class:`~app.services.statement_match._homes.IncomeHome`).  Which
     rows count under the rule's own category, or none, is
     ``test_income/test_what_it_refuses.py``'s.
     """

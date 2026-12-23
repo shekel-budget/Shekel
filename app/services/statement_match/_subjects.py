@@ -170,7 +170,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             side of a transfer, else ``None``.  Carried so the TRANSFER door
             can ask which of the transfers this account holds run between
             the line's account and the one the owner named
-            (:class:`~._already_held.TransferHome`, ruling#5461), off the
+            (:class:`~._homes.TransferHome`, ruling#5461), off the
             row the offer set already priced.
         other_side_matched: Whether a bank line on the OTHER account is
             matched to the transfer's other side, for one side of a transfer;
@@ -212,7 +212,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             PURCHASE, the row's it pays for a SETTLEMENT, and the transfer's
             for a transfer's side.  Carried so a deposit an income rule
             answers can be told from money the owner filed as something else
-            (:class:`~._already_held.IncomeHome`, ruling#5150).
+            (:class:`~._homes.IncomeHome`, ruling#5150).
         is_envelope: Whether the row this candidate is, or is the payment of,
             is an ENVELOPE: money set aside for purchases, which its
             definition says (``Transaction.tracks_purchases``).  ``False`` for

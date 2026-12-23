@@ -12,12 +12,13 @@ read $30.00, where it holds $5.00.
 under the item and to nothing else.  A redemption recorded by hand may be
 matched to any line, because a source may not call its own line cash back.
 
-**Three readers, one rule each asks**: what the page suggests
-(:func:`propose_for_the_page`), what the MATCH pane lists and the card says of
-the other rows (:mod:`._already_held`), and what may be written
-(:func:`reject_not_a_redemption`, :func:`leftover_refusal`).  The last two are
-asked by :func:`~._accept.record_match`, the one function that writes a match,
-so no door can write one that breaks the rule, and by the pane's preview of it.
+**Three readers ask it**: what the page suggests
+(:func:`propose_for_the_page`); what the MATCH pane lists and the card says of
+the other rows (:mod:`._already_held`); and what may be written
+(:func:`reject_not_a_redemption`, :func:`reject_a_new_row`), asked by
+:func:`~._accept.record_match`, the one function that writes a match, so no
+door can write one that breaks the rule.  The pane's preview of that act asks
+the same.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 plain data out, no Flask import, no writes.
@@ -27,7 +28,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
 from app.services.card_cash_back import RedeemedUnder, redeemed_under
@@ -64,9 +65,12 @@ class CashBackLines:
     def of(cls, scope: "ReviewScope") -> "CashBackLines":
         """Return the rule for one pass, reading the card's item as it stands now.
 
-        **Built where it is asked and never kept on the pass**: which lines
-        are cash back cannot change while a pass runs, and the item can, since
-        the first redemption an ADD records makes it.
+        **Not a property of the pass's scope**: which lines are cash back
+        cannot change while a pass runs, and the item can, since the first
+        redemption an ADD records makes it.  So every write asks a new one, and
+        a review keeps the one it was drawn under
+        (:attr:`~._already_held.HeldRows.cash_back`), whose rows are of that
+        moment too.
 
         Args:
             scope: The pass.
@@ -138,51 +142,16 @@ class CashBackLines:
 
 
 @dataclass(frozen=True)
-class RedemptionHome:
-    """The card's Cash back item, which a cash-back line is recorded under.
-
-    One of the homes :func:`~._already_held.already_held` asks about, and the
-    only one whose line may be matched to nothing outside it.
-
-    Attributes:
-        cash_back: The rule, for which rows the line may be matched to.
-    """
-
-    cash_back: CashBackLines
-
-    #: See :attr:`~._already_held.EnvelopeHome.glyph_where`.
-    glyph_where: ClassVar[str] = ""
-
-    #: See :attr:`~._already_held.EnvelopeHome.where`.
-    where: ClassVar[str] = "dated near it"
-
-    #: See :attr:`~._already_held.EnvelopeHome.exact_amount_counts_elsewhere`.
-    exact_amount_counts_elsewhere: ClassVar[bool] = True
-
-    def holds(self, _row: "CandidateRow", _line: "BankLine") -> bool:
-        """Return whether a candidate could be this cash back already written down.
-
-        Every one could be, as for a deposit no rule answers
-        (:meth:`~._already_held.IncomeHome.holds`): the money could be written
-        down as a redemption, as income or as a refund.
-
-        Returns:
-            ``True``.
-        """
-        return True
-
-
-@dataclass(frozen=True)
 class PageMatches:
     """What the page suggests, and the rows a cash-back line was turned away from.
 
     Attributes:
         cash_back: The rule they were found under.
         matches: The suggestions, and what the search declined or skipped.
-        turned_away: For a cash-back line no redemption explains, the rows it
-            would have been suggested but for the rule, by the line's id.
-            **They could be the same money written down as something else**, so
-            the card names them and an import files nothing over them
+        turned_away: The rows the search paired a cash-back line with and may
+            not suggest for it, by the line's id.  **They could be the same
+            money written down as something else**, so the card names them and
+            an import files nothing over them
             (:func:`~._already_held.already_held`).
     """
 
@@ -197,23 +166,24 @@ def propose_for_the_page(
 ) -> PageMatches:
     """Return everything the page suggests, each class of line in its turn.
 
-    The payment lines' suggestions are already made.  Then three passes of
-    :func:`~._propose.propose`, each over what the one before it left:
+    The payment lines' suggestions are already made.  Then two searches
+    (:func:`~._propose.propose`), the second over what the first left:
 
     * **the cash-back lines against the redemptions alone.**  First, so that a
       redemption the owner recorded goes to the line that is one and not to a
       refund of the same figure, as a payment line is first among the
-      transfers (:func:`~._undisposed.inbox_partition`);
-    * **every other line against every row left**, a redemption included;
-    * **the cash-back lines still unexplained against the rows that are not
-      redemptions**, for what it finds and never to suggest it.  Such a row
-      was the line's suggestion before the rule, which is what kept an import
-      from recording the money a second time, so what would have been suggested
-      is handed on (:attr:`PageMatches.turned_away`) and what the search
-      declined or skipped is reported as it is for any line.  A line declined
-      twice keeps what was said of a redemption.
+      transfers (:func:`~._undisposed.inbox_partition`).  Skipped where no line
+      is cash back;
+    * **every line left against every row left**, the one search the page ran
+      before the rule.  A suggestion it makes for a cash-back line that names
+      any row but a redemption is taken back and handed on
+      (:attr:`PageMatches.turned_away`).
 
-    A statement with no cash-back line to explain runs the middle pass alone.
+    **The cash-back lines COMPETE in the second search for rows they may not
+    be matched to**, because such a row is what kept an import from recording
+    the money a second time.  Searched after the other lines instead, a refund
+    of the same figure ten days later took the income row a cash-back line had
+    been written down as, and the import recorded the cash back beside it.
 
     Args:
         payments: What the inbox has suggested for the lines that pay another
@@ -226,36 +196,33 @@ def propose_for_the_page(
         The :class:`PageMatches`, the payments' suggestions among them.
     """
     cash_back = CashBackLines.of(scope)
+    matches = payments
     redeeming = [line for line in lines if cash_back.is_one(line)]
-    if not redeeming:
-        return PageMatches(
-            cash_back=cash_back,
-            matches=payments.joined(propose(lines, payments.unnamed(rows))),
-            turned_away={},
-        )
-    matches = payments.joined(propose(redeeming, [
-        row for row in payments.unnamed(rows) if cash_back.is_a_redemption(row)
-    ]))
+    if redeeming:
+        matches = matches.joined(propose(redeeming, [
+            row for row in matches.unnamed(rows)
+            if cash_back.is_a_redemption(row)
+        ]))
     explained = matches.named_lines()
-    matches = matches.joined(propose(
-        [line for line in lines if not cash_back.is_one(line)],
+    found = propose(
+        [line for line in lines if line.line_id not in explained],
         matches.unnamed(rows),
-    ))
-    left = [line for line in redeeming if line.line_id not in explained]
-    if not left:
-        return PageMatches(
-            cash_back=cash_back, matches=matches, turned_away={},
+    )
+    offered = tuple(
+        proposal for proposal in found.proposals
+        if all(
+            cash_back.may_match(proposal.lines[0], row)
+            for row in proposal.rows
         )
-    others = propose(left, [
-        row for row in matches.unnamed(rows)
-        if not cash_back.is_a_redemption(row)
-    ])
+    )
+    kept = {proposal.lines[0].line_id for proposal in offered}
     return PageMatches(
         cash_back=cash_back,
-        matches=matches.joined(replace(others, proposals=())),
+        matches=matches.joined(replace(found, proposals=offered)),
         turned_away={
             proposal.lines[0].line_id: proposal.rows
-            for proposal in others.proposals
+            for proposal in found.proposals
+            if proposal.lines[0].line_id not in kept
         },
     )
 
@@ -302,7 +269,7 @@ def reject_not_a_redemption(
 def leftover_refusal(
     lines: "list[BankStatementLine]", scope: "ReviewScope",
 ) -> "str | None":
-    """Return why what a match leaves over may not become a new row, or ``None``.
+    """Return why a match's difference may not become a new row, or ``None``.
 
     A match of several rows may record its difference as an ordinary row with
     no category (:func:`~._variance.mint`).  Of a cash-back line that row is a
@@ -322,9 +289,9 @@ def leftover_refusal(
     if not any(cash_back.is_one(line) for line in lines):
         return None
     return (
-        f"{_calls_it_cash_back(lines)}, so what is left over cannot become a "
-        f"row outside this card's {cash_back.under.item} item.  Put the "
-        f"difference on one of the rows you ticked.  Nothing was changed."
+        f"{_calls_it_cash_back(lines)}, so the difference cannot become a "
+        f"row outside this card's {cash_back.under.item} item.  Put it on one "
+        f"of the rows you ticked.  Nothing was changed."
     )
 
 
@@ -333,6 +300,10 @@ def reject_a_new_row(
     landing: "DifferenceLanding", scope: "ReviewScope",
 ) -> None:
     """Refuse a match whose difference would become a row :func:`leftover_refusal` bars.
+
+    **Asked before the difference itself is** (:func:`~._variance
+    .reject_unrecordable`): a press that said nothing about the difference is
+    told there that it may be recorded as a new row, which this shuts.
 
     Args:
         lines: The match's bank lines.

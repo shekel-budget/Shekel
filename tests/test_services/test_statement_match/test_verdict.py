@@ -41,10 +41,10 @@ from app.services.statement_match import (
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match._already_held import (
     AlreadyHeld,
-    EnvelopeHome,
     HeldRows,
 )
 from app.services.statement_match._filing import _rule_filings
+from app.services.statement_match._homes import EnvelopeHome
 from app.services.statement_match._verdict import ruled
 from tests.test_services.test_statement_match._builders import (
     no_cash_back,

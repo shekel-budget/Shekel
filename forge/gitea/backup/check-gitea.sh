@@ -12,11 +12,14 @@
 #     check default, so a bare `gitea doctor check` runs none and passes (measured 2026-12-14);
 #   - in each REPOSITORY, a commit pushes; a tag on it is refused by the repository's tag rule
 #     (ruling#4468), through Gitea's tag API and through a push, each by the rule's own words;
-#     and a commit holding a made-up key is refused by the secret check, so the repository's check
-#     is in place and runs. git skips a hook that lost its executable bit without a word, and the
-#     doctor's hook check passed one (measured 2026-12-14): only the refused push finds it. A push
-#     runs Gitea's own hook too, which calls Gitea with its INTERNAL_TOKEN, and which refuses the
-#     protected tag.
+#     and a commit holding a made-up key is refused by the secret check, so the check runs there.
+#     git too old to read the check's setting (config/app.ini, [git.config]) skips it without a
+#     word (measured 2026-12-23, git 2.53), so only the refused push shows that it ran. The doctor
+#     above writes that setting from app.ini into Gitea's git configuration again (measured
+#     2026-12-23), so a file that had lost it is the container's health check's to find, not this
+#     push's. A push runs Gitea's own hook too, which calls Gitea with its INTERNAL_TOKEN and
+#     refuses the protected tag. git skips that one without a word once it loses its executable
+#     bit, which the doctor's hook check passed (measured 2026-12-14) and the tag's push finds.
 # The repository's refs are left as they were, however the check ends: none of the probe's refs may
 # stand before it pushes, so each one standing when it ends is its own, and is deleted. A
 # repository with no branch fails before any push: Gitea makes the first branch pushed into one its

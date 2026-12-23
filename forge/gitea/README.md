@@ -106,8 +106,8 @@ secrets, and a new `SECRET_KEY` loses every second factor.
 
 6. The accounts (below).
 
-7. Each repository: the secret check, the sessions' account and the tag rule go in before its first
-   push (below).
+7. Each repository: the sessions' account and the tag rule go in before its first push (below). The
+   secret check already runs in it.
 
 ## The accounts
 
@@ -129,9 +129,9 @@ asking gravatar.com about addresses.
 **The sessions' account, `shekel-session`.** A Bot account: it has no password and cannot sign in to
 the web page, and it is restricted, so it sees only the repositories it is added to. It is no
 administrator, and the creation limit of 0 (`config/app.ini`) bars it from making a repository, a
-fork included, so only an administrator makes one, and puts the secret check in it before its first
-push (below). Gitea's command line makes it, which needs Docker access, not a Gitea login, and
-writes its token straight into a file only `josh` reads, never to a terminal:
+fork included, so only an administrator makes one, and gives it the tag rule before its first push
+(below). Gitea's command line makes it, which needs Docker access, not a Gitea login, and writes its
+token straight into a file only `josh` reads, never to a terminal:
 
 ```bash
 docker exec gitea gitea admin user create --username shekel-session \
@@ -158,14 +158,14 @@ repository or an organization. With an `all`-scope token in place of its own, th
 still refused creating a repository (the creation limit), the admin API (no administrator) and an
 organization, and it cannot mint itself a token (that needs a password, and it has none).
 
-A fork is a repository too, with no secret check in it. Until
-`ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false` (`config/app.ini`) the limit did not count one, and on a
-throwaway Gitea with the other settings the token forked the scratch repository into the account's
-own name and pushed a made-up key there. With it, the live Gitea refused the token every way to make
-a repository: a fork into its own name (403), the API's create and import, and a push to one that
-does not exist; a repository made from a template was refused on the throwaway, by the same limit
-(measured 2026-12-16). An administrator can still fork: the fork takes the secret check, the
-sessions' account and the tag rule as any new repository does.
+A fork is a repository too, and carries no tag rule. Without
+`ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false` (`config/app.ini`) the limit does not count one: on a
+throwaway Gitea with that setting off, the token forked a repository into the account's own name and
+made a tag there that the first one's rule refused it (measured 2026-12-23). With it, the live Gitea
+refused the token every way to make a repository: a fork into its own name (403), the API's create
+and import, and a push to one that does not exist; a repository made from a template was refused on
+a throwaway, by the same limit (measured 2026-12-16). An administrator can still fork: the fork
+takes the sessions' account and the tag rule as any new repository does.
 
 **To replace the token**, mint a new one as above under a new `--token-name` and write it over the
 file (`rm` it first: `noclobber` refuses an existing one). Gitea's command line deletes no token, so
@@ -275,10 +275,10 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
   `-o title=` and in `-o description=`, plain and in base64, and a branch named for one, made
   through Gitea's API, was not made; a clean push with options passed (measured 2026-12-16). A merge
   through the API, whose message Gitea pushes, was refused with a key in it, a squash too (measured
-  2026-12-16 on a throwaway Gitea 28.4.0 with these settings). Wikis, which are git repositories of
-  their own with no check in them, are off, and so are releases, whose notes and files Gitea keeps
-  outside git (`config/app.ini`, ruling#4462): the sessions' token is refused listing, reading and
-  making a release (403), and tags still push and list (measured 2026-12-14).
+  2026-12-16 on a throwaway Gitea 28.4.0 with these settings). Wikis are off, since nothing here
+  uses one, and so are releases, whose notes and files Gitea keeps outside git (`config/app.ini`,
+  ruling#4462): the sessions' token is refused listing, reading and making a release (403), and tags
+  still push and list (measured 2026-12-14).
 
 - **Not read:** no path is exempt. A file git counts as binary, which the sessions' token can push,
   is not read; nor is a tag made through Gitea's tag API, which Gitea writes into the repository
@@ -300,25 +300,21 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
 
   So a secret goes in none of them, and one that did is replaced, as any leaked secret is.
 
-**Put it in a repository** as soon as Josh makes one, before its first push:
+**It runs in every repository**, and nothing is installed in one. Two settings of `config/app.ini`,
+under `[git.config]`, name the check as a pre-receive hook. Gitea writes them, as it starts, into
+the configuration every git it runs reads, so git runs the check before each push into any
+repository. Measured 2026-12-23 on throwaway Giteas 28.4.0 with no file of the check in any
+repository: a clean push passed, and a made-up key was refused in a repository just made, through
+the file API, in a fork and in a wiki's page (the last two let in for the test).
 
-```bash
-docker exec gitea /srv/shekel/forge/gitea/secret-check/install-hook.sh \
-    /var/lib/gitea/git/repositories/OWNER/NAME.git
-```
+git before 2.54 knows no such setting, and **passes every push without a word** (measured 2026-12-23
+with 2.53). Gitea's image holds 2.54.1. So the container's health check asks git to list the hook,
+and a Gitea whose git cannot is never healthy; and the weekly restore test pushes a planted secret
+into every repository and requires the refusal (ruling#4436).
 
-On disk Gitea writes `OWNER/NAME` in lower case: Shekel's is `shekel-budget/shekel.git`.
-
-The command writes `hooks/pre-receive.d/secret-check`, a shim running the check from this clone.
-Gitea runs every executable file in that folder and
-**skips one that is not executable without a word**, which would pass every push unchecked: the
-script reads its shim back, and the weekly restore test pushes a planted secret and requires the
-refusal (ruling#4436). `gitea admin regenerate hooks` rewrites `hooks/pre-receive` and
-`pre-receive.d/gitea` and leaves the shim alone (measured 2026-12-14).
-
-**The sessions' account and the tag rule**, Josh, in the repository's settings beside the check:
-under Collaborators, `shekel-session` with Write, and `shekel-ci-filler` with Read where CI runs;
-under Tags, a protected tag `*` with `josh` alone allowed (ruling#4468). The rule refuses the
+**The sessions' account and the tag rule**, Josh, in each new repository's settings before its first
+push: under Collaborators, `shekel-session` with Write, and `shekel-ci-filler` with Read where CI
+runs; under Tags, a protected tag `*` with `josh` alone allowed (ruling#4468). The rule refuses the
 sessions' account a tag at every door: the tag API, a push, deleting a tag and a release that makes
 one (measured 2026-12-14 on a throwaway Gitea 28.4.0: each 422, or the push refused with
 `Tag NAME is protected`). A site administrator the rule does not name is refused too (measured
@@ -423,14 +419,14 @@ each failure alerting through `notify-failure@`:
   and a made-up key to be refused by the secret check.
 
 What the checks catch, each measured 2026-12-14 on a copy broken for it: a corrupt object
-(`git fsck`), refs that moved, a truncated dump, a secret Gitea cannot read (no health check), and a
-secret check that does not run because its shim or Gitea's own `hooks/pre-receive` lost its
-executable bit. git skips either hook without a word, and `gitea doctor check`'s hook check passed
-both: only the made-up key's push found them. Measured 2026-12-15 on copies of the live Gitea: a
-repository without the tag rule, and one whose rule allows the sessions' account too (in each, the
-tag API made it a tag), and one the sessions' account cannot write (its clean commit refused, the
-repository named). Measured again 2026-12-15 on a throwaway Gitea: a repository the account may only
-read (its clean commit refused) and one it is no collaborator in (its refs unread), each named.
+(`git fsck`), refs that moved, a truncated dump, and a secret Gitea cannot read (no health check).
+Measured 2026-12-15 on copies of the live Gitea: a repository without the tag rule, and one whose
+rule allows the sessions' account too (in each, the tag API made it a tag), and one the sessions'
+account cannot write (its clean commit refused, the repository named). Measured again 2026-12-15 on
+a throwaway Gitea: a repository the account may only read (its clean commit refused) and one it is
+no collaborator in (its refs unread), each named. Measured 2026-12-23 on a throwaway Gitea: settings
+that name no secret check (the made-up key's push passed), and Gitea's own `hooks/pre-receive`
+without its executable bit, which git skips without a word (the tag's push passed).
 
 **The checks leave each repository as they found it** (`check-gitea.sh`, measured 2026-12-15 on a
 throwaway Gitea). A check that fails after its clean push deletes every ref it made: the clean

@@ -2,11 +2,11 @@
 # Shekel's forge: the secret check (task#4444, task#4463, task#4628, task#4772; ruling#4437,
 # ruling#4461, ruling#4621, ruling#4773; runbook: forge/gitea/README.md).
 #
-# Gitea runs this for each push into a repository holding the shim install-hook.sh writes, and
-# hands it the push's "<old> <new> <ref>" lines and, in its environment, its options. It refuses
-# the push when gitleaks finds a secret in a commit or tag the repository does not already hold, in
-# a ref's name or in a push option, and whenever it cannot show that the scan ran in full: a check
-# that cannot run refuses, never passes.
+# git runs this for each push into any repository Gitea holds, by Gitea's own settings
+# (config/app.ini, [git.config]), and hands it the push's "<old> <new> <ref>" lines and, in its
+# environment, its options. It refuses the push when gitleaks finds a secret in a commit or tag the
+# repository does not already hold, in a ref's name or in a push option, and whenever it cannot
+# show that the scan ran in full: a check that cannot run refuses, never passes.
 #
 # Before it reads anything it refuses a push no account made, a CI job's above all
 # (ruling#4773): what a branch here names, this computer fetches from the internet

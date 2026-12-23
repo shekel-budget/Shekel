@@ -35,7 +35,8 @@ What these scripts give a host that schedules them as 3.1 says:
 ## 2. Prerequisites
 
 - **Host**: Arch Linux with Docker and Docker Compose installed
-- **Containers**: `shekel-prod-db` (PostgreSQL 18) running via `docker-compose.yml`
+- **Containers**: `shekel-prod-db` (PostgreSQL, the major `docker-compose.yml` pins) running via
+  `docker-compose.yml`
 - **App and migrate services** (production only): the integrity check runs in a one-shot container
   of the app service, and the backup verification's in one of the migrate service, both from
   `docker-compose.yml`

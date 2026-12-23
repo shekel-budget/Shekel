@@ -24,6 +24,12 @@ Each then answers its own date, as a one-off's row does, so the maintain pass ke
 new rhythm falls on, retires one it does not, and holds back one changed by hand, which
 stays where its owner left it.
 
+**The new rhythm has prices of its own from then on**
+(:func:`~app.services.template_amount_service.open_next_series`): $1,200.00 a month is not
+$1,200.00 a paycheck.  A copy of the old one's until an amount is stated, so an amount
+changed in the same save is the new rhythm's, and every row the old one left due keeps its
+price.
+
 Services-boundary discipline (``CLAUDE.md`` Architecture): a line, a spec and the caller's
 read pass in, plain values out; no Flask symbol.  :func:`end_the_old_line` alone writes.
 """
@@ -38,7 +44,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services import transfer_service
+from app.services import template_amount_service, transfer_service
 from app.services.line_places import DefinitionLine, LinePlace, reading_on
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
@@ -379,7 +385,7 @@ class NewRhythm:
 def end_the_old_line(
     template: TransactionTemplate | TransferTemplate, from_place: int,
 ) -> frozenset[int]:
-    """Take *template*'s rows at *from_place* and after out of its line.
+    """Take *template*'s rows at *from_place* and after out of its line, and open its next prices.
 
     The act of writing a new rhythm, beside the rule's own: the new dates hold those
     places from now on.  Every row there leaves, in any state and in every scenario.  None
@@ -389,6 +395,8 @@ def end_the_old_line(
     **A bill's second live row on one date stays in the line**, and moves to its place's
     new date.  Two rows with no place cannot share a date
     (``idx_transactions_template_scenario_occurrence``), and either would answer it.
+    It is a bill of the new line, so it reads the new line's prices; every other row goes
+    on reading the series it names.
 
     Args:
         template: The definition, its rule being rewritten.  Its rows are written through
@@ -398,6 +406,7 @@ def end_the_old_line(
     Returns:
         The ids of the rows that left, in every scenario.
     """
+    series_number = template_amount_service.open_next_series(template)
     if isinstance(template, TransferTemplate):
         return transfer_service.take_the_places_away(template, from_place=from_place)
     rows = db.session.query(Transaction).filter(
@@ -414,6 +423,7 @@ def end_the_old_line(
             continue
         if not row.is_deleted:
             if (row.scenario_id, row.occurs_on) in answered:
+                row.series_number = series_number
                 continue
             answered.add((row.scenario_id, row.occurs_on))
         row.place_in_line = None

@@ -4,10 +4,11 @@ Shekel Budget App -- The amount on a recurring definition's edit form, for both 
 The recurring-transaction edit page and the recurring-transfer edit page each
 show what the definition costs today, or say what works it out
 (:func:`edit_form_amount`), each refuses a figure typed for an amount that is
-worked out (:func:`refuse_a_typed_worked_out_amount`), and each says when a save
+worked out (:func:`refuse_a_typed_worked_out_amount`), each states the figure
+typed (:func:`state_the_typed_amount`), and each says when a save
 dropped a later entry of the amount history (:func:`say_which_later_entry_went`).
 The two pages differ only in which model they look the definition up on, so the
-three answers and their words live here rather than twice.
+four answers and their words live here rather than twice.
 
 Route-layer module (leading underscore = route-internal) rather than a service
 because it consumes Flask ``flash``; ``CLAUDE.md::Architecture`` keeps services
@@ -23,11 +24,14 @@ from flask import Response, flash
 
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._redirect_target import RedirectTarget
 from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import is_card_payment_definition
+from app.services.generation_schedule import TakesEffect
 from app.services.obligations_aggregator import todays_price
+from app.utils.dates import display_today
 
 
 @dataclass(frozen=True)
@@ -200,10 +204,54 @@ def refuse_a_typed_worked_out_amount(
     return back.to_response()
 
 
+def state_the_typed_amount(
+    template, data: dict, before: PreEditTemplateState,
+) -> TakesEffect:
+    """State the Amount box as the definition's price, and return when the save takes effect.
+
+    Asked once the rule is written: an amount changed beside how often it repeats is the
+    new schedule's (``template_amount_service.state_an_edits_amount``).  And before the
+    edit's other fields are, where writing them can flush: the amount stated afterwards
+    would be a second dirty write, and the optimistic-lock counter would move twice for
+    one edit.
+
+    Args:
+        template: The owner-checked template being edited, its rule rewritten.
+        data: The validated payload; ``amount`` is the form's Amount box, absent from a
+            partial update, which leaves the price alone, and ``effective_from`` its
+            "Amount effective from", absent where it was left blank for today.
+        before: The template's pre-edit state.
+
+    Returns:
+        The :class:`~app.services.generation_schedule.TakesEffect` the save's
+        regeneration and its messages read.
+    """
+    effective_from = data.get("effective_from", display_today())
+    amount_from = None if "amount" not in data else (
+        template_amount_service.state_an_edits_amount(
+            template, data["amount"], effective_from,
+            series_before=before.series_number,
+        )
+    )
+    return TakesEffect(on=effective_from, amount_from=amount_from)
+
+
+#: Why a later entry of the amount history went, by whether the save changed how often it
+#: repeats.  ``name``, ``price`` and ``since`` are the definition's and the entry's.
+_ALREADY_THAT_PRICE = (
+    "'{name}' no longer lists {price} from {since}, because it is already {price} by "
+    "then. If you change the earlier amount and still want this one, enter it again."
+)
+_WAS_THE_OLD_SCHEDULES = (
+    "'{name}' no longer lists {price} from {since}, because that was the amount for how "
+    "often it repeated before. If the new amount changes then too, enter it again."
+)
+
+
 def say_which_later_entry_went(
-    template, before: tuple[tuple[date | None, Decimal], ...], effective_from: date,
+    template, before: PreEditTemplateState, takes_effect: TakesEffect,
 ) -> None:
-    """Flash the entry a saved edit dropped from the history AFTER the day it names.
+    """Flash each entry a saved edit dropped from the history AFTER the day it names.
 
     An entry that states the price already in effect before it is dropped as the
     write that made it so is saved
@@ -219,21 +267,32 @@ def say_which_later_entry_went(
     A save drops at most one such entry: no entry repeated the price before it
     when the save began, so the one after a dropped entry still states a change.
 
+    **An amount stated beside a change of how often it repeats drops them all**
+    (step#5216's task#6205): $1,300.00 a month from June says nothing of what a paycheck
+    costs in June.  Each is named, for its own reason.
+
     Args:
         template: The definition, its edit committed.
-        before: Its price history before the edit
-            (``template_amount_service.series_image``).
-        effective_from: The day the edit stated its amount from.  An entry on
-            that day is the one the owner typed over, so it is not named.
+        before: Its pre-edit state: its price history, and which series that was.
+        takes_effect: When the save did.  An entry on the day its amount starts is the
+            one the owner typed over, so it is not named, and a save that changed no
+            amount dropped nothing.
     """
+    if takes_effect.amount_from is None:
+        return
+    words = (
+        _ALREADY_THAT_PRICE
+        if template_amount_service.current_series(template) == before.series_number
+        else _WAS_THE_OLD_SCHEDULES
+    )
     kept = {day for day, _ in template_amount_service.series_image(template)}
-    for day, amount in before:
-        if day is not None and day > effective_from and day not in kept:
-            price, since = f"${amount:,.2f}", day.strftime("%b %-d, %Y")
+    for day, amount in before.series:
+        if day is not None and day > takes_effect.amount_from and day not in kept:
             flash(
-                f"'{template.name}' no longer lists {price} from {since}, "
-                f"because it is already {price} by then. If you change the "
-                "earlier amount and still want this one, enter it again.",
+                words.format(
+                    name=template.name, price=f"${amount:,.2f}",
+                    since=day.strftime("%b %-d, %Y"),
+                ),
                 "info",
             )
 
@@ -243,4 +302,5 @@ __all__ = [
     "edit_form_amount",
     "refuse_a_typed_worked_out_amount",
     "say_which_later_entry_went",
+    "state_the_typed_amount",
 ]

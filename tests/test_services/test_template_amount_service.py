@@ -21,7 +21,7 @@ The figures here are the production history the backfill was designed against
 the rules against a real price change rather than against invented numbers.
 """
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -34,6 +34,7 @@ from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas
+from app.utils.dates import display_today
 from tests._test_helpers import create_savings_account, make_salary_profile
 from tests._definition_price import newest_price
 
@@ -422,6 +423,7 @@ class TestRestateInEffect:
             _seed_geico_history(template)
             tas.restate_in_effect(
                 template, Decimal("180.00"), on=date(2026, 7, 15),
+                series_number=tas.FIRST_SERIES,
             )
             db.session.flush()
             assert [
@@ -445,6 +447,7 @@ class TestRestateInEffect:
             _seed_geico_history(template)
             tas.restate_in_effect(
                 template, Decimal("170.00"), on=date(2026, 1, 1),
+                series_number=tas.FIRST_SERIES,
             )
             db.session.flush()
             versions = tas.amount_versions(template)
@@ -467,6 +470,7 @@ class TestRestateInEffect:
             )
             tas.restate_in_effect(
                 template, Decimal("170.00"), on=date(2026, 5, 10),
+                series_number=tas.FIRST_SERIES,
             )
             db.session.flush()
             assert [
@@ -492,6 +496,7 @@ class TestRestateInEffect:
             before = template.version_id
             tas.restate_in_effect(
                 template, Decimal("162.25"), on=date(2026, 5, 9),
+                series_number=tas.FIRST_SERIES,
             )
             db.session.commit()
             db.session.refresh(template)
@@ -507,6 +512,7 @@ class TestRestateInEffect:
             with pytest.raises(ValueError, match="holds no first price"):
                 tas.restate_in_effect(
                     template, Decimal("1.00"), on=date(2026, 5, 7),
+                    series_number=tas.FIRST_SERIES,
                 )
 
     def test_correcting_the_newest_version_moves_the_newest_price(self, app, seed_user):
@@ -520,12 +526,100 @@ class TestRestateInEffect:
             _seed_geico_history(template)
             tas.restate_in_effect(
                 template, Decimal("160.00"), on=date(2026, 12, 1),
+                series_number=tas.FIRST_SERIES,
             )
             db.session.flush()
             assert newest_price(template) == Decimal("160.00")
 
 
 # ── The display rows ─────────────────────────────────────────────────
+
+
+class TestOpenNextSeries:
+    """Rule 4: a change of how often it repeats opens a series of its own (step#5216)."""
+
+    def test_it_copies_the_current_series_and_then_each_is_free(self, app, seed_user):
+        """Geico's three versions copied, October stated at $170.00: only the copy holds it.
+
+        A correction of a row of the old series leaves the new one alone, and the history
+        the edit page shows is the new series'.
+        """
+        with app.app_context():
+            template = _txn_template(seed_user)
+            _seed_geico_history(template)
+            first = tas.series_image(template)
+            counter = template.version_id
+
+            assert tas.open_next_series(template) == 2
+            db.session.commit()
+
+            assert tas.series_image(template) == first
+            assert template.version_id == counter
+
+            tas.set_amount(
+                template, Decimal("170.00"), effective_on=date(2026, 10, 1),
+            )
+            tas.restate_in_effect(
+                template, Decimal("180.00"), on=date(2026, 7, 15),
+                series_number=tas.FIRST_SERIES,
+            )
+            db.session.commit()
+
+            assert tas.series_image(template, tas.FIRST_SERIES) == (
+                (None, Decimal("178.00")),
+                (date(2026, 6, 1), Decimal("180.00")),
+                (date(2026, 9, 1), Decimal("165.30")),
+            )
+            assert tas.series_image(template) == (
+                *first, (date(2026, 10, 1), Decimal("170.00")),
+            )
+            assert tas.amount_as_of(template, date(2026, 7, 15)) == dict(first)[
+                date(2026, 6, 1)
+            ]
+            assert tas.build_amount_history(
+                template, on_date=display_today(),
+            )[0].amount == Decimal("170.00")
+
+    def test_a_first_price_typed_long_ago_is_not_one_typed_wrong_today(
+        self, app, seed_user,
+    ):
+        """Copied today, restated today: the old first price is history, not a mistake.
+
+        A copy recorded as today's would be corrected in place, and the page would say the
+        bill had always cost $170.00.
+        """
+        with app.app_context():
+            template = _txn_template(seed_user, amount="165.30")
+            tas.open_series(template, Decimal("165.30"))
+            tas.amount_versions(template)[0].created_at = datetime(
+                2026, 1, 5, 17, tzinfo=timezone.utc,
+            )
+            db.session.commit()
+
+            tas.open_next_series(template)
+            db.session.commit()
+            tas.set_amount(
+                template, Decimal("170.00"), effective_on=display_today(),
+            )
+
+            assert tas.series_image(template) == (
+                (None, Decimal("165.30")), (display_today(), Decimal("170.00")),
+            )
+
+    def test_a_worked_out_amount_opens_none(self, app, seed_user):
+        """A loan's own payment is priced by its loan, so it has no price to start again."""
+        with app.app_context():
+            savings = create_savings_account(
+                seed_user, db.session, "Money Market", Decimal("0.00"),
+            )
+            template = _xfer_template(seed_user, savings)
+            template.settings = LoanPaymentSettings(
+                derive_from_loan=True, extra_principal=Decimal("0.00"),
+            )
+            db.session.flush()
+
+            assert tas.open_next_series(template) == tas.FIRST_SERIES
+            assert list(template.amount_versions) == []
 
 
 class TestBuildAmountHistory:

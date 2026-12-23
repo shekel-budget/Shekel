@@ -59,6 +59,7 @@ from app.routes._edit_form_amount import (
     edit_form_amount,
     refuse_a_typed_worked_out_amount,
     say_which_later_entry_went,
+    state_the_typed_amount,
 )
 from app.services.balance_at import BalanceContext
 from app.routes._coming_dates import coming_dates_fragment
@@ -609,7 +610,6 @@ def update_transfer_template(template_id):
             current=template.version_id,
         )
 
-    effective_from = data.pop("effective_from", display_today())
     # Dropped, not read: an EDIT never re-materialises the one-time Transfer
     # this field places, so the only thing a submitted value could do here is
     # reach the field-update loop as a stray kwarg.  It is still on THIS
@@ -677,12 +677,14 @@ def update_transfer_template(template_id):
     # template's single Transfer is an ordinary auto-generated row, so a
     # rename would otherwise delete it -- which is exactly what a
     # ``Once``-ruled transfer suffered until plan step R2e-3 made it
-    # rule-less (defect D16).  ``series`` lets the chooser ask only when the
-    # edit changed the price history (plan step X-bp).  ``line`` is each
+    # rule-less (defect D16).  ``series`` is what the save says it dropped an entry
+    # from, and which one it was says whether the amount below is a new schedule's
+    # (task#6205).  ``line`` is each
     # payment's date before the save, for a loan's own payment (step#5216).
     line = DefinitionLine.of(template, pass_ctx, display_today())
     before = PreEditTemplateState(
         series=template_amount_service.series_image(template),
+        series_number=template_amount_service.current_series(template),
         had_recurrence_rule=template.recurs,
         # A transfer names two accounts; the chooser asks no account question
         # of one (task#3237).
@@ -731,24 +733,12 @@ def update_transfer_template(template_id):
 
     _apply_update_fields(template, data)
 
-    # State the amount as a change to the dated series (plan
-    # step X-au-a).  ``effective_from`` is the
-    # form's "Amount effective from" date, which also bounds the regeneration
-    # below -- ONE value, applied by two different predicates (the series reads
-    # a transfer's DUE date, the sweep its pay PERIOD's end).  Finding
-    # **N-247** filed that seam: an edit could rewrite a row whose due date
-    # preceded the date it states.  Plan step X-au-e dissolved it on the
-    # template twin (``routes/templates/crud.py``), and plan step X-au-f-2
-    # here, where generation copied ``default_amount`` onto every transfer it
-    # made until then: the sweep writes a DECLARATION
-    # (``derived_ownership(TEMPLATE)``) rather than a figure, so which
-    # transfers it reaches decides nothing about money: a transfer it declares
-    # resolves by its own due date.  Absent from a partial update means the
-    # amount was not restated.
-    if "amount" in data:
-        template_amount_service.set_amount(
-            template, data["amount"], effective_on=effective_from,
-        )
+    # State the amount as a change to the dated series (plan step X-au-a), a new
+    # schedule's own where this save changes how often it repeats (task#6205).  Which
+    # transfers the regeneration below reaches decides nothing about money: it writes a
+    # DECLARATION, and every transfer reads the series it names on its own due date
+    # (plan step X-au-f-2, finding N-247).
+    takes_effect = state_the_typed_amount(template, data, before)
 
     # Flush template changes first so name-uniqueness violations are caught
     # before regeneration dirties the session with transfer deletes/creates.
@@ -762,7 +752,7 @@ def update_transfer_template(template_id):
         return namedup_redirect
 
     return _regenerate_and_commit_template(
-        template, before, effective_from, line, stranding,
+        template, before, takes_effect, line, stranding,
     )
 
 
@@ -786,7 +776,7 @@ def _apply_update_fields(template, data):
 
 
 def _regenerate_and_commit_template(
-    template, before, effective_from, line, stranding,
+    template, before, takes_effect, line, stranding,
 ):
     """Regenerate a transfer template's future transfers, then commit.
 
@@ -833,10 +823,9 @@ def _regenerate_and_commit_template(
             in the session.
         before: The template's pre-edit state
             (:class:`~app.routes._recurrence_regenerate.PreEditTemplateState`)
-            -- its price history gates the chooser and its
-            ``had_recurrence_rule`` gates the sweep; see
+            -- its ``had_recurrence_rule`` gates the sweep; see
             :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`.
-        effective_from: The day the edit takes effect, as typed, or today.
+        takes_effect: When the edit does; an amount it stated gates the chooser.
         line: The template's payments and their dates before the edit
             (:class:`~app.services.line_places.DefinitionLine`), or ``None`` where
             it named none.
@@ -884,10 +873,10 @@ def _regenerate_and_commit_template(
     # service models no transfer out of) into this form's flash rather than a
     # 500 (``_standing_payment.regenerate_or_refuse``).
     diverted = regenerate_or_refuse(
-        template, before, effective_from, redirect=edit_form,
+        template, before, takes_effect, redirect=edit_form,
         refuse=lambda: refuse_stranding_save(
             template, stranding, edit_form,
-            kind=TRANSFER_TEMPLATE_KIND, effective_from=effective_from,
+            kind=TRANSFER_TEMPLATE_KIND, takes_effect=takes_effect,
         ),
     )
     # The chooser short-circuits (its pending edit is already rolled back),
@@ -936,5 +925,5 @@ def _regenerate_and_commit_template(
         )
     else:
         flash(f"Recurring transfer '{template.name}' updated.", "success")
-    say_which_later_entry_went(template, before.series, effective_from)
+    say_which_later_entry_went(template, before, takes_effect)
     return redirect(url_for("transfers.list_transfer_templates"))

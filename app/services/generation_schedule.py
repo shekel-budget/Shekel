@@ -52,6 +52,26 @@ from app.services.recurrence import RowsComeOn, definition_recurs
 
 
 @dataclass(frozen=True)
+class TakesEffect:
+    """When what an owner's save states takes effect.
+
+    Two days, because they are two questions (step#5216, its task#6205): the form's one
+    date is typed for both, and an amount stated for a new schedule on a day gone by
+    starts with that schedule or today instead.
+
+    Attributes:
+        on: The day its account, category and type do: the form's "Amount effective
+            from", or today where it was left blank.
+        amount_from: The first day its amount does
+            (:func:`~app.services.template_amount_service.state_an_edits_amount`), or
+            ``None`` for a save that leaves the amount as it was.
+    """
+
+    on: date
+    amount_from: date | None = None
+
+
+@dataclass(frozen=True)
 class GenerationSchedule:
     """The OWNER's read pass, and the slice of their schedule a pass writes into.
 
@@ -187,9 +207,9 @@ class GenerationSchedule:
               hold the date its line now gives it
               (:attr:`~app.services._line_dates.LineDates.inside_the_books`).  An edit
               moves it there and its door refuses the save (ruling **R-PC91**).
-        takes_effect_on: The day an owner's save says its account, category and type take
-            effect, the form's "Amount effective from"; ``None`` for a pass that is no
-            such save, which gives every row it keeps the definition's.  **It is not how
+        takes_effect: When an owner's save says its changes do (:class:`TakesEffect`);
+            ``None`` for a pass that is no such save, which gives every row it keeps the
+            definition's account, category and type.  **It is not how
             far back the schedule is worked out** (:func:`an_edits_reach`): a row in an
             earlier paycheck is still removed when the schedule names it no more, and is
             otherwise left as it is (:meth:`is_before_the_edit`).
@@ -199,7 +219,7 @@ class GenerationSchedule:
     write_period_ids: frozenset[int]
     comes_on: RowsComeOn | None = None
     is_an_edit: bool = True
-    takes_effect_on: date | None = None
+    takes_effect: TakesEffect | None = None
 
     @property
     def calendar(self) -> PayCalendar:
@@ -338,10 +358,35 @@ class GenerationSchedule:
             ``True`` for one the save's account, category and type do not reach, and whose
             price it does not change.  Always ``False`` for a pass that states no day.
         """
-        if self.takes_effect_on is None:
+        if self.takes_effect is None:
             return False
         period = self.calendar.require_period(FiledRow.for_row(row))
-        return not self.writes_into(period, self.takes_effect_on)
+        return not self.writes_into(period, self.takes_effect.on)
+
+    def is_an_old_bill(self, due_date: date) -> bool:
+        """Whether a row due on *due_date* that the line takes in keeps the price it had.
+
+        **One already due when this pass runs is an older schedule's** (step#5216's
+        task#6205; **ruling#4960**: an old bill costs what it did), so it goes on reading
+        the price series it names.  One due today or later is on the new schedule's dates
+        and is the new schedule's, whatever day the save's amount starts: rent made
+        $2,400.00 every two months on Dec 10, that amount from Mar 1, has Jan 1's at
+        $1,200.00, and $1,300.00 stated on Dec 12 reaches it.
+
+        **One already due that the save's amount reaches back to is the new schedule's
+        too.**  The amount starts before today where the owner typed such a day, or where
+        the new schedule's first date is the payday just gone.
+
+        Args:
+            due_date: The day the row is due as the pass leaves it.
+
+        Returns:
+            ``True`` for one due before today, and before the day the save's amount
+            starts where it states one.
+        """
+        stated = None if self.takes_effect is None else self.takes_effect.amount_from
+        today = self.ctx.as_of
+        return due_date < (today if stated is None else min(today, stated))
 
     def __post_init__(self) -> None:
         """Refuse a window naming a period this owner's calendar does not hold.
@@ -400,7 +445,7 @@ class GenerationSchedule:
     @classmethod
     def for_pass(
         cls, ctx: BalanceContext, *, comes_on: RowsComeOn | None = None,
-        is_an_edit: bool = True, takes_effect_on: date | None = None,
+        is_an_edit: bool = True, takes_effect: TakesEffect | None = None,
     ) -> "GenerationSchedule":
         """Open EVERY period of *ctx*'s calendar for writing.
 
@@ -423,7 +468,7 @@ class GenerationSchedule:
             comes_on: See :attr:`comes_on`.  Only a save's pass has one, so
                 :meth:`for_period_ids`' narrowed windows take none.
             is_an_edit: See :attr:`is_an_edit`.
-            takes_effect_on: See :attr:`takes_effect_on`.
+            takes_effect: See :attr:`takes_effect`.
 
         Returns:
             The schedule, its window covering every materialised period.
@@ -441,7 +486,7 @@ class GenerationSchedule:
             ),
             comes_on=comes_on,
             is_an_edit=is_an_edit,
-            takes_effect_on=takes_effect_on,
+            takes_effect=takes_effect,
         )
 
     @classmethod
@@ -501,4 +546,4 @@ def an_edits_reach(
     return min(ctx.as_of, takes_effect_on)
 
 
-__all__ = ["GenerationSchedule", "an_edits_reach"]
+__all__ = ["GenerationSchedule", "TakesEffect", "an_edits_reach"]

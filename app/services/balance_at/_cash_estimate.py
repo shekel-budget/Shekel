@@ -321,6 +321,7 @@ def _door_row(template: _Definition, unwritten: UnwrittenOccurrence) -> _DoorRow
         due_date=unwritten.due_date,
         period_start=unwritten.period.start_date,
         to_account_id=template.to_account_id,
+        series_number=None,
     )
 
 

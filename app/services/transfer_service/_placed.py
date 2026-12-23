@@ -249,7 +249,9 @@ def take_the_places_away(
     return frozenset(xfer.id for xfer in leaving)
 
 
-def take_into_the_line(xfer: Transfer, place_in_line: int) -> None:
+def take_into_the_line(
+    xfer: Transfer, place_in_line: int, series_number: int,
+) -> None:
     """Write *place_in_line* onto *xfer*, a transfer with no place its schedule now names.
 
     **The other half of** :func:`take_the_places_away`: a schedule added to a
@@ -262,20 +264,24 @@ def take_into_the_line(xfer: Transfer, place_in_line: int) -> None:
     holds the two refusals: only a transfer with no place, on a date whose
     place no transfer holds.
 
-    **It writes the column alone rather than through**
+    **It writes the columns itself rather than through**
     :func:`~app.services.transfer_service.update_transfer`, for the reason
     :func:`take_the_places_away` does: the act reaches every state, and that
     door refuses a deleted transfer (a deleted transfer takes no money, ruling
     **R-CC89**).  The place moves no money and no date: the transfer answered
-    this occurrence by its date before, and answers it by its place now.
+    this occurrence by its date before, and answers it by its place now.  The price
+    series says which schedule's amount an unpaid one costs from now on (task#6205).
 
     Args:
         xfer: A transfer of a definition with a schedule, holding no place, in
             any state.  Written through the ORM under its version counter;
             nothing is flushed here.
         place_in_line: The place the schedule's walk gives the transfer's date.
+        series_number: The price series it reads, as the pass decided
+            (``recurrence_engine._pass.DerivedRows.taken``).
     """
     xfer.place_in_line = place_in_line
+    xfer.series_number = series_number
 
 
 def re_date(
@@ -388,6 +394,7 @@ def restate_definition_price(
     template_amount_service.restate_in_effect(
         xfer.template, updates["definition_price"],
         on=updates.get("due_date", xfer.due_date),
+        series_number=xfer.series_number,
     )
     updates["amount_ownership"] = derived_ownership(AmountSourceEnum.TEMPLATE)
     updates["is_override"] = False

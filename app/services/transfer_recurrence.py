@@ -776,7 +776,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # in whatever state (task#5768), through the transfer service's own act for
     # it: ``update_transfer`` refuses a deleted transfer.
     for xfer, place in work.taken_into_line:
-        transfer_service.take_into_the_line(xfer, place)
+        transfer_service.take_into_the_line(xfer, place, derived.taken[xfer.id])
 
     for move in work.re_dated:
         transfer_service.re_date(

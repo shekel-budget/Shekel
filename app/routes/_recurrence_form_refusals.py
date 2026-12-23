@@ -46,7 +46,6 @@ redirects (the latter via
 leading underscore marks the module as route-internal.
 """
 from dataclasses import dataclass
-from datetime import date
 from typing import Any
 
 from flask import Response, flash
@@ -61,6 +60,7 @@ from app.services.balance_at import (
     BalanceContext,
     is_standing_loan_payment,
 )
+from app.services.generation_schedule import TakesEffect
 from app.services.recurrence import (
     RecurrenceSpec,
     RecurrenceSubmission,
@@ -784,7 +784,7 @@ class StrandingCheck:
 
 def refuse_stranding_save(
     template: Any, check: StrandingCheck, redirect: RedirectTarget, *,
-    kind: Any, effective_from: date,
+    kind: Any, takes_effect: TakesEffect,
 ) -> Response | None:
     """Refuse an edit whose SAVED state strands a still-projected row below the books.
 
@@ -830,7 +830,7 @@ def refuse_stranding_save(
         kind: The door's
             :class:`~app.routes._recurrence_conflict_chooser.RecurrenceConflictKind`,
             whose engine regenerates the save next.
-        effective_from: The edit's effective date, which that regeneration's
+        takes_effect: When the edit does, which that regeneration's
             reach is worked out from.
 
     Returns:
@@ -840,7 +840,7 @@ def refuse_stranding_save(
     stranded = planned_rows_books.definition_edit_refusal(
         template, BalanceContext.build(current_user.id), check.restorable,
         planned_rows_books.SaveRegeneration(
-            kind.preview_fn, effective_from, comes_on=check.comes_on,
+            kind.preview_fn, takes_effect, comes_on=check.comes_on,
             moves=destination_id(template) != check.destination_id,
             clears_repeat=check.recurred and not template.recurs,
         ),

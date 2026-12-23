@@ -13,8 +13,8 @@ R-BAL16) the only place a price is stated -- rule 1 of ruling **R-FI**,
 as-of".
 
 **Supersession, not ranges.**  A version is in effect from its
-``effective_date`` until the NEXT version of the same template supersedes it,
-so there is no ``end_date`` and two versions of one template can never
+``effective_date`` until the NEXT version of the same series supersedes it,
+so there is no ``end_date`` and two versions of one series can never
 overlap -- the same model :class:`~app.models.escrow_line.EscrowComponentVersion`
 uses for an escrow line, and for the same reason: an overlapping-range state
 that has to be checked is a state that can exist, while an unrepresentable one
@@ -65,8 +65,11 @@ A definition with NO version here generates rows nothing can price, which is
 why every create door calls ``open_series`` and why
 the cutover migration refuses rather than declaring such a row.  And taking a
 version out of a series re-prices every row it answered, unless the version
-before it states the same amount: the write doors drop exactly those
-(``template_amount_service._keep_only_changes``), and no door removes another.
+before it states the same amount: the write doors drop those
+(``template_amount_service._keep_only_changes``).  One door removes others, from a
+series its own save has just opened, which no saved row reads yet: the changes stated for
+the old schedule, where the new one's amount is stated
+(``template_amount_service.state_an_edits_amount``).
 
 A generated TRANSFER still stores its own amount; plan step X-au-f is what puts
 that half onto this table too.

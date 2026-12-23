@@ -65,6 +65,7 @@ from app.services._template_rows import row_selector_for
 from app.services.amount_ownership import owns_its_amount
 from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._plan import resolve_generation_plan
+from app.services.template_amount_service import current_series
 from app.utils.log_events import BUSINESS, log_event
 
 
@@ -172,11 +173,18 @@ class DerivedRows(NamedTuple):
         re_dated: ``{row id: its RowDates}`` for ``MaintainWork.re_dated``, a row its
             line moves (step#5216).  A map of its own because such a row may be one the
             pass writes no other field of: a price typed by hand holds it back.
+        taken: ``{row id: the price series it reads from now on}`` for
+            ``MaintainWork.taken_into_line`` (``Transaction.series_number``, step#5216's
+            task#6205): the definition's current one, or its own where it is an old bill
+            (:meth:`~app.services.generation_schedule.GenerationSchedule.is_an_old_bill`).
+            A map of its own, never one of the engine's derived fields: those are written
+            onto every row the pass keeps, an old schedule's unpaid bill included.
     """
 
     kept: dict
     added: dict
     re_dated: dict
+    taken: dict
 
 
 class RowAsLeft(NamedTuple):
@@ -331,15 +339,25 @@ def _derived_rows(
         )
         for move in work.re_dated
     }
+    kept = {
+        row.id: _priced_for(row, schedule, acts.derive_for(
+            template,
+            re_dated[row.id] if row.id in re_dated
+            else dating.of_a_kept_row(row, named.kept[row.id]),
+        ))
+        for row in work.update
+    }
+    current = current_series(template)
     return DerivedRows(
         re_dated=re_dated,
-        kept={
-            row.id: _priced_for(row, schedule, acts.derive_for(
-                template,
-                re_dated[row.id] if row.id in re_dated
-                else dating.of_a_kept_row(row, named.kept[row.id]),
-            ))
-            for row in work.update
+        kept=kept,
+        taken={
+            row.id: (
+                row.series_number
+                if schedule.is_an_old_bill(kept.get(row.id, row).due_date)
+                else current
+            )
+            for row, _place in work.taken_into_line
         },
         added={
             create.place_in_line: acts.derive_for(

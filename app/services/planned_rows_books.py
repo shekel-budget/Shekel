@@ -151,7 +151,11 @@ from app.services.definition_unarchive import (
     unarchive_scope,
     unarchive_scope_on,
 )
-from app.services.generation_schedule import GenerationSchedule, an_edits_reach
+from app.services.generation_schedule import (
+    GenerationSchedule,
+    TakesEffect,
+    an_edits_reach,
+)
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import (
     RecurrenceGenerationError,
@@ -215,7 +219,7 @@ class SaveRegeneration(NamedTuple):
 
     Attributes:
         preview_fn: The engine's ``preview_regeneration_for_template``.
-        effective_from: The date the save takes effect, as typed, or today: how far back
+        takes_effect: When the save does: how far back
             its regeneration reaches is worked out from it
             (:func:`~app.services.generation_schedule.an_edits_reach`).
         comes_on: What the save says of the rows it adds to a card
@@ -228,7 +232,7 @@ class SaveRegeneration(NamedTuple):
     """
 
     preview_fn: object
-    effective_from: date
+    takes_effect: TakesEffect
     comes_on: RowsComeOn | None = None
     moves: bool = False
     clears_repeat: bool = False
@@ -932,10 +936,10 @@ def definition_edit_refusal(
             template,
             GenerationSchedule.for_pass(
                 ctx, comes_on=regeneration.comes_on,
-                takes_effect_on=regeneration.effective_from,
+                takes_effect=regeneration.takes_effect,
             ),
             ctx.scenario_id,
-            effective_from=an_edits_reach(template, ctx, regeneration.effective_from),
+            effective_from=an_edits_reach(template, ctx, regeneration.takes_effect.on),
         )
     row = first_row_below_the_books(ctx.calendar(), (DefinitionWalk(
         resolved, template, restorable, save_pass=save_pass,

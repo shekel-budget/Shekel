@@ -393,11 +393,13 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # **The one exception to "a row keeps its place" is a row that held none**
     # (task#5768): a one-off's row or a cleared schedule's survivor on a date
     # the rule now names is taken into its line, in whatever state, and the
-    # place is the only thing written on a paid one.  No created row takes a
+    # place, with the price series a row of that line reads (``derived.taken``),
+    # is the only thing written on a paid one.  No created row takes a
     # place written here: a row with no place on an occurrence's date already
     # blocks its create.
     for row, place in work.taken_into_line:
         row.place_in_line = place
+        row.series_number = derived.taken[row.id]
 
     for move in work.re_dated:
         derived.re_dated[move.row.id].put_on(

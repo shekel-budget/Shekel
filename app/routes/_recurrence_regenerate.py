@@ -55,12 +55,16 @@ from app.routes._recurrence_conflict_chooser import (
     render_recurrence_conflict_chooser,
 )
 from app.routes._retained_notice import flash_retained_notice
-from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import DefinitionDay, stated_prices
-from app.services.generation_schedule import GenerationSchedule, an_edits_reach
+from app.services.generation_schedule import (
+    GenerationSchedule,
+    TakesEffect,
+    an_edits_reach,
+)
 from app.services.period_population import retained_by_the_unedited_pass
 from app.services.recurrence import RowsComeOn, definition_recurs
+from app.services.template_amount_service import current_series
 from app.utils.dates import display_today
 
 
@@ -83,23 +87,19 @@ class PreEditTemplateState:
     Bundled rather than passed as two arguments because the second one takes
     the function past pylint's five-argument threshold, and because the next
     such gate belongs here rather than as a seventh parameter.
-
-    **The amount half is the price HISTORY, not the newest price** (plan
-    step X-bp, an edge case decided under ruling **R-BAL207**).  It was
-    ``default_amount``, the newest stated price, and the newest price is not
-    what an edit changes when a later one is already scheduled: a price
-    stated under it reprices every row between the two dates and leaves the
-    newest where it was, so the chooser stayed shut over hand-edited rows
-    the edit had just repriced.  A door that edits no definition captures none
+    A door that edits no definition captures none
     and asks nothing (:func:`regenerate_unedited`).
 
     Attributes:
         series: The template's price history before the edit, as values
             (:func:`~app.services.template_amount_service.series_image`; the
-            first price's date is ``None``).
-            The conflict chooser is offered only when the edit changed it:
-            it asks whether hand-edited rows follow the definition's price,
-            so an edit that stated no new price has nothing to ask about.
+            first price's date is ``None``), which the save names what it dropped from
+            (``_edit_form_amount.say_which_later_entry_went``).
+        series_number: Which of its price series that was
+            (:func:`~app.services.template_amount_service.current_series`).  Another one
+            afterwards says the save changed how often it repeats (step#5216's
+            task#6205), which the amount's write door asks: the amount is then the new
+            schedule's.
         had_recurrence_rule: Whether the template named a recurrence rule
             before the edit.  Distinguishes "the user just cleared the
             recurrence" -- which MUST re-drive the generated instances -- from
@@ -124,6 +124,7 @@ class PreEditTemplateState:
     """
 
     series: tuple[tuple[date | None, Decimal], ...]
+    series_number: int
     had_recurrence_rule: bool
     account_id: int | None
     comes_on: RowsComeOn
@@ -164,17 +165,46 @@ class _EditPass(NamedTuple):
         Returns:
             Their ids, live and deleted ones alike; a vanished id is left out.
         """
+        return frozenset(
+            row.id for row in self._held_rows(model, held)
+            if not self.schedule.is_before_the_edit(row)
+        )
+
+    def repriced(
+        self, template: Any, model: Any, held: RecurrenceConflict,
+    ) -> frozenset[int]:
+        """Return which rows changed by hand a price the edit stated is a question about.
+
+        Those :meth:`reached` that read the series the price was stated in.  One left by
+        an older schedule keeps that schedule's price (step#5216's task#6205,
+        **ruling#4960**), so "Follow the template" would offer it a figure it never costs.
+        Asked once the pass has run: a row its new line took in reads the new prices.
+
+        Args:
+            template: The edited definition, its price stated.
+            model: See :meth:`reached`.
+            held: See :meth:`reached`.
+
+        Returns:
+            Their ids.
+        """
+        current = current_series(template)
+        return self.reached(model, held) & {
+            row.id for row in self._held_rows(model, held)
+            if row.series_number == current
+        }
+
+    @staticmethod
+    def _held_rows(model: Any, held: RecurrenceConflict) -> tuple:
+        """Return the rows of *model* changed by hand that *held* names, vanished ones out."""
         rows = (
             db.session.get(model, row_id) for row_id in (*held.overridden, *held.deleted)
         )
-        return frozenset(
-            row.id for row in rows
-            if row is not None and not self.schedule.is_before_the_edit(row)
-        )
+        return tuple(row for row in rows if row is not None)
 
 
 def _pass_of(
-    template: Any, before: PreEditTemplateState, effective_from: date,
+    template: Any, before: PreEditTemplateState, takes_effect: TakesEffect,
 ) -> _EditPass | None:
     """Open the read pass an edit's regeneration runs in, or ``None`` where it runs none.
 
@@ -186,7 +216,7 @@ def _pass_of(
     Args:
         template: See :func:`regenerate_or_conflict_chooser`.
         before: The template's pre-edit state.
-        effective_from: The edit's effective date.
+        takes_effect: When the edit does.
 
     Returns:
         The :class:`_EditPass`, or ``None`` for an owner with no baseline scenario, and
@@ -199,14 +229,14 @@ def _pass_of(
         return None
     return _EditPass(
         GenerationSchedule.for_pass(
-            ctx, comes_on=before.comes_on, takes_effect_on=effective_from,
+            ctx, comes_on=before.comes_on, takes_effect=takes_effect,
         ),
-        reach=an_edits_reach(template, ctx, effective_from),
+        reach=an_edits_reach(template, ctx, takes_effect.on),
     )
 
 
 def _apply_the_answers(
-    template: Any, before: PreEditTemplateState, effective_from: date,
+    template: Any, before: PreEditTemplateState, takes_effect: TakesEffect,
     kind: RecurrenceConflictKind, decisions: dict[int, str],
 ) -> str | None:
     """Apply a chooser's answers to the rows the edit's regeneration would hold back.
@@ -220,14 +250,14 @@ def _apply_the_answers(
     Args:
         template: See :func:`regenerate_or_conflict_chooser`.
         before: The template's pre-edit state.
-        effective_from: The edit's effective date.
+        takes_effect: When the edit does.
         kind: The per-kind config.
         decisions: :func:`parse_conflict_decisions`' map.
 
     Returns:
         :func:`apply_conflict_decisions`' sentence, or ``None``.
     """
-    edit = _pass_of(template, before, effective_from)
+    edit = _pass_of(template, before, takes_effect)
     if edit is None:
         return None
     ctx = edit.ctx
@@ -254,7 +284,7 @@ def _apply_the_answers(
     )
 
 
-def _stated_from(template, effective_from: date) -> Decimal:
+def _stated_from(template, amount_from: date) -> Decimal:
     """Return the price an edit STATED, as of the day it stated it from.
 
     The chooser's new price (plan step X-bp): not the newest, which a later
@@ -267,20 +297,20 @@ def _stated_from(template, effective_from: date) -> Decimal:
 
     Args:
         template: The edited definition, its new series staged.
-        effective_from: The day the edit's price takes effect.
+        amount_from: The first day the edit's price is in effect.
 
     Returns:
-        The definition's stated price on *effective_from*.
+        The definition's stated price on *amount_from*.
 
     Raises:
         AmountUnresolvable: The definition does not own its price, or its
             series is empty -- neither reachable once the series changed.
     """
-    ask = DefinitionDay(template, effective_from)
+    ask = DefinitionDay(template, amount_from)
     return stated_prices({
         ask: (
             f"{type(template).__name__} {template.id}'s price "
-            f"from {effective_from.isoformat()}"
+            f"from {amount_from.isoformat()}"
         ),
     })[ask]
 
@@ -298,7 +328,7 @@ class _Held(NamedTuple):
 
 
 def _asked_or_none(
-    template: Any, before: PreEditTemplateState, effective_from: date,
+    template: Any, before: PreEditTemplateState, takes_effect: TakesEffect,
     kind: RecurrenceConflictKind, held: _Held,
 ) -> str | None:
     """Return the chooser page for a first submit, or ``None`` when it asks nothing.
@@ -318,7 +348,7 @@ def _asked_or_none(
     Args:
         template: See :func:`regenerate_or_conflict_chooser`; one that still recurs.
         before: Its pre-edit state.
-        effective_from: The edit's effective date.
+        takes_effect: When the edit does.
         kind: The per-kind config.
         held: What the pass held back.
 
@@ -328,9 +358,12 @@ def _asked_or_none(
     conflict, edit = held
     ctx = edit.ctx
     reached = edit.reached(kind.model, conflict)
-    price_changed = template_amount_service.series_image(template) != before.series
+    amount_from = takes_effect.amount_from
     questions = SaveQuestions(
-        priced=reached if price_changed else frozenset(),
+        priced=(
+            frozenset() if amount_from is None
+            else edit.repriced(template, kind.model, conflict)
+        ),
         taken_off=before.by_hand_on_schedule & conflict.goes_if_followed,
         account=account_question(
             template, before.account_id,
@@ -346,12 +379,12 @@ def _asked_or_none(
             choices=choices,
             template_name=template.name,
             new_amount=(
-                _stated_from(template, effective_from) if price_changed else None
+                None if amount_from is None else _stated_from(template, amount_from)
             ),
             moved_to=(
                 None if questions.account is None else questions.account.moved_to.name
             ),
-            effective_from=effective_from,
+            takes_effect=takes_effect,
             action_url=url_for(kind.update_endpoint, template_id=template.id),
             cancel_url=url_for(_RECURRING_LIST_ENDPOINT),
         ),
@@ -362,7 +395,7 @@ def _asked_or_none(
 def regenerate_or_conflict_chooser(
     template: Any,
     before: PreEditTemplateState,
-    effective_from: date,
+    takes_effect: TakesEffect,
     kind: RecurrenceConflictKind,
     *,
     refuse: Callable[[], Response | None],
@@ -392,7 +425,7 @@ def regenerate_or_conflict_chooser(
     raises; the branch then depends on the submit and on what this edit changed.
     One page asks up to three things (:class:`~app.routes._recurrence_conflict_chooser
     .SaveQuestions`): a keep-vs-use AMOUNT question of every conflicted row
-    when the PRICE HISTORY changed; a keep-or-remove question of each row changed
+    when the PRICE changed; a keep-or-remove question of each row changed
     by hand the edit takes off the SCHEDULE, by repeating at another rhythm or
     ending sooner (task#6204, **ruling#5684**); and, when a bill's ACCOUNT moved
     (**ruling#3230**, :func:`~app.routes._recurrence_account_question.account_question`),
@@ -407,11 +440,11 @@ def regenerate_or_conflict_chooser(
         the pass then keeps, moves or removes it as any other of its rows; a
         bill's row kept on another account keeps its hold while its date stands
         (**ruling#3230**, ``use_the_template.UseRestore``).
-      * First submit of an edit that changed the price history (the template
-        STILL recurs, and its series differs from ``before.series``), took a row
+      * First submit of an edit that changed the price (the template
+        STILL recurs, and ``takes_effect.amount_from`` says from when), took a row
         changed by hand off the schedule, or moved
         a bill with rows changed by hand to ask about: render the chooser,
-        naming the price the edit stated as of *effective_from* and the
+        naming the price the edit stated and the
         account it moved to, ROLL BACK the pending edit (nothing is
         persisted), and return the chooser :class:`~flask.Response` for the
         caller to return.
@@ -429,13 +462,13 @@ def regenerate_or_conflict_chooser(
     passed ``amount_drives_instances=False`` for a salary-linked template and
     the transfer doors passed ``True`` always, so a derive-mode loan
     payment's edit asked "You changed it to $X" over a hand-edited payment
-    while every row of it reads the loan's own figure.  The series answers
-    both kinds: an edit of a definition that does not own its amount states
+    while every row of it reads the loan's own figure.  Whether the save stated a
+    price answers both kinds: an edit of a definition that does not own its amount states
     no price, because both update doors refuse a typed amount for one
     (``_edit_form_amount.refuse_a_typed_worked_out_amount``) before
     the write door, which raises for one
-    (``template_amount_service.set_amount``).  So its edit never changes the
-    series and the question is never asked.
+    (``template_amount_service.set_amount``).  So its edit states no price
+    and the question is never asked.
 
     **A CLEARED recurrence regenerates too**, and the guard that skipped it
     was the second half of a live defect (see
@@ -492,11 +525,10 @@ def regenerate_or_conflict_chooser(
     Args:
         template: The edited template (its field updates already applied).
         before: The template's pre-edit state
-            (:class:`PreEditTemplateState`) -- its price history and whether
-            it named a recurrence rule.  Both are already overwritten on
+            (:class:`PreEditTemplateState`), already overwritten on
             *template* by the time this runs.
-        effective_from: The day the edit takes effect, as typed, or today: the price and
-            the account wait for it, and the schedule does not
+        takes_effect: When the edit does (``_edit_form_amount.state_the_typed_amount``):
+            the price and the account wait for it, and the schedule does not
             (:func:`~app.services.generation_schedule.an_edits_reach`).
         kind: The per-kind config (:class:`RecurrenceConflictKind`).
         refuse: The door's refusal of the state the save would leave
@@ -516,12 +548,12 @@ def regenerate_or_conflict_chooser(
     stays_deleted = None
     if decisions is not None:
         stays_deleted = _apply_the_answers(
-            template, before, effective_from, kind, decisions,
+            template, before, takes_effect, kind, decisions,
         )
     refused = refuse()
     if refused is not None:
         return refused
-    edit = _pass_of(template, before, effective_from)
+    edit = _pass_of(template, before, takes_effect)
     if edit is None:
         return None
     try:
@@ -532,7 +564,7 @@ def regenerate_or_conflict_chooser(
         # An Apply has its answers, so it asks nothing.
         if decisions is None and definition_recurs(template):
             chooser = _asked_or_none(
-                template, before, effective_from, kind, _Held(conflict, edit),
+                template, before, takes_effect, kind, _Held(conflict, edit),
             )
             if chooser is not None:
                 # No retained notice on this path: the rollback discards the whole

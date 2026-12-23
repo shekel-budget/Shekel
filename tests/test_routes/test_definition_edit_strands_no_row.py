@@ -31,7 +31,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import account_service, recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext
-from app.services.generation_schedule import GenerationSchedule
+from app.services.generation_schedule import GenerationSchedule, TakesEffect
 from app.services.planned_rows_books import SaveRegeneration
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
@@ -412,7 +412,8 @@ def _a_save_made_today():
     ask ``definition_edit_refusal`` directly of an edit staged by hand.
     """
     return SaveRegeneration(
-        recurrence_engine.preview_regeneration_for_template, display_today(),
+        recurrence_engine.preview_regeneration_for_template,
+        TakesEffect(display_today()),
     )
 
 

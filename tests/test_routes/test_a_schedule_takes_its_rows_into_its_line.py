@@ -163,9 +163,9 @@ def _cleared(client, template):
     assert all(row.place_in_line is None for row in _rows(template))
 
 
-def _added_again(client, template, starts_on):
-    """Add a monthly schedule on the 1st from *starts_on* through the edit page."""
-    _saved(client, template, **cadence_payload(
+def _added_again(client, template, starts_on, **typed):
+    """Add a monthly schedule from *starts_on* through the edit page, *typed* beside it."""
+    _saved(client, template, **typed, **cadence_payload(
         unit=RecurrenceUnitEnum.MONTH, starts_on=starts_on,
     ))
     assert template.recurrence_rule is not None

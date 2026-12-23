@@ -129,6 +129,7 @@ class TestTheWriteDoorsReadIt:
 
         tas.restate_in_effect(
             definition, Decimal("105.00"), on=date(2026, 5, 7),
+            series_number=tas.FIRST_SERIES,
         )
 
         assert tas.series_image(definition) == (

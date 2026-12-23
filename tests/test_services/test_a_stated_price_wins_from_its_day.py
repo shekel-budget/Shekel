@@ -285,7 +285,9 @@ class TestAVersionThatStatesNoChangeIsDropped:
             (None, "100.00"), (_JULY, "120.00"), (_SEPTEMBER, "130.00"),
         )
 
-        tas.restate_in_effect(definition, Decimal("100.00"), on=_TODAY)
+        tas.restate_in_effect(
+            definition, Decimal("100.00"), on=_TODAY, series_number=tas.FIRST_SERIES,
+        )
         db.session.commit()
 
         assert _series(definition) == [(None, "100.00"), (_SEPTEMBER, "130.00")]

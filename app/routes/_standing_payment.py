@@ -32,7 +32,6 @@ maintain pass reaches rows through ``transfer_service``, so the transfer
 invariants are its guarantee.
 """
 from collections.abc import Callable
-from datetime import date
 
 from flask import Response, flash
 
@@ -50,6 +49,7 @@ from app.routes._recurrence_regenerate import (
 from app.routes._redirect_target import RedirectTarget
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
 from app.services import loan_recurrence_sync
+from app.services.generation_schedule import TakesEffect
 from app.services.line_places import DefinitionLine
 
 
@@ -178,7 +178,7 @@ def maintain_or_refuse(
 def regenerate_or_refuse(
     template: TransferTemplate,
     before: PreEditTemplateState,
-    effective_from: date,
+    takes_effect: TakesEffect,
     *,
     redirect: RedirectTarget,
     refuse: Callable[[], Response | None],
@@ -214,7 +214,7 @@ def regenerate_or_refuse(
     Args:
         template: The transfer template whose rows follow its definition.
         before: The template's pre-edit state, as the chooser reads it.
-        effective_from: The date the pass maintains from.
+        takes_effect: When the save does, which the pass is worked out from.
         redirect: Where a refusal sends the user.
         refuse: The update door's stranded-row refusal
             (:func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`).
@@ -225,7 +225,7 @@ def regenerate_or_refuse(
     """
     return _translating_a_refusal(
         lambda: regenerate_or_conflict_chooser(
-            template, before, effective_from, TRANSFER_TEMPLATE_KIND,
+            template, before, takes_effect, TRANSFER_TEMPLATE_KIND,
             refuse=refuse,
         ),
         redirect,

@@ -19,7 +19,7 @@
                          C4-a-5; it was the ORM row's accessor, which reads a
                          stored ``end_date`` no other screen reads.
      template_name    -- the edit's new name.
-     new_amount       -- the price the edit stated, as of effective_from, the
+     new_amount       -- the price the edit stated, as of its first day, the
                          framing sentence's figure: the definition's price did
                          change, and that is what this page is asking about.
                          Not the NEWEST stated price (plan step X-bp), which a
@@ -31,7 +31,9 @@
                          in three places here until plan step balance:X-au-f
                          (ruling R-JD); neither generated row stores a figure
                          now, so there is one wording.
-     effective_from   -- the edit's effective date.
+     takes_effect     -- when the edit's changes do (TakesEffect): ``on`` is the
+                         account's day and ``amount_from`` the amount's, which
+                         differ where a new schedule's amount starts with it.
      echo             -- {field: value} of the original edit form, re-emitted
                          so Apply reproduces the identical edit (csrf excluded;
                          a fresh token is issued below).
@@ -79,17 +81,24 @@
         {%- if choice.account.books_open_on is none %}{% set offer.moves = true %}{% endif %}
         {%- endfor %}
         {% block chooser_lead scoped %}
+        {#- One sentence carries one date, so an amount said beside a move names its
+            own day only where it is another. -#}
+        {%- macro amount_said(moving) -%}
+          <span class="font-mono">{{ money(new_amount) }}</span>
+          {%- if moving and takes_effect.amount_from != takes_effect.on %} from {{ takes_effect.amount_from.strftime('%b %d, %Y') }}{% endif %}
+        {%- endmacro %}
+        {%- set effective_day = (takes_effect.on if new_amount is none or moved_to is not none else takes_effect.amount_from) %}
         {% if off_schedule %}
         <p>
           {% if new_amount is not none %}
           You changed <strong>{{ template_name }}</strong> to
-          <span class="font-mono">{{ money(new_amount) }}</span>{% if moved_to is not none %} and moved it to
+          {{ amount_said(moved_to is not none) }}{% if moved_to is not none %} and moved it to
           <strong>{{ moved_to }}</strong>{% endif %},
-          effective {{ effective_from.strftime('%b %d, %Y') }}.
+          effective {{ effective_day.strftime('%b %d, %Y') }}.
           {% elif moved_to is not none %}
           You moved <strong>{{ template_name }}</strong> to
           <strong>{{ moved_to }}</strong>,
-          effective {{ effective_from.strftime('%b %d, %Y') }}.
+          effective {{ effective_day.strftime('%b %d, %Y') }}.
           {% endif %}
           The schedule you are saving for <strong>{{ template_name }}</strong> has
           nothing due on the {{ 'day' if off_schedule|length == 1 else 'days' }}
@@ -118,8 +127,8 @@
         {% elif moved_to is none %}
         <p>
           You changed <strong>{{ template_name }}</strong> to
-          <span class="font-mono">{{ money(new_amount) }}</span>,
-          effective {{ effective_from.strftime('%b %d, %Y') }}.
+          {{ amount_said(false) }},
+          effective {{ effective_day.strftime('%b %d, %Y') }}.
           The instances below were edited to a different amount on the grid.
           Choose which to keep and which to hand back to this recurring
           definition, which prices each one on its own due date.
@@ -128,13 +137,13 @@
         <p>
           {% if new_amount is not none %}
           You changed <strong>{{ template_name }}</strong> to
-          <span class="font-mono">{{ money(new_amount) }}</span> and moved it to
+          {{ amount_said(true) }} and moved it to
           <strong>{{ moved_to }}</strong>,
           {% else %}
           You moved <strong>{{ template_name }}</strong> to
           <strong>{{ moved_to }}</strong>,
           {% endif %}
-          effective {{ effective_from.strftime('%b %d, %Y') }}.
+          effective {{ effective_day.strftime('%b %d, %Y') }}.
           You changed the instances below by hand on the grid, so nothing has
           been saved yet.
           {% if new_amount is not none %}

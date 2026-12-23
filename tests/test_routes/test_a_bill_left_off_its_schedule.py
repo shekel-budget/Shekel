@@ -45,7 +45,7 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
     _url,
 )
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
+from tests.test_routes.test_card_repeating_row_moved import _move, _reads, _row_of
 
 _DEC_1 = date(2025, 12, 1)
 _DEC_10 = date(2025, 12, 10)
@@ -241,24 +241,26 @@ class TestOneThatHoldsRecords:
         assert _due(listed) == [_JAN_9, _JAN_23, _FEB_1, _FEB_6, _FEB_20]
         assert _NEVER_ASKED not in listed.text
         assert "2 upcoming instances were left in place" in page
-        assert "applies, unless you typed one." in page
+        assert (
+            "applies, unless you typed one or they keep the price from how often this "
+            "repeated before."
+        ) in page
         assert {_FEB_1, _MAR_1} < set(_live_dates(rent))
         assert _reads(_row_of(rent, _FEB_1), _DEC_10) == Decimal("1250.00")
 
-    def test_a_new_price_asks_its_amount_alone(self, auth_client, rent):
-        """At $600.00: keep $1,250.00 or follow the template, and it stays either way."""
-        february = _row_of(rent, _FEB_1)
-        _note(february, "ask about the new lease")
+    def test_a_new_price_asks_nothing_of_it(self, auth_client, rent):
+        """At $600.00 a paycheck: February's rent stays at $1,250.00 and the page says it did.
 
-        page = _page(_edit(auth_client, rent, amount="600.00", **_every_paycheck()))
-        landed = _answered(
-            auth_client, rent, _follow(february), amount="600.00", **_every_paycheck(),
-        )
+        It is the monthly schedule's bill, and the amount changed is the new schedule's
+        (task#6205), so following the template could not make it $600.00.
+        """
+        _note(_row_of(rent, _FEB_1), "ask about the new lease")
 
-        assert "Follow the template" in page
-        assert "Remove it" not in page
+        landed = _saved(auth_client, rent, amount="600.00", **_every_paycheck())
+
         assert LEFT_IN_PLACE in landed
-        assert _reads(_row_of(rent, _FEB_1), _DEC_10) == Decimal("600.00")
+        assert "or it keeps the price from how often this repeated before." in landed
+        assert _reads(_row_of(rent, _FEB_1), _DEC_10) == Decimal("1250.00")
 
 
 class TestWhatIsNotAsked:
@@ -295,15 +297,16 @@ class TestWithAnotherChange:
     """One page asks each row what the save changed for it."""
 
     def test_a_new_price_asks_the_ones_still_on_the_schedule_too(self, auth_client, rent):
-        """Every paycheck from Feb 6 at $600.00, January's typed as $1,210.00.
+        """Every 2 months at $2,400.00, January's typed as $1,210.00: Jan 1, then Mar 1.
 
-        January's is due before Feb 6 and stays the schedule's, so its amount is asked
-        about; Feb 6 pays for February, so February's is asked whether it stays.
+        January's answers the new schedule's first date, so its amount is asked about, and
+        followed it is $2,400.00; nothing is due Feb 1, so February's is asked whether it
+        stays.
         """
         january = _row_of(rent, _JAN_1)
         _type_over(auth_client, january, "1210.00")
         february = _row_of(rent, _FEB_1)
-        typed = {"amount": "600.00", "starts_on": _FEB_6.isoformat(), **_every_paycheck()}
+        typed = {"amount": "2400.00", **_repeats(RecurrenceUnitEnum.MONTH, 2)}
 
         page = _page(_edit(auth_client, rent, **typed))
         _answered(auth_client, rent, _follow(january) | _follow(february), **typed)
@@ -312,7 +315,46 @@ class TestWithAnotherChange:
         assert page.count("Remove it </label>") == 1
         assert "Follow the template for all" in page
         assert "Still on the schedule: keep what you changed" in page
+        assert _live_dates(rent)[:3] == [_DEC_1, _JAN_1, _MAR_1]
+        assert _reads(_row_of(rent, _JAN_1), _DEC_10) == Decimal("2400.00")
+
+    def test_a_new_price_asks_nothing_of_an_old_bill_still_due(self, auth_client, rent):
+        """Every paycheck from Feb 6 at $600.00, January's typed as $1,210.00.
+
+        January's is due before Feb 6 and is the monthly schedule's, so $600.00 a paycheck
+        says nothing of it (task#6205): February's alone is asked about.
+        """
+        _type_over(auth_client, _row_of(rent, _JAN_1), "1210.00")
+        february = _row_of(rent, _FEB_1)
+        typed = {"amount": "600.00", "starts_on": _FEB_6.isoformat(), **_every_paycheck()}
+
+        response = _edit(auth_client, rent, **typed)
+        _answered(auth_client, rent, _follow(february), **typed)
+
+        assert _questions(response, rent) == {f"conflict_decision_{february.id}"}
+        assert "Follow the template" not in _page(response)
         assert _live_dates(rent)[:4] == [_DEC_1, _JAN_1, _FEB_6, _FEB_20]
+        assert _reads(_row_of(rent, _JAN_1), _DEC_10) == Decimal("1210.00")
+
+    def test_one_only_moved_is_kept_at_its_own_schedules_price(
+        self, auth_client, rent, paydays,
+    ):
+        """March's rent moved to Feb 20's paycheck, then $600.00 a paycheck: "Keep $1,200.00".
+
+        Its amount was never typed, so it is what a month of the old schedule costs.
+        """
+        march = _move(auth_client, _row_of(rent, _MAR_1), paydays[5])
+        typed = {"amount": "600.00", **_every_paycheck()}
+
+        page = _page(_edit(auth_client, rent, **typed))
+        _answered(
+            auth_client, rent, {
+                f"conflict_decision_{march.id}": "keep",
+            }, **typed,
+        )
+
+        assert 'Keep <span class="font-mono">$1,200.00</span>' in page
+        assert _reads(_row_of(rent, _MAR_1), _DEC_10) == Decimal("1200.00")
 
     def test_one_typed_over_then_deleted_is_called_deleted(self, auth_client, rent):
         """A new price on the same schedule: "Keep deleted", where it said "Keep $1,250.00"."""

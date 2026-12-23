@@ -44,9 +44,9 @@ has exactly one source; a cash row's follows one of five rules, and four of
 them are derived: only the first, the row's own figure, is stored.
 
 **The DEFINITION row answers for a row that does not exist yet** (plan step
-R16-b-2, ruling **R-R67**).  Rules 3 and 4 are functions of four columns a
+R16-b-2, ruling **R-R67**).  Rules 3 and 4 are functions of five columns a
 generated transfer carries -- its definition, its due date, its paycheck's
-payday and its destination -- and :mod:`._definition_cash` states both arms
+payday, its destination and its price series -- and :mod:`._definition_cash` states both arms
 over those VALUES; :mod:`._amount_source` delegates a written row to them,
 and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
 yet through the same two, so a row and its estimate cannot part.  Which arm

@@ -480,7 +480,7 @@ def restate_price(row: Transaction, amount: Decimal) -> None:
         amount: The figure the owner typed.
     """
     template_amount_service.restate_in_effect(
-        row.template, amount, on=row.due_date,
+        row.template, amount, on=row.due_date, series_number=row.series_number,
     )
     declare_derived(row, AmountSourceEnum.TEMPLATE)
     row.is_override = False

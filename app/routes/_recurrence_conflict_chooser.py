@@ -57,6 +57,7 @@ from app.routes._recurrence_account_question import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import own_amounts_by_key
+from app.services.generation_schedule import TakesEffect
 from app.services.pay_calendar import FiledRow
 from app.services.transfer_legs import cell_key, item_of
 from app.utils.digit_strings import parse_row_id
@@ -443,7 +444,7 @@ class ConflictChooserContext:
         choices: The conflicted rows, already shaped and ordered
             (:func:`build_conflict_choices`, :func:`choices_asked`).
         template_name: The edited template's new name (framing sentence).
-        new_amount: The price the edit stated, as of *effective_from*: the
+        new_amount: The price the edit stated, as of ``takes_effect.amount_from``: the
             framing sentence's figure, because the definition's price did
             change and that is what the page is asking about.  It was the
             NEWEST stated price until plan step X-bp, which is a different
@@ -457,7 +458,8 @@ class ConflictChooserContext:
             (**ruling#3230**); ``None`` when it asks no account question.
             What is asked of each row is the row's own (:attr:`ConflictChoice.follow`,
             :attr:`ConflictChoice.account`), so no field here says it.
-        effective_from: The edit's effective date (framing sentence).
+        takes_effect: The days the edit's changes do (framing sentence): the amount
+            of a new schedule can start on another day than the account moves.
         action_url: Where Apply posts (the same update endpoint).
         cancel_url: Where Cancel returns (the list), abandoning the edit.
 
@@ -475,7 +477,7 @@ class ConflictChooserContext:
     template_name: str
     new_amount: Decimal | None
     moved_to: str | None
-    effective_from: date
+    takes_effect: TakesEffect
     action_url: str
     cancel_url: str
 
@@ -531,7 +533,7 @@ def render_recurrence_conflict_chooser(ctx: ConflictChooserContext, form) -> str
         template_name=ctx.template_name,
         new_amount=ctx.new_amount,
         moved_to=ctx.moved_to,
-        effective_from=ctx.effective_from,
+        takes_effect=ctx.takes_effect,
         action_url=ctx.action_url,
         cancel_url=ctx.cancel_url,
     )

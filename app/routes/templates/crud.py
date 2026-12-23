@@ -54,6 +54,7 @@ from app.routes._edit_form_amount import (
     edit_form_amount,
     refuse_a_typed_worked_out_amount,
     say_which_later_entry_went,
+    state_the_typed_amount,
 )
 from app.routes._coming_dates import coming_dates_fragment
 from app.routes._next_due import settle_next_due_for_update
@@ -425,7 +426,6 @@ def update_template(template_id):
             current=template.version_id,
         )
 
-    effective_from = data.pop("effective_from", display_today())
 
     # ``start_period_id`` needs no pop here since plan step R7b-4: the
     # transaction-template schema no longer declares it, so no submission can
@@ -455,11 +455,12 @@ def update_template(template_id):
     # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
     # regeneration below tell "the user just cleared the recurrence" -- which
     # must sweep the instances the deleted rule generated -- from "this
-    # template never recurred", which must not; ``series`` is what lets the
-    # chooser ask only when the edit changed the price history (plan step
-    # X-bp).
+    # template never recurred", which must not; ``series`` is what the save says it
+    # dropped an entry from, and which one it was says whether the amount below is a
+    # new schedule's (task#6205).
     before = PreEditTemplateState(
         series=template_amount_service.series_image(template),
+        series_number=template_amount_service.current_series(template),
         had_recurrence_rule=template.recurs,
         # The account the bill is on before the save: the chooser asks
         # whether its rows changed by hand move when the save moves it
@@ -515,27 +516,17 @@ def update_template(template_id):
         return redirect_response
     # pylint: enable=duplicate-code
 
-    # State the amount as a change to the dated series (plan
-    # step X-au-a).  ``effective_from`` is the
-    # form's "Amount effective from" date, which also bounds the regeneration
-    # below -- ONE value, though the two apply it with different predicates: the
-    # series answers by a row's own DUE date and the sweep selects by its pay
-    # PERIOD's end.  **That divergence used to let an edit REWRITE a row whose
-    # due date preceded the date it states (finding N-247); plan step X-au-e
-    # dissolved it** -- the sweep writes a DECLARATION rather than a figure, so
-    # which rows it reaches decides nothing about money and every row resolves
-    # by its own due date whether the sweep touched it or not.  Absent from a
-    # partial update means the amount was not restated, and the series is
-    # untouched.
+    # State the amount as a change to the dated series (plan step X-au-a), a new
+    # schedule's own where this save changes how often it repeats (task#6205).  Which rows
+    # the regeneration below reaches decides nothing about money: it writes a
+    # DECLARATION, and every row reads the series it names on its own due date
+    # (plan step X-au-e, finding N-247).
     #
     # **BEFORE the field loop, because that loop can FLUSH.**  A rename issues a
     # bulk UPDATE over this template's instances, which autoflushes whatever is
     # dirty; stating the amount afterwards would leave a second dirty write for
     # the commit and bump the optimistic-lock counter twice for one edit.
-    if "amount" in data:
-        template_amount_service.set_amount(
-            template, data["amount"], effective_on=effective_from,
-        )
+    takes_effect = state_the_typed_amount(template, data, before)
 
     # Apply allowlisted field updates, propagating any rename to existing
     # instances -- the ONE act both definition doors call since plan step
@@ -566,11 +557,11 @@ def update_template(template_id):
     # part of it too, so the refusal is handed in to be asked after them
     # (task#4809).
     diverted = regenerate_or_conflict_chooser(
-        template, before, effective_from, _TXN_TEMPLATE_KIND,
+        template, before, takes_effect, _TXN_TEMPLATE_KIND,
         refuse=lambda: refuse_stranding_save(
             template, stranding,
             RedirectTarget("templates.edit_template", {"template_id": template_id}),
-            kind=_TXN_TEMPLATE_KIND, effective_from=effective_from,
+            kind=_TXN_TEMPLATE_KIND, takes_effect=takes_effect,
         ),
     )
 
@@ -598,7 +589,7 @@ def update_template(template_id):
     # produce.  The transfer twin keeps its arm; the sweep it names is graded
     # there.
     flash(f"Recurring transaction '{template.name}' updated.", "success")
-    say_which_later_entry_went(template, before.series, effective_from)
+    say_which_later_entry_went(template, before, takes_effect)
     return redirect(url_for("templates.list_templates"))
 
 

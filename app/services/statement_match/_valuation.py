@@ -63,7 +63,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import cash_ledger, transaction_service, transfer_legs
+from app.services import cash_ledger, transfer_legs
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import TransferLeg
 from app.utils.balance_predicates import is_projected
@@ -150,7 +150,7 @@ def purchase_candidate(
     reason its twin always has: the row states the paycheck it is budgeted in
     (ruling **R-BI9**), and a purchase's is its ENVELOPE's --
     ``entry.transaction.pay_period_id``, which every caller already has loaded
-    beside the name this label reads.  Unlike the twin it never declines a row
+    beside the envelope's name.  Unlike the twin it never declines a row
     whose period the calendar lacks: a purchase is dated by its own day, and
     the offer set's period filter is what keeps such a row out of it
     (``TestTheCalendarIsTheOwnershipSCOPE``), so the placement is ``None``
@@ -168,23 +168,15 @@ def purchase_candidate(
     return CandidateRow(
         kind=RowKind.PURCHASE,
         row_id=entry.id,
-        label=f"{entry.transaction.name}: {entry.description}",
+        name=f"{entry.transaction.name}: {entry.description}",
         cash_amount=cash_ledger.movement_cash_leg(entry.transaction, entry),
         settled_on=entry.settled_on,
         is_settled=entry.settled_on is not None,
-        # **A purchase always states its own figure.**  The two shapes whose
-        # amount is a fact about another row are both TRANSACTIONS -- an
-        # envelope worth its purchases and a payback worth the spend it repays
-        # -- and a purchase is what those rows are made OF.  One under a paid
-        # envelope is corrected like any other (rulings **R-GE**,
-        # **ruling#4901**), so nothing here narrows it.  See
-        # :attr:`~._subjects.CandidateRow.figure_is_correctable`.
-        states_own_figure=True,
         parent_id=entry.transaction_id,
         envelope_definition_id=entry.transaction.template_id,
         category_id=entry.transaction.category_id,
         # WHERE it is budgeted: its envelope's paycheck, read off the parent
-        # this label already reads (plan step ``bank_import:X-gz``).
+        # the name already reads (plan step ``bank_import:X-gz``).
         period=calendar.period_by_id(entry.transaction.pay_period_id),
         # A purchase's budget clock is ONE day, so both ends of its window are
         # that day: it is not undated, it is dated on a clock the cash column
@@ -206,52 +198,6 @@ def purchase_candidate(
         # state it was taken against come from the same read.
         version_id=entry.version_id,
         settle_day_basis=_day_basis(entry),
-    )
-
-
-def _states_own_figure(txn: Transaction) -> bool:
-    """Return whether *txn*'s figure is its own to state.
-
-    **The not-its-own-figure census, stated ONCE and here, because both
-    members are load-bearing and one of them was missed** (plan step
-    ``bank_import:X-f6d-1``) -- and read by two constructors since plan step
-    ``credit_card:CC-5-4a-1``, a row's own candidate and its payment's, so
-    it is a function rather than an expression each spells.
-    ``transaction_service`` publishes exactly two predicates for *this figure
-    is not this row's to state* and they are siblings by that module's own
-    docstring: an ENVELOPE derives its figure from the purchases recorded
-    against it, and a CC PAYBACK from the card spend of the row it names.
-    Correcting either writes a number the next sibling write silently
-    reverts (finding **N-252**), and the transaction door's own backstop
-    (``_correction_for_status``) refuses only the FIRST -- a payback is
-    refused at the PATCH route instead -- so a door reaching it from here
-    would have written a ``corrected`` record onto a figure that is a fact
-    about another row.  Measured by the batch suite's own stale-price case,
-    which booked `-60.00` against a payback re-derived to `50.00`.
-
-    One side of a TRANSFER is not folded in: whether the bank's figure may
-    be written to it is whether the other account's statement has shown its
-    other side (:attr:`~._subjects.CandidateRow.other_side_matched`), a
-    different fact with its own sentence at the accept door.  It never
-    reaches this function: a transfer's side is offered as its LEG or its
-    leg's payment (leaf ``balance:X-bi-6-4c-1``), whose constructors state
-    their own answer.
-    :attr:`~._subjects.CandidateRow.figure_is_correctable` is where the two
-    facts are read together.
-
-    Neither predicate costs a query: both offer arms eager load ``entries``
-    and ``template``, which are all ``settles_from_entries`` reads, and
-    ``repays_card_spend`` is a plain column.
-
-    Args:
-        txn: The row, with ``entries`` loaded.
-
-    Returns:
-        ``False`` for an envelope worth its purchases and for a CC payback.
-    """
-    return not (
-        transaction_service.repays_card_spend(txn)
-        or transaction_service.settles_from_entries(txn)
     )
 
 
@@ -296,11 +242,10 @@ def transaction_candidate(
     return CandidateRow(
         kind=RowKind.TRANSACTION,
         row_id=txn.id,
-        label=txn.name,
+        name=txn.name,
         cash_amount=amount,
         settled_on=txn.settled_on,
         is_settled=txn.status.is_settled,
-        states_own_figure=_states_own_figure(txn),
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         # Its own paycheck, whole: ``expected_on`` / ``expected_through`` are
@@ -409,30 +354,6 @@ def row_is_offered_here(txn: Transaction, account_id: int) -> bool:
     return is_projected(txn) and txn.account_id == account_id
 
 
-def _settlement_label(txn: Transaction, account_id: int) -> str:
-    """Return what to call *txn*'s payment on *account_id*'s review screen.
-
-    The row's own name, and where the row is budgeted on
-    ANOTHER account -- a checking bill paid from the card, offered on the
-    card's screen -- the account it is budgeted on, so the reviewer reading
-    the card's statement is told which plan this payment settles.  The same fact
-    the grid's account chip states for a cell whose row is elsewhere
-    (plan step ``credit_card:CC-4-2``), spoken here in words because the
-    review pane has no chip.
-
-    Args:
-        txn: The row the payment covers, with ``account`` loaded or loadable.
-        account_id: The screen's account.
-
-    Returns:
-        The display label.
-    """
-    label = txn.name
-    if txn.account_id == account_id:
-        return label
-    return f"{label} (budgeted on {txn.account.name})"
-
-
 def settlement_candidate(
     entry: TransactionEntry, calendar: "PayCalendar", amount: Decimal,
     account_id: int,
@@ -455,9 +376,14 @@ def settlement_candidate(
     naming no tender, so the seam books it where the movement is -- the
     kept record's account, ruling **R-CC42**; it named this account as an
     echo the door dropped until plan step ``credit_card:CC-5-4a-5``, leaf
-    5c-2a, ruling **R-CC137**), and
-    whether the bank's own figure may be written to it is the row's answer
-    (``states_own_figure``).  A transfer leg's payment is
+    5c-2a, ruling **R-CC137**).  **It is never a row worth its
+    purchases**: a payment kept by a row that holds a purchase is priced
+    at ``0`` (:func:`settlement_prices` over
+    :func:`~._settle_price.settle_prices`, ruling **R-BAL81**) and declined
+    below, and a DATED one never shares a row with a purchase (a purchase
+    door refuses one under it, ``entry_service.closed_purchases_refusal``,
+    and the status seam a stated figure over purchases, ruling
+    **R-BAL78**).  A transfer leg's payment is
     :func:`leg_settlement_candidate`'s, and never reaches this constructor:
     the offer set's row arm excludes a shadow's movement in SQL (leaf
     ``balance:X-bi-6-4c-1``).  The REVISION is the movement's
@@ -480,8 +406,9 @@ def settlement_candidate(
             :func:`settlement_prices` -- taken rather than computed here so the
             caller can tell an UNPRICEABLE row (reported) from a zero-valued
             one (not offerable), exactly as :func:`transaction_candidate` does.
-        account_id: The screen's account, which decides the label and the
-            partition (:func:`row_is_offered_here`).
+        account_id: The screen's account, which decides whether the bill is
+            planned on another one (:attr:`~._subjects.CandidateRow
+            .budgeted_on`) and the partition (:func:`row_is_offered_here`).
 
     Returns:
         Its :class:`~._subjects.CandidateRow`, or ``None`` when the movement is
@@ -508,15 +435,15 @@ def settlement_candidate(
     return CandidateRow(
         kind=RowKind.SETTLEMENT,
         row_id=entry.id,
-        label=_settlement_label(txn, account_id),
+        name=txn.name,
         cash_amount=amount,
         settled_on=entry.settled_on,
         is_settled=entry.settled_on is not None,
-        # The ROW's answer: the row's door refuses a figure on a row whose
-        # figure is not its own to state, and this is that row's record.
-        states_own_figure=_states_own_figure(txn),
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
+        budgeted_on=(
+            None if txn.account_id == account_id else txn.account.name
+        ),
         parent_id=txn.id,
         period=period,
         version_id=entry.version_id + txn.version_id,
@@ -642,7 +569,7 @@ def leg_settlement_candidate(
         or record.account_id != account_id
     ):
         return None
-    # **The leg's own candidate, re-keyed onto its record**: the label, the
+    # **The leg's own candidate, re-keyed onto its record**: the name, the
     # transfer and the paycheck are the LEG's (one construction,
     # :func:`~._leg_valuation.leg_candidate`, which also declines a zero
     # figure and a period the calendar lacks), and the movement contributes
@@ -681,15 +608,16 @@ def repriced(
     false on 2026-08-19**, with a counterexample and a booked figure:
 
     ``entry_service.update_entry`` -- which every matched PURCHASE goes through
-    -- calls ``entry_credit_workflow.sync_entry_payback``, and that WRITES the
-    envelope's CC Payback ``estimated_amount``.  A payback is a transaction on
-    the SAME account, so it is a candidate, and it is priced from that column.
-    The purchase and the payback are SIBLINGS under one envelope rather than a
-    parent and its own child, so no guard here can see the relation.  Measured:
-    matching a `$25.00` purchase and then the payback drops the payback from
-    `$60.00` to `$50.00`, and the second match is accepted against the stale
-    `$60.00` -- the ledger books `$50.00` for a `-$60.00` bank line and the
-    account reads **`$10.00` high**.  A fresh derivation refuses it by name.
+    -- called ``entry_credit_workflow.sync_entry_payback`` until step#1034
+    deleted it, and that WROTE the envelope's CC Payback ``estimated_amount``.
+    A payback was a transaction on the SAME account, so it was a candidate, and
+    it was priced from that column.
+    The purchase and the payback were SIBLINGS under one envelope rather than a
+    parent and its own child, so no guard here could see the relation.  Measured:
+    matching a `$25.00` purchase and then the payback dropped the payback from
+    `$60.00` to `$50.00`, and the second match was accepted against the stale
+    `$60.00` -- the ledger booked `$50.00` for a `-$60.00` bank line and the
+    account read **`$10.00` high**.  A fresh derivation refused it by name.
 
     **So the figure is re-derived per act and the enumeration is abandoned.**
     Enumerating sibling writes is a guard the next unenumerated writer
@@ -719,10 +647,11 @@ def repriced(
             :func:`~._accept._reject_drifted_under_the_act`.
         account_id: The pass's account (:class:`~._scope.ReviewScope`), the
             screen a SETTLEMENT is re-read for (:func:`settlement_candidate`:
-            its partition and its label) -- so a payment re-pointed onto
-            another account since the screen offered it, or one whose row has
-            since become this screen's candidate as a row, re-prices to
-            nothing here and the act naming it is refused rather than booked
+            its partition and what it says of the bill's account) -- so a
+            payment re-pointed onto another account since the screen offered
+            it, or one whose row has since become this screen's candidate as
+            a row, re-prices to nothing here and the act naming it is refused
+            rather than booked
             against money this account never moved.
 
     Returns:

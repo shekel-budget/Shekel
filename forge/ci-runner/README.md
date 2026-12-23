@@ -17,6 +17,7 @@ figure here was read on this host on the date beside it. The folder is beside Gi
 | `README.md` | This runbook. |
 | `sysusers.conf` | The `shekel-ci` system account, installed as `/etc/sysusers.d/shekel-ci.conf`. |
 | `Dockerfile` | Builds the host's Firecracker and each machine's kernel and root disk; the pin of every download but Ubuntu's packages. |
+| `forge-host-test-packages` | The Ubuntu packages `forge/host`'s tests need, one a line, and why each: the root disk installs them, and CI's tools job those its runner lacks. |
 | `build.sh` | Runs one of the Dockerfile's targets on the rootless daemon, naming each file by its sha256. |
 | `runner.yaml` | The machine's `/etc/gitea-runner/config.yaml`: where its registration is, and no Node download. |
 | `kernel.config` | What the machine's kernel adds to Firecracker's microVM config. |
@@ -31,8 +32,9 @@ figure here was read on this host on the date beside it. The folder is beside Gi
 | `slot.sh` | The slots: their accounts, CI's slice, the slot unit, and the unit's steps. |
 | `slot-test.sh` | The slots' proof: three machines in turn on one slot. |
 | `job-test.sh` | The whole path's proof: one job, pushed to Gitea's scratch repository, in one machine. |
+| `registration-test.sh` | The proof of a slot's registration, kept until a job on it has ended, and of a slot that keeps failing. |
 | `proof.sh` | What the proofs here and in `../ci-inputs/` share: their verdicts, the test's slot, the network's targets. |
-| `gitea-job.sh` | What the proofs that run a job through Gitea share, `job-test.sh` and `../ci-inputs/job-test.sh`: the push, the machine, the job's log. |
+| `gitea-job.sh` | What the proofs that run a job through Gitea share, `job-test.sh`, `registration-test.sh` and `../ci-inputs/job-test.sh`: the push, the machines, the job's log. |
 
 ## Prerequisites
 
@@ -168,6 +170,11 @@ as that image does (ruling#4610). Each was missing from the root disk on 2026-12
   skip;
 - `python3`, run as `/usr/bin/python3` by the stub `docker` the private cluster's tests write;
 - `tzdata`, the system's time zones: the app cannot start without `America/New_York`.
+
+It carries too the packages `forge-host-test-packages` lists, with which `forge/host`'s tests build
+and install Arch packages as homelab-apply does (ruling#5747). That list is CI's one: the tools job
+installs from it, with `sudo`, only the packages its runner lacks, so it runs no `sudo` on a machine
+here, which has none. A change to the list takes a new root disk, built and installed as above.
 
 `init.sh` formats the blank scratch disk and puts on it Docker's data, `/tmp`, `/var/tmp`, `/root`
 and the runner's home: everything a job writes. It also makes `/dev/fd`, which the kernel's `/dev`
@@ -440,15 +447,54 @@ each of its machines lives from one start of the unit to the next:
 1. `prepare` deletes whatever a machine left when the host went down, then makes the slot's tap and
    its jail: hard links to the installed kernel and root disk, `machine.json`, and a new sparse
    scratch disk.
-2. `register` registers one ephemeral runner with Gitea, as `shekel-ci`, and hands the machine only
-   that runner's `.runner` file, on a read-only drive, which the kernel command line names
-   (`shekel.runner=/dev/vdc`).
+2. `register` hands the machine the slot's registration, an ephemeral runner's `.runner` file, on a
+   read-only drive, which the kernel command line names (`shekel.runner=/dev/vdc`): the one the slot
+   kept, while Gitea still takes it, or else a new one, registered with Gitea as `shekel-ci`.
 3. `boot` starts the jailer. The machine runs the runner, which takes one job and exits, and the
    machine powers off.
 4. `clean` deletes the jail, scratch disk and all, and the tap. systemd starts the unit again 5
    seconds later.
 
 A machine given no registration, booted by hand or by a test, opens a shell on its console instead.
+
+**A slot's registration** is kept until a job on it has ended (ruling#5135), root's alone, in
+`/var/lib/shekel-ci/registrations/slot-N/`. Gitea gives an ephemeral runner one job, and as that job
+ends it deletes the runner and refuses its registration (`unregistered runner`). So before each
+machine `register` asks Gitea, as the runner itself asks as it starts, whether the kept one still
+stands: while it does, the machine gets it, and once it does not, the slot registers a new one. A
+slot therefore has one runner in Gitea's list, whatever stopped its machine: a job, a reboot, a
+stop, a machine's longest life or a machine that failed (finding#4683). A registration made from
+another token, Gitea address or label is not used again: a new one replaces it, and the old runner
+stays in the list, where Josh deletes it (the repository's Settings, Actions, Runners).
+
+**A machine that dies in the middle of its job leaves its slot idle for about 10 to 15 minutes**, as
+when this host goes down while CI runs. Gitea counts the job as running until it has heard nothing
+of it for 10 minutes, which it looks for every 5 (its defaults, `ZOMBIE_TASK_TIMEOUT` and
+`stop_zombie_tasks`, read in 28.4.0's source; `forge/gitea/config/app.ini` sets neither). Until then
+the registration still stands, so the slot's next machine gets it, and Gitea gives that machine no
+job. Then Gitea fails the job, the machine's runner exits, and the slot registers a new one. The
+failed job is run again by hand. Measured on a throwaway Gitea 28.4.0 with runner 6.2.0 and a
+timeout of 2 minutes, a runner killed in its job (2026-12-22); not on this host.
+
+**A slot that keeps failing** alerts once, through `notify-failure@` as this host's other services
+do, and stays down. systemd refuses the unit's sixth start in ten minutes (`StartLimitBurst=5`), and
+the refusal is the unit's failure. `register` sets that count back to none whenever it finds a job
+on the slot's registration ended, so only machines that ended no job add up: a run of short jobs
+never does. A machine that cannot boot powers off by itself within about a minute, or at once on a
+kernel panic, so six of them fit in ten minutes. A restart goes straight to the next machine
+(`RestartMode=direct`), never by way of a failure, so neither a step that fails nor a machine's
+longest life alerts on its own. The alert reads this host's own journal, so it carries none of the
+slot's lines, which are in CI's (below). Once the cause is put right, the slot starts again:
+
+```bash
+sudo systemctl reset-failed shekel-ci-slot@N.service
+sudo systemctl start shekel-ci-slot@N.service
+```
+
+A Gitea that does not answer counts against a slot as well, since neither `register` nor a machine's
+runner can work without it. Six starts in a row take at least 25 seconds, five restarts 5 seconds
+apart, so the nightly backup's few seconds with Gitea stopped (`forge/gitea/backup/backup.sh`)
+cannot add up to them, but an upgrade that holds Gitea stopped for minutes can make a slot give up.
 
 **The console.** A machine's console goes to a journal of CI's own, the namespace `shekel-ci`, and
 not to this host's. A job can write its console without end, and in a shared journal that would push
@@ -553,7 +599,7 @@ Gitea gives the same token each time it is asked, until someone resets it (measu
 sudo systemctl enable --now shekel-ci-slot@{0..5}.service
 ```
 
-step#4378 does both, for Shekel's repository. Until then no slot is enabled, and "A real job" below
+Both were done on 2026-12-21 for Shekel's repository, `shekel-budget/Shekel`. "A real job" below
 needs neither.
 
 ### Removing them
@@ -563,7 +609,8 @@ sudo shekel-ci-slot remove
 ```
 
 It is refused while any slot is enabled or running. It takes away the slot unit, the slice, the
-accounts, CI's journal and all it holds, `machine.json` and the script.
+accounts, CI's journal and all it holds, the registrations the slots kept, `machine.json` and the
+script. Each slot's last runner stays in Gitea's list ("Removing all of it").
 
 ## A real job
 
@@ -575,7 +622,7 @@ What a job in a machine is given, measured on 2026-12-16 with Gitea 28.4.0 and i
 - **An action** (`uses: OWNER/NAME@REF`) is asked of GitHub.com, Gitea's default, and the server of
   CI's inputs answers in its place, as it does for everything else a job downloads
   (`forge/ci-inputs/README.md`).
-- **The runner's credential** is good for one job. Gitea deletes the runner as it takes its job, and
+- **The runner's credential** is good for one job. Gitea deletes the runner as its job ends, and
   refuses the credential from then on (`unregistered runner`).
 
 The machine also tells each job where the plan tracker's CI door is, in `SHEKEL_CI_PLAN_DOOR`
@@ -583,20 +630,19 @@ The machine also tells each job where the plan tracker's CI door is, in `SHEKEL_
 address is `network.sh`'s: `machine-config` puts it on the kernel command line, and `init.sh` in the
 jobs' environment.
 
-A slot stopped while its machine waits for a job leaves that machine's runner in Gitea's list, where
-nothing deletes it (finding#4683). It can take no job: its credential went with the jail.
-
 ```bash
 sudo forge/ci-runner/job-test.sh
 ```
 
 The test starts the real slot unit on slot 63, its register step included, for one machine. A
 drop-in of its own, in `/run`, gives the unit the registration token of Gitea's scratch repository
-in place of the installed one, so the test neither needs nor changes the token CI's slots use. It
-then pushes a workflow to the scratch repository as the sessions' account, on the branch
-`ci-runner-job-test`, and requires of its one job that:
+in place of the installed one, so the test neither needs nor changes the token CI's slots use. Slot
+63 keeps the registration it makes with that token, as every slot keeps its own ("The slots"), so
+the scratch repository lists one runner for it. The test then pushes a workflow to the scratch
+repository as the sessions' account, on the branch `ci-runner-job-test`, and requires of its one job
+that:
 
-- it succeeds, as `runner`, on the runner that machine registered;
+- it succeeds, as `runner`, on the runner whose registration the slot handed that machine;
 - it builds a container image from nothing and runs it;
 - the Docker daemon it has is not this host's, and held no container and no image;
 - it is told the address of the plan tracker's CI door, where a request with no key is refused (401)
@@ -606,13 +652,33 @@ then pushes a workflow to the scratch repository as the sessions' account, on th
   refusal in the table's record (the sibling and IPv6 are `network-test.sh`'s alone);
 - Gitea takes the machine's credential before the job and refuses it after.
 
-No proof yet covers a slot taking one job after another from Gitea: `slot-test.sh`'s machines
-register no runner, and this test runs one machine. step#4378 proves it as it enables the slots.
-
 It needs the runner on the host, Gitea and the plan tracker running, and the sessions' token in the
 git of the account that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch
 and its checkout when it ends; the run and its log stay in the scratch repository. Both name this
 host's addresses, so the test's record goes to `shekel-audits` (ruling#4448).
+
+**Jobs one after another, and a slot that keeps failing:**
+
+```bash
+sudo forge/ci-runner/registration-test.sh
+```
+
+The test runs the real slot unit on slot 63, registered to the scratch repository as `job-test.sh`'s
+is, and lets it start machine after machine as every slot does. It requires that:
+
+- a machine stopped while it waits for a job is followed by one handed the same registration, whose
+  runner Gitea takes;
+- six jobs of one run, pushed at once on the branch `ci-runner-registration-test`, each succeed on a
+  runner of slot 63's own, the twice-handed registration's among them;
+- the slot, started eight times in those minutes, more than its limit allows in ten, is still up;
+- machines that then fail as they start (a drop-in's `ExecStart=/usr/bin/false`) make systemd refuse
+  the unit's start (`start-limit-hit`), each having been handed the same registration, which Gitea
+  still takes;
+- the unit alerts once, and the alert ends `done`.
+
+**The alert is real:** Josh's phone gets one push, `Homelab: shekel-ci-slot@63.service FAILED`. The
+test needs what `job-test.sh` does, and deletes the same things when it ends. Slot 63 keeps its last
+registration, so the scratch repository lists one runner for it.
 
 ## Rebuilding a host
 
@@ -638,19 +704,23 @@ Then each part is made again from this folder, in this order. Each step is its o
    host").
 5. The machine's images.
 6. The runner on the host.
-7. The proofs: `network-test.sh`, `slot-test.sh` and `job-test.sh` here, then
-   `forge/ci-inputs/job-test.sh`.
+7. The proofs: `network-test.sh`, `slot-test.sh`, `job-test.sh` and `registration-test.sh` here,
+   then `forge/ci-inputs/job-test.sh`.
 8. The registration token, then the six slots. The token's restored file is no use: `systemd-creds`
-   encrypts it with a key of the host it was made on (`/var/lib/systemd/credential.secret`).
+   encrypts it with a key of the host it was made on (`/var/lib/systemd/credential.secret`). The
+   registrations the slots kept went with the storage, so each slot registers a new runner, and its
+   old one stays in Gitea's list, where Josh deletes it.
 
 ## Upgrading
 
 A pin moves by a pull request ("Updating a pin"). Once it has landed, from a checkout that holds it:
 
-- **The kernel or the root disk**, which takes in Docker, Node, Ubuntu's packages, the runner and
-  every file here that goes into a machine: build and install both as "A machine's images" says,
-  then delete the files they replace from `/var/lib/shekel-ci/images`. That folder must hold one of
-  each: while it holds two, a slot starts no machine, and tries again every 5 seconds.
+- **The kernel or the root disk**, which takes in Docker, Node, Ubuntu's packages (the Dockerfile's
+  and `forge-host-test-packages`'s), the runner and every file here that goes into a machine: build
+  and install both as "A machine's images" says, then delete the files they replace from
+  `/var/lib/shekel-ci/images`. That folder must hold one of each: while it holds two, a slot starts
+  no machine, and at its sixth try in ten minutes it gives up and alerts ("The slots"), so the
+  delete follows the install at once.
 - **Firecracker**: prerequisite 1's block again.
 - **The runner**: the root disk, and the host's copy with the block in "The runner on the host".
 - **`network.sh`, `slot.sh` or `machine.json`**: `apply` again, the network's first. `slot.sh` reads
@@ -661,9 +731,10 @@ kernel and root disk it booted from, through its jail's own links, and its slot 
 at its next machine. A machine waiting for a job would take that job on the old ones;
 `sudo systemctl restart shekel-ci-slot@N.service` replaces it now, and ends its job if it has one.
 
-Then run the proofs: `network-test.sh`, `slot-test.sh` and `job-test.sh` here, and
-`forge/ci-inputs/job-test.sh`. Run the two that run a job after an upgrade of Gitea too: the runner
-and Gitea are two halves of one protocol.
+Then run the proofs: `network-test.sh`, `slot-test.sh`, `job-test.sh` and `registration-test.sh`
+here, and `forge/ci-inputs/job-test.sh`. Run the three that run a job after an upgrade of Gitea too:
+the runner and Gitea are two halves of one protocol. Then start again any slot that gave up while
+Gitea or its images were changing ("The slots").
 
 ## Removing all of it
 
@@ -701,7 +772,8 @@ sudo umount /mnt/btrfs-top && sudo rmdir /mnt/btrfs-top
 ```
 
 Last, in Gitea, Josh resets the repository's registration token and deletes the runners left in its
-list (the repository's Settings, Actions, Runners).
+list, one for each slot, whose registration `remove` deleted (the repository's Settings, Actions,
+Runners).
 
 ## Sizing
 

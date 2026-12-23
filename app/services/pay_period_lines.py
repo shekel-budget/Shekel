@@ -157,8 +157,8 @@ class KeptBill:
         row: The bill or transfer.
         payday: The payday of the paycheck it is in.
         due: The date it falls due on under its schedule, or ``None`` where the change
-            moves its paycheck alone: one paid, credited, cancelled or deleted, one its
-            owner put there by hand, and a card payback.
+            moves its paycheck alone: one paid, cancelled or deleted, and one its owner
+            put there by hand.
     """
 
     row: Transaction | Transfer
@@ -454,31 +454,7 @@ def _kept_bills(
             bill.due is not None and bill.payday != last_kept.start_date
         ):
             bills.append(bill)
-    kept = {bill.row.id for bill in bills if isinstance(bill.row, Transaction)}
-    return tuple(
-        bill for bill in bills
-        if not _repays_a_purchase_that_goes(bill.row, rebuilt, kept)
-    )
-
-
-def _repays_a_purchase_that_goes(
-    row: Transaction | Transfer, rebuilt: Collection[int], kept: Collection[int],
-) -> bool:
-    """Whether *row* is a card payback whose purchase the rebuild discards.
-
-    Args:
-        row: A row the change would keep.
-        rebuilt: The paychecks a rebuild deletes and records again.
-        kept: The ids of the transactions it keeps.
-
-    Returns:
-        ``True`` where the purchase is in a rebuilt paycheck and is not kept: the payback
-        goes with it, since a payback of nothing would be money its owner does not owe.
-    """
-    if not isinstance(row, Transaction) or row.credit_payback_for is None:
-        return False
-    purchase = row.credit_payback_for
-    return purchase.pay_period_id in rebuilt and purchase.id not in kept
+    return tuple(bills)
 
 
 def _bills_in(period_ids: Collection[int]) -> list[Transaction | Transfer]:
@@ -488,21 +464,14 @@ def _bills_in(period_ids: Collection[int]) -> list[Transaction | Transfer]:
         period_ids: The paychecks.
 
     Returns:
-        Every row holding a place in its schedule's line, deleted ones included, and
-        every card payback: the app wrote that one for a purchase the rebuild keeps.
+        Every row holding a place in its schedule's line, deleted ones included.
     """
     return [
-        *db.session.query(Transaction).filter(
-            Transaction.pay_period_id.in_(period_ids),
-            or_(
-                Transaction.place_in_line.isnot(None),
-                Transaction.credit_payback_for_id.isnot(None),
-            ),
-        ).order_by(Transaction.id),
-        *db.session.query(Transfer).filter(
-            Transfer.pay_period_id.in_(period_ids),
-            Transfer.place_in_line.isnot(None),
-        ).order_by(Transfer.id),
+        row for model in (Transaction, Transfer)
+        for row in db.session.query(model).filter(
+            model.pay_period_id.in_(period_ids),
+            model.place_in_line.isnot(None),
+        ).order_by(model.id)
     ]
 
 
@@ -520,10 +489,10 @@ def _kept_bill(
         dates: The caller's memo of what each of those rules' places fall on.
 
     Returns:
-        With its paycheck where its owner put it there, or where it is a card payback;
-        else in the paycheck its schedule funds its date from.
+        With its paycheck where its owner put it there; else in the paycheck its
+        schedule funds its date from.
     """
-    if row.place_in_line is None or put_by_hand(row, move.before):
+    if put_by_hand(row, move.before):
         paycheck = move.before.period_by_id(row.pay_period_id)
         return _in_a_saved_paycheck(
             row, move.after.span_containing(move.taken_by(paycheck.start_date)), None,

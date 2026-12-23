@@ -96,7 +96,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         db.session.commit()
 
         by_hand = _page(auth_client, seed_user, "explained")
-        by_rule = _page(auth_client, seed_user, "filed_by_rules")
+        by_rule = _page(auth_client, seed_user, "filed_at_import")
 
         for page in (by_hand, by_rule):
             assert page.count('name="match_id"') == 1, "one card, one Undo"
@@ -147,17 +147,17 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         self._an_act(seed_user, db, "Amazon", envelope, by_rule=True)
         db.session.commit()
 
-        page = _page(auth_client, seed_user, "filed_by_rules")
+        page = _page(auth_client, seed_user, "filed_at_import")
         action, match_id = _undo_control(page)
         response = auth_client.post(
             action, data={"csrf_token": "x", "match_id": match_id},
         )
 
         assert action == _release_url(
-            seed_user["account"].id, tab="filed_by_rules",
+            seed_user["account"].id, tab="filed_at_import",
         )
         assert response.headers["Location"] == _url(
-            seed_user["account"].id, "filed_by_rules",
+            seed_user["account"].id, "filed_at_import",
         )
 
     def test_an_act_that_no_longer_holds_is_FIRST_and_says_so(
@@ -300,7 +300,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
 
         # FILED BY RULES is empty -- that act was ticked by a person -- and
         # EXPLAINED holds it, so one account shows both arms.
-        empty = _page(auth_client, seed_user, "filed_by_rules")
+        empty = _page(auth_client, seed_user, "filed_at_import")
         populated = _page(auth_client, seed_user, "explained")
 
         assert "Nothing on this tab." in empty
@@ -330,7 +330,7 @@ class TestTheSettledBoundIsWiredToThePage:
 
     @pytest.mark.parametrize(
         ("by_rule", "tab"),
-        [(False, "explained"), (True, "filed_by_rules")],
+        [(False, "explained"), (True, "filed_at_import")],
     )
     def test_it_cuts_at_the_limit_offers_the_rest_and_the_undo_keeps_it(
         self, auth_client, db, seed_user, by_rule, tab,
@@ -340,7 +340,7 @@ class TestTheSettledBoundIsWiredToThePage:
         **Both halves, because the page threads the bound to each arm
         separately.**  An earlier version staged ``by_rule=False`` only, and
         adversarial test-quality review measured what that hid: the
-        FILED_BY_RULES arm could ignore ``limit`` entirely -- passing the
+        FILED_AT_IMPORT arm could ignore ``limit`` entirely -- passing the
         shipped constant instead of the parameter -- with 796 tests green,
         which is a permanently dead *show the rest* link on that tab.
         """

@@ -270,8 +270,8 @@ class ReviewedRow:
     def subject(self) -> "tuple[RowKind, int]":
         """Return the ``(kind, row_id)`` key this row is identified by.
 
-        The same pair :func:`~._candidates.matched_subjects` and
-        :func:`~._candidates.unmatched_rows` key on, so a submission, an offer
+        The same pair :func:`~._claims.matched_subjects` and
+        :func:`~._claims.unmatched_rows` key on, so a submission, an offer
         set and a claim all say WHICH ROW the same way.
         """
         return (self.kind, self.row_id)

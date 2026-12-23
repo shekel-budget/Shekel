@@ -1,0 +1,17 @@
+# Shekel's scheduled checks on Gitea, read daily (shekel-scheduled-checks.service).
+[Unit]
+Description=Shekel's scheduled checks on Gitea, read daily (14:00 UTC)
+Documentation=file:///usr/local/lib/shekel-scheduled-checks/tools/update/scheduled_alert.py
+
+[Timer]
+# After Monday's two runs start, in the time their schedules are read in: Gitea's container keeps
+# UTC (2026-12-21), the calendar sweep's at 07:00 and the tax-law watch's at 12:23
+# (.github/workflows/). A run not ended by then is read the next day, since each day reads each
+# check's newest run that has ended, once. Persistent=true runs a missed day at the next boot.
+OnCalendar=*-*-* 14:00:00 UTC
+Persistent=true
+RandomizedDelaySec=5min
+Unit=shekel-scheduled-checks.service
+
+[Install]
+WantedBy=timers.target

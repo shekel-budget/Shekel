@@ -1,10 +1,10 @@
 """The one service-level load of a transaction its caller's owner must own.
 
-Plan step ``balance:X-bn``.  Five doors each load a ``budget.transactions``
-row by id and refuse it unless it is the owner's: Mark Credit and its undo
-(:mod:`app.services.credit_workflow`), the purchase door and the purchase
-list (:mod:`app.services.entry_service`), and the payback sync
-(:mod:`app.services.entry_credit_workflow`).  Three of them did it through
+Plan step ``balance:X-bn``.  Doors each load a ``budget.transactions``
+row by id and refuse it unless it is the owner's: the purchase door and the
+purchase list (:mod:`app.services.entry_service`); Mark Credit, the envelope
+purchases' payback sync and the old Undo CC were three more, until each was
+deleted (the last two at step#1034).  Three of them did it through
 ``credit_workflow.lock_source_transaction_for_payback``, which also took the
 row's write lock and re-read the row under it; two spelled the load and the
 comparison out for themselves.  The lock existed so a door would see a racing

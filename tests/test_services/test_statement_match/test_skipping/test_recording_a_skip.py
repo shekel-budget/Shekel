@@ -40,7 +40,7 @@ class TestRecordingASkip:
 
         ``user_id`` is the one that is not derivable from anything else here,
         which is why the column exists at all -- the same argument ruling
-        **R-GT** makes for ``statement_matches.applied_by_rule``.
+        **R-GT** makes for ``statement_matches.filed_at_import``.
         """
         line = an_unexplained_outflow(seed_user)
         db.session.flush()

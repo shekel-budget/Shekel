@@ -55,11 +55,10 @@ from app.routes._commit_helpers import (
     handle_stale_conflict,
     handle_stale_form_conflict,
 )
-from app.routes._amount_version_actions import (
-    AmountVersionAction,
+from app.routes._edit_form_amount import (
     edit_form_amount,
     refuse_a_typed_worked_out_amount,
-    withdraw_amount_version,
+    say_which_later_entry_went,
 )
 from app.services.balance_at import BalanceContext
 from app.routes._coming_dates import coming_dates_fragment
@@ -119,7 +118,7 @@ logger = logging.getLogger(__name__)
 # The amount (the form's ``amount``, ``default_amount`` until plan step X-bp)
 # is deliberately absent since plan step X-au-a: the amount is a dated SERIES,
 # a definition's only price since X-bp dropped the column, and
-# ``template_amount_service.set_amount`` is its one write door.
+# ``template_amount_service.set_amount`` states a change to it.
 #
 # ``is_active`` is deliberately absent since plan step R7d-g-3 (plan ledger
 # row **REC-525**), for the reason the transaction twin
@@ -134,16 +133,6 @@ _TEMPLATE_UPDATE_FIELDS = {
     "name", "from_account_id", "to_account_id",
     "category_id", "sort_order",
 }
-
-# Where this kind's amount-history withdrawal reports back to; the act itself is
-# shared with the transaction-template twin (plan step X-au-a).
-_AMOUNT_VERSION_ACTION = AmountVersionAction(
-    logger=logger,
-    edit_endpoint="transfers.edit_transfer_template",
-    noun="recurring transfer",
-)
-
-
 
 
 @transfers_bp.route("/transfers")
@@ -230,7 +219,6 @@ def new_transfer_template():
         # the shared form never references an undefined value.
         amount_history_rows=[],
         form_amount=None,
-        amount_version_delete_endpoint="transfers.delete_amount_version",
     )
 
 
@@ -431,7 +419,7 @@ def _create_repeating_transfer(
     handed "Does not repeat" to
     :func:`~._instances.create_one_time_transfer`: the definition is written
     and its name checked by the flush, the rule authored onto it, the
-    series opened at today, and the transfers generated.  Nothing here is
+    first price stated, and the transfers generated.  Nothing here is
     committed; :func:`create_transfer_template` commits on ``None``.
 
     Args:
@@ -473,15 +461,13 @@ def _create_repeating_transfer(
     if isinstance(rule, Response):
         return rule
 
-    # Open the amount's dated series at today (plan step X-au-a).  The series
-    # is this definition's only price: no transfer it makes stores a figure,
-    # and plan step X-bp dropped the template's ``default_amount`` copy
-    # (rulings **R-IY**, **R-BAL16**), so the constructor above carries none.
-    # A template whose series never opened makes transfers ``_stated_amount``
-    # REFUSES.
-    template_amount_service.set_amount(
-        template, amount, effective_on=display_today(),
-    )
+    # State the first price, which opens the definition's series (plan step
+    # X-au-a).  The series is this definition's only price: no transfer it
+    # makes stores a figure, and plan step X-bp dropped the template's
+    # ``default_amount`` copy (rulings **R-IY**, **R-BAL16**), so the
+    # constructor above carries none.  A template whose series never opened
+    # makes transfers ``_stated_amount`` REFUSES.
+    template_amount_service.open_series(template, amount)
 
     # The recurrence-engine fan-out, its rows dated from the "Starts on" day
     # the form stated (ruling#4837); a service rejection comes back as the
@@ -547,7 +533,6 @@ def edit_transfer_template(template_id):
         ),
         # The Amount box or the worked-out line; see the transaction twin.
         form_amount=edit_form_amount(template, pass_ctx, today),
-        amount_version_delete_endpoint="transfers.delete_amount_version",
     )
 
 
@@ -746,7 +731,7 @@ def update_transfer_template(template_id):
 
     _apply_update_fields(template, data)
 
-    # State the amount through its one write door, the dated series' (plan
+    # State the amount as a change to the dated series (plan
     # step X-au-a).  ``effective_from`` is the
     # form's "Amount effective from" date, which also bounds the regeneration
     # below -- ONE value, applied by two different predicates (the series reads
@@ -779,30 +764,6 @@ def update_transfer_template(template_id):
     return _regenerate_and_commit_template(
         template, before, effective_from, line, stranding,
     )
-
-
-@transfers_bp.route(
-    "/transfers/<int:template_id>/amount-versions/<int:version_id>/delete",
-    methods=["POST"],
-)
-@require_owner
-def delete_amount_version(template_id, version_id):
-    """Withdraw one entry from a transfer template's amount history.
-
-    The correction path for a price stamped against the wrong DATE: restating
-    the amount writes a version at the date it names and leaves the mis-dated
-    one standing, so removing it is a separate act.  The EARLIEST entry is
-    refused by the service -- it is what every date before the series answers
-    from.
-
-    Ownership is the ``get_or_404`` on the TEMPLATE; the act itself is shared
-    with the transaction-template twin
-    (:func:`app.routes._amount_version_actions.withdraw_amount_version`).
-    """
-    template = get_or_404(TransferTemplate, template_id)
-    if template is None:
-        abort(404)
-    return withdraw_amount_version(template, version_id, _AMOUNT_VERSION_ACTION)
 
 
 def _apply_update_fields(template, data):
@@ -975,4 +936,5 @@ def _regenerate_and_commit_template(
         )
     else:
         flash(f"Recurring transfer '{template.name}' updated.", "success")
+    say_which_later_entry_went(template, before.series, effective_from)
     return redirect(url_for("transfers.list_transfer_templates"))

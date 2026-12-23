@@ -566,10 +566,11 @@ class TestNoIdFieldWasMissed:
         """
         # pylint: disable=import-outside-toplevel -- resolved here so the
         # registry in ``_helpers.py`` stays a plain frozenset of names.
-        from app.schemas.validation import _pay_rhythm, auth, pay_periods
+        from app.schemas.validation import _pay_rhythm, accounts, auth, pay_periods
 
         modules = {
             "_auth_email_field": auth,
+            "_cash_back_field": accounts,
             "cadence_kind_field": _pay_rhythm,
             "history_opens_on_field": pay_periods,
             "payday_field": pay_periods,

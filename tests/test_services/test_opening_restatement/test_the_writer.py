@@ -51,7 +51,7 @@ class TestTheWriter:
 
             outcome = apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(new_day, Decimal("742.00")),
+                opening=BooksOpening(new_day, Decimal("742.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -102,6 +102,7 @@ class TestTheWriter:
                 opening=BooksOpening(
                     account_opening_fact(account.id).opened_on,
                     Decimal("2.00"),
+                    rewards=None,
                 ),
             )
 
@@ -131,6 +132,7 @@ class TestTheWriter:
                 account=account,
                 opening=BooksOpening(
                     standing.opened_on, standing.opening_equity,
+                    rewards=None,
                 ),
             )
 
@@ -179,6 +181,7 @@ class TestTheWriter:
                 account=account,
                 opening=BooksOpening(
                     standing.opened_on, standing.opening_equity,
+                    rewards=None,
                 ),
             )
 
@@ -211,6 +214,7 @@ class TestTheWriter:
                 account=account,
                 opening=BooksOpening(
                     standing.opened_on - _ONE_DAY, standing.opening_equity,
+                    rewards=None,
                 ),
             )
 
@@ -230,6 +234,7 @@ class TestTheWriter:
                 opening=BooksOpening(
                     standing.opened_on,
                     standing.opening_equity + Decimal("0.01"),
+                    rewards=None,
                 ),
             )
 
@@ -308,7 +313,7 @@ class TestTheDaysItRefuses:
             with pytest.raises(ValidationError, match=r"not happened yet"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(tomorrow, Decimal("1.00")),
+                    opening=BooksOpening(tomorrow, Decimal("1.00"), rewards=None),
                 )
             assert _opening_count(account) == before
 
@@ -337,7 +342,7 @@ class TestTheDaysItRefuses:
 
             outcome = apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(display_today(), Decimal("5.00")),
+                opening=BooksOpening(display_today(), Decimal("5.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -362,7 +367,7 @@ class TestTheDaysItRefuses:
             with pytest.raises(ValidationError, match=r"already records money"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(txn.settled_on, Decimal("1.00")),
+                    opening=BooksOpening(txn.settled_on, Decimal("1.00"), rewards=None),
                 )
 
     def test_the_day_BEFORE_the_earliest_movement_is_accepted(
@@ -381,6 +386,7 @@ class TestTheDaysItRefuses:
                 account=account,
                 opening=BooksOpening(
                     txn.settled_on - _ONE_DAY, Decimal("1.00"),
+                    rewards=None,
                 ),
             )
 
@@ -415,7 +421,7 @@ class TestTheDaysItRefuses:
             ):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(first + _ONE_DAY, Decimal("1.00")),
+                    opening=BooksOpening(first + _ONE_DAY, Decimal("1.00"), rewards=None),
                 )
             assert _opening_count(account) == before
 
@@ -439,7 +445,7 @@ class TestTheDaysItRefuses:
 
             outcome = apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(first, Decimal("55.00")),
+                opening=BooksOpening(first, Decimal("55.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -466,7 +472,7 @@ class TestTheDaysItRefuses:
 
             outcome = apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(before_the_calendar, Decimal("11.00")),
+                opening=BooksOpening(before_the_calendar, Decimal("11.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -493,6 +499,6 @@ class TestTheDaysItRefuses:
             with pytest.raises(AmortizingAccountOpeningError):
                 apply_opening_restatement(
                     account=loan,
-                    opening=BooksOpening(display_today(), Decimal("-900.00")),
+                    opening=BooksOpening(display_today(), Decimal("-900.00"), rewards=None),
                 )
             assert _opening_count(loan) == before

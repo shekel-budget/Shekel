@@ -71,7 +71,7 @@ def count_lost_items(
     write it back as it stands: a hand-entered row or one of a definition with no cadence
     (``recurs`` is ``False``), a manual override, one an envelope of another paycheck was
     carried into (plan step ``balance:X-ax``), one with a deliberate non-Projected status
-    (Credit / Cancelled: settled rows, and any holding a payment or purchase, are already
+    (Cancelled: settled rows, and any holding a payment or purchase, are already
     hard-locked upstream), or one on a date its schedule does not give it
     (:class:`_GivenDates`).
 

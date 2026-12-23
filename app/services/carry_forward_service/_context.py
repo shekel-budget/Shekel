@@ -241,7 +241,7 @@ def _build_carry_forward_context(source_period_id, target_period_id,
     envelope_txns: List[Transaction] = []
     discrete_txns: List[Transaction] = []
     for txn in projected_txns:
-        if txn.template_id is not None and txn.tracks_purchases:
+        if txn.tracks_purchases:
             # Envelope ROLLOVER links the row to its definition's next-period
             # row, which the unspent leftover rolls into: a RECURRING
             # definition's canonical
@@ -256,15 +256,13 @@ def _build_carry_forward_context(source_period_id, target_period_id,
             # rows*, one per paycheck, and a rule-less envelope carried whole
             # into a paycheck already holding its sibling collided on the
             # occurrence index (finding **BAL-496**).  So the rollover is
-            # every ENVELOPE OF A DEFINITION's.  A LEGACY link-less envelope
+            # every ENVELOPE OF A DEFINITION's, and every row names one
+            # (``Transaction.recurs`` says why).  A LEGACY link-less envelope
             # fell through to the discrete branch and moved WHOLE with its
             # entries until the family's cutover (``X-bi-7d-2``) minted
-            # every one a definition; the only link-less row that reaches
-            # the discrete branch now is a CC payback, which tracks no
-            # purchases.  The envelope half reaches the one accessor rather
+            # every one a definition.  It reaches the one accessor rather
             # than restating ``template.is_envelope`` beside it (plan step
-            # balance:X-bi-1, ruling R-IZ); the link is read first, so a
-            # link-less row costs no load.
+            # balance:X-bi-1, ruling R-IZ).
             envelope_txns.append(txn)
         else:
             discrete_txns.append(txn)
@@ -357,7 +355,7 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
         ``ctx.discrete_txns`` and its repeating rows on a card (**ruling#2991**:
         ``repeating_row_move``, refused by nothing, since it answers the occurrence
         it answered).  No other row's date is the move's to write: a recurring
-        definition's off a card is its rule's, and a payback's its own.
+        definition's off a card is its rule's.
     """
     taken: "set[tuple[int, date]]" = set()
     carried = {}
@@ -366,8 +364,6 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
             re_dated = repeating_date_after_move(row, row.due_date, ctx.target_period)
             if re_dated is not None:
                 carried[row.id] = _CarriedDate(re_dated)
-            continue
-        if not row.is_placed:
             continue
         due = due_date_after_move(
             RowToMove(
@@ -486,7 +482,7 @@ def _is_finalised(target_row):
     """True if *target_row* cannot receive a carry.
 
     A row is finalised when it has no status or an immutable one (Paid,
-    Received, Credit, Cancelled).  Its money is already spoken for, so
+    Received, Cancelled).  Its money is already spoken for, so
     nothing rolled into it would be budget still to spend; both the preview
     and the mutating path look past it by this one rule.
     """

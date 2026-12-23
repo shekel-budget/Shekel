@@ -19,20 +19,13 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import BusinessDayShiftEnum, StatusEnum
+from app.enums import BusinessDayShiftEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
-from app.services.credit_workflow import (
-    create_cc_payback_transaction,
-    get_or_create_cc_category,
-)
-from app.services.pay_calendar import calendar_for
 from app.services.recurrence import EndsOnDate
 from tests._test_helpers import (
     add_txn,
-    make_projected_envelope_expense,
-    payback_row_of,
     record_paydays_across_a_hole,
     rhythm_of,
     shift_form_value,
@@ -433,50 +426,6 @@ class TestWhatIsLost:
         assert _line(bill)[:2] == [
             (1, date(2026, 2, 25), _FEB_16), (2, date(2026, 3, 25), _MAR_16),
         ]
-
-
-class TestACardPayback:
-    """The app wrote it for a purchase on credit, so it lives as long as the purchase."""
-
-    def test_it_follows_its_paycheck_where_the_purchase_stays(
-        self, auth_client, seed_user, seed_periods,
-    ):
-        """$40.00 of groceries put on a card on Jan 19, repaid from Jan 30: Feb 2 after."""
-        envelope = make_projected_envelope_expense(
-            db.session, seed_user=seed_user, pay_period=seed_periods[1], estimated="400.00",
-        )
-        payback = payback_row_of(
-            db.session, seed_user, envelope, Decimal("40.00"), date(2026, 1, 19),
-        )
-        db.session.commit()
-        payback_id = payback.id
-        assert _paydays()[payback.pay_period_id] == _JAN_30
-
-        _rebuild(auth_client, _FEB_2)
-
-        kept = db.session.get(Transaction, payback_id)
-        assert _paydays()[kept.pay_period_id] == _FEB_2
-        assert kept.estimated_amount == Decimal("40.00")
-
-    def test_it_goes_with_a_purchase_entered_by_hand(
-        self, auth_client, seed_user, seed_periods,
-    ):
-        """An old Credit row in Feb 13's paycheck: both are lost, and both are counted."""
-        tires = add_txn(
-            db.session, seed_user, seed_periods[3], "Tires", "100.00",
-            status_enum=StatusEnum.CREDIT,
-        )
-        payback = create_cc_payback_transaction(
-            tires, calendar_for(seed_user["user"].id).period_by_id(seed_periods[4].id),
-            get_or_create_cc_category(seed_user["user"].id), Decimal("100.00"),
-        )
-        db.session.commit()
-        ids = tires.id, payback.id
-
-        assert _asked_about(_post_rebuild(auth_client, _FEB_2)) == 2
-        _rebuild(auth_client, _FEB_2, confirm_discard="true")
-
-        assert [db.session.get(Transaction, row_id) for row_id in ids] == [None, None]
 
 
 class TestTheOtherDoors:

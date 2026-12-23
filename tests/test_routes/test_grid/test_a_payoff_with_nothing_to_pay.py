@@ -198,11 +198,11 @@ def test_a_blank_cell_draws_no_due_caption(
                 html = render_template(
                     "grid/_transaction_cell.html",
                     txn=leg,
-                    account=seed_user["account"],
                     budgets={key: shown},
                     settled={key: None},
                     retained={key: None},
                     due_captions={key: due},
+                    redemption_notes={key: None},
                     credit_opens_popover={key: None},
                 )
             return f"Due: {due.month}/{due.day}" in html

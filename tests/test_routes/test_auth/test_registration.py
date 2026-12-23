@@ -539,7 +539,11 @@ class TestRegistration:
             assert scenarios[0].user_id == user.id
 
     def test_register_success_creates_default_categories(self, app, client):
-        """POST /register creates 22 default categories for the new user."""
+        """POST /register creates 23 default categories for the new user.
+
+        23 since step#1034 took "Credit Card: Payback" out of the defaults
+        (ruling#5811).
+        """
         with app.app_context():
             client.post("/register", data=register_form_data(
                 email="categories@example.com",
@@ -556,7 +560,7 @@ class TestRegistration:
             categories = db.session.query(Category).filter_by(
                 user_id=user.id
             ).all()
-            assert len(categories) == 24
+            assert len(categories) == 23
 
     def test_register_success_creates_checking_account(self, app, client):
         """POST /register creates a default checking account for the new user."""

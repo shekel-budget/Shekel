@@ -7,7 +7,7 @@ locked at Loop A round 4 on 2026-08-29 and is
 
 **One page replaces three.**  The review queue, the register and the
 hand-build workbench become five TABS over one list -- To explain, Explained,
-Filed by rules, Transfers, Skipped -- with a hero that answers *am I done* and
+Filed at import, Transfers, Skipped -- with a hero that answers *am I done* and
 holding chips for the lines that are not work.  This module is the whole of
 what that page displays but the hero, which it builds from :mod:`._hero`;
 the template displays it and computes nothing.
@@ -32,8 +32,9 @@ To explain           the pass: :attr:`~._reads.ReviewSet.proposals`,
                      the verb (**R-HP**)
 Explained            :func:`~._accepted_view.accepted_register`, acts a person
                      ticked
-Filed by rules       :func:`~._accepted_view.accepted_register` narrowed to
-                     the acts a standing rule performed (**R-GT**)
+Filed at import      :func:`~._accepted_view.accepted_register` narrowed to
+                     the acts an import performed with no press (**R-GT**):
+                     a standing rule's, and a card's cash back (ruling#5675)
 Transfers            the pass's ``parked`` lines, which a source files as
                      paying an account the owner holds and the app suggests
                      no transfer for -- a HOLDING state (**R-HQ**,
@@ -131,7 +132,7 @@ class Tab(enum.Enum):
 
     TO_EXPLAIN = "to_explain"
     EXPLAINED = "explained"
-    FILED_BY_RULES = "filed_by_rules"
+    FILED_AT_IMPORT = "filed_at_import"
     TRANSFERS = "transfers"
     SKIPPED = "skipped"
 
@@ -151,7 +152,12 @@ class Tab(enum.Enum):
 _TAB_LABELS: "dict[Tab, str]" = {
     Tab.TO_EXPLAIN: "To explain",
     Tab.EXPLAINED: "Explained",
-    Tab.FILED_BY_RULES: "Filed by rules",
+    # **"Filed at import" and no longer "Filed by rules"** (step#1038,
+    # ruling#5726): the tab holds every act an import performed with no
+    # press, and a card's cash back is one no rule performs (ruling#5675).
+    # The statements page's list and the import's receipt read this label,
+    # so the list has one name on both pages.
+    Tab.FILED_AT_IMPORT: "Filed at import",
     Tab.TRANSFERS: "Transfers",
     Tab.SKIPPED: "Skipped",
 }
@@ -502,19 +508,19 @@ def _chips(
 def _unexamined(review: "ReviewSet") -> "tuple[str, ...]":
     """Return what this pass did NOT look at, one sentence each.
 
-    **Two of the four bounds, and the partition is decided HERE.**  The
+    **Three of the five bounds, and the partition is decided HERE.**  The
     other two are stated elsewhere on the page and stating either twice is
     the clutter this rebuild removed:
     :attr:`~._gaps.ReviewBounds.before_calendar_count` is a
     :class:`HoldingChip` above the fold, and
     :attr:`~._gaps.ReviewBounds.books` is
     :attr:`ReconcilePage.books_bound`, which carries an ACT and so cannot
-    be one of these plain sentences.  A template picking two of four
+    be one of these plain sentences.  A template picking three of five
     would be the *second place for a partition to be wrong* this package
     refuses everywhere else.
 
-    **It said THREE of FIVE until plan step ``bank_import:X-gm``**, which
-    deleted ``ReviewBounds.impossible_day_count`` rather than reworded its
+    **``ReviewBounds.impossible_day_count`` was one more until plan step
+    ``bank_import:X-gm``**, which deleted it rather than reworded its
     sentence here: the lines it counted are inbox cards now, each carrying its
     own refusal, so a sentence in this panel would be announcing work the page
     is already showing.  :class:`~._gaps.ReviewBounds` carries the argument.
@@ -539,6 +545,12 @@ def _unexamined(review: "ReviewSet") -> "tuple[str, ...]":
             f"{bounds.unpriceable_count} of your rows could not be priced, "
             f"so nothing here was offered against them."
         )
+    if bounds.unpriceable_elsewhere_count:
+        said.append(
+            f"{bounds.unpriceable_elsewhere_count} of the rows on your other "
+            f"accounts could not be priced, so the app could not check "
+            f"whether a line here is one of them."
+        )
     return tuple(said)
 
 
@@ -561,10 +573,8 @@ def _opened_pane(
     because the SEARCH widens it and 67 rows a keystroke is what finding
     **N-374** is about; this render has no search at all, so the period would
     be a bound the owner cannot widen -- which is the cap **N-374** refused --
-    and :mod:`._panel` measures the class it would strand: all 9 of the 9 card
-    payments on the developer's own Checking have payback rows their own
-    period does NOT hold (2026-08-30), and a hand-built group against those
-    paybacks is the ONLY act ruling **R-GJ** leaves such a line.
+    and :mod:`._panel` measured the class it would strand (2026-08-30): a line
+    whose rows its own period does NOT hold.
 
     **Nothing is derived unless THIS RENDER holds that card**, and the test is
     membership of the sections actually built rather than the tab's KIND
@@ -839,7 +849,7 @@ def reconcile_page(
         counts=(
             TabCount(tab=Tab.TO_EXPLAIN, count=to_explain),
             TabCount(tab=Tab.EXPLAINED, count=counts.by_hand),
-            TabCount(tab=Tab.FILED_BY_RULES, count=counts.by_rule),
+            TabCount(tab=Tab.FILED_AT_IMPORT, count=counts.at_import),
             TabCount(tab=Tab.TRANSFERS, count=len(transfers)),
             TabCount(tab=Tab.SKIPPED, count=skipped),
         ),
@@ -932,17 +942,17 @@ def _tab_sections(
         return CardKind.LINE, inbox
     if tab is Tab.EXPLAINED:
         return CardKind.ACT, act_sections(accepted_register(
-            scope.owner_id, scope.account_id, limit, applied_by_rule=False,
+            scope.owner_id, scope.account_id, limit, filed_at_import=False,
         ))
-    if tab is Tab.FILED_BY_RULES:
-        # **The register's reader and not** :func:`~._filing.rule_filed_acts`,
+    if tab is Tab.FILED_AT_IMPORT:
+        # **The register's reader and not** :func:`~._filing.import_filed_acts`,
         # which is the IMPORT page's receipt: it bounds at
         # :data:`~._filing.RECEIPT_LIMIT` and orders by age alone, where a tab
         # beside Explained has to bound the same way and float an act that has
         # stopped holding to the top.  The two surfaces ask different
         # questions of one set, so each keeps its own reader.
         return CardKind.ACT, act_sections(accepted_register(
-            scope.owner_id, scope.account_id, limit, applied_by_rule=True,
+            scope.owner_id, scope.account_id, limit, filed_at_import=True,
         ))
     if tab is Tab.SKIPPED:
         # **The recorded skips, read from their own store** (plan step

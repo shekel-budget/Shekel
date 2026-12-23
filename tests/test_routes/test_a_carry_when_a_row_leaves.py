@@ -66,7 +66,7 @@ def _spend(seed_user, row, amount):
         transaction_id=row.id, account_id=row.account_id,
         owner_id=row.user_id, user_id=seed_user["user"].id,
         amount=Decimal(amount), description="Kroger",
-        purchased_on=row.pay_period.start_date, is_credit=False,
+        purchased_on=row.pay_period.start_date,
     ))
     db.session.commit()
 

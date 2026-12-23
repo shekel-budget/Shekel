@@ -12,11 +12,13 @@ facts are translated here and no other:
   the card's own statement;
 * a line is CASH BACK the card gave, said the same way.
 
-**The first two are the two ends of one movement and they are told apart
-because the app proposes the match for one of them.**  A card's payment is a
-transfer whose card side is proposed to the card's line, so that line is work in
-the inbox; checking's line is proposed nothing, so it is held on the Transfers
-tab, where the owner can still match it by hand (finding#1292).
+**The first two are the two ends of one movement, told apart because a line
+with no transfer to match means something different at each end.**  A card's
+payment line is offered the card side of its transfer among the card's other
+rows, and stays in the inbox without one.  Checking's line is suggested only a
+transfer into a card or a loan (ruling#5793), and without one it waits on the
+Transfers tab, off the inbox's count, because the account it paid may not be in
+the app yet (ruling#5257).
 
 **Several modules ask it and none may import another**, which is why it is a
 leaf.  :mod:`._bars` asks it of a LINE, to decide which act could record it;
@@ -28,8 +30,15 @@ afford.
 **It would live beside the adapter if it could.**  ``statement_import`` is
 where a source's own words are read, and that package imports this one
 (``_reads`` takes ``removals_by_match``), so the edge back would be a cycle.
-The layering is inverted there rather than here; recorded as an improvement
-worth making, not worked around by a private import.
+The layering is inverted there rather than here; step#5952 moves the adapters
+below both packages and the words onto them, not worked around by a private
+import.
+
+**It is CODE and not a table** (step#1034's Decision on question#2424,
+2026-12-22).  The words are how one bank writes its file, which the adapter
+that reads the file knows, and no screen edits them: a table would be filled
+from here, a second home for each word, and would compare text with the bank's
+text as this does.
 
 **It is READ from the words and never stored beside them.**  The words are
 stored, on the sighting, so a word added here answers for every line already
@@ -47,12 +56,14 @@ from typing import TYPE_CHECKING
 from app import ref_cache
 from app.enums import StatementSourceEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.merchant import Merchant
 from app.models.statement_import import (
     BankStatementLine,
     StatementImport,
     StatementLineSighting,
 )
+from app.services.account_projection import is_revolving
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Callable
@@ -144,12 +155,35 @@ class FiledMerchants:
     Attributes:
         account_payments: Whose lines paid ANOTHER account the owner holds.
         payments_received: Whose lines are payments made TO this account.
-        cash_back: Whose lines are cash back this card gave.
+        cash_back: Whose lines are cash back this card gave, or took back.
+            Empty where the account is no card (:meth:`redeems_cash_back`).
     """
 
     account_payments: "frozenset[int]"
     payments_received: "frozenset[int]"
     cash_back: "frozenset[int]"
+
+    def redeems_cash_back(self, merchant_id: "int | None") -> bool:
+        """Return whether this merchant's lines are this card's cash back.
+
+        **The one test of it**, asked by the routing and the ADD doors through
+        :meth:`~._bars.CreationBars.redeems_cash_back` and by MATCH and
+        TRANSFER through the pass (:attr:`~._scope.ReviewScope.filed`,
+        task#6256).
+
+        **On a card only.**  A source's words say the line is cash back, and
+        only a credit card holds cash back (:mod:`app.card_only_infrastructure`):
+        the same words on another account's import name nothing this app can
+        hold, so such a line is the ordinary deposit it always was.
+
+        Args:
+            merchant_id: The line's merchant row, or ``None``, which no set
+                here holds.
+
+        Returns:
+            Whether it is one.
+        """
+        return merchant_id in self.cash_back
 
 
 def _named_like(patterns: "tuple[str, ...]"):
@@ -258,5 +292,9 @@ def filed_merchants(account_id: int) -> FiledMerchants:
     return FiledMerchants(
         account_payments=frozenset(row[0] for row in rows if row[1]),
         payments_received=frozenset(row[0] for row in rows if row[2]),
-        cash_back=frozenset(row[0] for row in rows if row[3]),
+        cash_back=(
+            frozenset(row[0] for row in rows if row[3])
+            if is_revolving(db.session.get(Account, account_id))
+            else frozenset()
+        ),
     )

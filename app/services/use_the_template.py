@@ -53,9 +53,9 @@ class UseRestore(NamedTuple):
             and untouched because the unarchive would not restore them --
             through the chooser, which offers only Projected rows, because
             their books hold them.
-        orphaned: The ids of the picked rows that name NO definition, live
-            or deleted, left untouched (ledger row **N-440**): there is no
-            definition to hand them back to.
+        orphaned: The ids of the picked transfers that name NO definition,
+            live or deleted, left untouched (ledger row **N-440**): there is
+            no definition to hand them back to.
         notice: :func:`~app.services.definition_unarchive.stays_deleted_notice`'s
             sentence naming the rows left deleted, or ``None`` when there are none.
         keep_their_hold: The ids of the handed-back rows that take back their figure
@@ -95,13 +95,13 @@ def restored_by_use(
     sentence names only rows the owner asked back.  A live row naming a
     definition is not asked about: "use" hands it back to its definition as before.
 
-    **A row that names NO definition is never handed back** (ledger row
+    **A transfer that names NO definition is never handed back** (ledger row
     **N-440**; the guard the transaction resolver spelled for itself until it
     moved here, and the transfer resolver lacked): a transfer can outlive its
     definition (``transfer_template_id`` is ON DELETE SET NULL) or never have
-    had one (an ad-hoc transfer), and a card payback names none.  Declaring
-    such a row derived would write the one state no rule can price -- a
-    transaction's amount rule refuses it in a money path, a transfer's
+    had one (an ad-hoc transfer).  A transaction always names one
+    (``Transaction.recurs`` says why).  Declaring
+    such a row derived would write the one state no rule can price --
     ``ck_transfers_adhoc_owns_amount`` refuses it outright -- so it keeps
     what it owns, live or deleted, and is reported as
     :attr:`UseRestore.orphaned`; no unarchive restores one either.
@@ -253,11 +253,11 @@ def sits_off_its_definitions_account(row: Transaction | Transfer) -> bool:
         row: A row of the owner's.
 
     Returns:
-        ``True`` for a :class:`~app.models.transaction.Transaction` naming a
-        definition whose account is not its own.
+        ``True`` for a :class:`~app.models.transaction.Transaction` whose
+        definition's account is not its own.
     """
     return (
-        isinstance(row, Transaction) and row.template is not None
+        isinstance(row, Transaction)
         and row.account_id != row.template.account_id
     )
 

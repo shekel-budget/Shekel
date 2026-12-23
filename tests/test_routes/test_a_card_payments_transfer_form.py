@@ -235,7 +235,7 @@ class TestTheCardPaymentsEditForm:
                     payment="Pay the Visa", card="Visa",
                 ) + " Open Visa's page"
             )
-            assert f'href="/accounts/{card.id}/details#card-payment"' in (
+            assert f'href="/accounts/{card.id}/card#card-payment"' in (
                 auth_client.get(f"/transfers/{template.id}/edit").get_data(as_text=True)
             )
             assert page.names & RECURRENCE_FORM_KEYS == set()

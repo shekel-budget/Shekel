@@ -40,7 +40,7 @@ row on checking, so that envelope counted $500.00 and its $165.00 again inside
 the card's payment.
 
 No clock, no Flask, no query of its own: every figure arrives as an argument,
-and the status row an item is drawn as is read by primary key
+and what an item's status is drawn as is the grid's own answer
 (:func:`~app.services.grid_view_service.drawn_status`).
 """
 
@@ -50,11 +50,10 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from app.enums import StatusEnum
-from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import EstimatedFlow
 from app.services.calendar_infrequency import estimate_is_infrequent, is_infrequent
-from app.services.grid_view_service import drawn_status, other_accounts
+from app.services.grid_view_service import drawn_status
 from app.services.pay_calendar import PayCadence
 from app.services.transfer_legs import PlanItem, cell_key, leg_label
 
@@ -102,14 +101,14 @@ class ItemFigures(NamedTuple):
 class DayEntry:  # pylint: disable=too-many-instance-attributes
     """A single plan item's representation on a calendar day.
 
-    Pylint: ``too-many-instance-attributes`` (13/7) -- suppressed
+    Pylint: ``too-many-instance-attributes`` (12/7) -- suppressed
     because this is a cohesive value record -- one item's row on a
     calendar day -- consumed verbatim by the calendar surface: the day
     cell renders name/amount and the income/paid/infrequent flags, the
     day-detail table renders name/category/amount and the status as
-    individual cells, both draw ``other_accounts``' chips, and the folds
-    read on_balance/is_income for the day totals.  The two
-    category fields are read as independent columns, never as a unit.
+    individual cells, and the folds read on_balance/is_income for the day
+    totals.  The two category fields are read as independent columns, never
+    as a unit.
     Every field is an irreducible column of the row; splitting it would
     fragment one domain concept and break every consumer for no design
     gain.  (It named a CSV month export among those consumers until
@@ -132,16 +131,12 @@ class DayEntry:  # pylint: disable=too-many-instance-attributes
             sign: what its day's, month's and year's figures add
             (ruling#4938).  ``0.00`` for a bill put on the card, seen from
             checking.
-        status_name: The name of the status the item is DRAWN as, for display:
+        status_name: What the item's status is DRAWN as, for display:
             Credit for a row put on the card, which is stored Paid
             (:func:`~app.services.grid_view_service.drawn_status`, the grid's
             answer too).
-        is_paid: Whether that drawn status is a settled one, so a row on the
-            card carries no Paid tick (finding#3063).
-        other_accounts: The accounts the item's money is on other than the
-            balance account, each drawn as a chip
-            (:func:`~app.services.grid_view_service.other_accounts`, the
-            grid's rule); empty for an item all on the balance account.
+        is_paid: Whether it is drawn settled, so a row on the card carries no
+            Paid tick (finding#3063).
     """
 
     item_key: int | tuple[int, int] | EstimateKey
@@ -156,7 +151,6 @@ class DayEntry:  # pylint: disable=too-many-instance-attributes
     category_group: str | None
     category_item: str | None
     due_date: date | None
-    other_accounts: tuple[Account, ...]
 
 
 @dataclass(frozen=True)
@@ -182,7 +176,6 @@ def build_day_entry(
     figures: ItemFigures,
     threshold: Decimal,
     pay_cadence: PayCadence | None,
-    balance: Account,
 ) -> DayEntry:
     """Create a DayEntry from a plan item -- a row, or a transfer's leg.
 
@@ -206,8 +199,6 @@ def build_day_entry(
         pay_cadence: The owner's pay cadence for the infrequent badge, or
             ``None`` when no row in this build repeats
             (:func:`~app.services.calendar_infrequency.badge_cadence`).
-        balance: The account whose balance the calendar shows, the one account
-            the entry's chips leave out.
 
     Returns:
         A frozen DayEntry dataclass.
@@ -226,7 +217,6 @@ def build_day_entry(
         category_group=txn.category.group_name if txn.category else None,
         category_item=txn.category.item_name if txn.category else None,
         due_date=txn.due_date,
-        other_accounts=other_accounts(txn, balance),
     )
 
 
@@ -234,7 +224,7 @@ def build_estimated_day_entry(
     flow: EstimatedFlow,
     threshold: Decimal,
     pay_cadence: PayCadence | None,
-    other_member: Account | None,
+    is_on_balance_account: bool,
 ) -> DayEntry:
     """Create a DayEntry from an estimated occurrence past the last saved paycheck.
 
@@ -252,12 +242,11 @@ def build_estimated_day_entry(
         threshold: Amount at or above which an item is large.
         pay_cadence: The owner's pay cadence for the infrequent badge, or
             ``None`` when nothing in this build repeats.
-        other_member: The member the occurrence is on when that is not the
-            balance account, else ``None``
-            (:meth:`~app.services.cash_flow_set.CashFlowSet.other_member`).
-            An occurrence has no movement, so it is on one account whole: a
-            card's estimated purchase is drawn with its chip and adds nothing
-            to the day's figures (ruling#3526).
+        is_on_balance_account: Whether the occurrence is on the balance account
+            (:meth:`~app.services.cash_flow_set.CashFlowSet
+            .is_on_balance_account`).  An occurrence has no movement, so it is
+            on one account whole: a card's estimated purchase is drawn and adds
+            nothing to the day's figures (ruling#3526).
 
     Returns:
         A frozen DayEntry dataclass.
@@ -279,7 +268,7 @@ def build_estimated_day_entry(
         ),
         name=name,
         amount=amount,
-        on_balance=amount if other_member is None else Decimal("0.00"),
+        on_balance=amount if is_on_balance_account else Decimal("0.00"),
         is_income=flow.is_income,
         status_name=StatusEnum.PROJECTED.value,
         is_paid=False,
@@ -288,7 +277,6 @@ def build_estimated_day_entry(
         category_group=template.category.group_name if template.category else None,
         category_item=template.category.item_name if template.category else None,
         due_date=unwritten.due_date,
-        other_accounts=() if other_member is None else (other_member,),
     )
 
 

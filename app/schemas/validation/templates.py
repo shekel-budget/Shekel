@@ -221,10 +221,9 @@ class TemplateUpdateSchema(NextDueFieldsMixin, TemplateCreateSchema):
     # bound the regeneration sweeps from.
     #
     # Bounded because an HTML date input accepts a four-digit-year typo
-    # and the consequence is permanent: an adversarial review submitted
-    # ``0202-08-11`` and it became the series' EARLIEST version, which
-    # anchors every date before the series and which the withdrawal door
-    # refuses to remove.
+    # and the form STORES what it is given: an adversarial review submitted
+    # ``0202-08-11``, which is a change in effect on every day the app
+    # prices.
     # ``ck_template_amount_versions_effective_date_range`` mirrors the
     # window at the storage tier for raw-SQL writers.
     effective_from = fields.Date(validate=_EFFECTIVE_DATE_RANGE)

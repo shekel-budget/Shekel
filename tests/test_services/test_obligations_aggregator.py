@@ -155,9 +155,8 @@ def _fake_template(
     profile can name it (``obligations_aggregator._todays_paycheck`` answers
     ``None`` for every definition that is not a transaction one), and with no
     settings row it is no loan payment, so it is rule 3 -- the series as of
-    the pass's day, holding flat before its earliest version.  One version
-    dated on the schedule's first payday states *amount* on every day these
-    cases read, so no figure moved.  ``user_id`` is :data:`_STAND_IN_OWNER`,
+    the pass's day.  Its first price, which has no date, states *amount* on
+    every day.  ``user_id`` is :data:`_STAND_IN_OWNER`,
     which the case's pass must name too (the rule's owner is read through
     its definition); ``starts_on`` is the schedule's first payday and the
     placement is the containing one, so the value resolves for every
@@ -181,8 +180,7 @@ def _fake_template(
     )
     template.amount_versions = [
         TemplateAmountVersion(
-            id=_STAND_IN_TEMPLATE, effective_date=_SCHEDULE_START,
-            amount=amount,
+            id=_STAND_IN_TEMPLATE, effective_date=None, amount=amount,
         ),
     ]
     template.recurrence_rule = RecurrenceRule(

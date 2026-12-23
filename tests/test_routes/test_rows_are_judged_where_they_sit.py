@@ -101,7 +101,7 @@ class TestTheOldAccountsRestatement:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=_fresh(old),
-                    opening=BooksOpening(second.due_date, Decimal("0.00")),
+                    opening=BooksOpening(second.due_date, Decimal("0.00"), rewards=None),
                 )
 
             assert (
@@ -123,7 +123,7 @@ class TestTheOldAccountsRestatement:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=_fresh(new),
-                    opening=BooksOpening(first_due, Decimal("0.00")),
+                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
                 )
 
             assert (
@@ -153,7 +153,7 @@ class TestTheOldAccountsRestatement:
 
             outcome = apply_opening_restatement(
                 account=_fresh(old),
-                opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00")),
+                opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -188,6 +188,7 @@ class TestTheOldAccountsRestatement:
                 account=_fresh(old),
                 opening=BooksOpening(
                     min(row.due_date for row in rows) - _ONE_DAY, Decimal("0.00"),
+                    rewards=None,
                 ),
             )
 
@@ -212,7 +213,7 @@ class TestTheOldAccountsRestatement:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=_fresh(new),
-                    opening=BooksOpening(first.due_date, Decimal("0.00")),
+                    opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
                 )
 
             assert str(refused.value) == (
@@ -242,7 +243,7 @@ class TestTheOldAccountsRestatement:
 
             outcome = apply_opening_restatement(
                 account=_fresh(new),
-                opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00")),
+                opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -412,7 +413,7 @@ class TestEachArmOfTheDoors:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=_fresh(savings),
-                    opening=BooksOpening(ordered[0].due_date, Decimal("0.00")),
+                    opening=BooksOpening(ordered[0].due_date, Decimal("0.00"), rewards=None),
                 )
 
             assert f"due {ordered[0].due_date.isoformat()}" in str(refused.value)
@@ -470,7 +471,7 @@ class TestEachArmOfTheDoors:
 
             outcome = apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(first.due_date, Decimal("0.00")),
+                opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -489,7 +490,7 @@ class TestEachArmOfTheDoors:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(last_day, Decimal("0.00")),
+                    opening=BooksOpening(last_day, Decimal("0.00"), rewards=None),
                 )
 
             assert (
@@ -529,7 +530,7 @@ class TestEachArmOfTheDoors:
 
             outcome = apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(first.due_date, Decimal("0.00")),
+                opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED

@@ -45,10 +45,8 @@ def _add_transaction(
     a RECURRING definition is the engine's (:func:`generate_row_of`), and
     since plan step balance:X-bi-7c this builder places a one-off through
     the producer (:func:`one_off_row_of`), dated on its paycheck's start
-    unless *due_date* says otherwise -- a case that means an UNDATED row
-    builds a row no definition prices (a CC payback, the one production holds
-    undated; a transfer shadow too until plan step balance:X-bi-6-4d-2), the
-    shapes undated since the family's cutover (plan step balance:X-bi-7d-2).
+    unless *due_date* says otherwise -- a case that means an UNDATED item
+    makes an ad-hoc transfer, the only one there can be.
 
     Args:
         db_session: Active database session.

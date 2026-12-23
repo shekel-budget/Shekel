@@ -53,10 +53,12 @@ class TestDataConsistency:
         ``balance:X-bi-6-4d-2`` with the twin rows it counted (rulings
         **R-BAL166**, **R-BAL258**).  DC-10 (an un-dated movement holding a
         live journal leg) went at task#3077 with the deploy's
-        ledger hooks: no reader reads the stored legs it graded.
+        ledger hooks: no reader reads the stored legs it graded.  DC-04 (CC
+        payback chains) went at step#1034's task#5586: no CC Payback row is
+        left to chain (ruling#5552).
         """
         results = check_data_consistency(db.session)
-        assert len(results) == 9
+        assert len(results) == 8
         # Critical checks must pass on clean data.
         critical_results = [r for r in results if r.severity == "critical"]
         assert all(r.passed for r in critical_results), (

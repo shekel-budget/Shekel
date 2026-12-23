@@ -18,14 +18,15 @@ The scripted pane opens on the line's own pay period and the
 SEARCH reaches the rest, which is what keeps a 27-card page off finding
 **N-374**; the scriptless render has no search at all, so a period-bounded list
 is a bound the owner cannot widen -- which is the cap **N-374** refused.  The
-measurement that decides it is :mod:`._panel`'s own (2026-08-30): all 9 of the
-9 card payments on the developer's Checking have payback rows their own period
-does NOT hold, so the class **R-KA** exists to give an act back is exactly the
-class a period-bounded list cannot serve.  The cost is bounded, and it is a
-RANGE rather than a figure: rendering this pane's own candidate-row loop body
-2026-09-05 gives **570 bytes** for a row with a 30-character label and no
-``not_shown_alone`` badge, and about **760** for one carrying that badge, whose
-sentence varies.  So 67 unexplained rows on ONE card is roughly **40 KB**,
+measurement that decided it is :mod:`._panel`'s own (2026-08-30): all 9 of the
+9 card payments on the developer's Checking had rows to match that their own
+period did NOT hold (CC Payback rows, until step#1034), so the class **R-KA**
+exists to give an act back was exactly the
+class a period-bounded list could not serve.  The cost is bounded: rendering
+this pane's own candidate-row loop body
+2026-09-05 gave **570 bytes** for a row with a 30-character label (about
+**760** for a CC Payback's, whose badge went with it).
+So 67 unexplained rows on ONE card is roughly **40 KB**,
 against the 143,298 bytes **R-KA** rejected for every card's period rows -- and
 paid only on a request that exists because the owner asked for that card.
 *Plan step ``bank_import:X-gz`` put the row's labelled dates and a gap
@@ -43,8 +44,8 @@ a per-row rate at all.  Adversarial review 2026-09-05.*
 **EVERY TICKED ROW THE PASS STILL OFFERS IS RENDERED, whatever list this
 render is otherwise showing**, and that is not a courtesy: a checkbox that is
 not in the document is not submitted.  Without it, ticking a search result and
-then searching again takes the first pick silently out of the act -- so a card
-payment could not be grouped against two paybacks found by two searches, which
+then searching again takes the first pick silently out of the act -- so a line
+could not be grouped against two rows found by two searches, which
 is the very act this module exists to make reachable.  The same hole is what
 would make :attr:`MatchReach.EVERY_ROW` unsafe on a browser that DOES have
 scripting: it would render all 67, and the first re-price would swap in the
@@ -147,12 +148,13 @@ class OpenedMatch:
     """What one card's MATCH pane renders.
 
     Attributes:
-        line: The :class:`~._offers.BankLine` the card is about.
-        proposal: The :class:`~._offers.MatchProposal` a tier offers for it, or
-            ``None``.  Its rows render TICKED (**R-HS**) and are disjoint from
-            :attr:`rows` by construction -- a line's own proposal's rows are
-            never offered to it (:meth:`~._already_held.HeldRows.offered_to`)
-            -- so no row renders twice.
+        subject: The line the card is about, and the
+            :class:`~._offers.MatchProposal` a tier offers for it, if one does
+            (:class:`~._reads.CardSubject`).  The proposal's rows render TICKED
+            (**R-HS**) and are disjoint from :attr:`rows` by construction -- a
+            line's own proposal's rows are never offered to it
+            (:meth:`~._already_held.HeldRows.offered_to`) -- so no row renders
+            twice.
         rows: The candidate rows this render offers, in the pass's own order.
             Every list this module can choose is a subsequence of
             :attr:`~._panel.MatchCandidates.every` in that one order, so the
@@ -188,15 +190,28 @@ class OpenedMatch:
         totals: What the ticked rows come to and what Apply would do
             (:class:`~._preview.HandTotals`), or ``None`` on a render the
             schema refused before anything could be priced.
+        is_cash_back: Whether the line is the card's cash back, which is
+            offered redemptions alone (task#6256): the pane then says what it
+            lists, and never that no row is unexplained.
     """
 
-    line: "BankLine"
-    proposal: "MatchProposal | None"
+    subject: "CardSubject"
     rows: "tuple[CandidateRow, ...]"
     submitted: MatchSubmission
     query: str
     re_fetches: bool
     totals: "HandTotals | None"
+    is_cash_back: bool
+
+    @property
+    def line(self) -> "BankLine":
+        """Return the bank line the card is about."""
+        return self.subject.line
+
+    @property
+    def proposal(self) -> "MatchProposal | None":
+        """Return the match a tier offers for :attr:`line`, or ``None``."""
+        return self.subject.proposal
 
     @property
     def ticked(self) -> "frozenset[tuple[RowKind, int]]":
@@ -400,8 +415,7 @@ def opened_match(
         offered = candidates.in_period
     shown = {(row.kind, row.row_id) for row in offered}
     return OpenedMatch(
-        line=ask.subject.line,
-        proposal=ask.subject.proposal,
+        subject=ask.subject,
         # **The offer UNION the owner's own picks**, walked over ``every`` so
         # one order serves both halves: ``in_period`` and ``matching`` are each
         # a subsequence of it, so nothing is reordered by being widened.  The
@@ -425,10 +439,11 @@ def opened_match(
         # nothing.
         re_fetches=ask.reach is MatchReach.THE_PERIOD,
         totals=preview_hand_build(submitted, scope),
+        is_cash_back=review.held_rows.cash_back.is_one(ask.subject.line),
     )
 
 
-def refused_match(subject: "CardSubject") -> OpenedMatch:
+def refused_match(review: "ReviewSet", subject: "CardSubject") -> OpenedMatch:
     """Return the pane a render whose submission was REFUSED shows.
 
     **Nothing is priced and nothing is offered**, because the body never
@@ -444,6 +459,7 @@ def refused_match(subject: "CardSubject") -> OpenedMatch:
     whose whole job is to be trusted about what it is showing.
 
     Args:
+        review: The pass, for whether the line is the card's cash back.
         subject: Which card (:class:`~._reads.CardSubject`).
 
     Returns:
@@ -452,8 +468,7 @@ def refused_match(subject: "CardSubject") -> OpenedMatch:
         only caller -- so it says the search works.
     """
     return OpenedMatch(
-        line=subject.line,
-        proposal=subject.proposal,
+        subject=subject,
         rows=(),
         # **Nothing named and nothing consented to**, because the body that
         # named them was refused whole: the pane draws no box checked.
@@ -464,4 +479,5 @@ def refused_match(subject: "CardSubject") -> OpenedMatch:
         query="",
         re_fetches=True,
         totals=None,
+        is_cash_back=review.held_rows.cash_back.is_one(subject.line),
     )

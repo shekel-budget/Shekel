@@ -112,7 +112,6 @@ class TestAKeptMovementIsNotAPurchase:
             statement = _statement_on(seed_user, close_day + timedelta(days=3))
             # Every other clause of the outstanding scope admits it.
             assert survivor.settled_on is None
-            assert survivor.is_credit is False
             assert survivor.purchased_on <= statement.observed_on
             offered = {
                 group.key: group.purchases

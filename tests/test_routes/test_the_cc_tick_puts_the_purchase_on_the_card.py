@@ -6,8 +6,8 @@ files the purchase ON the owner's card (``entry_service._details.
 purchase_account_id``, through ``movement_account.the_card``, the answer the
 row's Credit press asks too), dated the day it was bought as every swipe in
 flight is, and writes no CC Payback: checking pays the card through the card's
-payoff row, so a payback would pay it twice.  The add door writes no CC flag
-(the edit door's tick is task#3142).
+payoff row, so a payback would pay it twice.  The edit door's tick is
+task#3142.
 
 Each case posts what the add form draws (``grid/_transaction_entries.html``):
 the tick posts ``is_credit=true`` (loaded as ``on_card``) and the pick
@@ -69,13 +69,6 @@ def _purchases(row_id):
     ).all()
 
 
-def _paybacks(row_id):
-    """The CC Payback rows naming *row_id*."""
-    return db.session.query(Transaction).filter_by(
-        credit_payback_for_id=row_id,
-    ).all()
-
-
 class TestTheFormDrawsTheTickWhereItMeansACard:
     """``movement_account.tick_cards``: no card no tick, one card the tick, two a pick."""
 
@@ -128,12 +121,12 @@ class TestTheFormDrawsTheTickWhereItMeansACard:
 
 
 class TestTheTickFilesThePurchaseOnTheCard:
-    """The add door with the tick: on the card, no payback, no flag."""
+    """The add door with the tick: on the card."""
 
-    def test_one_card_takes_the_ticked_purchase_and_no_payback_is_made(
+    def test_one_card_takes_the_ticked_purchase(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The $120.00 is on the Visa, unflagged, and the list chips the Visa."""
+        """The $120.00 is on the Visa, and the list chips the Visa."""
         with app.app_context():
             visa = add_card(seed_user, "Visa")
             row = _envelope(seed_user, seed_periods[0])
@@ -143,9 +136,6 @@ class TestTheTickFilesThePurchaseOnTheCard:
             assert response.status_code == 200
             [entry] = _purchases(row.id)
             assert entry.account_id == visa.id
-            assert entry.is_credit is False
-            assert entry.credit_payback_id is None
-            assert _paybacks(row.id) == []
             assert 'title="On Visa"' in response.get_data(as_text=True)
 
     def test_two_cards_take_the_picked_one(
@@ -164,7 +154,6 @@ class TestTheTickFilesThePurchaseOnTheCard:
             assert response.status_code == 200
             [entry] = _purchases(row.id)
             assert entry.account_id == amex.id
-            assert _paybacks(row.id) == []
 
     def test_two_cards_and_no_pick_is_refused_in_words(
         self, app, auth_client, seed_user, seed_periods,
@@ -238,8 +227,7 @@ class TestTheTickFilesThePurchaseOnTheCard:
 
             assert response.status_code == 200
             [entry] = _purchases(row.id)
-            assert (entry.account_id, entry.is_credit) == (visa.id, False)
-            assert _paybacks(row.id) == []
+            assert entry.account_id == visa.id
 
     def test_another_owners_card_is_not_found(
         self, app, auth_client, seed_user, seed_second_user, seed_periods,
@@ -299,9 +287,9 @@ class TestAPartCardEnvelope:
         """S2 of the task: $800 all ticked, then the envelope marked Paid.
 
         Before and after the close checking holds 800.00 - 800.00 = 0.00 and
-        carries no movement, the card carries -800.00 from the purchase's day,
-        and no payback exists: the close books only what its purchases did
-        not, and they all went on the card.
+        carries no movement, and the card carries -800.00 from the purchase's
+        day: the close books only what its purchases did not, and they all
+        went on the card.
         """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
@@ -318,12 +306,11 @@ class TestAPartCardEnvelope:
                     cash_ledger.planned_deltas([fresh], planted_basis(fresh))[fresh],
                     [m.delta for m in cash_ledger.in_flight_movements(visa.id, scenario_id)],
                     cash_ledger.in_flight_movements(seed_user["account"].id, scenario_id),
-                    _paybacks(row.id),
                 )
 
             before = _state()
             assert before == (
-                Decimal("0.00"), [Decimal("-800.00")], [], [],
+                Decimal("0.00"), [Decimal("-800.00")], [],
             )
             transaction_service.apply_requested_status(
                 db.session.get(Transaction, row.id),

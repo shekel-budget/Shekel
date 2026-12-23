@@ -113,9 +113,7 @@ class TransactionEntry(
                            account has asserted a balance for
                            (``AccountAnchorHistory.observed_on``) -- ruling
                            R-DH (d), evaluated at READ time.  Meaningful only
-                           for debit entries; a credit purchase never touches
-                           checking (it flows through its CC Payback sibling),
-                           so the reservation ignores this column for one.
+                           for debit entries.
                            CHECK ``settled_on >= purchased_on``: money cannot
                            leave the account before it was spent.  No upper
                            bound -- any "at most N days ahead" rule would be an
@@ -129,8 +127,6 @@ class TransactionEntry(
                            ``settled_on`` by a BICONDITIONAL check, so the two
                            are born and released together.  Plan step **X-az**,
                            :class:`app.enums.SettledDayBasisEnum`.
-        credit_payback_id -- FK to the CC Payback transaction created for
-                             this entry (SET NULL on payback deletion).
         covers_settlement -- Whether this movement IS its parent's settlement
                            record: the covering movement the status seam
                            writes when a bill, a paycheck, a transfer leg or
@@ -150,6 +146,12 @@ class TransactionEntry(
                            transfer side's record, ruling **R-BAL366**).
                            Plan step **X-bi-3a**, ruling
                            **R-BAL39**, :class:`app.enums.MovementFigureSourceEnum`.
+        form_key        -- The one-time key of the FORM that recorded this
+                           entry, or NULL where no form carrying one did.  One
+                           form records one entry however often it is sent
+                           (``uq_transaction_entries_owner_form_key``).  The
+                           card page's Redeem form is the one that carries one
+                           (step#1038, task#6169).
 
     **A row of this table is a MOVEMENT, and since plan step X-bi-3a a settle
     writes one for a bill too -- since X-bi-3b for a paycheck, and since
@@ -204,10 +206,6 @@ class TransactionEntry(
     __tablename__ = "transaction_entries"
     __table_args__ = (
         db.Index("idx_transaction_entries_txn_id", "transaction_id"),
-        db.Index(
-            "idx_transaction_entries_txn_credit",
-            "transaction_id", "is_credit",
-        ),
         # **A purchase worth nothing is not a purchase, and that is the WHOLE
         # of what this table has to say about the amount** (ruling
         # **bank_import:R-II**, migration ``b8e4c1f7a903``).  It was
@@ -352,22 +350,6 @@ class TransactionEntry(
             "(settled_on IS NULL) = (settled_day_basis_id IS NULL)",
             name="ck_transaction_entries_settle_day_basis_pairing",
         ),
-        # A CARD purchase never touches checking -- it leaves through its own CC
-        # Payback sibling -- so this link, which is scoped to the ENVELOPE's
-        # account, could only ever claim that the checking statement showed it.
-        # False by construction, and unwritable rather than merely unoffered.
-        # Plan step ``credit_card:CC-5-1`` made the card's OWN representation
-        # storable -- a movement whose ``account_id`` names the card, which
-        # clears on the card's statement -- written by the purchase door since
-        # ``CC-5-2`` and by the settle verb's tender since ``CC-5-3``, while
-        # the cheat's door (``create_entry`` with
-        # ``is_credit``) still writes a flagged line on checking until
-        # ``CC-7`` retires it; ``CC-7`` deletes the flag, this CHECK and the
-        # cheat together once no line carries the flag.
-        db.CheckConstraint(
-            "reconciled_by_id IS NULL OR is_credit IS FALSE",
-            name="ck_transaction_entries_card_purchase_clears_nowhere",
-        ),
         # AT MOST ONE settlement record per row (plan step **X-bi-3a**): the
         # seam writes exactly one covering movement per manual-branch settle,
         # and a second could only reach the table around it.  A partial
@@ -460,6 +442,16 @@ class TransactionEntry(
             "income_transfer_id",
             unique=True,
             postgresql_where=db.text("income_transfer_id IS NOT NULL"),
+        ),
+        # ONE FORM RECORDS ONE ENTRY (step#1038, task#6169).  The door that
+        # takes a form's key looks it up before it writes, after the owner's
+        # write lock, so this is its backstop.  Per OWNER, so one owner's key
+        # can never refuse another's.
+        db.Index(
+            "uq_transaction_entries_owner_form_key",
+            "owner_id", "form_key",
+            unique=True,
+            postgresql_where=db.text("form_key IS NOT NULL"),
         ),
         {"schema": "budget"},
     )
@@ -582,13 +574,6 @@ class TransactionEntry(
     # replace ``settled_on`` beside it: that is WHEN the money moved, this is
     # WHICH statement was seen to show it, and a statement legitimately shows a
     # line that moved days earlier.
-    is_credit = db.Column(
-        db.Boolean, nullable=False, default=False, server_default="false",
-    )
-    credit_payback_id = db.Column(
-        db.Integer,
-        db.ForeignKey("budget.transactions.id", ondelete="SET NULL"),
-    )
     # WHETHER THIS MOVEMENT IS ITS PARENT'S SETTLEMENT RECORD (plan step
     # **X-bi-3a**).  Server default false: every existing row is a purchase,
     # and a purchase door never states it -- only the status seam writes true.
@@ -618,6 +603,12 @@ class TransactionEntry(
         ),
         nullable=True,
     )
+    # THE KEY OF THE FORM THAT RECORDED THIS ENTRY (step#1038, task#6169), made
+    # when the form was drawn.  Without it a form sent twice and two forms
+    # stating one amount on one day are the same request.  Nullable because
+    # most entries come from no such form: a statement line's, a settlement
+    # record, and every form that carries no key.
+    form_key = db.Column(db.Uuid, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships
@@ -659,10 +650,10 @@ class TransactionEntry(
     # ACCOUNT rather than its id.  Lazy (the default): ``lazy="joined"``
     # here chains ``Account``'s own joined tree onto every movement load
     # (measured at CC-5-1's review: the fold's movement query went from 11
-    # joins to 17).  Its readers are the transfer endpoint move, which
-    # assigns it, and the grid's account chip and the entry list's account
-    # name (plan step ``credit_card:CC-5-2``), which read ``.name`` only for
-    # a movement off its row's account -- an identity-map hit for an active
+    # joins to 17).  The transfer endpoint move assigns it; the entry list
+    # reads its name (plan step ``credit_card:CC-5-2``), and
+    # ``movement_account``, ``entry_service`` and ``transaction_service`` ask
+    # whether it is a card.  A read is an identity-map hit for an active
     # cash account or card of the owner's, which the page's
     # ``movement_account.owner_accounts`` read has loaded (measured: a card
     # swipe adds no statement to the grid render), and one load per
@@ -688,10 +679,6 @@ class TransactionEntry(
         viewonly=True,
     )
     user = db.relationship("User", lazy="joined")
-    credit_payback = db.relationship(
-        "Transaction", foreign_keys=[credit_payback_id],
-        lazy="select",
-    )
 
     def __repr__(self):
         return f"<TransactionEntry '{self.description}' ${self.amount} ({self.id})>"

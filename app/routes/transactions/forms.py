@@ -23,7 +23,6 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services import (
     category_service,
-    credit_workflow,
     definition_delete,
     movement_account,
     pay_period_service,
@@ -31,6 +30,7 @@ from app.services import (
     transaction_service,
 )
 from app.services.account_resolver import resolve_cash_flow_set
+from app.services.card_cash_back_item import is_a_cash_back_item
 from app.services.card_today import date_left_by_a_move
 from app.services.cash_flow_set import CashFlowSet
 from app.services.balance_at import BalanceContext
@@ -43,7 +43,6 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import FiledRow
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.auth_helpers import require_owner
-from app.utils.balance_predicates import is_credit
 from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg
 from app.routes._period_options import period_move_options
@@ -100,17 +99,6 @@ def get_quick_edit(txn_id):
         # exists to delete, so it may not survive on the edit doors.
         own_budgets=own.own,
         carried_in=own.carried,
-        # **The SECOND render site of an Estimated box**, and it needs the same
-        # withdrawal the full-edit popover got (plan step X-au-j).  An
-        # adversarial review found this one ungated: nothing in
-        # ``app/templates`` or ``app/static/js`` links here any more
-        # (``grid_edit.js`` keeps tier-1 inline editing only for the
-        # empty-cell quick-create), but the route is live behind the login
-        # gate and ``@require_owner``, so an owner reaching it by URL
-        # was offered a control the PATCH door now always rejects. The census
-        # in ``repays_card_spend``'s docstring said "two surfaces"; it was
-        # three.
-        budget_correctable=not transaction_service.repays_card_spend(txn),
     )
 
 
@@ -208,22 +196,9 @@ def render_full_edit(txn, *, page_refusal):
     # worth, and its own budget.
     amounts = amounts_against(txn, ctx.amounts())
     own = _own_budget(txn, ctx.amounts())
-    # A PLACED row's item is edited HERE (ruling **R-BAL23**; the controls
-    # **R-BAL36**): its category select offers the definition's own edit
-    # form's list (``list_categories_for_edit``): the owner's ACTIVE
-    # categories, an archived one not being a selectable target, plus the
-    # row's own category when THAT is archived, so an untouched save posts
-    # the category the row has rather than the first option a browser selects
-    # when the rendered one is missing.  A first draft copied the transfer branch's
-    # raw query above and offered archived categories; found by adversarial
-    # review.  Loaded only for such a row; every other row's category is its
-    # definition's (edited on the template form) or, until the family's
-    # cutover, a legacy row's own, which the popover has never offered.
-    categories = []
-    if txn.is_placed:
-        categories = category_service.list_categories_for_edit(
-            current_user.id, txn.category,
-        )
+    # A PLACED row's item is edited HERE (ruling **R-BAL23**): its category
+    # list and whether it may be made to repeat (:func:`_item_controls`).
+    item_controls = _item_controls(txn)
     # The two ``is_last_row_of_its_definition`` readers below share ONE read:
     # the refusal's merchant-rule arm and the dialog's pair sentence want the
     # same answer, and the delete verb threads it the same way.
@@ -238,6 +213,7 @@ def render_full_edit(txn, *, page_refusal):
     return render_template(
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
+        is_cash_back=item_controls.is_cash_back,
         # A date a move left on a card opens its box (ruling#2991).
         date_left_by_a_move=date_left_by_a_move(txn, calendar),
         page_refusal=page_refusal,
@@ -256,16 +232,6 @@ def render_full_edit(txn, *, page_refusal):
         # asks too, task#3114).  ``None`` for a row holding no
         # payment; a withdrawal freeing nothing renders nothing.
         payment_withdraws=payment_withdraws,
-        # **What leaving Credit would WITHDRAW** -- Undo CC, or Status set
-        # back to Projected, deletes the row's CC payback (plan step
-        # ``credit_card:CC-5-4a-5``, ruling **R-CC80**: *"all three
-        # card-payback buttons name the bank line before you press"*), read
-        # through the doors' own twin over the same payback.  ``None`` for a
-        # row that is not Credit, whose card offers neither press.
-        payback_withdraws=(
-            credit_workflow.pending_for_credit_revert(txn)
-            if is_credit(txn) else None
-        ),
         # **Whether Undo CC takes the row's payment OFF THE CARD**
         # (task#3055): a row put on the card from another account, whose
         # revert moves its payment home and out of every match naming it on
@@ -299,7 +265,7 @@ def render_full_edit(txn, *, page_refusal):
             amounts.budgets[txn.id], amounts.retained[txn.id],
         ),
         txn=txn,
-        categories=categories,
+        categories=item_controls.categories,
         # The row's OWN paycheck, as the DERIVED value (plan step C4-a-5).  The
         # card printed ``txn.pay_period.label`` -- the ORM row's accessor, which
         # formats the STORED ``end_date`` -- while the ``<select>`` beside it
@@ -312,16 +278,16 @@ def render_full_edit(txn, *, page_refusal):
         # Credit is offered at all (``credit_offered``, the one predicate the
         # cell's C key and palette stamps ask too, task#3114); the
         # day it puts the row on the card, in its "Money moved on" box for
-        # the owner to correct (``credit_day``, reading this render's
-        # calendar); the cards it could mean, for the card it names, the
-        # picker it offers with two or more, or the ask to add one with none
+        # the owner to correct (``credit_day``); the cards it could mean, for
+        # the card it names, the picker it offers with two or more, or the ask
+        # to add one with none
         # (``credit_cards``, the producer the press itself asks); and whether
         # it frees a bank line a match names (``credit_frees_a_line``, the
         # producer the C key asks too, over the ``payment_withdraws`` read
         # above), so its caption names those lines and the press posts them
         # (ruling **R-CC127**).
         credit_offered=transaction_service.credit_offered(txn, credit_cards),
-        credit_on=transaction_service.credit_day(txn, calendar),
+        credit_on=transaction_service.credit_day(txn),
         credit_cards=credit_cards,
         credit_frees_a_line=transaction_service.credit_frees_a_line(
             txn, credit_cards, payment_withdraws,
@@ -367,23 +333,12 @@ def render_full_edit(txn, *, page_refusal):
         # amount is correctable exactly when the settle verb takes its MANUAL
         # branch.  An envelope carrying purchases settles at ``sum(entries)``,
         # so an Actual box beside it would take a figure the settle discards.
-        amount_correctable=not transaction_service.settles_from_entries(txn),
-        # **A CC payback's ESTIMATE is not its own to state either**, which is
-        # the same sentence one box over: a payback is worth the card spend of
-        # the row it repays, so you change it by changing what went on the
-        # card.  The box rendered and took a figure until now, and the next
-        # entry mutation on the source silently overwrote it -- finding
-        # **N-252**, ``$58.40`` live on the developer's own payback 2590.
-        # ``transaction_service.repays_card_spend``'s docstring carries the
-        # whole rule, including why a ROW-backed payback needs it for the
-        # opposite reason (nothing overwrites it, so the lie sticks).
-        budget_correctable=not transaction_service.repays_card_spend(txn),
-        # WHICH repair the withdrawn box should name.  The two payback kinds
-        # are corrected by different acts and only one of them involves
-        # purchases -- ``transaction_service.repays_tracked_purchases``'s
-        # docstring carries the fork.  Resolved here rather than in the
-        # template, which displays a decision and never takes one.
-        budget_from_purchases=transaction_service.repays_tracked_purchases(txn),
+        # A card's Cash back row is its redemptions even once it holds none
+        # (step#1038), so it offers no box either.
+        amount_correctable=not (
+            item_controls.is_cash_back
+            or transaction_service.settles_from_entries(txn)
+        ),
         # **Why this row may NOT be deleted, or ``None``** (plan step
         # ``bank_import:X-gb``).  The card renders the delete control exactly
         # when this is ``None`` and prints the sentence when it is not, and
@@ -395,17 +350,17 @@ def render_full_edit(txn, *, page_refusal):
             txn, last_row_of_definition=last_row_of_definition,
         ),
         # **What deleting it would take back besides the row itself**
-        # (:class:`~app.services.transaction_service.RowDeletion`): the CC
-        # payback rows that go down with it, and the bank lines whose matches
-        # it would empty.  The dialog NAMES them rather than counting them,
-        # because the control destroys records and *"1 bank line"* over a
-        # `$793.23` ACH payment is the *"Nothing moved."* sentence this arc has
-        # already shipped once.
+        # (:class:`~app.services.transaction_service.RowDeletion`): the bank
+        # lines whose matches it would empty.  The dialog NAMES them rather
+        # than counting them, because the control destroys records and *"1
+        # bank line"* over a `$793.23` ACH payment is the *"Nothing moved."*
+        # sentence this arc has already shipped once.
         #
         # It is the SAME function the door's own verb calls over the SAME row
-        # set -- a draft read the row alone while the press also tore down its
-        # payback chain, and an adversarial review measured a `$200.00` card
-        # payment silently un-explained over a dialog naming no line at all.
+        # -- a draft read the row alone while the press also tore down its
+        # payback chain (until task#5693), and an adversarial review measured
+        # a `$200.00` card payment silently un-explained over a dialog naming
+        # no line at all.
         delete_preview=transaction_service.preview_deletion(
             txn, last_row_of_definition=last_row_of_definition,
         ),
@@ -436,6 +391,60 @@ def render_full_edit(txn, *, page_refusal):
         # so the two coincide), as every picker is.
         tender_accounts=tender_accounts,
         tender_account_id=tender_account_id,
+    )
+
+
+class _ItemControls(NamedTuple):
+    """What the full-edit card offers for editing a PLACED row's item.
+
+    Attributes:
+        categories: The category select's options, empty for a row that is
+            not placed.
+        is_cash_back: Whether the item is its card's Cash back item
+            (step#1038), whose every control reads what that item is: its
+            category stays open though its row is Paid and reaches every row
+            of it, and it never stops tracking its entries, never repeats and
+            takes no typed Actual.
+    """
+
+    categories: list[Category]
+    is_cash_back: bool
+
+
+def _item_controls(txn: Transaction) -> _ItemControls:
+    """Return what the full-edit card offers for editing *txn*'s item.
+
+    A PLACED row's item is edited on the card (ruling **R-BAL23**; the
+    controls **R-BAL36**): its category select offers the definition's own
+    edit form's list (``list_categories_for_edit``): the owner's ACTIVE
+    categories, an archived one not being a selectable target, plus the row's
+    own category when THAT is archived, so an untouched save posts the
+    category the row has rather than the first option a browser selects when
+    the rendered one is missing.  A first draft copied the transfer branch's
+    raw query and offered archived categories; found by adversarial review.
+    Loaded only for such a row; every other row's category is its
+    definition's (edited on the template form) or, until the family's
+    cutover, a legacy row's own, which the popover has never offered.
+
+    *Track individual purchases* and *Make this repeat* are offered for a
+    placed row, but not for a row of a card's Cash back item, which is its
+    entries and never repeats (step#1038): the PATCH door and the item's edit
+    form refuse each.
+
+    Args:
+        txn: The row, owner-established by the caller.
+
+    Returns:
+        The :class:`_ItemControls`: none for a row that is not placed, at no
+        query.
+    """
+    if not txn.is_placed:
+        return _ItemControls(categories=[], is_cash_back=False)
+    return _ItemControls(
+        categories=category_service.list_categories_for_edit(
+            current_user.id, txn.category,
+        ),
+        is_cash_back=is_a_cash_back_item(txn.template_id),
     )
 
 

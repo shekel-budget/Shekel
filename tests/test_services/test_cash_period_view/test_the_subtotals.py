@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app.services import cash_ledger, transaction_service
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
+from tests._cards import add_card
 from tests._test_helpers import (
     add_entry,
     add_txn,
@@ -122,16 +123,16 @@ class TestTheSubtotalsCountEveryAttributedRow:
     def test_a_settled_envelope_counts_its_dated_debit_purchases(
         self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """Credit-card purchases never left checking, so they are not expense.
+        """Purchases on a card never left checking, so they are not its expense.
 
         A ``$200.00`` envelope in period 2 settled from its purchases: a
         ``$120.00`` DEBIT purchase the bank took on 2026-02-05 and an
-        ``$80.00`` CREDIT purchase.
+        ``$80.00`` purchase ON THE CARD (the old CC flag stood for it until
+        step#1034's task#5586).
 
         Hand-computed: the dated debit movement is the ``$120.00`` of expense;
-        the credit purchase leaves through its own CC Payback sibling and
-        the row books nothing of its own (ruling **R-BAL80**, plan step
-        ``balance:X-bi-4a``).  So the column's expense row reads ``$120.00``,
+        the card purchase is a movement on the card, and the row books nothing
+        of its own (ruling **R-BAL80**, plan step ``balance:X-bi-4a``).  So the column's expense row reads ``$120.00``,
         not the envelope's ``$200.00`` record, and the balance reads
         ``1000 - 120 = $880.00`` -- the subtotal and the balance priced the
         family through ONE rule.  Through ``X-bi-3e`` this case laid a stored
@@ -139,6 +140,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
         refuses at the door.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
+        card = add_card(seed_user)
         txn = create_envelope_txn(
             seed_user, db.session, seed_periods[2], "Groceries",
             Decimal("200.00"),
@@ -149,7 +151,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
         )
         add_entry(
             db.session, seed_user, txn, Decimal("80.00"), date(2026, 2, 4),
-            is_credit=True,
+            account_id=card.id,
         )
         transaction_service.settle_transaction(
             txn, settle_day=an_entered_day(date(2026, 2, 5)),

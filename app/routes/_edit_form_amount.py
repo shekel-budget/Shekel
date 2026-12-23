@@ -1,0 +1,246 @@
+"""
+Shekel Budget App -- The amount on a recurring definition's edit form, for both kinds
+
+The recurring-transaction edit page and the recurring-transfer edit page each
+show what the definition costs today, or say what works it out
+(:func:`edit_form_amount`), each refuses a figure typed for an amount that is
+worked out (:func:`refuse_a_typed_worked_out_amount`), and each says when a save
+dropped a later entry of the amount history (:func:`say_which_later_entry_went`).
+The two pages differ only in which model they look the definition up on, so the
+three answers and their words live here rather than twice.
+
+Route-layer module (leading underscore = route-internal) rather than a service
+because it consumes Flask ``flash``; ``CLAUDE.md::Architecture`` keeps services
+isolated from Flask globals.  The price itself, and the history beside it, are
+:mod:`app.services.template_amount_service`'s.
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from flask import Response, flash
+
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer_template import TransferTemplate
+from app.routes._redirect_target import RedirectTarget
+from app.services import template_amount_service
+from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import is_card_payment_definition
+from app.services.obligations_aggregator import todays_price
+
+
+@dataclass(frozen=True)
+class _WorkedOutWords:
+    """What the app says about one kind of definition whose amount is worked out.
+
+    Attributes:
+        source: The line the edit form shows in place of the Amount box,
+            naming what works the amount out (ruling#2694).
+        refusal: The flash for an edit that types an amount anyway.
+    """
+
+    source: str
+    refusal: str
+
+
+#: The words for a card's worked-out payment, the one transfer template that
+#: does not own its amount and does not follow a loan.
+_CARD_WORKS_IT_OUT = _WorkedOutWords(
+    source="Your card works out this payment from what it owes.",
+    refusal=(
+        "Your card works out this payment from what it owes, so its amount "
+        "cannot be typed here. To pay a different amount once, type over that "
+        "payment on the grid."
+    ),
+)
+
+#: The words for each kind of worked-out definition, keyed by its model.  A
+#: transaction template that does not own its amount is a salary profile's; a
+#: transfer template that does not is a loan payment in derive mode, or a
+#: card's payment (:func:`_worked_out_words`;
+#: ``template_amount_service.owns_its_amount``).
+_WORKED_OUT_WORDS: dict[type, _WorkedOutWords] = {
+    TransactionTemplate: _WorkedOutWords(
+        source="Your salary profile works out this amount.",
+        refusal=(
+            "Your salary profile works out this amount, so it cannot be "
+            "typed here. Change the salary profile to change it."
+        ),
+    ),
+    TransferTemplate: _WorkedOutWords(
+        source="This payment follows the loan.",
+        refusal=(
+            "This payment follows the loan, so its amount cannot be typed "
+            "here. It changes when the loan's payment does."
+        ),
+    ),
+}
+
+
+def _worked_out_words(template) -> _WorkedOutWords:
+    """Return what the app says about *template*'s worked-out amount.
+
+    Args:
+        template: A definition that does not own its amount.
+
+    Returns:
+        Its :class:`_WorkedOutWords`.
+    """
+    if is_card_payment_definition(template):
+        return _CARD_WORKS_IT_OUT
+    return _WORKED_OUT_WORDS[type(template)]
+
+
+@dataclass(frozen=True)
+class EditFormAmount:
+    """What a recurring definition's edit form shows for its amount.
+
+    The ONE decision behind both edit forms' Amount row (plan step X-bp,
+    ruling#2694, fixing finding#2689): a definition that owns its
+    price shows the Amount box, and one whose amount is worked out shows a
+    line naming where it comes from, with no box.  The box was shown for
+    both until then, prefilled for a worked-out one from its stored copy --
+    or, where it had once owned a price (a payment fixed before it tracked
+    its loan, a paycheck whose salary profile was archived and brought
+    back), from that dormant history -- and saving the page wrote the box
+    into the copy the Recurring page and the savings page then counted.
+
+    Attributes:
+        today: What the definition costs today.  For a definition that owns
+            its price, the Amount box's prefill: its history on the owner's
+            day (``template_amount_service.amount_as_of`` at
+            ``display_today()``), the STATED price, never a loan payment's
+            standing extra added to it, because saving the box restates it;
+            ``None`` only for an empty history, which no door writes.  For a
+            worked-out one, the figure its rows are priced at on the read
+            pass's day, the Recurring page's
+            (``obligations_aggregator.todays_price``).
+        worked_out_by: ``None`` for a definition that owns its price;
+            otherwise the line naming what works the amount out, shown with
+            *today* in place of the box.
+    """
+
+    today: Decimal | None
+    worked_out_by: str | None
+
+
+def edit_form_amount(
+    template, ctx: BalanceContext, today: date,
+) -> EditFormAmount:
+    """Return what *template*'s edit form shows for its amount.
+
+    **Each branch reads the day its figure answers to, and they are two
+    days.**  The Amount box is read on *today*, the owner's day: a save
+    that leaves "Amount effective from" blank restates the box on that day
+    (both update routes default the date to ``display_today()``), and the
+    history panel beside the box names Current and Scheduled by it.  Read
+    on any other day, a box the owner leaves alone restates a price nobody
+    stated.  It was read on the read pass's day (``BalanceContext.build``'s
+    default, the process clock's ``date.today()``) from plan step X-bp's
+    task#2698 until task#2732: where the process day ran ahead of the
+    owner's (CI at UTC+14, a process without the ``TZ`` pin), a price
+    scheduled for the owner's tomorrow prefilled the box, and a plain
+    rename restated it as of the owner's today, repricing today's rows.
+    The worked-out line keeps the read pass, because its figure is the
+    Recurring page's (ruling#2693), priced by the same pass.
+
+    Args:
+        template: The owner-checked transaction or transfer template.
+        ctx: The form's read pass, which prices a worked-out definition.
+        today: The owner's day, ``display_today()``, resolved once by the
+            route for this box and the history panel beside it.
+
+    Returns:
+        The :class:`EditFormAmount`.
+
+    Raises:
+        AmountUnresolvable: A worked-out definition its rows' rule cannot
+            price today, from :func:`~app.services.obligations_aggregator.todays_price`,
+            exactly where the Recurring page would refuse it too.
+    """
+    if template_amount_service.owns_its_amount(template):
+        return EditFormAmount(
+            today=template_amount_service.amount_as_of(template, today),
+            worked_out_by=None,
+        )
+    return EditFormAmount(
+        # A set of one: the form prices the definition it edits (task#4236).
+        today=todays_price([template], ctx)[template].amount,
+        worked_out_by=_worked_out_words(template).source,
+    )
+
+
+def refuse_a_typed_worked_out_amount(
+    template, data: dict, back: RedirectTarget,
+) -> Response | None:
+    """Refuse an edit that types an amount for a definition that works one out.
+
+    The edit form shows no Amount box for such a definition
+    (:func:`edit_form_amount`), so only a crafted or stale submission
+    carries one.  Refused rather than ignored: dropping the figure and
+    saving the rest would tell the owner their figure was taken when
+    nothing prices from it.  And refused HERE, ahead of the write door:
+    ``template_amount_service.set_amount`` raises ``ValueError`` for such a
+    definition, which neither update route catches, so a figure reaching it
+    would answer the owner with a server error.
+
+    Args:
+        template: The owner-checked template being edited.
+        data: The validated payload; ``amount`` is the form's Amount box.
+        back: Where the refusal sends the owner (the edit form).
+
+    Returns:
+        ``None`` when the payload states no amount or the definition owns
+        its price; else the redirect, with the reason flashed.
+    """
+    if "amount" not in data or template_amount_service.owns_its_amount(template):
+        return None
+    flash(_worked_out_words(template).refusal, "danger")
+    return back.to_response()
+
+
+def say_which_later_entry_went(
+    template, before: tuple[tuple[date | None, Decimal], ...], effective_from: date,
+) -> None:
+    """Flash the entry a saved edit dropped from the history AFTER the day it names.
+
+    An entry that states the price already in effect before it is dropped as the
+    write that made it so is saved
+    (``template_amount_service._keep_only_changes``), and that can be one the
+    owner typed on another day.  Worked: $100.00, $80.00 from Apr 1, $100.00
+    from Jun 1.  $100.00 typed from Apr 1 takes April's entry back, which was
+    asked, and June's goes with it, which was not.  An owner MOVING the $80.00
+    to May then has to type June's again, and one CALLING IT OFF does not; the
+    save is the same for both, so it says what went and leaves that to them.
+    It is short because a flash leaves the page after five seconds; the rule
+    itself stays in the help under the history (``_amount_macros.html``).
+
+    A save drops at most one such entry: no entry repeated the price before it
+    when the save began, so the one after a dropped entry still states a change.
+
+    Args:
+        template: The definition, its edit committed.
+        before: Its price history before the edit
+            (``template_amount_service.series_image``).
+        effective_from: The day the edit stated its amount from.  An entry on
+            that day is the one the owner typed over, so it is not named.
+    """
+    kept = {day for day, _ in template_amount_service.series_image(template)}
+    for day, amount in before:
+        if day is not None and day > effective_from and day not in kept:
+            price, since = f"${amount:,.2f}", day.strftime("%b %-d, %Y")
+            flash(
+                f"'{template.name}' no longer lists {price} from {since}, "
+                f"because it is already {price} by then. If you change the "
+                "earlier amount and still want this one, enter it again.",
+                "info",
+            )
+
+
+__all__ = [
+    "EditFormAmount",
+    "edit_form_amount",
+    "refuse_a_typed_worked_out_amount",
+    "say_which_later_entry_went",
+]

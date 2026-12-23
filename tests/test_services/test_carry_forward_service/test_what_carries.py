@@ -214,20 +214,22 @@ class TestCarryForwardUnpaid:
             assert txn.scenario_id == original_scenario_id
 
     def test_all_statuses_comprehensive(self, app, db, seed_user, seed_periods):
-        """All 5 statuses plus soft-deleted: only non-deleted projected moves.
+        """All 4 stored statuses plus soft-deleted: only non-deleted projected moves.
 
-        Creates one transaction for each status (projected, paid, received,
-        credit, cancelled) plus one projected+deleted. Verifies
-        exactly 1 transaction moves and 5 remain in the source period.
+        Creates one transaction for each status a row stores (projected, paid,
+        received, cancelled) plus one projected+deleted. Verifies
+        exactly 1 transaction moves and 4 remain in the source period.
 
         It was 6 and 6 until plan step **balance:X-am** deleted the terminal
-        ``Settled`` archive.  The list is written out rather than derived from
+        ``Settled`` archive, and 5 and 5 until step#1034, no row storing
+        Credit since (ruling#5552: a row on the card is stored Paid and
+        drawn Credit).  The list is written out rather than derived from
         ``StatusEnum`` deliberately: a status added to the enum should make
         somebody decide whether carry-forward moves it, and a self-updating
         list would answer that question silently.
         """
         with app.app_context():
-            statuses = ["Projected", "Paid", "Received", "Credit", "Cancelled"]
+            statuses = ["Projected", "Paid", "Received", "Cancelled"]
             original_ids = {}
 
             for status_name in statuses:
@@ -265,16 +267,16 @@ class TestCarryForwardUnpaid:
             assert len(target_txns) == 1
             assert target_txns[0].name == "Status-Projected"
 
-            # Source period retains 5 transactions (4 non-projected + 1 deleted).
+            # Source period retains 4 transactions (3 non-projected + 1 deleted).
             source_txns = (
                 db.session.query(Transaction)
                 .filter_by(pay_period_id=seed_periods[0].id)
                 .all()
             )
-            assert len(source_txns) == 5
+            assert len(source_txns) == 4
 
             # Verify each non-moved transaction is still in the source.
-            for status_name in ["Paid", "Received", "Credit", "Cancelled"]:
+            for status_name in ["Paid", "Received", "Cancelled"]:
                 txn = db.session.get(Transaction, original_ids[status_name])
                 assert txn.pay_period_id == seed_periods[0].id, (
                     f"{status_name} transaction should stay in source period"

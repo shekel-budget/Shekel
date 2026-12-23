@@ -89,7 +89,7 @@ class RowOnAccount(NamedTuple):
     """
 
     account_id: int
-    due_date: date | None
+    due_date: date
     pay_period_id: int
 
 

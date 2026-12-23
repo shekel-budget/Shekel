@@ -40,8 +40,12 @@ def check_data_consistency(session):
         ledger): the ledger every screen reads is worked out from the
         movements, where an un-dated movement books nothing
         (``cash_ledger._movement_scope._dated_arms`` loads the dated ones), so the
-        state it graded is no money any reader can see.  The remaining IDs keep their historical
-        numbers so past run logs stay comparable.
+        state it graded is no money any reader can see.  DC-04 ("credit
+        payback chains longer than 1 level") was removed at step#1034's
+        task#5586: the cutover's migration deleted every CC Payback row and
+        no door writes one (ruling#5552), so there is no chain to measure.
+        The remaining IDs keep their historical numbers so past run logs
+        stay comparable.
     """
     results = []
 
@@ -70,20 +74,6 @@ def check_data_consistency(session):
         LEFT JOIN budget.loan_params lp ON lp.account_id = a.id
         WHERE (at.name = 'HYSA' AND hp.id IS NULL)
            OR (at.has_amortization = TRUE AND lp.id IS NULL)
-        """,
-    )))
-
-    # DC-04: Self-referential credit payback cycles (warning).
-    # A chain longer than 1: A.credit_payback_for_id -> B.credit_payback_for_id -> C.
-    results.append(run_check(session, CheckSpec(
-        "DC-04", "consistency", "warning",
-        "Credit payback chains longer than 1 level",
-        """
-        SELECT t1.id AS txn_id, t1.credit_payback_for_id AS pays_back,
-               t2.credit_payback_for_id AS chain_pays_back
-        FROM budget.transactions t1
-        JOIN budget.transactions t2 ON t1.credit_payback_for_id = t2.id
-        WHERE t2.credit_payback_for_id IS NOT NULL
         """,
     )))
 

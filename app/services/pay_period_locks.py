@@ -86,6 +86,7 @@ from app.services import transfer_legs
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.utils import archive_helpers
 from app.utils.balance_predicates import settled_status_ids
+from app.utils.money import money_text
 
 logger = logging.getLogger(__name__)
 
@@ -545,21 +546,10 @@ def _named(movement: HeldMovement) -> str:
     Returns:
         The clause.
     """
-    figure = _money(movement.amount)
+    figure = money_text(movement.amount)
     if movement.is_payment:
         return f"{movement.item_name}'s payment, {figure}"
     return f"{movement.description}, {figure}, in {movement.item_name}"
-
-
-def _money(amount: Decimal) -> str:
-    """Return *amount* as the grid shows a purchase: ``$87.43``, a refund ``-$12.00``.
-
-    The ``money`` macro's spelling (``templates/_money_macros.html``), so a
-    refusal names the figure the owner sees in the row's purchase list.
-    """
-    if amount < 0:
-        return f"-${-amount:,.2f}"
-    return f"${amount:,.2f}"
 
 
 def settled_items(periods: "list[int] | Query") -> "tuple[Query, Query]":
@@ -619,7 +609,7 @@ def _items(
     transfer's shadow rows out until plan step ``balance:X-bi-6-4d-2``
     deleted them, and went with the column at plan step ``balance:X-bi-6-5``
     (finding **BAL-571**: the same item spelled again in
-    ``pay_period_gates._live_rows_of``' callers), so every row is one item.
+    ``pay_period_discards.live_rows_of``' callers), so every row is one item.
     Each query yields one ``(pay_period_id,)`` per item, so a caller reads
     the set of periods (:func:`_period_ids_of`) or counts the items
     (``Query.count``); one that needs more of each item swaps the columns

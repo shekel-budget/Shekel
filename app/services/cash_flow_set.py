@@ -36,12 +36,24 @@ checking -> savings transfer always has.  Ruled against: showing both sides
 (Total Income carries the transfer); hiding EVERY transfer row on a non-balance
 member (hides a real planned act rather than a second view of one).
 
+**A transfer between two members, with the balance line on NEITHER, shows
+once from its FROM side** (developer ruling ``credit_card:R-CC38``,
+2026-09-20, which amends ``R-CC23``; finding#1525, task#5546).  A
+checking -> card B payment seen from card A's line is drawn as checking's
+expense leg, money leaving the paycheck, as card B's own bills are drawn on
+A's grid: the ruling picked that side over card B's income leg.  Its "the
+subtotal counts it once" has had no object since ruling#2926 (below): A's
+totals are what moves on A, and neither leg does, so they count the payment
+``0.00`` whichever side is drawn.  It drew nowhere until task#5546, and
+R-CC23's refusal above ("hides a real planned act") is why that was a gap
+rather than the rule.
+
 **The set decides which ROWS a screen draws, not what its totals count**
 (developer ruling#2926, 2026-11-05, which amends ``R-CC16`` and
 ``R-CC23`` for the grid's totals; task#2932).  The grid's Total
 Income, Total Expenses and Net Cash Flow are the balance account's own -- what
-leaves it and what comes in -- so a bill on the card is drawn on the card's
-row, with its chip, and counted once, by the card's payment out of checking.
+leaves it and what comes in -- so a bill on the card is drawn, and counted
+once, by the card's payment out of checking.
 From plan step CC-4-1 until that task the balance seam summed every member's
 rows into the grid's totals and reconciled them with the one account's balance
 through an "On other accounts" row, reading this module's far legs to keep the
@@ -52,11 +64,11 @@ and checking's balance moves by exactly that.  The far-leg query, the
 ``others`` view of the set and the seam's composed subtotal went together,
 having no reader left.  The dashboard's still-due totals follow the same rule
 (ruling#3524, task#3528), through
-:meth:`CashFlowSet.other_member`.  The analytics calendar's day, month and year
-totals (ruling#3526) count what each item MOVED on the balance account,
+:meth:`CashFlowSet.is_on_balance_account`.  The analytics calendar's day, month
+and year totals (ruling#3526) count what each item MOVED on the balance account,
 whichever account its row is on
 (:func:`~app.services.balance_at.cash_moved_by_item`, ruling#4938), as the
-grid's do; they asked :meth:`CashFlowSet.other_member` too, and added a
+grid's do; they asked which account the ROW is on too, and added a
 checking row's whole worth though part of it was bought on the card, until
 task#4808.
 
@@ -128,9 +140,9 @@ from app.utils.balance_predicates import (
 )
 
 if TYPE_CHECKING:
-    # Type-only: :meth:`CashFlowSet.other_member` names the seam's estimated
-    # occurrence in an annotation alone, and a runtime import would load the
-    # whole balance seam into this module for a name no line here calls.
+    # Type-only: :meth:`CashFlowSet.is_on_balance_account` names the seam's
+    # estimated occurrence in an annotation alone, and a runtime import would
+    # load the whole balance seam into this module for a name no line here calls.
     from app.services.balance_at import EstimatedFlow
 
 
@@ -200,11 +212,11 @@ class CashFlowSet:
             return CashFlowSet(balance=balance, members=self.members)
         return CashFlowSet.single(balance)
 
-    def other_member(self, item: "PlanItem | EstimatedFlow") -> Account | None:
-        """Return the member *item* is on, or ``None`` when it is the balance account.
+    def is_on_balance_account(self, item: "PlanItem | EstimatedFlow") -> bool:
+        """Return whether *item* is on the account whose balance the screen shows.
 
-        Which account an item still to be paid is EXPECTED to move through
-        (developer ruling#2926, ruling#3524 and ruling#3526;
+        Whether an item still to be paid is EXPECTED to move through that
+        account (developer ruling#2926, ruling#3524 and ruling#3526;
         task#2932, task#3528 and task#3529).  Its readers are the
         dashboard's still due, over Projected rows alone, and the analytics
         calendar's ESTIMATED occurrences past the last saved paycheck, which
@@ -212,11 +224,9 @@ class CashFlowSet:
         (``calendar_items._estimated_flows`` draws each from the member whose
         side it shows).  A screen draws every member's items behind one
         account's balance line, and its totals are that account's own, so such
-        an item on another member is drawn and not added in.  The chip naming
-        the member is this answer for an estimated occurrence, and for a row
-        ``grid_view_service.other_accounts``', which reads its movements too.
-        A purchase on the card is then counted once, by the card's payment out
-        of checking.  A leg is on the account of the side the set drew
+        an item on another member is drawn and not added in.  A purchase on the
+        card is then counted once, by the card's payment out of checking.  A
+        leg is on the account of the side the set drew
         (:func:`leg_accounts_shown`), so a checking -> card payment seen from
         checking's line is checking's.
 
@@ -234,21 +244,20 @@ class CashFlowSet:
                 shows, and so on a member.
 
         Returns:
-            ``None`` for an item on :attr:`balance`; else the member it is on.
+            ``True`` for an item on :attr:`balance`; ``False`` for one on
+            another member.
 
         Raises:
             ValueError: *item* is on no member -- an item some other loader
-                selected, whose totals this set cannot answer for.
+                selected, whose totals this set cannot answer for.  Answering
+                ``False`` would drop it out of a total with nothing said.
         """
-        if item.account_id == self.balance.id:
-            return None
-        for member in self.members:
-            if member.id == item.account_id:
-                return member
-        raise ValueError(
-            f"the item is on account {item.account_id}, which is not a member "
-            f"of the set: members={list(self.member_ids)}"
-        )
+        if item.account_id not in self.member_ids:
+            raise ValueError(
+                f"the item is on account {item.account_id}, which is not a member "
+                f"of the set: members={list(self.member_ids)}"
+            )
+        return item.account_id == self.balance.id
 
     @classmethod
     def single(cls, account: Account) -> "CashFlowSet":
@@ -288,29 +297,30 @@ def own_rows_clause(cash_flow: CashFlowSet):
 def leg_accounts_shown(
     cash_flow: CashFlowSet, transfer: Transfer | TransferTemplate,
 ) -> tuple[int, ...]:
-    """Return the accounts whose leg of *transfer* the set draws (ruling **R-CC23**).
+    """Return the accounts whose leg of *transfer* the set draws (rulings **R-CC23**, **R-CC38**).
 
     The ONE reader-facing spelling of the rule (the row spelling,
     ``far_leg_clause``, went at leaf ``X-bi-6-1b``): a
     transfer with BOTH endpoints in the set shows once, from the balance
-    line's side; one with a single endpoint in the set shows from that
-    endpoint; one touching no member shows nowhere.  Stated over the two
-    endpoint columns of a transfer the caller already holds; it is the
-    rule's only spelling since task#2932 deleted the query the
-    balance seam's composed subtotal read.
+    line's side, or from its FROM side when the balance line is on neither;
+    one with a single endpoint in the set shows from that endpoint; one
+    touching no member shows nowhere.  Stated over the two endpoint columns
+    of a transfer the caller already holds; it is the rule's only spelling
+    since task#2932 deleted the query the balance seam's composed subtotal
+    read.
 
-    **The fourth arm is the rule's own gap, reproduced rather than decided
-    here**: both endpoints in the set and the balance line on NEITHER -- a
-    checking -> card B payment seen from card A's balance line, members
-    ``(checking, A, B)``.  The row spelling dropped BOTH shadows there
-    (each was a member row that is not the balance account, of an intra-set
-    transfer), so the payment was drawn nowhere on A's grid.  This
-    answers ``()`` for exactly that case, which is what the rows did; whether
-    R-CC23 MEANS "nowhere" there is an open question for the developer,
-    recorded at leaf ``balance:X-bi-6-1`` (its adversarial review found the
-    first cut returning the balance account here, which
-    :func:`~app.services.transfer_legs.leg_of` refuses as a leg the transfer
-    has no side on -- a 500 on the grid).
+    **The fourth arm** -- both endpoints in the set and the balance line on
+    NEITHER, a checking -> card B payment seen from card A's balance line,
+    members ``(checking, A, B)`` -- answers the FROM side (ruling
+    **R-CC38**, task#5546): the payment is drawn on A's grid as checking's
+    expense leg, a side the transfer has, so
+    :func:`~app.services.transfer_legs.leg_of` takes it.  (Answering the
+    balance account was the first cut at leaf ``balance:X-bi-6-1``, and
+    ``leg_of`` refused it as a leg the transfer has no side on -- a 500 on
+    the grid; it answered ``()``, drawing the payment nowhere, from then
+    until task#5546.)  It moves nothing on A, so A's totals, which are what
+    moves on the balance account (ruling#2926), count it ``0.00``: it is
+    drawn and not added in, as card B's own bills on A's grid are.
 
     **A recurring transfer's DEFINITION is asked the same question** (plan
     step ``pay_calendar:C9``, task#3945): past the last saved paycheck
@@ -324,9 +334,10 @@ def leg_accounts_shown(
             template an estimated occurrence is of.
 
     Returns:
-        The account ids to draw a leg for: one (the usual case), or none.
-        Never two -- both sides in the set is the far-leg case, and a set
-        cannot hold an endpoint twice (``ck_transfers_different_accounts``).
+        The account ids to draw a leg for: one when the transfer touches a
+        member, none when it touches none.  Never two -- both sides in the
+        set is the far-leg case, and a set cannot hold an endpoint twice
+        (``ck_transfers_different_accounts``).
     """
     members = set(cash_flow.member_ids)
     on_from = transfer.from_account_id in members
@@ -335,7 +346,7 @@ def leg_accounts_shown(
         balance_id = cash_flow.balance.id
         if balance_id in (transfer.from_account_id, transfer.to_account_id):
             return (balance_id,)
-        return ()
+        return (transfer.from_account_id,)
     if on_from:
         return (transfer.from_account_id,)
     if on_to:
@@ -413,12 +424,12 @@ class StatusBand(Enum):
     there is one statement of them, not two that agree.
 
     * :attr:`EVERY` -- no status filter: the grid draws every row and side,
-      cancelled and credit included, and its cells decide what they show.
+      cancelled included, and its cells decide what they show.
     * :attr:`PROJECTED` -- still planned: the dashboard's unpaid bills.
     * :attr:`SETTLED` -- paid or received: the Spending report's spent money.
-    * :attr:`BALANCE_CONTRIBUTING` -- projected or settled, never credit or
-      cancelled: the calendar's day cells (the F-3 Choice-2 predicate, wider
-      than the grid subtotal's on purpose).
+    * :attr:`BALANCE_CONTRIBUTING` -- projected or settled, never cancelled:
+      the calendar's day cells (the F-3 Choice-2 predicate, wider than the
+      grid subtotal's on purpose).
     """
 
     EVERY = "every"

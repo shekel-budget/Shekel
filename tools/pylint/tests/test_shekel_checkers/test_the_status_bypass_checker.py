@@ -51,10 +51,10 @@ class TestShekelTransactionStatusBypassChecker(CheckerTestCase):
         ):
             self.checker.visit_assignattr(node)
 
-    def test_flags_status_id_assignment_from_credit_workflow(self) -> None:
-        """A status_id assignment in credit_workflow is flagged (must use the seam)."""
+    def test_flags_status_id_assignment_from_another_service(self) -> None:
+        """A status_id assignment in a service that is not the seam is flagged."""
         node = self._status_assign(
-            "txn.status_id = credit_id", "app.services.credit_workflow",
+            "txn.status_id = paid_id", "app.services.transaction_service._credit",
         )
         with self.assertAddsMessages(
             MessageTest("shekel-transaction-status-bypass", node=node),
@@ -299,12 +299,12 @@ class TestShekelTransactionStatusBypassChecker(CheckerTestCase):
     def test_allows_ctor_born_projected_ref_cache_lookup(self) -> None:
         """Transaction(status_id=ref_cache.status_id(StatusEnum.PROJECTED)) is the rule; not flagged.
 
-        The credit-workflow / carry-forward create form.
+        The carry-forward create form.
         """
         node = self._status_call(
-            "payback = Transaction("
+            "row = Transaction("
             "status_id=ref_cache.status_id(StatusEnum.PROJECTED), name=name)",
-            "app.services.credit_workflow",
+            "app.services.carry_forward_service._execute",
         )
         with self.assertNoMessages():
             self.checker.visit_call(node)

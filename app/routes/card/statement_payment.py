@@ -20,9 +20,8 @@ then.  Two doors:
   true-up from the balance hero cannot leave it showing figures the door would
   then refuse.
 
-A redirect-style POST handler, flashing and returning to the cash detail page
-that hosts the warning (developer ruling **R-CC25**), as the card's other doors
-do.
+A redirect-style POST handler, flashing and returning to the card's page that
+hosts the warning (``card.dashboard``), as the card's other doors do.
 """
 
 import logging
@@ -37,6 +36,7 @@ from app.routes.card._helpers import (
     back_to_card,
     card_payment_or_404,
     load_card_or_404,
+    refused,
 )
 from app.routes.card._page import SHOWN_FIELDS, statements_due_context
 from app.schemas.validation import StatementPaymentSchema
@@ -88,9 +88,7 @@ def plan_statement_payment(account_id):
             settings, ask.due_on, amount, ctx,
         )
     except ValidationError as exc:
-        db.session.rollback()
-        flash(str(exc), "danger")
-        return back.to_response()
+        return refused(back, exc)
     db.session.commit()
     logger.info(
         "Planned transfer %d toward card account %d's statement due %s",
@@ -109,14 +107,14 @@ def plan_statement_payment(account_id):
 def statements_due(account_id):
     """HTMX partial: redraw the card's statement warnings.
 
-    The ``balanceChanged`` refresh target of the warning's region on the cash
-    detail page, drawn from the same context builder the page uses
+    The ``balanceChanged`` refresh target of the warning's region on the
+    card's page, drawn from the same context builder the page uses
     (:func:`~app.routes.card._page.statements_due_context`), so the two cannot
     disagree.  Non-HTMX requests go to the page itself (the region is a
     fragment), as the band's refresh does.
     """
     if not request.headers.get("HX-Request"):
-        return redirect(url_for("accounts.cash_detail", account_id=account_id))
+        return redirect(url_for("card.dashboard", account_id=account_id))
     account = load_card_or_404(account_id)
     return render_template(
         "accounts/_card_statements_due.html",

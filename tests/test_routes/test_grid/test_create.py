@@ -453,11 +453,10 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
             )
             assert period is not None
             txn = self._envelope_txn(seed_user, period)
-            # The card is drawn against its requester's balance line since
-            # plan step credit_card:CC-4-2 (``fragment_balance_line`` reads
-            # ``current_user``), and every route that renders it sits behind
-            # the login gate; this direct call supplies the owner the gate
-            # would have.
+            # The card's purchase list is drawn for whoever is signed in
+            # (``render_mobile_card`` reads ``current_user``), and every route
+            # that renders it sits behind the login gate; this direct call
+            # supplies the owner the gate would have.
             login_user(seed_user["user"])
             html = _mobile_card.render_mobile_card(
                 txn, card_prefix="tp", can_edit=True,

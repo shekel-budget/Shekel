@@ -488,8 +488,8 @@ class TestLoanAccountTransactionGuard:
         """Second negative control: direct income on a CARD passes this guard.
 
         Plan step credit_card:CC-10 refuses a transfer OUT of a card at the
-        transfer doors and leaves direct income on the card -- a refund, a
-        redemption -- allowed (design 3.8).  A card classifies PLAIN, not
+        transfer doors and leaves direct income on the card -- a refund planned
+        as money coming in -- allowed (design 3.8).  A card classifies PLAIN, not
         AMORTIZING, and the guard never reads the transaction TYPE, so an
         income POST onto a card lands with 201 at BOTH create doors, one new
         transaction each, where the loan cases above get a 422.  Pinned so a

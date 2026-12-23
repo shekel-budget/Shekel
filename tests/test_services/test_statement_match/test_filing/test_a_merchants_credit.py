@@ -149,7 +149,7 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
 
         The same two lines as the case above, so the pass is identical and only
         the counting is under test.  **Asserts the SUM as well as the split**:
-        ``RuleFiling.filed_count`` names its members, so a split it was not
+        ``ImportFiling.filed_count`` names its members, so a split it was not
         told about silently under-reports -- which is how the deposit half
         arrived, and this is the second time.
         """

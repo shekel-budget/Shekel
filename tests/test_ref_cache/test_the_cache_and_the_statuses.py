@@ -160,19 +160,19 @@ class TestStatusBooleanColumns:
     """Tests for the boolean columns on the Status model."""
 
     def test_status_boolean_columns_correct(self, app, db):
-        """All 5 statuses have the correct boolean column values.
+        """All 4 statuses have the correct boolean column values.
 
         Expected:
           Projected:  settled=F, immutable=F, excludes=F
           Paid:       settled=T, immutable=T, excludes=F
           Received:   settled=T, immutable=T, excludes=F
-          Credit:     settled=F, immutable=T, excludes=T
           Cancelled:  settled=F, immutable=T, excludes=T
 
         **The matrix is TOTAL over the table, and it was not before.**  This
         looked each expected name up by ``filter_by(name=...).one()`` and never
         asked what ELSE the table held, so a status the seed no longer names --
-        exactly what plan step **balance:X-am** does to ``Settled`` -- would
+        exactly what plan step **balance:X-am** does to ``Settled``, and
+        step#1034 to ``Credit`` -- would
         have left it green while the row survived in every database.  A test
         for a DELETION that cannot see the deleted thing measures nothing
         (``lessons.md``).  The set comparison below is what grades the
@@ -183,7 +183,6 @@ class TestStatusBooleanColumns:
                 "Projected": (False, False, False),
                 "Paid": (True, True, False),
                 "Received": (True, True, False),
-                "Credit": (False, True, True),
                 "Cancelled": (False, True, True),
             }
             seeded = {row.name for row in db.session.query(Status).all()}
@@ -219,11 +218,14 @@ class TestEffectiveAmount:
     def test_effective_amount_returns_zero_for_excluded_status(
         self, app, db, seed_user, seed_periods
     ):
-        """effective_amount returns Decimal('0') for Credit status
+        """effective_amount returns Decimal('0') for Cancelled status
         (excludes_from_balance=True).
+
+        Asked of a Credit row until step#1034 took that status away
+        (ruling#5810); Cancelled is the one carrying the flag.
         """
         with app.app_context():
-            credit_id = ref_cache.status_id(StatusEnum.CREDIT)
+            cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
             expense_type = (
                 db.session.query(TransactionType)
                 .filter_by(name="Expense").one()
@@ -231,7 +233,7 @@ class TestEffectiveAmount:
 
             txn = one_off_row_of(
                 seed_periods[0],
-                name="Credited Expense",
+                name="Cancelled Expense",
                 amount=Decimal("250.00"),
                 user_id=seed_periods[0].user_id,
                 account_id=seed_user["account"].id,
@@ -239,7 +241,7 @@ class TestEffectiveAmount:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Groceries"].id,
             )
-            txn.status_id = credit_id
+            txn.status_id = cancelled_id
             db.session.flush()
 
             assert settled_contribution(txn) == Decimal("0")

@@ -52,6 +52,7 @@ from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services.card_cash_back_item import not_a_cash_back_item
 
 from ._accounts import PassAccounts
 from ._creations import NewEnvelope
@@ -267,9 +268,11 @@ def pipeline_for(
     and the caller states it** (task#5052, ruling#5048).  On a
     bank account it is INCOME.  On a credit card it is not: money coming in on
     a card is a payment, a refund or cash back, so an unclaimed line is a
-    PURCHASE candidate -- a refund the owner names the envelope for -- unless
-    the card's own statement calls it cash back
-    (:meth:`~._bars.CreationBars.unclaimed_money_in`).  Under ``NEVER`` a
+    PURCHASE candidate -- a refund the owner names the envelope for
+    (:attr:`~._bars.CreationBars.unclaimed_money_in`).  Cash back is not in
+    this table at all: the card's own statement calling a line that makes it
+    a redemption before any answer is read (step#1038,
+    :func:`~._bars.line_pipeline`).  Under ``NEVER`` a
     card's line is therefore a PURCHASE candidate that the bar then refuses,
     exactly as an outflow is.
 
@@ -848,6 +851,9 @@ def _offerable_template_rows(
             TransactionTemplate.transaction_type_id != ref_cache.txn_type_id(
                 TxnTypeEnum.INCOME,
             ),
+            # A card's Cash back item holds what the card redeemed, by what the
+            # bank said of the line and no merchant's answer (step#1038).
+            not_a_cash_back_item(TransactionTemplate.id),
         )
         .order_by(TransactionTemplate.name)
         .all()

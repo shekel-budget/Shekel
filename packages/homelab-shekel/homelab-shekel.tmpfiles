@@ -1,0 +1,15 @@
+# packages/homelab-shekel/homelab-shekel.tmpfiles -- root's folders for
+# production, installed as /usr/lib/tmpfiles.d/homelab-shekel.conf, which
+# pacman's tmpfiles hook applies at each install and systemd at each boot
+# (tmpfiles.d(5)): each is made when missing, and its mode and owners are set
+# again when not these.
+#
+# /var/lib/shekel holds the deploy's record of checked versions
+# (deploy/shekel-deploy.sh, CHECKED_VERSIONS), which a deploy refuses to add to
+# while it cannot write the folder.  Its dumps folder holds the dumps a deploy
+# takes (BACKUP_DIR), readable by the group shekel-dumps alone
+# (homelab-shekel.sysusers, ruling#5487); a deploy never makes it, so it is
+# never readable by every account.  No age: nothing here is ever cleaned up by
+# age.
+d /var/lib/shekel       0755 root root         -
+d /var/lib/shekel/dumps 0750 root shekel-dumps -

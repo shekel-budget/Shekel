@@ -76,7 +76,7 @@ class TestTheOpeningDoor:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(first.due_date, Decimal("0.00")),
+                    opening=BooksOpening(first.due_date, Decimal("0.00"), rewards=None),
                 )
 
             assert (
@@ -94,7 +94,7 @@ class TestTheOpeningDoor:
 
             outcome = apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(first.due_date - _ONE_DAY, Decimal("0.00")),
+                opening=BooksOpening(first.due_date - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
@@ -122,7 +122,7 @@ class TestTheOpeningDoor:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=_fresh(account),
-                    opening=BooksOpening(first_due, Decimal("0.00")),
+                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
                 )
 
             assert (

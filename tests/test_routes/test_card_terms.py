@@ -2,8 +2,8 @@
 Shekel Budget App -- the card's terms door and its card (plan step credit_card:CC-2)
 
 ``POST /accounts/<id>/card/terms`` (developer ruling **R-CC24**: one door,
-one schema) and the "Card terms" card the cash detail page shows a revolving
-account (**R-CC25**).  Since step#2331 (developer **ruling#2333**) the
+one schema) and the "Card terms" card a card's own page shows (**R-CC25**,
+which put it on the cash detail page until step#1035).  Since step#2331 (developer **ruling#2333**) the
 terms are a dated series: each submit states a whole version from the date
 it names.  What is pinned:
 
@@ -26,9 +26,10 @@ it names.  What is pinned:
   after a save from the version in force on the page's day -- not the newest,
   when the newest is a change still to come -- and not at all for a non-card;
   the terms history lists every version newest first and marks the one in
-  force; and saving terms changes NOTHING on the page outside the card --
-  dormancy and its end are one render apart, and the band, the reconcile
-  panel, the difference card and the history are byte-identical across them;
+  force; and saving terms moves NO balance the page shows -- dormancy and its
+  end are one render apart, and the hero, the Payment card, the reconcile
+  panel, the difference card and the history are byte-identical across them,
+  the band gaining only the statement figures the terms decide;
 * the remove door (developer **ruling#2587**): this card's version is
   removed and the other stands; the card's only version is refused in plain
   words, kept, and offered no Remove button on the page, while each of two
@@ -116,6 +117,28 @@ def _rendered_values(page):
     }
 
 
+def _first(pattern, page):
+    """The first match of *pattern* on *page* (across lines), or ``None`` with none."""
+    match = re.search(pattern, page, re.DOTALL)
+    return None if match is None else match.group(0)
+
+
+def _whole_div(opening, page):
+    """The ``div`` that *opening* starts on *page*, through its own closing tag.
+
+    *opening* occurs once on *page*.  The element ends where its ``div`` tags
+    balance, so a region is read whole wherever the page's layout puts it.
+    """
+    assert page.count(opening) == 1, opening
+    start = page.index(opening)
+    depth = 0
+    for tag in re.finditer(r"<div\b|</div>", page[start:]):
+        depth += 1 if tag.group(0) == "<div" else -1
+        if depth == 0:
+            return page[start:start + tag.end()]
+    raise AssertionError(f"{opening} is never closed")
+
+
 def _post(client, account_id, **overrides):
     """POST the form with *overrides* applied (``None`` drops a key)."""
     form = {**_FORM, **overrides}
@@ -135,7 +158,7 @@ class TestTheDoorWritesTheRow:
 
         assert response.status_code == 302
         assert response.headers["Location"].endswith(
-            f"/accounts/{account.id}/details",
+            f"/accounts/{account.id}/card",
         )
         rows = _terms_of(account)
         assert len(rows) == 1
@@ -358,7 +381,7 @@ class TestTheGates:
 
 
 class TestThePageShowsTheCard:
-    """The cash detail page's Card terms card, in each of its states."""
+    """The card's page's Card terms card, in each of its states."""
 
     def test_a_dormant_card_renders_the_card_blank(
         self, auth_client, seed_user, seed_periods_today,
@@ -366,7 +389,7 @@ class TestThePageShowsTheCard:
         """No row: the card renders, says so, and the form posts to the door."""
         account = _card(seed_user)
 
-        response = auth_client.get(f"/accounts/{account.id}/details")
+        response = auth_client.get(f"/accounts/{account.id}/card")
 
         assert response.status_code == 200
         assert b"Card terms" in response.data
@@ -383,7 +406,7 @@ class TestThePageShowsTheCard:
         account = _card(seed_user)
         _post(auth_client, account.id)
 
-        response = auth_client.get(f"/accounts/{account.id}/details")
+        response = auth_client.get(f"/accounts/{account.id}/card")
 
         assert response.status_code == 200
         assert b"No terms recorded yet" not in response.data
@@ -417,7 +440,7 @@ class TestThePageShowsTheCard:
             statement_close_day="5", payment_due_day="30",
         )
 
-        response = auth_client.get(f"/accounts/{account.id}/details")
+        response = auth_client.get(f"/accounts/{account.id}/card")
 
         assert response.status_code == 200
         page = response.data.decode()
@@ -449,41 +472,74 @@ class TestThePageShowsTheCard:
         assert b"Card terms" not in response.data
         assert b"/card/terms" not in response.data
 
-    def test_saving_the_terms_changes_nothing_outside_the_card(
+    def test_saving_the_terms_moves_no_balance_the_page_shows(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Dormancy pinned: a terms row moves nothing the page shows outside its card.
+        """Dormancy pinned: a terms row moves no balance on the card's page.
 
         Rendered twice -- before and after a save -- the page is byte-identical
-        outside the Card terms card (CSRF tokens blanked), so the row moves no
-        figure on the balance band, the reconcile panel, the difference card
-        or the history.  What this does NOT grade is the page BEFORE CC-2
-        against the page after it; that is the full suite's, through every
-        other cash-detail test this leaf left untouched.
+        (CSRF tokens blanked) but in four places, each the terms': the Card
+        terms card, which the save fills; the Cash back card, which a card with
+        no terms derives none for (step#1038, task#5576); the band's statement figures
+        (ruling#5543, step#1035): a dormant card has no statement, so its band
+        says where the terms are saved, and a configured one draws its latest
+        statement's chips and day path; and this cycle's purchases, which a
+        dormant card has no cycle for, so the row they sit in holds the Card
+        terms and the Payment card instead (card/dashboard.html).  So the row
+        moves no figure in the header and warnings, the hero, its caption and
+        payment line, the Payment card, the reconcile panel, the difference
+        card or the history.  What this does NOT grade is the page BEFORE CC-2
+        against the page after it; that is the full suite's.
         """
         account = _card(seed_user)
 
         dormant = without_csrf_tokens(
-            auth_client.get(f"/accounts/{account.id}/details").data.decode(),
+            auth_client.get(f"/accounts/{account.id}/card").data.decode(),
         )
         _post(auth_client, account.id)
         # The save's flash is consumed by this render, so the pair compared
         # below differs by the terms row alone.
-        auth_client.get(f"/accounts/{account.id}/details")
+        auth_client.get(f"/accounts/{account.id}/card")
         saved = without_csrf_tokens(
-            auth_client.get(f"/accounts/{account.id}/details").data.decode(),
+            auth_client.get(f"/accounts/{account.id}/card").data.decode(),
         )
 
-        # The Card terms card's opening tag, its id since ruling#4641 set
-        # it in a column of its own and took off the single card's width class.
-        marker = '<div class="card" id="card-terms">'
-        assert dormant.count(marker) == 1
-        assert saved.count(marker) == 1
-        assert dormant.split(marker)[0] == saved.split(marker)[0]
-        # ...and the tail after the card's form (the scripts block) too.
-        assert dormant.rsplit("</form>", 1)[1] == saved.rsplit("</form>", 1)[1]
-        # The two DO differ inside the card, or the comparison graded nothing.
-        assert dormant != saved
+        # The header and the warnings, everything above the band.
+        band = 'id="card-band-region"'
+        assert dormant.split(band)[0] == saved.split(band)[0]
+        # The band's hero, its caption and its payment line.
+        for region in (
+            r'<div id="card-balance-hero".*?</div>',
+            r'<div class="nw-hero__cap">.*?</div>',
+            r'<div class="cardp-pays".*?</div>',
+        ):
+            assert _first(region, dormant) == _first(region, saved), region
+        # The Payment card, whole: the row it sits in is laid out by the
+        # terms (beside the Card terms on a dormant card, above them beside
+        # the purchases on a configured one), the card itself is not.
+        payment = '<div class="card" id="card-payment">'
+        assert _whole_div(payment, dormant) == _whole_div(payment, saved)
+        # Outstanding purchases and everything below it: the difference, the
+        # history and the scripts.
+        reconcile = '<i class="bi bi-list-check" aria-hidden="true"></i> Outstanding purchases'
+        assert dormant.count(reconcile) == 1
+        assert saved.count(reconcile) == 1
+        assert dormant.split(reconcile)[1] == saved.split(reconcile)[1]
+        # The band's statement figures are the terms' (ruling#5543).
+        assert 'id="card-no-statement"' in dormant
+        assert 'id="card-chip-statement"' not in dormant
+        assert 'id="card-no-statement"' not in saved
+        assert 'id="card-chip-statement"' in saved
+        # So is this cycle's purchases: a dormant card has no cycle.
+        assert 'id="card-purchases-region"' not in dormant
+        assert 'id="card-purchases-region"' in saved
+        # And the Cash back card: a dormant card derives none.
+        cash_back = '<div class="card" id="card-rewards">'
+        assert cash_back not in dormant
+        assert saved.count(cash_back) == 1
+        # The Card terms card DOES differ, or the comparison graded nothing.
+        terms = '<div class="card" id="card-terms">'
+        assert _whole_div(terms, dormant) != _whole_div(terms, saved)
 
 
 def _remove(client, account_id, row_id, **kwargs):
@@ -521,8 +577,8 @@ def _two_versions(account):
 
 
 def _page(client, account):
-    """The cash detail page of *account*, as text with entities decoded."""
-    response = client.get(f"/accounts/{account.id}/details")
+    """The card's own page of *account*, as text with entities decoded."""
+    response = client.get(f"/accounts/{account.id}/card")
     assert response.status_code == 200
     return html.unescape(response.data.decode())
 
@@ -553,7 +609,7 @@ class TestTheRemoveDoor:
 
         assert response.status_code == 302
         assert response.headers["Location"].endswith(
-            f"/accounts/{account.id}/details",
+            f"/accounts/{account.id}/card",
         )
         rows = _terms_of(account)
         assert [r.id for r in rows] == [march]
@@ -818,7 +874,7 @@ class TestTheEditFragment:
 
         assert response.status_code == 302
         assert response.headers["Location"].endswith(
-            f"/accounts/{account.id}/details",
+            f"/accounts/{account.id}/card",
         )
 
     def test_another_owners_card_is_404(self, auth_client, second_user):

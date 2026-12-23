@@ -4,7 +4,8 @@ Each kind is checked by the commit's own pin before the store has it: a file by 
 image's manifest by its digest and its layers by the manifest, an action's commit by git, and
 Python by the uv the commit pins, which carries the sha256 of every Python it installs.  What no
 pin covers is not stored as its publisher gave it, but made here out of what was checked (ruling
-plan#4933): a build tool's page and its metadata, and the list of an image's signatures.
+plan#4933): a build tool's page and its metadata, the list of an image's signatures, and the tag of
+an action's release.
 """
 
 import json
@@ -69,6 +70,9 @@ def fetch_input(stock: Stock, pin: Pin) -> None:
     """Put the input ``pin`` names in the store; FetchError when it cannot be, whole."""
     if pin.kind == "git":
         stock.add_commit(pin)
+        return
+    if pin.kind == "tag":
+        stock.add_tag(pin)
         return
     makers = {"file": _file, "image": _image, "index": _index, "python": _python}
     try:

@@ -76,14 +76,20 @@ _M_CARD = load_migration_module(
     "c6e1d4f8a27b_a_cards_spending_is_budgeted_on_checking.py",
 )
 
+#: ``_M_CARD``'s own newer dependent (task#5575): it put back the definitions'
+#: ``(id, account_id)`` superkey ``_M_CARD`` had dropped, and ``_M_CARD``'s
+#: downgrade makes that superkey itself, so this one goes before it.
+_M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
+
 
 def _downgrade(session):
-    """Run this revision's ``downgrade`` after its newer dependent's.
+    """Run this revision's ``downgrade`` after its newer dependents'.
 
-    Newest-first, as Alembic runs them.  No case replays the newer one: what it
-    holds is a match's CREATIONS, and every act here only accepts rows that
-    were already there.
+    Newest-first, as Alembic runs them.  No case replays the newer ones: what
+    they hold is a match's CREATIONS and a card's Cash back item, and every act
+    here only accepts rows that were already there, none a card's cash back.
     """
+    _run(_M_ITEM.downgrade, session)
     _run(_M_CARD.downgrade, session)
     _run(_M.downgrade, session)
 
@@ -439,7 +445,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         db.session.commit()
         new_act = StatementMatch(
             account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            applied_by_rule=False,
+            filed_at_import=False,
         )
         db.session.add(new_act)
         db.session.flush()
@@ -539,7 +545,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         _downgrade(db.session)
         act = StatementMatch(
             account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            applied_by_rule=False,
+            filed_at_import=False,
         )
         db.session.add(act)
         db.session.flush()
@@ -613,7 +619,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         )
         other_act = StatementMatch(
             account_id=seed_user["account"].id, user_id=seed_user["user"].id,
-            applied_by_rule=False,
+            filed_at_import=False,
         )
         db.session.add(other_act)
         db.session.flush()
@@ -717,6 +723,11 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         payment = _payment(row)
         template_id = row.template_id
         _downgrade(db.session)
+        # The door asks whether the definition is a card's Cash back item, so
+        # it reads ``_M_ITEM``'s table.  The table's key needs only the superkey
+        # ``_M_CARD``'s downgrade has just put back, so the revision's own
+        # callable makes the table here, and not the superkey a second time.
+        _run(_M_ITEM._create_card_cash_back_items, db.session)
         _as_the_past_recorded_it(act, row.id)
 
         template = db.session.get(TransactionTemplate, template_id)

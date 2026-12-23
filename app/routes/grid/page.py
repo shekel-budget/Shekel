@@ -29,8 +29,8 @@ from app.services import (
     pay_period_rolling,
 )
 from app.services.account_resolver import (
+    holds_anchored_cash,
     resolve_cash_flow_set,
-    serves_cash_detail,
 )
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
@@ -656,7 +656,7 @@ def _bank_control(account, calendar) -> "_BankControl | None":
     """Return the grid's bank statement control, or ``None`` for no control.
 
     **Gated on the target page's own kind rule**
-    (:func:`~app.services.account_resolver.serves_cash_detail`), not on the
+    (:func:`~app.services.account_resolver.holds_anchored_cash`), not on the
     grid's.  The two differ: :func:`~app.services.account_resolver
     .is_cash_flow_account` refuses only amortizing loans, so an owner with no
     checking account can have a Property or a Roth IRA resolved as their grid
@@ -698,7 +698,7 @@ def _bank_control(account, calendar) -> "_BankControl | None":
         four lines from where the read was added.  ``CLAUDE.md`` rule 13: no
         error handling for a state that cannot arrive here.
     """
-    if account is None or not serves_cash_detail(account):
+    if account is None or not holds_anchored_cash(account):
         return None
     return _BankControl(
         account_id=account.id,
@@ -863,9 +863,7 @@ def index():
         # the seam now answers before the render, and one more reader of the
         # nullable this step exists to stop handing out.
         scenario_id=ctx.balance_ctx.scenario_id,
-        # The BALANCE line's account; the rows above are the whole set's.  The
-        # row macros read it too: a cell or card whose row is on another
-        # member carries an account chip (plan step CC-4-2).
+        # The BALANCE line's account; the rows above are the whole set's.
         account=ctx.account,
         # The set's members, for the Add Transaction modal's account picker
         # (plan step CC-4-2): a picker over more than one, the hidden input
@@ -926,6 +924,13 @@ def index():
         entry_lists=entry_maps.entry_lists,
         matched_by_row_period=row_data.matched_by_row_period,
         due_captions=row_data.due_captions,
+        # Why a card's payment asks for less, where the card redeems cash back
+        # by itself (ruling#5805): over every item, because the desktop cells,
+        # the phone cards and the Plan rows, whose window reaches further, all
+        # index it.  Only a card's worked-out payment asks the pass anything.
+        redemption_notes=grid_view_service.redemption_notes_by_key(
+            items, ctx.balance_ctx,
+        ),
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too

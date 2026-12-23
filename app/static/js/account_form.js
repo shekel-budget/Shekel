@@ -9,6 +9,11 @@
  * attributes, so this script only chooses between them -- it states no
  * rule of its own.  With scripts off, the field keeps its server-rendered
  * label and the help naming both cases.
+ *
+ * And the cash back box (step#1038, ruling#5567): shown only while a credit
+ * card type is picked, which the server marks ``data-revolving``, and
+ * disabled otherwise so it submits nothing for another kind.  With scripts
+ * off it stays visible, its label naming whose it is.
  */
 (function () {
   var field = document.getElementById("opening-balance-field");
@@ -16,16 +21,23 @@
   if (!field || !typeSelect) return;
   var label = document.getElementById("anchor-label");
   var help = document.getElementById("anchor-help");
+  var rewardsField = document.getElementById("opening-rewards-field");
+  var rewardsInput = document.getElementById("opening_rewards");
 
-  function asksOwed() {
+  function pickedHas(mark) {
     var opt = typeSelect.options[typeSelect.selectedIndex];
-    return opt ? opt.hasAttribute("data-asks-owed") : false;
+    return opt ? opt.hasAttribute(mark) : false;
   }
 
   function relabel() {
-    var owed = asksOwed();
+    var owed = pickedHas("data-asks-owed");
+    var card = pickedHas("data-revolving");
     label.textContent = owed ? field.dataset.owedLabel : field.dataset.heldLabel;
     help.textContent = owed ? field.dataset.owedHelp : field.dataset.heldHelp;
+    if (rewardsField && rewardsInput) {
+      rewardsField.hidden = !card;
+      rewardsInput.disabled = !card;
+    }
   }
 
   typeSelect.addEventListener("change", relabel);

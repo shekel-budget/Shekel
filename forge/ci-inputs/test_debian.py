@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from stand_in import DEBIAN, PYTHON_LAYERS, RELEASE, Filling, layer_of
+from stand_in import DEBIAN, INPUTS, PYTHON_LAYERS, RELEASE, Filling, layer_of
 from stock import Stock
 from store import Store
 from test_pins import HUB, SMALL
@@ -231,7 +231,8 @@ class TestWhenItCannotBeFetched:
             bwrap.write_text(program, encoding="utf-8")
         filling.filler.run_pass()
         assert why in capsys.readouterr().out
-        assert len(filling.held()) == len(list(filling.store.glob("maps/*"))) + 2, "two are git's"
+        in_git = sum(pin.kind in ("git", "tag") for pin in INPUTS)
+        assert len(filling.held()) == len(list(filling.store.glob("maps/*"))) + in_git
 
 
 class TestTheImage:

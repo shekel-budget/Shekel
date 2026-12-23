@@ -57,14 +57,17 @@ from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
-from app.routes.accounts._cash_page import (
-    cash_detail_wrong_type,
-    load_cash_account_or_404,
-)
+from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.schemas.validation import ShownLinesSchema
 from app.schemas.validation.transactions import MarkDoneSchema
-from app.services import cash_ledger, reconcile_service, transfer_service
+from app.services import (
+    cash_ledger,
+    liability_sign,
+    reconcile_service,
+    transfer_service,
+)
 from app.services.account_projection import is_revolving
+from app.services.account_resolver import holds_anchored_cash
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.utils.auth_helpers import require_owner
@@ -542,9 +545,15 @@ def reconcile_context(
         # ``governing_anchor`` share ``_governing_row``, so re-asking here would
         # be one request putting one question twice and trusting the answers to
         # agree -- finding **N-222**'s shape, which this builder already carries
-        # for the day.
+        # for the day.  Stated in the page's words (ruling#5542): a card's
+        # "$640.00 owed", in the words its balance was just typed in, and every
+        # other account's held balance, a custom debt's included (R-CC57,
+        # ``liability_sign.page_speaks_owed``); nothing compares it.
         "anchor_balance": (
-            None if statement is None else statement.anchor.balance
+            None if statement is None
+            else liability_sign.worded_balance(
+                account.account_type, statement.anchor.balance,
+            )
         ),
         "on_a_card": is_revolving(account),
         "ticks_open_on": (
@@ -616,7 +625,7 @@ def prompt_fragment(
         The rendered fragment, or ``""`` -- for an account with nothing to
         tick or untick, and for one this panel does not serve.
     """
-    if cash_detail_wrong_type(account):
+    if not holds_anchored_cash(account):
         return ""
     # The assertion arrives from the caller; the CALENDAR does not.  This
     # fragment is appended to a true-up's response, whose write door holds no

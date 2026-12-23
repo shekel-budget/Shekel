@@ -41,7 +41,7 @@ def _spend(row, seed_user, *amounts):
             transaction_id=row.id, account_id=row.account_id,
             owner_id=row.user_id, user_id=seed_user["user"].id,
             amount=Decimal(amount), description=f"Purchase of {amount}",
-            purchased_on=_PURCHASED_ON, is_credit=False,
+            purchased_on=_PURCHASED_ON,
         )
         for amount in amounts
     ]

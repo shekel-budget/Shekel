@@ -163,7 +163,9 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         The template renders one arm each with no ``else``, so an act added
         without a pane would render NOTHING -- which is why the partition is
         graded here rather than trusted.  *There were two until
-        task#5052 gave a credit card's cash back a pane of its own.*
+        task#5052 gave a credit card's cash back a pane of its own, and three
+        until step#1038 made cash back a redemption with a pane of its own,
+        and four until task#5679 gave cash back the card took back one.*
         """
         tab = AddTab(
             act=act, destinations=(), placement=None, records_a_refund=False,
@@ -171,6 +173,7 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         )
         assert [
             tab.records_a_purchase, tab.records_income, tab.credits_this_card,
+            tab.redeems_cash_back, tab.takes_back_cash_back,
         ].count(True) == 1
 
     def test_a_line_ruling_R_GJ_bars_has_no_ADD_ACT_AT_ALL(
@@ -316,7 +319,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
     card is usually about needs no round trip.  The SEARCH is over every
     unexplained row on the account, because a bound that cannot be widened is
     the cap finding **N-374** refused -- and all 9 of the developer's 9 card
-    payments have payback rows their own period does NOT hold.
+    payments had CC Payback rows (until step#1034) their own period did NOT hold.
     """
 
     def _a_deposit_and_two_rows(self, seed_user, db):
@@ -377,7 +380,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         is not on its card; the search finds it, because the alternative is
         the cap finding **N-374** refused -- *the row that explains a line may
         be number 51*.  Measured 2026-08-30 on the developer's own account:
-        all 9 of his 9 card payments have payback rows their own period does
+        all 9 of his 9 card payments had CC Payback rows their own period did
         not hold.
 
         **The second bank line is what makes the case real rather than

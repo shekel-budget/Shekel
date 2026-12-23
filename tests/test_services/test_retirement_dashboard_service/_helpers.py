@@ -252,7 +252,6 @@ def _add_envelope_expense_with_settled_entries_ret(
             amount=amt,
             description="Confirmed purchase",
             purchased_on=observed_on,
-            is_credit=False,
         )
         db_session.add(entry)
         db_session.flush()

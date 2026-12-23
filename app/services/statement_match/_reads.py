@@ -32,12 +32,8 @@ out, no Flask import.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import date
 
-from app.extensions import db
-from app.models.statement_import import BankStatementLine
-
-from ._candidates import matched_subjects, unclaimed, unmatched_rows
+from ._claims import matched_subjects, unclaimed, unmatched_rows
 from ._destinations import current_destinations
 from ._offers import (
     BankLine,
@@ -47,18 +43,17 @@ from ._offers import (
 )
 from ._already_held import (
     AlreadyHeld,
-    EnvelopeHome,
     HeldRow,
     HeldRows,
-    IncomeHome,
     already_held,
 )
 from ._bars import BarredLine, MerchantAnswers
+from ._cash_back_lines import PageMatches, propose_for_the_page
 from ._container import MintedEnvelopes
 from ._creations import IncomeCreation, PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
+from ._homes import EnvelopeHome, IncomeHome, RedemptionHome
 from ._leftovers import CreatableLine, RecordableInflow, leftovers
-from ._propose import propose
 from ._scope import ReviewScope
 from ._section import MerchantSection
 from ._transfer_ends import TransferEnds
@@ -140,19 +135,21 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             the line a proposal here names it for
             (:class:`~._already_held.HeldRows`): every one that RECORDS money
             moving, whatever its day (**ruling#4889**), and each PLAN inside
-            the span the recorded statements cover.  The ones no proposal
+            the span the recorded statements cover.  Beside them, in a field
+            no matcher reads, the same of the owner's OTHER accounts
+            (:attr:`~._already_held.HeldRows.on_other_accounts`, step#5197).
+            The ones no proposal
             names either (:attr:`~._already_held.HeldRows.unexplained`) are
             ruling **R-FP**'s other side,
             and the more valuable half for a budget: a row the bank never
             showed *and would have shown separately* is a payment the records
-            claim happened and the bank did not make.  **That qualifier is
-            load-bearing and was missing until plan step ``bank_import:X-gc``**;
-            :attr:`~._subjects.CandidateRow.not_shown_alone` is where the screen
-            withdraws the claim for a row whose money the bank accounts for
-            through some other row, and the membership of that list is
-            deliberately unchanged by it -- it is also the hand-build form's
-            row-picker, and ruling **R-GJ** leaves the group match as a parked
-            card payment's only arm.  They are
+            claim happened and the bank did not make.  **That qualifier was
+            missing until plan step ``bank_import:X-gc``**, which withdrew the
+            claim per row, never the row, for a CC payback, whose money left
+            inside one payment to the card; the withdrawal went with its last
+            subject at step#1034's task#5717 (finding#5716), as an envelope
+            holding purchases is never a candidate (ruling **R-BAL81**).  They
+            are
             :class:`~._subjects.CandidateRow` values rather than a type of their
             own; a second record carrying the same five fields was reported by
             pylint's cross-file ``duplicate-code`` and was exactly rule 13's
@@ -211,7 +208,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             task#5052, ruling#5048), which wait on being matched to
             the transfer that made them.  A SUBSET of ``unmatched`` like the
             two lists above it.
-        recordable_inflows: The unmatched INFLOW lines, each with the period
+        recordable_inflows: The unmatched INFLOW lines, and cash back a card
+            took back (task#5679), each with the period
             that would hold it (:class:`RecordableInflow`, ruling **bank_import:R-GW**).
             The mirror of ``creatable`` on the direction that had no door at
             all until plan step ``bank_import:X-gf-1``: no inflow could be a
@@ -505,7 +503,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     def search_gap_for(self, line: BankLine) -> "str | None":
         """Return why this pass cannot say *line* has no counterpart, or ``None``.
 
-        The screen's spelling of :func:`~._verdict.search_gap`, which holds the
+        The screen's spelling of :func:`~._gaps.search_gap`, which holds the
         derivation and the whole argument for it.  It moved out of this class
         at plan step ``bank_import:X-gf-3a`` so the rule verdict could ask the
         same question of the same pass without importing this value -- and one
@@ -529,71 +527,12 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             One sentence naming the gap, or ``None`` when this pass searched
             exhaustively for a counterpart to *line* and found none.
         """
-        return search_gap(
-            line,
-            self.declined_lines,
-            self.bounds.crowded_days,
-            self.bounds.unpriceable_count,
-        )
-
-
-def _covered_span(account_id: int) -> tuple[date, date] | None:
-    """Return the first and last day this account has a recorded line for.
-
-    Every RECORDED line, matched or not: the span a statement covers is a fact
-    about what the bank sent, and it must not move as the owner works through
-    the matches.
-
-    Args:
-        account_id: The account.
-
-    Returns:
-        ``(first, last)``, or ``None`` when nothing is recorded.
-    """
-    bounds = db.session.query(
-        db.func.min(BankStatementLine.posted_on),
-        db.func.max(BankStatementLine.posted_on),
-    ).filter(BankStatementLine.account_id == account_id).one()
-    return None if bounds[0] is None else (bounds[0], bounds[1])
-
-
-def _could_have_been_shown(
-    row: CandidateRow, covered: tuple[date, date] | None,
-) -> bool:
-    """Return whether the statement could have shown *row*'s movement.
-
-    **It asks the row's own WINDOW** -- the days the app believes that money
-    moved between (:attr:`~._subjects.CandidateRow.expected_window`) -- and the
-    two overlap or they do not.  It used to test one day, ``settled_on or
-    expected_on``, which is that accessor's own rule written a second time and
-    one end short: a bill budgeted across the statement's opening day was
-    dropped from the list because its period STARTS earlier, while every rule
-    beside it had learned that a bill occupies a fortnight.  Found by
-    adversarial design review 2026-08-19.
-
-    Args:
-        row: The candidate.
-        covered: The recorded span, or ``None`` when nothing is recorded.
-
-    Returns:
-        Whether the two spans overlap.  A row the app can date no way at all is
-        IN: there is no basis for excluding it, and saying so is better than
-        dropping it silently -- the opposite of the proposer's answer for the
-        same row, and deliberately, because this list is a REPORT and that one
-        is a money door.
-    """
-    if covered is None:
-        return False
-    window = row.expected_window
-    if window is None:
-        return True
-    return window[0] <= covered[1] and window[1] >= covered[0]
+        gap = search_gap(line, self.declined_lines, self.bounds)
+        return None if gap is None else gap.said
 
 
 def _held_rows(
-    offerable: "list[CandidateRow]",
-    proposals: "tuple[MatchProposal, ...]",
-    account_id: int,
+    offerable: "list[CandidateRow]", page: PageMatches, scope: ReviewScope,
 ) -> HeldRows:
     """Return the app's own rows the statement could have shown, unmatched.
 
@@ -619,51 +558,57 @@ def _held_rows(
 
     **This answers "did any line explain it", never "should the bank have shown
     it separately"**, and conflating the two is what plan step
-    ``bank_import:X-gc`` corrected on the screen rather than here.  A CC
-    payback's money leaves inside one payment to the card, so it is never a
-    line of its own -- and it stays in this list, because the list is the
-    hand-build form's row-picker and those paybacks are what a parked Capital
-    One line is grouped against.  (An envelope's money leaves inside its
-    purchases, and one holding any is not a candidate at all, ruling
-    **R-BAL81**.)  The screen
-    withdraws the inference per row through
-    :attr:`~._subjects.CandidateRow.not_shown_alone`; withdrawing MEMBERSHIP
-    would have closed ruling **R-GJ**'s only remaining arm.
+    ``bank_import:X-gc`` corrected on the screen rather than here: a CC
+    payback's money left inside one payment to the card, so the screen
+    withdrew the inference for it per row and kept it in this list, the
+    hand-build form's row-picker, where withdrawing MEMBERSHIP would have
+    closed ruling **R-GJ**'s only remaining arm.  The paybacks are gone
+    (ruling#5552) and the withdrawal with them (step#1034's task#5717,
+    finding#5716): an envelope's money leaves inside its purchases, and
+    one holding any is not a candidate at all (ruling **R-BAL81**).
 
-    **The span is every RECORDED line's, not the unmatched ones'.**  Taking it
-    from the leftovers made the window SHRINK as matches were accepted --
-    matching the earliest or latest line silently dropped app rows from the
-    list, and matching every line left no span at all -- while the card went on
-    claiming these "fall inside the span your statement covers".
-
-    **A row is measured on the WINDOW the app expects it in**, which is its
-    settle day where it has one and its projection's span where it does not.
-    Using "undated is always in" put every forward projection on the account
-    into the list: 712 rows on the developer's own, most of them dated months
-    ahead.  A projection the bank could not yet have shown is not a payment the
-    bank failed to make.  Both found by adversarial review 2026-08-17.
+    **A plan is measured by the PAYCHECK it is budgeted in**, the whole of
+    what it says about when its money moves
+    (:func:`~._covered.covered_paychecks`).  Using "undated is always in" put
+    every forward projection on the account into the list: 712 rows on the
+    developer's own, most of them dated months ahead.  A projection the bank
+    could not yet have shown is not a payment the bank failed to make (found
+    by adversarial review 2026-08-17).
 
     Args:
         offerable: The candidate rows no accepted match has claimed.
-        proposals: What this pass proposes, each naming one line.
-        account_id: The account, for the recorded span.
+        page: What this pass proposes, each proposal naming one line, and what
+            the search found for a cash-back line and may not suggest.
+        scope: The pass, for the ids of the paychecks the recorded lines
+            cover (:attr:`~._scope.ReviewScope.covered_paychecks`) and for
+            the rows on the owner's other accounts, which are read with that
+            bound and that narrowing already applied
+            (:attr:`~._scope.ReviewScope.other_accounts`).  Every row that is
+            a plan names its paycheck: the constructors decline one whose
+            paycheck the calendar lacks.
 
     Returns:
         The :class:`~._already_held.HeldRows`, in the candidate order.
     """
+    covered = scope.covered_paychecks
     suggested_for = {
         (row.kind, row.row_id): proposal.lines[0]
-        for proposal in proposals for row in proposal.rows
+        for proposal in page.matches.proposals for row in proposal.rows
     }
-    covered = _covered_span(account_id)
-    return HeldRows(rows=tuple(
-        HeldRow(
-            row=row,
-            suggested_for=suggested_for.get((row.kind, row.row_id)),
-        )
-        for row in offerable
-        if row.records_money_moved or _could_have_been_shown(row, covered)
-    ))
+    return HeldRows(
+        rows=tuple(
+            HeldRow(
+                row=row,
+                suggested_for=suggested_for.get((row.kind, row.row_id)),
+            )
+            for row in offerable
+            if row.records_money_moved or row.period.period_id in covered
+        ),
+        on_other_accounts=scope.other_accounts.rows,
+        account_name=scope.accounts.statement_name,
+        cash_back=page.cash_back,
+        turned_away=page.turned_away,
+    )
 
 
 def _unexplained(
@@ -753,7 +698,9 @@ def _inflows_with_what_is_held(
     return tuple(
         replace(inflow, already_held=already_held(
             held_rows, inflow.line,
-            IncomeHome(
+            RedemptionHome(cash_back=held_rows.cash_back)
+            if inflow.redeemed_under is not None
+            else IncomeHome(
                 category_id=(
                     None if inflow.placement is None
                     else inflow.placement.category_id
@@ -764,7 +711,9 @@ def _inflows_with_what_is_held(
     )
 
 
-def review_set(scope: ReviewScope) -> ReviewSet:
+def review_set(
+    scope: ReviewScope, answers: "MerchantAnswers | None" = None,
+) -> ReviewSet:
     """Return everything the review screen shows for one account.
 
     ONE assembly, so the proposals, the leftovers and the bounds are all
@@ -780,6 +729,15 @@ def review_set(scope: ReviewScope) -> ReviewSet:
 
     Args:
         scope: The pass's derived offer set (:class:`~._scope.ReviewScope`).
+        answers: What the owner has said about this account's merchants, where
+            the caller read it for *scope*'s account in this same transaction
+            and has written nothing since: the import's filing
+            (:func:`~._filing.file_new_swipes`), which asks it whether there is
+            work before deriving the pass (step#1038).  ``None`` to read it
+            here, which every page and door does: the comment below says why a
+            pass reads its own.  The shape :meth:`~._bars.CreationBars.build`
+            takes its rules in, for its reason: one request that has the
+            answers must not ask for them twice.
 
     Returns:
         Its :class:`ReviewSet`.
@@ -799,8 +757,10 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     # the same answers at the same instant.  Two reads of ``merchant_rules`` in
     # one request is this project's DRY violation, and the walk and the split
     # answering from two instants could park a line under an answer this pass
-    # had just replaced.
-    answers = MerchantAnswers.build(scope.accounts)
+    # had just replaced.  A caller that has already read them for this pass
+    # hands them in, for the same reason (step#1038).
+    if answers is None:
+        answers = MerchantAnswers.build(scope.accounts, scope.filed)
     # **What is already CLAIMED is read HERE, not carried in the scope.**  The
     # doors re-read it per act, and this screen is rendered after them inside
     # the same request, so a reader taking it off the scope would list rows the
@@ -821,10 +781,10 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     )
     offerable = unmatched_rows(candidates, matched)
     bank_lines = [as_bank_line(line) for line in lines.asking]
-    proposed = lines.suggestions.joined(
-        propose(bank_lines, lines.suggestions.unnamed(offerable)),
+    page = propose_for_the_page(
+        lines.suggestions, bank_lines, offerable, scope,
     )
-    proposals = proposed.proposals
+    proposals = page.matches.proposals
     # **The parked lines rejoin here and nowhere earlier.**  They are still
     # ``unmatched`` -- no proposal explains them, and the hand-built group
     # match ruling **R-GJ** leaves open is reached off this list, as is the
@@ -855,15 +815,16 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         # plan step X-f6a-3c-2, while ``propose`` searches only the rows no
         # one-to-one proposal claimed -- a superset, so the screen could name a
         # day too crowded to search that had been searched.
-        crowded_days=proposed.crowded_days,
+        crowded_days=page.matches.crowded_days,
         unpriceable_count=len(candidates.unpriceable),
+        unpriceable_elsewhere_count=scope.other_accounts.unpriceable_count,
         books=lines.books,
     )
     # **ONE derivation, read three times below** -- by the set's own field and
     # by the double-count answer in each direction.  Asking the producer once
     # per line is the redundant-producer-call shape this package treats as a
     # DRY violation rather than a cost.
-    held_rows = _held_rows(offerable, proposals, account_id)
+    held_rows = _held_rows(offerable, page, scope)
     return ReviewSet(
         proposals=proposals,
         unmatched=tuple(unmatched),
@@ -874,7 +835,7 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         # **R-GH**'s door, so that the door and this screen read ONE verdict --
         # and one SENTENCE, composed where the decision is.
         creatable=ruled(
-            parts.creatable, proposals, proposed.declined_lines, bounds,
+            parts.creatable, proposals, page.matches.declined_lines, bounds,
             _already_held_by_line(parts.creatable, held_rows),
         ),
         parked=parts.parked,
@@ -898,5 +859,5 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         # rather than in ``bounds`` because the screen renders it against the
         # LINE it concerns rather than in the panel of things this page did not
         # look at (plan step ``bank_import:X-f6d-3``).
-        declined_lines=proposed.declined_lines,
+        declined_lines=page.matches.declined_lines,
     )

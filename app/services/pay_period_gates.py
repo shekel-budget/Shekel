@@ -295,7 +295,7 @@ def gate_removable_head(
     **What STOPS it**, each asked of the whole head and named, in this order,
     the first that finds anything raising:
 
-    1. A row the owner typed, changed, paid, or marked Credit or Cancelled;
+    1. A row the owner typed, changed, paid, put on a card or marked Cancelled;
        any row or transfer the delete would take -- a hidden one included
        -- that holds a payment or purchase
        (:func:`app.services.pay_period_locks.items_holding_a_movement`, the

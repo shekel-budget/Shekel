@@ -55,7 +55,7 @@ class TestThePostedLedgerFollows:
 
             apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(new_day, Decimal("650.00")),
+                opening=BooksOpening(new_day, Decimal("650.00"), rewards=None),
             )
 
             # The account's OWN leg, day by day.  Summing over ``account_id``
@@ -105,7 +105,7 @@ class TestThePostedLedgerFollows:
 
             apply_opening_restatement(
                 account=account,
-                opening=BooksOpening(new_day, Decimal("650.00")),
+                opening=BooksOpening(new_day, Decimal("650.00"), rewards=None),
             )
 
             counters = {
@@ -160,6 +160,7 @@ class TestThePostedLedgerFollows:
                 opening=BooksOpening(
                     standing.opened_on,
                     standing.opening_equity + Decimal("100.00"),
+                    rewards=None,
                 ),
             )
 
@@ -230,6 +231,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
                     account=account,
                     opening=BooksOpening(
                         early + timedelta(days=5), Decimal("10.00"),
+                        rewards=None,
                     ),
                 )
 
@@ -270,6 +272,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
                 account=account,
                 opening=BooksOpening(
                     early - timedelta(days=1), Decimal("12.00"),
+                    rewards=None,
                 ),
             )
 

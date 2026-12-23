@@ -844,8 +844,7 @@ def _build_discrete_plan(
 
     A row of a recurring definition never blocks: the relaxed partial unique
     index allows the moved row to coexist with any rule-generated sibling in
-    the target period, and a payback has no template constraint at all.  A
-    placed row is re-placed, and can have nowhere to land
+    the target period.  A placed row is re-placed, and can have nowhere to land
     (:func:`._context._discrete_dates`).
 
     Args:

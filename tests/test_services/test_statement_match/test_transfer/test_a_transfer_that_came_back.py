@@ -28,7 +28,6 @@ from app.services.statement_match import (
     reconcile_page,
     refused_transfers,
 )
-from app.utils.dates import display_today
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -79,8 +78,7 @@ def _press(seed_user, line, other, *, account=None, **answers):
         matches=(), creations=(), incomes=(), skips=(),
         transfers=(
             TransferCreation(
-                line_id=line.id, other_account_id=other.id,
-                made_on=display_today(), **answers,
+                line_id=line.id, other_account_id=other.id, **answers,
             ),
         ),
         consent=Consent.TICKED,

@@ -598,7 +598,7 @@ class _PaymentRadios(HTMLParser):
 
 def _page(auth_client, card):
     """The card's page: its text and its payment radios."""
-    resp = auth_client.get(f"/accounts/{card.id}/details")
+    resp = auth_client.get(f"/accounts/{card.id}/card")
     assert resp.status_code == 200
     radios = _PaymentRadios()
     text = resp.get_data(as_text=True)

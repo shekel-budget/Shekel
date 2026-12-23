@@ -12,6 +12,9 @@ path names at the end, it asserts that:
 and of each program, that each link its walk passes and the file it ends at is a package's file,
 which ``pacman -Qkk`` finds unchanged.
 
+It finds too that an upgrade would not leave the homelab's packages alone
+(``convention.unprotected``): one that replaced a package would have root run what nobody approved.
+
 A link's own mode means nothing, so of a link only its owner is checked.  So too of a device or a
 socket: a write to one reaches its driver or the program serving it, and changes no file root
 reads.
@@ -33,6 +36,7 @@ import struct
 import subprocess
 import sys
 
+from convention import unprotected
 from inputs import Input, inputs
 from machine import THIS, Machine, named
 from refusal import Refusal
@@ -77,7 +81,8 @@ def main(arguments: list[str]) -> int:
 def check(machine: Machine) -> list[str]:
     """Each finding on ``machine``, a line each, in order.
 
-    Raises Refusal when what root acts on cannot be listed, or a write cannot be tried.
+    Raises Refusal when what root acts on cannot be listed, a write cannot be tried, or pacman's
+    configuration cannot be read.
     """
     listed = inputs(machine)
     walks = {entry.path: walk(machine.root, entry.path) for entry in listed}
@@ -95,6 +100,8 @@ def check(machine: Machine) -> list[str]:
         if entry.program:
             why += [problem for path in _packaged(walked) for problem in unpackaged.get(path, [])]
         found.update(_line(entry, problem) for problem in why)
+    if exposed := unprotected(machine):
+        found.add(exposed)
     return sorted(found)
 
 

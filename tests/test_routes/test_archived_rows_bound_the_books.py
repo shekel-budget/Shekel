@@ -73,7 +73,7 @@ class TestATransactionDefinitionsHiddenRows:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=_fresh(account),
-                    opening=BooksOpening(first_due, Decimal("0.00")),
+                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
                 )
 
             message = str(refused.value)
@@ -108,7 +108,7 @@ class TestATransactionDefinitionsHiddenRows:
 
             outcome = apply_opening_restatement(
                 account=_fresh(account),
-                opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00")),
+                opening=BooksOpening(first_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
             assert outcome is OpeningRestatementOutcome.COMMITTED
             resp = auth_client.post(f"/templates/{template_id}/unarchive")
@@ -152,7 +152,7 @@ class TestATransactionDefinitionsHiddenRows:
             with pytest.raises(ValidationError, match=r"is archived"):
                 apply_opening_restatement(
                     account=_fresh(account),
-                    opening=BooksOpening(first_due, Decimal("0.00")),
+                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
                 )
             _db.session.rollback()
             assert auth_client.post(
@@ -242,7 +242,7 @@ class TestATransferDefinitionsHiddenRows:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=_fresh(savings),
-                    opening=BooksOpening(first_due, Decimal("0.00")),
+                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
                 )
             assert '"Monthly save" is archived and still holds' in str(
                 refused.value,
@@ -396,14 +396,14 @@ class TestARowTheBooksHavePassedStaysDeleted:
 
             outcome = apply_opening_restatement(
                 account=_fresh(account),
-                opening=BooksOpening(next_due - _ONE_DAY, Decimal("0.00")),
+                opening=BooksOpening(next_due - _ONE_DAY, Decimal("0.00"), rewards=None),
             )
 
             assert outcome is OpeningRestatementOutcome.COMMITTED
             with pytest.raises(ValidationError, match=r"is archived and still holds"):
                 apply_opening_restatement(
                     account=_fresh(account),
-                    opening=BooksOpening(next_due, Decimal("0.00")),
+                    opening=BooksOpening(next_due, Decimal("0.00"), rewards=None),
                 )
 
     def test_an_edit_while_archived_is_not_refused_over_it(
@@ -724,7 +724,7 @@ class TestAnArchivedDefinitionsLIVERowCounts:
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
                     account=_fresh(account),
-                    opening=BooksOpening(first_due, Decimal("0.00")),
+                    opening=BooksOpening(first_due, Decimal("0.00"), rewards=None),
                 )
 
             message = str(refused.value)
@@ -893,7 +893,7 @@ def _monthly_save_into(seed_user, seed_periods, savings):
 def _restate_directly(account, day):
     """Open *account*'s books on *day* through the service door, committed."""
     outcome = apply_opening_restatement(
-        account=_fresh(account), opening=BooksOpening(day, Decimal("0.00")),
+        account=_fresh(account), opening=BooksOpening(day, Decimal("0.00"), rewards=None),
     )
     assert outcome is OpeningRestatementOutcome.COMMITTED
 

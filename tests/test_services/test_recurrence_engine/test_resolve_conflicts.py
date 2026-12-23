@@ -9,15 +9,13 @@ from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.ref import TransactionType
 from app import ref_cache
-from app.enums import AmountSourceEnum, TxnTypeEnum
+from app.enums import AmountSourceEnum
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import (
     record_paydays_across_a_hole,
-    one_off_row_of,
-    payback_row_of,
     make_cadence_rule,
     make_every_period_rule,
     resolved_amount,
@@ -58,7 +56,7 @@ class TestResolveConflicts:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 
@@ -148,59 +146,6 @@ class TestResolveConflicts:
             # the $999.99 the owner had typed.
             assert resolved_amount(txn) == Decimal("100.00")
 
-    def test_a_row_that_names_NO_DEFINITION_is_skipped_not_declared(
-        self, app, db, seed_user, seed_periods
-    ):
-        """A row cannot be handed back to a definition it does not name.
-
-        Declaring such a row would write ``amount_source_id = template`` with
-        no template to read -- the state ledger row **N-440** describes,
-        which ``_rule_within_definition`` answers TEMPLATE for and
-        ``_stated_amount`` then refuses, in a money path.  The row here is a
-        CC payback: it names its credit source and no definition, and since
-        the one-definition cutover (plan step ``balance:X-bi-7d-2``) a
-        transfer shadow and a payback are the only rows with no definition --
-        the orphan this case used to plant (``template_id`` nulled by the
-        SET NULL key) is unstorable under ``ck_transactions_one_pricing_link``
-        at ``= 1``.
-
-        **Unreachable from the route** (the Apply POST's conflict set is
-        built by selecting on ``template_id``), so this drives the service
-        entry directly: the guard is defence in depth for a published
-        function, and a guard nothing exercises is a guard nobody has seen
-        work.
-        """
-        with app.app_context():
-            envelope = one_off_row_of(
-                seed_periods[0], name="Card envelope", amount="200.00",
-                user_id=seed_user["user"].id, account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                category_id=seed_user["categories"]["Groceries"].id,
-                is_envelope=True,
-            )
-            payback = payback_row_of(
-                db.session, seed_user, envelope, Decimal("999.99"),
-                seed_periods[0].start_date,
-            )
-            payback.is_override = True
-            db.session.flush()
-            assert payback.template_id is None
-            assert payback.amount_source_id is None
-
-            recurrence_engine.resolve_conflicts(
-                [payback.id], action="update",
-                ctx=BalanceContext.build(seed_user["user"].id),
-            )
-            db.session.flush()
-            db.session.refresh(payback)
-
-            # Untouched: still the owner's figure, still flagged, never
-            # declared -- the one answer that stays true.
-            assert payback.amount_source_id is None
-            assert payback.estimated_amount == Decimal("999.99")
-            assert payback.is_override is True
-
     def test_resolve_update_prices_a_past_row_from_ITS_date_not_todays(
         self, app, db, seed_user, seed_periods
     ):
@@ -238,10 +183,7 @@ class TestResolveConflicts:
             state_own_amount(txn, Decimal("999.99"))
             db.session.flush()
 
-            # The series has to ANCHOR before the row, or the rise below
-            # becomes the earliest version and ``amount_as_of`` holds IT flat
-            # backwards -- which is the shape that made a first draft of this
-            # test read $120.00 and call the app wrong.
+            # The price in force on the row's due date.
             state_template_price(
                 template, Decimal("100.00"),
                 effective_on=txn.due_date - timedelta(days=1),
@@ -382,7 +324,6 @@ class TestResolveConflicts:
 
             # Create template and transaction for user B (second_user).
             # second_user needs their own periods and template.
-            from app.services import pay_period_service
             periods_b = record_paydays_across_a_hole(
                 user_id=second_user["user"].id,
                 first_payday=seed_periods[0].start_date,
@@ -479,7 +420,7 @@ class TestResolveConflictsHandsARegularRowBack:
             db.session.flush()
             state_template_price(template, Decimal("100.00"))
             # The definition first, then the cadence onto it (plan step R-F6).
-            rule = make_every_period_rule(db.session, template)
+            make_every_period_rule(db.session, template)
 
             created = recurrence_engine.generate_for_template(
                 template, GenerationSchedule.for_period_ids(

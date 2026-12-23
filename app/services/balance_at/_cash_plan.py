@@ -56,6 +56,8 @@ from app.utils.books_boundary import books_hold, first_movement_day
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
 
+from ._assertions import CardLine
+
 _PlanItem = Transaction | TransferLeg | InFlightMovement  # one plan item
 
 
@@ -138,6 +140,37 @@ class OwnDatedItem:
             return self.item.after_balance_id
         return None
 
+    def as_line(self) -> CardLine:
+        """Return it as the line of the card's books it is (:class:`~._assertions.CardLine`)."""
+        return CardLine(
+            day=self.day, net=self.net, counts_on_top=self.counts_on_top,
+            after_balance_id=self.after_balance_id,
+            movement_id=self.item.entry_id if self.counts_on_top else None,
+            name=self.item.name,
+        )
+
+
+@dataclass(frozen=True)
+class HeldItem:
+    """A priced plan item and the day the account's running total takes it in.
+
+    One element of :attr:`_CashPlan.held`.
+
+    Attributes:
+        item: A still-Projected row, the account's side of a transfer, or a
+            purchase in flight; never a card's worked-out payment, which is
+            priced off this very running total.
+        held_from: The day the running total takes it in: the day it lands
+            (ruling R-G, :attr:`_CashPlan.by_day`), or on a card the day it
+            counts from by its own date (:attr:`OwnDatedItem.day`).
+        net: What it moves the account by, signed into the account: the plan's
+            one price for it (:attr:`_CashPlan.deltas`).
+    """
+
+    item: _PlanItem
+    held_from: date
+    net: Decimal
+
 
 @dataclass(frozen=True)
 class _CashPlan:
@@ -170,7 +203,7 @@ class _CashPlan:
             that date (ruling#2926; :func:`_day_it_counts_from`).  Apart
             from :attr:`by_day` because they are what the books hold rather than
             what is still to happen: they join the recorded steps
-            (:func:`~._cash_fold._recorded_steps`), and a true-up includes them
+            (:func:`~._cash_steps.recorded_steps`), and a true-up includes them
             (:func:`~._assertions.assertion_corrections`), all but a purchase
             nobody has seen post (:attr:`OwnDatedItem.counts_on_top`).  Empty on
             every other account.
@@ -225,13 +258,13 @@ class _CashPlan:
         """Each of :attr:`on_their_dates` with its day and its price, worked out once per plan.
 
         **What each is worth on its own date, stated once**
-        (task#4582): what a day's items net to (:attr:`nets_on_their_dates`),
-        what each is on a day (:func:`~._assertions.lines_on`), the
+        (task#4582): the lines the card's books hold
+        (:func:`~._cash_steps.card_lines`), which a day nets and lists, the
         money they bring into the card
         (:func:`~._card_credits._planned_credits`) and the card's books
-        (:func:`~._card_books.card_books`) all read this.  The first priced a
-        day's group and the next two each item again until then, agreeing only
-        because ``sum_projected`` was additive over groups.  Each price is the
+        (:func:`~._card_books.card_books`) all read this.  A day's net priced the
+        day's group and the next two readers each item again until then, agreeing
+        only because ``sum_projected`` was additive over groups.  Each price is the
         plan's one answer for the item (:attr:`deltas`, ruling#4568), which
         the budget clock files by paycheck instead
         (:func:`~._item_cash.item_cash`).
@@ -242,22 +275,31 @@ class _CashPlan:
             for item in items
         )
 
-    @property
-    def card_items(self) -> "tuple[OwnDatedItem, ...] | None":
-        """:attr:`priced_on_their_dates` on a card, ``None`` off one: what the replay asks for.
-
-        :func:`~._assertions.assertion_corrections` must be told whether the account
-        is a card, which an empty tuple does not say.
-        """
-        return None if self.card is None else self.priced_on_their_dates
-
     @cached_property
-    def nets_on_their_dates(self) -> "dict[date, Decimal]":
-        """``{day: net}`` over :attr:`priced_on_their_dates`, one entry per day holding an item."""
-        nets: "dict[date, Decimal]" = {}
-        for priced in self.priced_on_their_dates:
-            nets[priced.day] = nets.get(priced.day, ZERO) + priced.net
-        return nets
+    def held(self) -> "tuple[HeldItem, ...]":
+        """Every priced item and the day the running total takes it in, listed once per plan.
+
+        The items the running total steps on, one at a time: those of
+        :attr:`by_day` on the day each lands, then those of
+        :attr:`priced_on_their_dates` on the day each counts from, each at the
+        plan's one price (:attr:`deltas`), so a reader listing the plan's
+        money by the day the balance holds it reads the days and figures the
+        balance does.  The money into a card its payment rule reads
+        (:func:`~._card_credits._planned_credits`) and the charges on it
+        (:func:`~._card_charges.card_charges_in`) are this list, each by its
+        sign.  A card's worked-out payments are not here, as they are not in
+        :attr:`by_day`.
+        """
+        landing = (
+            HeldItem(item=item, held_from=lands_on, net=self.deltas[item])
+            for lands_on, items in self.by_day.items()
+            for item in items
+        )
+        own_dated = (
+            HeldItem(item=priced.item, held_from=priced.day, net=priced.net)
+            for priced in self.priced_on_their_dates
+        )
+        return (*landing, *own_dated)
 
     @cached_property
     def worked_out_deltas(self) -> "dict[_PlanItem, Decimal]":
@@ -552,10 +594,12 @@ def _own_date(item: "_PlanItem | TransactionEntry") -> "date | None":
     """Return the date a plan item on a card carries as its own, or ``None``.
 
     The DATE half of :func:`_day_it_counts_from`, whose bullets say why each kind
-    has the date it has: a dated row and a transfer their ``due_date``, a swipe or
+    has the date it has: a row and a dated transfer their ``due_date``, a swipe or
     a refund in flight the day it happened, and an envelope's unspent budget and an
-    undated row none.  What the fold adds is WHEN a transfer starts counting from
-    it; the reconcile tick asks only the date (:func:`tick_day_on_a_card`).
+    undated transfer none.  Every row is dated (``Transaction.due_date`` is NOT
+    NULL), so the ``None`` date is a transfer's: an ad-hoc one may carry none.
+    What the fold adds is WHEN a transfer starts counting from it; the reconcile
+    tick asks only the date (:func:`tick_day_on_a_card`).
 
     Args:
         item: A plan item on a card, or a purchase in flight as it is stored.
@@ -581,7 +625,7 @@ def dated_on_a_card(item: _PlanItem, calendar: PayCalendar) -> date:
     the plan or outside it, and the Recurring page's next payment
     (:class:`~._card_payment.CardPayments`).  The date the row carries
     (:func:`_own_date`), unclamped, so money dated outside its paycheck is dated
-    there; only an item with no date of its own, an undated row or an
+    there; only an item with no date of its own, an undated transfer or an
     envelope's unspent budget, takes its paycheck's day (:func:`_planned_day`).
     A recorded credit is dated by the earlier of its row's date and the day it
     moved (:func:`~._card_credits._recorded_credit_date`), so marking a payment
@@ -639,8 +683,9 @@ def _day_it_counts_from(
       are the in-flight items above.  The cost: left open past its paycheck, the
       unspent budget lands tomorrow on each read, so it moves to a later statement
       and a later payment row until the envelope is closed.
-    * **An undated row keeps R-G**: it has no date to count from, and its
-      ``due_date`` of ``None`` says so.
+    * **An undated transfer keeps R-G**: it has no date to count from, and its
+      ``due_date`` of ``None`` says so.  Only an ad-hoc transfer can be undated
+      (``ck_transfers_template_row_needs_due_date``).
     * **A transfer keeps R-G until a true-up is dated on or after its own date**,
       then counts from that date, so that true-up holds it (ruling#2963).
       Until then it lands on its own date floored to tomorrow
@@ -827,7 +872,7 @@ def tick_day_on_a_card(
 
     Returns:
         That day, or ``None`` where the card has no date of the item's own (an
-        envelope's unspent budget and an undated row), and where its date is by
+        envelope's unspent budget and an undated transfer), and where its date is by
         the card's books' opening, which already holds the money, but for a
         purchase, which counts from the day after it.
     """
@@ -916,7 +961,7 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
         ``{day: net}`` -- one entry per day carrying at least one planned row
         in :attr:`_CashPlan.by_day`, valued as signed income-minus-expense.
         ``{}`` for an account with no plan.  A card's rows on their own dates are
-        not in them (:attr:`_CashPlan.nets_on_their_dates`), and its worked-out
+        not in them (:attr:`_CashPlan.priced_on_their_dates`), and its worked-out
         payments join afterwards (:func:`~._cash_fold._assemble`).
     """
     return {

@@ -194,9 +194,9 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
     3.8, plan step ``credit_card:CC-10``).  The card's whole model rests on
     money leaving it ONLY as a purchase -- a movement on the card (3.2) -- and
     a transfer touching it only as its PAYMENT, into it (3.5): the statement's
-    grace test is graded on the credits INTO the card
-    (:func:`app.services.card_statement.grace_kept`), and its finance charge
-    prices one APR per date (``budget.rate_history`` through
+    grace test is graded on the money INTO the card
+    (:attr:`app.services.balance_at.StatementToFallDue.grace_kept`), and its
+    finance charge prices one APR per date (``budget.rate_history`` through
     :func:`app.services.card_apr.apr_in_effect`) over the balance path (3.6).
     A cash advance carries its own APR, a fee and no grace, which one APR row
     per date and one grace rule cannot express, so admitting it would price
@@ -223,9 +223,11 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
 
     What stays ALLOWED, and is pinned beside the refusals: a transfer INTO the
     card (its payment), a move of a transfer's DESTINATION onto a card, and
-    direct income on the card at the transaction-create doors (a refund, a
-    redemption), which refuse an amortizing loan only
-    (:func:`app.routes.transactions.create._reject_transaction_on_loan`).
+    direct income on the card at the transaction-create doors (a refund planned
+    as money coming in), which refuse an amortizing loan only
+    (:func:`app.routes.transactions.create._reject_transaction_on_loan`).  A
+    redemption of the card's cash back is no income: it is a purchase below
+    zero under the card's Cash back item (:mod:`app.services.card_cash_back`).
 
     Args:
         from_account: The transfer's source account (already ownership-checked,

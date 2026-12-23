@@ -1,11 +1,12 @@
 """
-Shekel Budget App -- the calendar draws a row on the card, chipped, in no total
+Shekel Budget App -- the calendar draws a row on the card, in no total
 
 ruling#3526 (task#3529): the analytics calendar's day, month and
 year figures count what leaves the balance account, and a row on another
-member of the set is drawn with that account's chip, the one the grid and the
-dashboard draw (``grid/_grid_row_macros.account_chip``).  The service-level
-figures are :mod:`tests.test_services.test_the_calendar_counts_a_card_purchase_once`
+member of the set is drawn and not counted.  No row names the account its money
+is on (ruling#6211): each drew that account's name beside its own from
+task#3529 until step#6210.  The service-level figures are
+:mod:`tests.test_services.test_the_calendar_counts_a_card_purchase_once`
 and, for a row whose money is on another account than the row,
 :mod:`tests.test_routes.test_the_calendar_counts_where_the_money_moved`;
 this grades what the page renders.
@@ -17,15 +18,9 @@ January 2026 is ``seed_periods``' first paycheck's, and the day is held at
 import re
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
 from app.extensions import db
 from tests._test_helpers import add_txn, create_account_of_type, freeze_today
-
-_CHIP = (
-    '<span class="flag-chip flag-chip--neutral ms-1" '
-    'title="On Rewards Card">Rewards Card</span>'
-)
 
 
 def _january(seed_user, seed_periods):
@@ -45,13 +40,13 @@ def _january(seed_user, seed_periods):
     db.session.commit()
 
 
-def test_the_month_draws_the_cards_row_chipped_and_counts_only_the_checking_rows(
+def test_the_month_draws_the_cards_row_and_counts_only_the_checking_rows(
     app, auth_client, seed_user, seed_periods, monkeypatch,
 ):
-    """The So far chip reads Expenses $300.00, never $345.00; Phone carries the chip twice.
+    """The So far chip reads Expenses $300.00, never $345.00; Phone is drawn twice.
 
-    Once on its Jan 7 day cell, between its name and its amount, and once in
-    that day's detail table; Rent, on checking, carries none.
+    Once on its Jan 7 day cell, its name then its amount, and once in that
+    day's detail table; neither names the card it is on.
     """
     freeze_today(monkeypatch, date(2026, 3, 20))
     with app.app_context():
@@ -70,12 +65,13 @@ def test_the_month_draws_the_cards_row_chipped_and_counts_only_the_checking_rows
             html,
         ) == ["$300.00"]
         assert "$345.00" not in html
-        assert html.count(_CHIP) == 2
-        cell_name = html.index("Phone\n        </span>")
-        assert cell_name < html.index(_CHIP) < html.index("$45", cell_name)
-        detail = html.index('<template data-detail-day="7">')
-        assert html.index("Phone" + _CHIP, detail) < html.index("$45.00", detail)
-        assert "Rent" + _CHIP not in html
+        assert re.findall(
+            r'Phone\s*</span>\s*<span class="calendar-flow-amt[^"]*">([^<]+)</span>',
+            html,
+        ) == ["$45"]
+        detail = html[html.index('<template data-detail-day="7">'):]
+        assert "<td>Phone</td>" in detail[:detail.index("$45.00")]
+        assert "Rewards Card" not in html
 
 
 def test_the_year_counts_only_the_checking_rows(
@@ -99,18 +95,3 @@ def test_the_year_counts_only_the_checking_rows(
         assert [e for e in expenses if e != "$0"] == ["$300", "$300.00"]
         assert len(expenses) == 13
         assert "$345" not in html
-
-
-def test_the_calendar_spells_no_chip_of_its_own(app):
-    """Source census: the month view draws the grid's one chip macro, never a copy.
-
-    ``test_cc5_2_purchase_picker``'s census holds the markup to the grid's
-    macro file; this holds the calendar's template to importing it, for the
-    day cell and the day-detail table.
-    """
-    month = (
-        Path(app.root_path) / "templates/analytics/_calendar_month.html"
-    ).read_text(encoding="utf-8")
-    assert "flag-chip--neutral" not in month
-    assert '{% from "grid/_grid_row_macros.html" import account_chip %}' in month
-    assert month.count("account_chip(other.name)") == 2

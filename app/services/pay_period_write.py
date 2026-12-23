@@ -787,8 +787,7 @@ def _apply(change: PaydayChange) -> "list[PayPeriod]":
     asked at the door and ``mint_era`` re-asks them as the column's own writer.
 
     1. Let go of every envelope carried into a row that goes (``carry_link``), and delete
-       the rows that go, by name and in one statement a table, so a card payback and the
-       purchase it repays can leave together (``credit_payback_for_id`` is RESTRICT).
+       the rows that go, by name and in one statement a table.
     2. When the batch records anything: make sure the owner's ``budget.pay_schedule`` row
        exists (both era and payday keys target it), RETIRE every era the batch does not
        leave standing BEFORE the mint, so ``uq_pay_eras_user_effective_from`` cannot

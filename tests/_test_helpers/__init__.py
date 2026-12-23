@@ -71,6 +71,7 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
+    step_down_through_the_old_credit_drop,
     step_down_through_the_transfer_column_drop,
     load_init_database_module,
 )
@@ -106,7 +107,6 @@ from ._salary_and_entries import (
     make_salary_profile,
     make_recurring_raise,
     add_entry,
-    payback_row_of,
     mark_purchase_settled,
 )
 from ._settle_days_and_sides import (
@@ -136,6 +136,7 @@ from ._rows import (
     one_off_row_of,
     generate_transfer_of,
     _the_one_row_the_engine_writes,
+    unheld_status_id,
 )
 from ._owner_edits import (
     repriced_by_the_owner,

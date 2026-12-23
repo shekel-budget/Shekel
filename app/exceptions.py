@@ -415,7 +415,7 @@ class PayPeriodDiscardRequired(ShekelError):
     Raised by truncate / regenerate when the operation would lose rows no
     schedule writes back as they stand -- hand-entered (no template), manual
     overrides, rows holding money carried from another paycheck, deliberately
-    Credit/Cancelled rows, or ones on a date their schedule no longer gives
+    Cancelled rows, or ones on a date their schedule no longer gives
     (``pay_period_discards.count_lost_items``; a rebuild keeps every bill it
     can, **ruling#6242**) -- and the caller has not passed
     ``confirm_discard=True``.  Unlike :class:`PayPeriodLocked`, this gate is

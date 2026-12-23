@@ -64,7 +64,8 @@ from decimal import Decimal
 
 from app.exceptions import ValidationError
 
-from ._candidates import matched_subjects
+from ._cash_back_lines import leftover_refusal, reject_not_a_redemption
+from ._claims import matched_subjects
 from ._subjects import CandidateRow
 from ._resolve import resolve_lines, resolve_rows
 from ._scope import ReviewScope
@@ -121,11 +122,12 @@ class DifferenceOption:
             does for the figure a tier's unopened card states.
         refusal: The door's own sentence where this landing cannot hold the
             figure the bank leaves it (:func:`~._variance.landing_refusal`),
-            else ``None``.  Rendered as a DISABLED option carrying the
-            sentence, ruling **R-HW**'s shape: an option the door would refuse
-            is not an act, and an option that vanished would leave the owner
-            unable to see why a member they can tick is not one the gap can
-            land on.
+            or where a cash-back line may leave no new row
+            (:func:`~._cash_back_lines.leftover_refusal`), else ``None``.
+            Rendered as a DISABLED option carrying the sentence, ruling
+            **R-HW**'s shape: an option the door would refuse is not an act,
+            and an option that vanished would leave the owner unable to see
+            why a member they can tick is not one the gap can land on.
     """
 
     accepts: ReviewedDifference
@@ -404,6 +406,7 @@ def preview_hand_build(
         # would now make the preview refuse every agreeing match.  It would
         # not; the claim was written against a version of the gate that did
         # require a figure at zero, and was not revisited when that changed.)
+        reject_not_a_redemption(lines, rows, scope)
         reject_unrecordable(rows, sides, sides.difference)
     except ValidationError as exc:
         return HandTotals.refused(str(exc), sides)
@@ -421,11 +424,14 @@ def preview_hand_build(
             consent=ReviewedDifference(figure=sides.difference).token,
         )
     return HandTotals(
-        sides=sides, remedy=DIFFERS, options=tuple(_options(sides, rows)),
+        sides=sides, remedy=DIFFERS,
+        options=tuple(_options(sides, rows, leftover_refusal(lines, scope))),
     )
 
 
-def _options(sides: MatchSides, rows: "list[CandidateRow]"):
+def _options(
+    sides: MatchSides, rows: "list[CandidateRow]", no_new_row: "str | None",
+):
     """Yield every act a non-zero difference over *rows* can become.
 
     **One landing per option, derived exactly as :func:`~._accept.record_match`
@@ -449,6 +455,8 @@ def _options(sides: MatchSides, rows: "list[CandidateRow]"):
         sides: What the two halves come to, derived once for the whole act.
         rows: The match's app rows, already priced, in the order
             :func:`~._resolve.resolve_rows` returns them.
+        no_new_row: Why the difference may not become a row of its own
+            (:func:`~._cash_back_lines.leftover_refusal`), or ``None``.
 
     Yields:
         The :class:`DifferenceOption` for each act.
@@ -464,6 +472,7 @@ def _options(sides: MatchSides, rows: "list[CandidateRow]"):
     yield DifferenceOption(
         accepts=ReviewedDifference(figure=sides.difference),
         landing=DifferenceLanding.of(sides, rows, None),
+        refusal=no_new_row,
     )
     for row in rows:
         landing = DifferenceLanding.of(sides, rows, (row.kind, row.row_id))

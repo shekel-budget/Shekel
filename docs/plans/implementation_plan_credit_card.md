@@ -2,9 +2,9 @@
 
 **Status: RE-MINTED FROM SCRATCH 2026-09-18 (`credit_card:R-CC14`..`R-CC22`). The design of record
 is `docs/design/credit_card_from_scratch.md`; the arc's leaves are its section 5 (all but `CC-12`,
-outcome O7's), and its section 5 also holds the map from the seventeen 2026-07-19 leaves to these.**
-The 2026-07-19 plan (its architecture, its phases 0-6 and its consumer inventory) is archived whole
-to `historical/credit_card_plan_2026-07-19.md`.
+goal 7's), and its section 5 also holds the map from the seventeen 2026-07-19 leaves to these.** The
+2026-07-19 plan (its architecture, its phases 0-6 and its consumer inventory) is archived whole to
+`historical/credit_card_plan_2026-07-19.md`.
 
 **The 2026-07-19 "Ratified sequencing" was DISCHARGED and is ARCHIVED** to
 `historical/credit_card_sequencing_2026-07-19.md`. It stayed here, live-looking, until 2026-08-11,
@@ -17,9 +17,8 @@ could send a reader at the wrong work by grep alone.
 `credit_card:R-CC13` asked for (**R-CC14**, **R-CC15**), and the same day's design loop re-minted
 every leaf from scratch (**R-CC16**..**R-CC22**); no leaf waits on `balance:X-f4`, and
 **when each leaf may start is the tracker's answer**, never restated here. Every credit-card test
-builds rows through the suite's builders (`one_off_row_of`, `generate_row_of`, `payback_row_of`),
-never `Transaction(`: `tests/manual/census_hand_built_rows.py` (`X-bi-7c`'s instrument) counts the
-latter.
+builds rows through the suite's builders (`one_off_row_of`, `generate_row_of`), never
+`Transaction(`: `tests/manual/census_hand_built_rows.py` (`X-bi-7c`'s instrument) counts the latter.
 
 **Each step, finding and ruling of this arc is a card in the tracker,
 `saltyreformed-labs/shekel-plan` (`CLAUDE.md`, Multi-session operation), and what "done" means is
@@ -33,12 +32,12 @@ are `R-CC9`-`R-CC12`.
 Shekel's "Credit" status began as a spreadsheet-era placeholder: marking an expense Credit flipped
 it to a balance-excluded status (contributing $0 to its period forever, never settling, never
 posting to the ledger) and auto-created a phantom "CC Payback" Projected expense in
-`period_index + 1` (`app/services/credit_workflow.py`). The developer pays those bills with a real
-credit card that has interest, due dates, minimum payments, and flat-rate cash back. Credit stays as
-the way he says a purchase went on the card (ruling#2888): since `CC-6`'s task#2929 the press puts
-the row's payment on the card from the row's own date and writes no payback, and the card's payoff
-row pays it (`app/services/transaction_service/_credit.py`). The rows the old press gave a payback
-keep it until `CC-7`'s re-plan (step#1034).
+`period_index + 1` (`credit_workflow.py`, deleted by step#1034). The developer pays those bills with
+a real credit card that has interest, due dates, minimum payments, and flat-rate cash back. Credit
+stays as the way he says a purchase went on the card (ruling#2888): since `CC-6`'s task#2929 the
+press puts the row's payment on the card from the row's own date and writes no payback, and the
+card's payoff row pays it (`app/services/transaction_service/_credit.py`). The rows the old press
+gave a payback went on the card with `CC-7` (step#1034), whose migrations deleted the paybacks.
 
 The placeholder was financially wrong in five ways: the debt exists nowhere (net worth overstated by
 the outstanding card balance); spending attribution is destroyed (the source never posts; the
@@ -61,11 +60,11 @@ money is EXPECTED to move through and the grid reads the owner's cash-flow accou
 `R-CC16`); the statement is a derived cycle and its closing a LEVEL (3.4); the payment is ONE
 recurring transfer per card with a mode, priced by the card from the fold (3.5, `R-CC18` as amended
 by `R-CC22`); interest is a row of a card-owned definition priced by `recurrence:R16-d`'s one
-producer (3.6, `R-CC19`); the cutover of the cheat converts every frozen pair by a total rule and
-the live ones by the developer's own act at a coordinated release (3.10, `R-CC17` as amended by
-`R-CC20` and `R-CC21`); the card is one more account on the SimpleFIN feed (3.11). What the design
-deletes is its section 4; what it measured on production is its section 7; what the neutral reviews
-refuted is its section 8.
+producer (3.6, `R-CC19`); the cutover puts the cheat's old rows on the card and the bank's real
+payments in its paybacks' place, once the card exists (3.10, ruling#5552, ruling#5572, ruling#5573);
+the card's statements come in by Capital One's OFX file (3.11). What the design deletes is its
+section 4; what it measured on production and what the neutral reviews refuted are sections 7 and 8
+of `docs/design/credit_card_from_scratch_record.md`.
 
 ## Verification standard
 
@@ -79,4 +78,5 @@ refuted is its section 8.
   on the card, by Credit or by naming the card as the bill's account (ruling#2888, ruling#2926) ->
   statement closes -> the payoff row prices from the fold -> settle the payment -> grace holds
   (interest `$0.00`) -> force an underpayment -> the notice, and the finance-charge row once `CC-3i`
-  / `CC-8` ship -> rewards accrue -> a redemption row -> the next payment shrinks.
+  / `CC-8` ship -> cash back is earned -> a redemption, by hand and automatic (the design's 3.7) ->
+  the next payment shrinks.

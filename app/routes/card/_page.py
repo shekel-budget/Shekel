@@ -1,13 +1,14 @@
 """
 Shekel Budget App -- Card route package: what the card's page shows of it.
 
-The context of the two cards a revolving account shows below its balance band
-on the cash detail page (developer ruling **R-CC25**: the page that hosts
-every card form until CC-11's cockpit): the Card terms card with the APR
-(plan steps credit_card:CC-2 and CC-3) and the Payment card (task#2679).
-The cash detail route composes it (:func:`card_page_context`), and the
-partials render it: ``accounts/_card_terms.html`` and
-``accounts/_card_payment.html``.
+The context of the three cards a card's own page shows below its band
+(``card.dashboard``, step#1035; developer ruling **R-CC25** put them on the
+cash detail page until then), each a summary whose button opens its form
+(ruling#5674): the Card terms card with the APR (plan steps credit_card:CC-2
+and CC-3), the Payment card (task#2679) and the Cash back card (step#1038,
+task#5576).  The page's route composes it (:func:`card_page_context`), and the
+partials render it: ``accounts/_card_terms.html``,
+``accounts/_card_payment.html`` and ``accounts/_card_rewards.html``.
 
 **And the warnings above the band** (task#4119): each statement the plan
 pays below its minimum by its due date, and the nearest it pays in part, with
@@ -24,20 +25,25 @@ ceiling.
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 from app.enums import CardPaymentModeEnum
 from app.models.account import Account
+from app.models.credit_card_params import CreditCardParams
 from app.services import card_apr, card_payoff, card_statement_payment
+from app.services.card_cash_back import short_in_words
+from app.services.card_cash_back_reading import cash_back_check
 from app.services.balance_at import (
     BalanceContext,
     StatementChoices,
     StatementShortfall,
     StatementToFallDue,
+    card_rewards,
     statement_choices,
     statements_to_fall_due,
 )
 from app.services.card_statement import terms_in_effect
-from app.services.card_terms import load_card_term_versions
+from app.utils.dates import display_today
 
 #: The hidden field each figure the warning drew for a choice is posted back
 #: in, by amount (``StatementPaymentSchema``'s ``shown_*`` fields), ``0.00``
@@ -272,22 +278,55 @@ def _payment_on_page(account: Account) -> PaymentOnPage | None:
     )
 
 
-def card_page_context(
-    account: Account, ctx: BalanceContext, is_card: bool,
-) -> dict:
-    """The card's two cards' context: the terms and the APR, and the payment.
+def cash_back_context(account: Account, ctx: BalanceContext) -> dict:
+    """The Cash back card's figures: what the card holds, and the check of it.
 
-    Three states under one key shape.  A non-card carries the keys empty
-    (the partials are not included; the template's context has one shape).  A
-    dormant card carries its ``None`` terms and its payment: the terms
-    partial renders the terms form blank and no APR section, so the APR
-    series is not read -- whatever rows the account holds are unread while it
-    is dormant, and the doors are gated the same way (plan step
-    credit_card:CC-3, developer ruling **R-CC28**); and the payment partial
-    offers payoff rows alone, a scheduled payment's dates being the terms'.
-    A configured card carries the terms and APR in force on the pass's own
-    day (``ctx.as_of``), both dated series newest first (step#2331,
-    **ruling#2333**), and its payment.
+    One builder for the page and for the fragment that redraws them
+    (``card.cash_back``), so a redraw cannot disagree with the page.  The cash
+    back is the seam's (:func:`~app.services.balance_at.card_rewards`), and the
+    check is the newest reading beside the walk's figure for its day
+    (:func:`~app.services.card_cash_back_reading.cash_back_check`, task#5578).
+
+    Args:
+        account: A card with terms.
+        ctx: The request's read pass.
+
+    Returns:
+        ``card_rewards`` (:class:`~app.services.balance_at.CardRewards`),
+        ``card_cash_back_short`` (the sentence saying which redemption the cash
+        back does not cover, ``None`` while it covers them all; task#6168) and
+        ``card_cash_back_check``
+        (:class:`~app.services.card_cash_back_reading.CashBackCheck`, ``None``
+        before the card's first reading).
+    """
+    rewards = card_rewards(account, ctx)
+    return {
+        "card_rewards": rewards,
+        "card_cash_back_short": short_in_words(account, rewards),
+        "card_cash_back_check": cash_back_check(account, rewards),
+    }
+
+
+def card_page_context(
+    account: Account,
+    ctx: BalanceContext,
+    versions: list[CreditCardParams],
+) -> dict:
+    """The card's cards' context: the terms and the APR, the payment, and the cash back.
+
+    Two states under one key shape.  A dormant card carries its ``None`` terms
+    and its payment: the terms partial renders the terms form blank and no APR
+    section, so the APR series is not read -- whatever rows the account holds
+    are unread while it is dormant, and the doors are gated the same way (plan
+    step credit_card:CC-3, developer ruling **R-CC28**); and the payment
+    partial offers payoff rows alone, a scheduled payment's dates being the
+    terms'.  It derives no cash back either, which the terms partial says, so
+    the Cash back card is not drawn.  A configured card carries the terms and
+    APR in force on the pass's own day (``ctx.as_of``), both dated series
+    newest first (step#2331, **ruling#2333**), its payment, and its cash back
+    (:func:`cash_back_context`).  The APR in effect is its row
+    (:class:`~app.services.card_apr.CardApr`), so the summary states the day
+    it took effect beside the rate.
 
     A card with no terms is the opposite disposition to the interest-bearing
     account's params, and deliberately so (plan step credit_card:CC-2, design
@@ -297,23 +336,22 @@ def card_page_context(
     door), so none is the ordinary state of a card not yet configured.
 
     Args:
-        account: The account being rendered.
+        account: The card being rendered.
         ctx: The page's read pass.
-        is_card: The ONE card predicate's answer for *account*, decided once
-            by the caller and also handed to the template.
+        versions: The card's terms versions, which the page's request reads
+            once (:func:`app.services.card_terms.load_card_term_versions`);
+            empty for a dormant card.
 
     Returns:
         ``card_terms``, ``card_term_versions``, ``card_aprs``,
-        ``card_apr_today`` and ``card_payment``, and
-        :func:`statements_due_context`'s two keys: no warning for a non-card
-        or a dormant card, which has no statements.
+        ``card_apr_today`` and ``card_payment``;
+        :func:`statements_due_context`'s two keys: no warning for a dormant
+        card, which has no statements; and, for a card with terms,
+        :func:`cash_back_context`'s three and its Redeem form's two:
+        ``card_redeem_today`` (the owner's today) and ``card_redeem_form_key``
+        (a one-time key, new each time the page is drawn).
     """
-    if not is_card:
-        return {"card_terms": None, "card_term_versions": [],
-                "card_aprs": [], "card_apr_today": None, "card_payment": None,
-                "card_statements_due": [], "card_plan_from": None}
     payment = _payment_on_page(account)
-    versions = load_card_term_versions(account.id)
     if not versions:
         return {"card_terms": None, "card_term_versions": [],
                 "card_aprs": [], "card_apr_today": None,
@@ -326,5 +364,10 @@ def card_page_context(
         "card_aprs": aprs,
         "card_apr_today": card_apr.apr_in_effect(aprs, ctx.as_of),
         "card_payment": payment,
+        # The Redeem form's day: the clock its door refuses a later one on.
+        "card_redeem_today": display_today(),
+        # Its one-time key, by which the door knows this form sent again.
+        "card_redeem_form_key": uuid4(),
+        **cash_back_context(account, ctx),
         **statements_due_context(account, ctx),
     }

@@ -614,27 +614,3 @@ class DueDateSchedule:
             if due >= day and due != last:
                 last = due
                 yield due
-
-
-def grace_kept(prior_balance: Decimal, credited_by_due: Decimal) -> bool:
-    """Return True iff the PRIOR statement was paid in full by its due date.
-
-    Grace (ruling **R-CC2**): no interest accrues on a cycle when the previous
-    statement's balance was paid in full by its due date.  The caller sums
-    the credits into the card -- payments, refunds, redemptions -- dated from
-    the prior close date through its due date inclusive; a credit dated AT the
-    close is outside that statement's balance (closed-open) and so counts
-    toward paying it.
-
-    Args:
-        prior_balance: The prior statement's balance as an OWED figure.
-        credited_by_due: The credits into the card dated in
-            ``[prior.closes, due_date_for(versions, prior.closes)]``, as a
-            positive amount.
-
-    Returns:
-        ``True`` when nothing was owed, or the credits cover the balance.
-    """
-    if prior_balance <= ZERO:
-        return True
-    return credited_by_due >= prior_balance

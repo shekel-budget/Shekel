@@ -26,6 +26,7 @@ from tests.test_deploy._compose import (
     NGINX_TEST_IMAGE,
     committed_services,
     load_compose,
+    rendered,
     rendered_text,
     service,
 )
@@ -266,13 +267,6 @@ class TestDeployComposeParses:
         assert "\n  app:" in merged
         assert "\n  migrate:" in merged
         assert "\n  db:" in merged
-        # The merged app carries production's passkey origin (task#3488):
-        # the override's value in place of the base file's pass-through of
-        # .env's, which this run's environment and /dev/null leave empty.
-        merged_app = yaml.safe_load(merged)["services"]["app"]
-        assert merged_app["environment"]["PASSKEY_ORIGIN"] == (
-            "https://shekel.saltyreformed.com"
-        )
 
         # Re-run with the disabled profile activated to confirm the
         # nginx service definition is otherwise still attached to the
@@ -289,6 +283,15 @@ class TestDeployComposeParses:
             "nginx service does not declare the 'disabled' profile when "
             "rendered with --profile disabled; the override is malformed"
         )
+
+    def test_the_merged_app_carries_production_s_passkey_origin(self) -> None:
+        """The merged app's ``PASSKEY_ORIGIN`` is the override's (task#3488).
+
+        It takes the place of the base file's pass-through of ``.env``'s value, which this
+        render's environment and its empty ``.env`` leave empty.
+        """
+        app = rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE)["services"]["app"]
+        assert app["environment"]["PASSKEY_ORIGIN"] == "https://shekel.saltyreformed.com"
 
 
 class TestWudWatchesTheProductionContainers:

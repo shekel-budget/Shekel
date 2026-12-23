@@ -3,12 +3,15 @@
    (task#2576) so the Card terms card and the version-correcting fragment
    (card.edit_terms) render ONE form.
 
-   Every control renders every time, so a submit is a WHOLE version, stated
+   Every term renders every time, so a submit is a WHOLE version, stated
    from the "Effective from" date; the door it posts to (card.save_terms)
    creates that version or corrects the one already on that date (developer
    ruling#2333 and ruling#2587).  So the version the controls start from
    decides every term the owner does not retype, and this partial names it:
 
+   * For a card with no terms (form_terms none) the controls are blank and
+     there is no "Effective from" (ruling#6321): the door starts a card's
+     first terms on the closing date typed (card_terms.day_the_terms_start).
    * On the page (editing false) the controls start from the version in force
      today, and the date is left blank, as the APR's is: a change of terms
      must name its day, and a pre-filled date would turn a forgotten edit
@@ -55,11 +58,13 @@
   </p>
   {% endif %}
   <div class="row g-3">
+    {% if form_terms is not none %}
     <div class="col-sm-6">
       <label for="effective_date" class="form-label">Effective from</label>
       <input type="date" class="form-control" id="effective_date" name="effective_date"{% if editing %} value="{{ form_terms.effective_date.isoformat() }}"{% endif %} required>
       <div class="form-text">The day these terms took effect. A date already listed is corrected.</div>
     </div>
+    {% endif %}
     <div class="col-12">
       <p class="mb-0">Copy these two dates from your latest card statement.</p>
     </div>

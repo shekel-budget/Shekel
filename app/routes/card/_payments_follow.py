@@ -81,7 +81,6 @@ from app.routes._recurrence_conflict_chooser import (
 from app.routes._redirect_target import RedirectTarget
 from app.routes._retained_notice import flash_retained_notice
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
-from app.services import card_terms
 from app.services.balance_at import BalanceContext
 from app.services.card_payoff import RepeatChange
 from app.services.card_statement import DueDateSchedule
@@ -379,7 +378,8 @@ def _follow_or_ask(
 
 
 def follow_the_terms_or_ask(
-    account: Account, before: DueDateSchedule | None, door: PaymentsDoor,
+    account: Account, before: DueDateSchedule | None,
+    after: DueDateSchedule, door: PaymentsDoor,
 ) -> Response | str | None:
     """Move the card's unpaid payments to the due dates the door's write leaves.
 
@@ -393,15 +393,15 @@ def follow_the_terms_or_ask(
             (:func:`app.services.card_terms.due_dates_of`); ``None`` for a
             dormant card, which no repeat can follow (its doors refuse one,
             task#2788).
+        after: Its due dates with the write made, which the door reads once
+            and the save says the next statement from; both doors leave the
+            card a version, so there always are some.
         door: The door (:class:`PaymentsDoor`).
 
     Returns:
         The chooser page or a refusal's redirect, each with the write rolled
         back; or ``None`` when the caller should commit.
     """
-    after = card_terms.due_dates_of(
-        card_terms.load_card_term_versions(account.id),
-    )
     # Equal: this save moved no date (a new credit limit), so no pass runs and
     # nothing is asked.
     if before is None or after == before:

@@ -86,10 +86,24 @@ _DUE_ON_20 = [
 
 @pytest.fixture(autouse=True)
 def _today_is_the_first_payday(monkeypatch):
-    """Hold the pass's window open at Jan 2, ahead of every row here."""
-    monkeypatch.setattr(
-        "app.routes.card._payments_follow.display_today",
-        lambda: date(2026, 1, 2),
+    """Hold the pass's window open at Jan 2, ahead of every row here.
+
+    The save door reads the same day, to say when the next statement closes.
+    """
+    for module in ("_payments_follow", "terms"):
+        monkeypatch.setattr(
+            f"app.routes.card.{module}.display_today", lambda: date(2026, 1, 2),
+        )
+
+
+def _saved_saying(due):
+    """What a save says on Jan 2, its next statement closing Jan 5 and due *due*.
+
+    Both sets of terms here close it then: the 27th less 22 days, and the 20th
+    less 15.
+    """
+    return (
+        f"Card terms saved. Your next statement closes Jan 5, 2026 and is due {due}."
     )
 
 
@@ -229,7 +243,7 @@ class TestTheUnpaidPaymentsMove:
             )
 
             assert response.status_code == 302
-            assert _flashes(auth_client) == ["Card terms saved."]
+            assert _flashes(auth_client) == [_saved_saying("Jan 20, 2026")]
             assert _due_days(card) == [(_TERMS_FROM, 20)]
             assert _live_dates(template) == _DUE_ON_20
             moved = _row_on(template, date(2026, 2, 20))
@@ -617,7 +631,11 @@ class TestATypedOverPaymentIsAskedAboutFirst:
     def test_a_typed_over_payment_on_a_date_that_did_not_move_is_not_asked_about(
         self, app, auth_client, seed_user,
     ):
-        """From Mar 1: Feb 27 is still a due date, so nothing asks, and it stands."""
+        """From Mar 1: Feb 27 is still a due date, so nothing asks, and it stands.
+
+        The statement closing Jan 5 is the old terms' too, so it is still due
+        Jan 27, and the save says so.
+        """
         with app.app_context():
             card, template = _card_with_payment(seed_user)
             typed = _typed_over(seed_user, template, date(2026, 2, 27))
@@ -628,7 +646,7 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             )
 
             assert response.status_code == 302
-            assert _flashes(auth_client) == ["Card terms saved."]
+            assert _flashes(auth_client) == [_saved_saying("Jan 27, 2026")]
             assert date(2026, 3, 20) in _live_dates(template)
             assert _figure(typed, seed_user) == Decimal("300.00")
 
@@ -846,7 +864,7 @@ class TestWhatTheDoorsDoNotMove:
             assert response.status_code == 302
             flashes = _flashes(auth_client)
             assert any(LEFT_IN_PLACE in f for f in flashes)
-            assert "Card terms saved." in flashes
+            assert _saved_saying("Jan 20, 2026") in flashes
             assert db.session.get(Transfer, noted).occurs_on == date(2026, 2, 27)
             assert date(2026, 2, 20) in _live_dates(template)
 

@@ -737,6 +737,20 @@ class CardTermsRemovalRefused(ValidationError):
         )
 
 
+class CardTermsDayRefused(ValidationError):
+    """A card's terms were saved from no day the app can take (step#6149, Decision 11).
+
+    Raised by :func:`app.services.card_terms.day_the_terms_start`, before
+    anything is written, for a form that names no day: the first save's
+    (**ruling#6321**), sent to a card whose terms already start some other day,
+    or giving a statement that has not closed yet.  The message is the sentence
+    the owner reads.
+
+    **Its own class, for the reason** :class:`CardTermsRemovalRefused` **gives**:
+    the route catches this refusal and nothing else.
+    """
+
+
 class StatementDatesRefused(ValidationError):
     """Two dates copied off a card statement do not say when it closes (step#6149).
 

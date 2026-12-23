@@ -125,7 +125,7 @@ percentage of the balance), never in between (**R-CC8**'s convention).
 """
 
 import heapq
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -309,7 +309,9 @@ def statement_to_copy(
     return StatementDates(closes=closes, due=due_date_for(alone, closes))
 
 
-def next_statement(versions: "list[CreditCardParams]", today: date) -> StatementDates:
+def next_statement(
+    versions: "Sequence[CreditCardParams | DueDateTerms]", today: date,
+) -> StatementDates:
     """Return when the card's open statement closes and falls due.
 
     What the owner can check against the upcoming closing date their latest
@@ -317,7 +319,8 @@ def next_statement(versions: "list[CreditCardParams]", today: date) -> Statement
     which is still open (the module docstring).
 
     Args:
-        versions: The card's terms versions (non-empty), in any order.
+        versions: The card's terms versions (non-empty), in any order, or
+            :attr:`DueDateSchedule.terms`, the slice of them this reads.
         today: The day asked from.
 
     Returns:

@@ -10,16 +10,19 @@ is pinned:
   behaviour rather than a surprise;
 * the last day of the billing cycle and the payment due date, copied off one
   statement (**ruling#6321**), load as the two terms they say, the due day and
-  the days from the close to it, and neither date is kept (step#6149; every
+  the days from the close to it (step#6149; every
   pair the rule takes and refuses is ``test_the_two_statement_dates.py``'s,
-  this module that the schema asks it and names the control it refuses);
-* the effective date, those two dates and the three other NOT NULL terms are
-  required -- the date
-  because a submit is one version of the terms FOR a date (step#2331,
-  **ruling#2333**), ``cashback_rate`` so a rate the owner stated is never
+  this module that the schema asks it and names the control it refuses); the
+  due date is not kept, and the closing date is, for the door to start a card's
+  first terms on (Decision 7);
+* those two dates and the three other NOT NULL terms are
+  required -- ``cashback_rate`` so a rate the owner stated is never
   silently rewritten as zero by a submit that carries no value -- each named
   in the errors when missing, and an empty control on one of them reads as
   missing;
+* the effective date is optional: a card with no terms is not asked for one, so
+  a form without it, or with it empty, loads ``None`` for the door to answer
+  (``card_terms.day_the_terms_start``);
 * the two nullable dollar figures read an empty control as ``None`` (their
   "not set" state) and refuse zero when given, matching the model's
   ``IS NULL OR > 0`` CHECKs;
@@ -53,7 +56,6 @@ _FORM = {
 #: Each required control, and what a form without it is answered with.
 _NOT_THERE = "Missing data for required field."
 _REQUIRED = [
-    ("effective_date", _NOT_THERE),
     (
         "statement_closes_on",
         "Enter the last day of the billing cycle from your latest card statement.",
@@ -86,10 +88,11 @@ class TestTheWholeRowLoads:
     """A full form loads as the row the model stores."""
 
     def test_the_valid_form_loads_every_column(self):
-        """Percents become fractions; the two dates become two terms; dollars keep two places."""
+        """Percents become fractions; the two dates say two terms; dollars keep two places."""
         data = _load()
         assert data == {
             "effective_date": date(2026, 3, 1),
+            "statement_closes_on": date(2026, 2, 20),
             "payment_due_day": 15,
             "days_from_close_to_due": 23,
             "min_payment_percent": Decimal("0.0250"),
@@ -145,6 +148,18 @@ class TestTheWholeRowLoads:
         """
         assert _load(effective_date=stated)["effective_date"] == loaded
 
+    @pytest.mark.parametrize("closes, due", [
+        ("2000-01-01", "2000-01-26"),
+        ("2100-12-31", "2101-01-25"),
+    ])
+    def test_both_ends_of_the_window_are_admitted_for_the_closing_date(
+        self, closes, due,
+    ):
+        """Jan 1, 2000 and Dec 31, 2100, each due 25 days later, load as typed."""
+        data = _load(statement_closes_on=closes, payment_due_on=due)
+        assert data["statement_closes_on"].isoformat() == closes
+        assert data["days_from_close_to_due"] == 25
+
     def test_the_csrf_token_is_excluded(self):
         """The form's ``csrf_token`` is dropped, not refused (``BaseSchema``)."""
         data = CreditCardTermsSchema().load({**_FORM, "csrf_token": "tok"})
@@ -167,6 +182,13 @@ class TestRequiredAndEmpty:
         errors = _errors(**{field: ""})
         assert set(errors) == {field}
         assert errors[field] == [answer]
+
+    @pytest.mark.parametrize("posted", (None, ""), ids=["absent", "empty"])
+    def test_no_effective_date_loads_as_none(self, posted):
+        """A first save's form has no such control: ``None``, for the door to answer."""
+        data = _load(effective_date=posted)
+        assert data["effective_date"] is None
+        assert data["statement_closes_on"] == date(2026, 2, 20)
 
     @pytest.mark.parametrize("field", ("auto_redeem_threshold", "credit_limit"))
     def test_an_empty_nullable_control_loads_as_none(self, field):
@@ -225,7 +247,23 @@ class TestTheBoundsAreRefused:
         errors = _errors(**{field: "two"})
         assert errors == {field: ["Not a valid number."]}
 
-    @pytest.mark.parametrize("field, answer", _REQUIRED[1:3])
+    @pytest.mark.parametrize("closes, due", [
+        # "26" typed for the year on both dates is the year 26, and 25 days apart.
+        ("0026-12-13", "0027-01-07"),
+        ("1999-12-31", "2000-01-25"),
+        ("2101-01-01", "2101-01-26"),
+    ])
+    def test_a_year_out_of_the_window_on_both_dates_says_to_check_it(
+        self, closes, due,
+    ):
+        """Each pair is 25 days apart, so only the year is wrong, and it is named."""
+        errors = _errors(statement_closes_on=closes, payment_due_on=due)
+        assert errors == {"statement_closes_on": [
+            "Check the year on both dates from your card statement, and type all "
+            "four digits of it.",
+        ]}
+
+    @pytest.mark.parametrize("field, answer", _REQUIRED[:2])
     def test_an_unreadable_statement_date_says_what_to_enter(self, field, answer):
         """The 30th of February is no date: the control's own sentence, not a 500."""
         errors = _errors(**{field: "2026-02-30"})

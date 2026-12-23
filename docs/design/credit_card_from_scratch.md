@@ -110,18 +110,19 @@ card is three things layered on top: (1) its MOVEMENTS are purchases that satisf
 paycheck grid -- a bill paid by card is the bill's covering movement recorded ON THE CARD, and a
 card swipe in an envelope is a purchase entry ON THE CARD -- the developer's ruling of 2026-09-18
 (R-CC15), which asks the movement model for one thing: a movement is read on ITS OWN account, by the
-fold and by every reader; (2) it has a STATEMENT CYCLE (a close day, a due day, a minimum rule, an
-APR) from which the app DERIVES the statement balance, the payment you owe, whether grace held and
-the finance charge, while the card's own statement closings enter as LEVEL observations the way a
-bank's do, so what the app thinks and what Capital One says are compared, never plugged; (3) the
-payment is a recurring TRANSFER checking -> card priced by the card, which puts the card's cash back
-on checking's grid on the day it really leaves. Everything else -- the grid, the pay-period clock,
-envelopes, the fold, the level relation, the four-verb import -- the card inherits. The `/grid`
-cheat's history becomes the card's own: its old rows go on the card, its paybacks go, and the
-payments the bank shows take their place (3.10 as amended). Sections 3.3 and 3.4 hold the forks the
-developer ruled on where a bill is paid from and on the statement; section 5 the re-minted leaves;
-and in `credit_card_from_scratch_record.md`, section 8 what a neutral review refuted in the first
-draft and what changed, and section 9 the cutover's fork as it was ruled in September.
+fold and by every reader; (2) it has a STATEMENT CYCLE (a due day, the days a statement closes
+before it, a minimum rule, an APR) from which the app DERIVES the statement balance, the payment you
+owe, whether grace held and the finance charge, while the card's own statement closings enter as
+LEVEL observations the way a bank's do, so what the app thinks and what Capital One says are
+compared, never plugged; (3) the payment is a recurring TRANSFER checking -> card priced by the
+card, which puts the card's cash back on checking's grid on the day it really leaves. Everything
+else -- the grid, the pay-period clock, envelopes, the fold, the level relation, the four-verb
+import -- the card inherits. The `/grid` cheat's history becomes the card's own: its old rows go on
+the card, its paybacks go, and the payments the bank shows take their place (3.10 as amended).
+Sections 3.3 and 3.4 hold the forks the developer ruled on where a bill is paid from and on the
+statement; section 5 the re-minted leaves; and in `credit_card_from_scratch_record.md`, section 8
+what a neutral review refuted in the first draft and what changed, and section 9 the cutover's fork
+as it was ruled in September.
 
 Read against: the movement model AS IT WILL STAND (`from_scratch_architecture.md` 3.1-3.4 and 4.5
 leaves 3-5; `X-bi-4`, `X-bi-6` in the balance README), the flip's end state (`R-EB`, `X-f3c-5`: an
@@ -159,11 +160,11 @@ A credit card, from scratch, is:
 - **whose cash comes back through checking** as a recurring transfer on the due day, priced by the
   card: the statement balance at the last close, less rewards credited since, or the minimum, or a
   fixed figure the owner states;
-- **whose statement is DERIVED** from the cycle (close day, due day) over its movements, and
-  **whose actual statement closings are OBSERVED** -- typed or carried by the feed -- as level rows,
-  so the card cockpit shows "the app says `$1,234.56`, Capital One says `$1,240.06`, `$5.50`
-  unexplained" and names the four remedies the checking reconcile already has (a missing purchase; a
-  wrong opening; a wrong observation; an accepted unexplained line);
+- **whose statement is DERIVED** from the cycle (its due day, and the close counted back from it)
+  over its movements, and **whose actual statement closings are OBSERVED** -- typed or carried by
+  the feed -- as level rows, so the card cockpit shows "the app says `$1,234.56`, Capital One says
+  `$1,240.06`, `$5.50` unexplained" and names the four remedies the checking reconcile already has
+  (a missing purchase; a wrong opening; a wrong observation; an accepted unexplained line);
 - **whose interest is a real row** on the card when grace fails, priced by the app's ONE interest
   producer from the card's APR history and daily balances (`R-CC8`, `recurrence:R16-d`), and
   **whose cash back is a derived figure**, each redemption recorded on the card a real entry (3.7).
@@ -212,7 +213,7 @@ Each row is a direction the card must ride rather than duplicate or contradict:
 | `balance:X-ci` | a transfer has exactly one definition; the ad-hoc door closes | the payment is rows of a transfer DEFINITION from birth; an extra payment is a placed one-off of that shape |
 | `balance:X-au-l`, `X-bp` | `amount_source_id` and `default_amount` are deleted; a rule is read through the LINK and a price through the SERIES | the CARD rule refines rule 3 through `card_payment_settings` (3.5); fixed mode is the template's series |
 | `pay_calendar:C13-c` | every owner-scoped table holds its rows to ONE owner by a superkey and a composite key | `credit_card_params` and `card_payment_settings` are born with those keys |
-| `pay_calendar:C20-b` | the month-day clamp has ONE producer, `utils/dates.clamped_day` | the close and due days clamp through it (3.4) |
+| `pay_calendar:C20-b` | the month-day clamp has ONE producer, `utils/dates.clamped_day` | the due day clamps through it, and the close is counted back from it (3.4) |
 | `balance:X-ab` | ONE asset-vs-liability rule in the posting path | the card's postings are a liability's and take that rule |
 | `balance:X-bg` | "this occurrence did not happen" is told apart from "archive this row" on a transfer | a skipped card payment is X-bg's first case, not a card flag |
 | `balance:R-BAL15` (and `X-cd`, which KEEPS the exclusive bound on a typed plan figure because "a `$0.00` PLAN is not a thing") | `$0.00` moved is a legal observation | a derived payment of `$0.00` (nothing owed) stores no figure, so no typed-figure bound bites; it is a legal row and writes no movement |
@@ -399,15 +400,15 @@ drops it collapses the two.
 ### 3.4 The statement cycle, and where the statement balance comes from -- FORK Q3
 
 `budget.credit_card_params` (one row per card per effective date since step#2331, CASCADE, born with
-C13-c's owner key): `statement_close_day` and `payment_due_day` (SmallInt, CHECK 1-31, month-end
-clamp through `utils/dates.py:398` `clamped_day`), `min_payment_percent` Numeric(5,4) (the form
-takes a percent, the column stores the fraction), `min_payment_floor` Numeric(12,2), `cashback_rate`
-Numeric(5,4) default 0, `auto_redeem_threshold` Numeric(12,2) NULL (NULL = manual only),
-`credit_limit` Numeric(12,2) NULL (utilization only). No auto-create: a card with no params row is a
-dormant plain liability and every card feature gates on the row. APR rides `budget.rate_history`
-unchanged: account-scoped, effective-dated, CHECKed to [0,1]; the loan loaders resolve through
-`LoanParams` and never see a card row; the card gets its own thin loader and a card-gated write
-route.
+C13-c's owner key): `payment_due_day` (SmallInt, CHECK 1-31, month-end clamp through
+`utils/dates.py`'s `clamped_day`), `days_from_close_to_due` (SmallInt, CHECK 1-28),
+`min_payment_percent` Numeric(5,4) (the form takes a percent, the column stores the fraction),
+`min_payment_floor` Numeric(12,2), `cashback_rate` Numeric(5,4) default 0, `auto_redeem_threshold`
+Numeric(12,2) NULL (NULL = manual only), `credit_limit` Numeric(12,2) NULL (utilization only). No
+auto-create: a card with no params row is a dormant plain liability and every card feature gates on
+the row. APR rides `budget.rate_history` unchanged: account-scoped, effective-dated, CHECKed to
+[0,1]; the loan loaders resolve through `LoanParams` and never see a card row; the card gets its own
+thin loader and a card-gated write route.
 
 **The terms are a DATED SERIES** (step#2331, developer ruling#2333, 2026-11-02; R-FI's rule 1). Each
 row is the whole term set in force from its `effective_date` until the next row's, and before the
@@ -422,33 +423,58 @@ CLOSE, a reward the version in force on its purchase's day, and an automatic red
 in force the day before it, whose cash back reached the threshold (3.7).
 
 A STATEMENT is DERIVED (R-CC2): `card_statement.py`, pure, every function that reads the terms
-taking the card's SERIES and picking the version itself -- `cycle_containing` (closed-open, so a row
-posted AT the close belongs to the next cycle), `statement_sequence`, `due_date_for` and
-`minimum_payment` (each on the close's version). Whether the prior statement was paid in full by its
-due date is the card payment rule's figure at that date's end, which reads the fold, so it lives in
-the balance seam (`StatementToFallDue.grace_kept`, ruling#5785). The minimum =
-`max(floor, round_money(pct x balance))` clamped to the balance, all Decimal, `round_money` at the
-boundary only. The statement balance is the fold at the close instant,
-`owed(cash_balance_at(account, ctx, window.valuation_date))`, for the producer that will state it
-(no function computes it yet). The finance charge is 3.6's.
+taking the card's SERIES and picking the version itself -- `cycle_containing`, `statement_sequence`,
+`due_date_for` and `minimum_payment` (the last two on the close's version). Whether the prior
+statement was paid in full by its due date is the card payment rule's figure at that date's end,
+which reads the fold, so it lives in the balance seam (`StatementToFallDue.grace_kept`,
+ruling#5785). The minimum = `max(floor, round_money(pct x balance))` clamped to the balance, all
+Decimal, `round_money` at the boundary only. The statement balance is the fold at the end of the
+closing day, `balance_at.statements_to_fall_due`'s. The finance charge is 3.6's.
 
-**A day is a close date when it is the close day, clamped, of the version in force on that day.** So
-a change of the close day cuts one TRANSITIONAL cycle, from the last close under the old day to the
-first under the new one, short or long by the date the owner enters: Regulation Z's own exemption
+**The close is counted back from the due date** (step#6149, 2026-12-23). The issuer holds the due
+date to one day of the month, as 12 CFR 1026.7(b)(11) requires, and closes each statement the same
+number of days before it. So a day is a close date when that day plus the version's days is the
+version's due day, clamped, by the version in force on that day. Due the 7th and 25 days, the
+statement due Mar 7 closes Feb 10, the one due Apr 7 closes Mar 13 and the one due Jan 7 closes Dec
+13: a different day of the month after a short one, which the one closing day this section first
+stored could not say (it worked the due date out from the close, R-CC26). The days are 1 to 28: two
+due dates are never under 28 days apart, so a statement has always fallen due by the next close.
+
+**One form of the rule is held.** An issuer that closes on one fixed day each month instead is not
+modelled: for such a card this form is up to three days off after a short month. The one card here
+counts back, so the second form waits for a card that needs it.
+
+**The closing day is the last day of its cycle** (step#6149). A cycle runs from the day after one
+close through the next, as the issuer prints it ("Nov 13 - Dec 13, 31 days"), and the balance is
+taken at the end of the closing day. A purchase posted that day is on the statement closing that
+day; a payment dated that day lowers that statement, and is not a payment toward it. Read on the
+closing day itself, the statement is still open.
+
+**The owner copies two dates off one statement, and never counts days** (ruling#6321): the last day
+of the billing cycle and the payment due date. The due day is the second's day of the month and the
+days are the difference; neither date is stored. A pair not 1 to 28 days apart is refused, and so is
+a due date on the last day of a month shorter than 31 days, which could mean two due days. A card's
+first save asks for no "Effective from": its terms start on the closing date typed, which moves no
+figure, since the earliest version holds flat backwards. After each save the page says when the next
+statement closes and falls due, to check against the upcoming closing date the statement prints.
+
+**A change of either fact cuts one TRANSITIONAL cycle**, from the last close under the old terms to
+the first under the new, short or long by the date the owner enters: Regulation Z's own exemption
 from the equal-cycle rule for a cycle that changes the closing date (official interpretation comment
-2(a)(4)-3). ruling#2333's example: close 20 through February, close 5 from Mar 1. The Feb 20
-statement is `[Jan 20, Feb 20)`, due Mar 15 by the old due day; the next is `[Feb 20, Mar 5)`, due
-Mar 30 by the new one. A month holding a change can hold two closes (close 5 until Mar 9, close 25
-from Mar 10: Mar 5 and Mar 25), which is why nothing is keyed by month.
+2(a)(4)-3). ruling#2333's example, in these terms: due the 15th, 23 days, through February; due the
+30th, 25 days, from Mar 1. The Feb 20 statement is Jan 24 - Feb 20, due Mar 15 by the old terms; the
+next is Feb 21 - Mar 5, due Mar 30 by the new. A month holding a change can hold two closes (due the
+30th, 25 days, until Mar 9, then due the 19th, 25 days, from Mar 10: Mar 5 and Mar 25), which is why
+nothing is keyed by month.
 
 **A version dated ON a close date governs the statement closing that day.** The close date is the
 closing date the issuer prints, and an issuer applies a change effective on a date to the billing
 cycle that contains it, the one closing on or after it. So a "statements closing on or after Mar 5"
-change entered as Mar 5 makes Mar 5 the first close on the new day, and a change of the close day
-dated on an old close date (close 5 from Feb 20) makes the cycle that would have closed then the
-changeover one, `[Jan 20, Mar 5)`. Reading the version in force on the day BEFORE the close (the
-cycle's last day, since the close date opens the next cycle) would make the first change close on
-Apr 5 instead; the two readings agree whenever the date is not a close date.
+change entered as Mar 5 makes Mar 5 the first close under the new terms, and a change dated on an
+old close date (due the 30th, 25 days, from Feb 20) makes the cycle that would have closed then the
+changeover one, Jan 24 - Mar 5. Reading the version in force on the day BEFORE the close would make
+the first change close on Apr 5 instead; the two readings agree whenever the date is not a close
+date.
 
 **The card's actual closing balance is an OBSERVATION**, typed on the cockpit or carried by the
 feed, and it lands in the level relation exactly as a bank's closing does (`account_anchor_history`,
@@ -605,12 +631,13 @@ being a subset of rule 3), monthly on the statement close, priced by the card ru
 `DAILY_ACTUAL_365` member that R16-d GAINS, consumed PER CONSTANT-BALANCE SEGMENT of the cycle (the
 card's balance path is piecewise constant between movements, and so is its rate between
 `rate_history` rows): `sum over segments of balance x APR/365 x days`, which is APR/365 x average
-daily balance x days exactly (R-CC8), with purchases joining the path on grace loss and the cycle's
-window closed-open so the charge posted at the close prices the cycle before it. The card ships NO
-convention table of its own (coordinator, 2026-09-18: a second home for the convention is the
-rule-14 defect the arc exists to delete). `$0.00` when grace held, which is an honest projected row
-and writes no movement when it settles at zero (R-BAL40's rule). **RULED 2026-09-18 (developer, Q4,
-`credit_card:R-CC19`): the card's interest WAITS ITS TURN IN O6.** The option text as picked:
+daily balance x days exactly (R-CC8), with purchases joining the path on grace loss and the cycle
+ending with its closing day (3.4), so a charge posted that day is on the statement that closes then
+and prices that statement's own cycle. The card ships NO convention table of its own (coordinator,
+2026-09-18: a second home for the convention is the rule-14 defect the arc exists to delete).
+`$0.00` when grace held, which is an honest projected row and writes no movement when it settles at
+zero (R-BAL40's rule). **RULED 2026-09-18 (developer, Q4, `credit_card:R-CC19`): the card's interest
+WAITS ITS TURN IN O6.** The option text as picked:
 
 > "R16-d stays where the outcome order puts it (after R16-c, in O6). The card's interest leaf is
 > ranked after R16-d; every other card leaf proceeds. Cost: cycles where grace is lost carry no

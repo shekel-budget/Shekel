@@ -29,7 +29,7 @@ from app.extensions import db
 from app.services.card_apr import set_apr
 from app.services.card_terms import set_terms
 from tests._test_helpers import freeze_today
-from tests.test_routes.test_card_terms import _whole_div
+from tests.test_routes._card_terms_page import whole_div
 from tests.test_routes.test_the_card_payment_door import _card
 from tests.test_routes.test_the_cards_own_page import (
     _HX,
@@ -152,7 +152,7 @@ class TestThisCyclesPurchases:
 
         page = _page(auth_client, card)
 
-        region = _whole_div('<div id="card-purchases-region"', page)
+        region = whole_div('<div id="card-purchases-region"', page)
         assert 'id="card-purchases-table"' not in region
         assert "Nothing bought or planned on the card this cycle yet." in _words(region)
 
@@ -206,7 +206,7 @@ class TestADormantCard:
 
         assert 'id="card-purchases-region"' not in page
         assert page.index(_TERMS) < page.index(_PAYMENT)
-        terms = _whole_div(_TERMS, page)
+        terms = whole_div(_TERMS, page)
         assert "No terms recorded yet." in _words(terms)
         assert '<form id="card-terms-form"' in terms
         assert "collapse" not in terms
@@ -234,7 +234,7 @@ class TestThePaymentSummary:
 
         page = _page(auth_client, card)
 
-        payment = _whole_div(_PAYMENT, page)
+        payment = whole_div(_PAYMENT, page)
         now = re.search(r'id="card-payment-now">(.*?)</p>', payment, re.DOTALL)
         assert _words(now.group(1)) == (
             f"{template.name}, from {seed_user['account'].name}: "
@@ -243,7 +243,7 @@ class TestThePaymentSummary:
         attributes, words = _toggle(payment, "card-payment-change")
         assert words == "Change"
         assert 'aria-expanded="false"' in attributes
-        folded = _whole_div('<div class="collapse" id="card-payment-change">', payment)
+        folded = whole_div('<div class="collapse" id="card-payment-change">', payment)
         assert f'action="/accounts/{card.id}/card/payment"' in folded
         assert 'id="card-payment-payoff" value="payoff"' in re.sub(r"\s+", " ", folded)
         assert 'id="card-payment-extras"' not in folded
@@ -255,7 +255,7 @@ class TestThePaymentSummary:
         card = _card(seed_user)
         db.session.commit()
 
-        payment = _whole_div(_PAYMENT, _page(auth_client, card))
+        payment = whole_div(_PAYMENT, _page(auth_client, card))
 
         assert "This card has no payment of its own." in _words(payment)
         assert "card-payment-change" not in payment
@@ -268,7 +268,7 @@ class TestThePaymentSummary:
         card, _template = _paid_by_payoff(seed_user, seed_periods)
         auth_client.post(f"/accounts/{card.id}/archive")
 
-        payment = _whole_div(_PAYMENT, _page(auth_client, card))
+        payment = whole_div(_PAYMENT, _page(auth_client, card))
 
         assert "This card is archived, and its payment with it." in _words(payment)
         assert "card-payment-change" not in payment
@@ -356,19 +356,19 @@ class TestTheTermsSummary:
 
         page = _page(auth_client, card)
 
-        terms = _whole_div(_TERMS, page)
+        terms = whole_div(_TERMS, page)
         attributes, words = _toggle(terms, "card-terms-edit")
         assert words == "Edit"
         assert 'aria-expanded="false"' in attributes
-        edit = _whole_div('<div class="collapse" id="card-terms-edit">', terms)
+        edit = whole_div('<div class="collapse" id="card-terms-edit">', terms)
         assert edit.count("<form") == 2
         assert '<form id="card-terms-form"' in edit
         assert f'action="/accounts/{card.id}/card/rate"' in edit
         assert 'id="effective_date" name="effective_date" required>' in edit
-        versions = _whole_div('<div class="collapse" id="card-terms-history-panel">', terms)
+        versions = whole_div('<div class="collapse" id="card-terms-history-panel">', terms)
         assert versions.count('hx-target="#card-terms-form"') == 2
         assert versions.count("In effect today") == 1
-        rates = _whole_div('<div class="collapse" id="card-apr-history-panel">', terms)
+        rates = whole_div('<div class="collapse" id="card-apr-history-panel">', terms)
         assert "28.990%" in rates
         assert f"/accounts/{card.id}/card/rate/" in rates
         assert terms.count('id="card-terms-form"') == 1

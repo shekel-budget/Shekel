@@ -2,11 +2,13 @@
 Shekel Budget App -- Card route package: the card's terms.
 
 ONE save door for the card's terms (plan step **credit_card:CC-2**, developer
-ruling **R-CC24**, 2026-09-18): the form that posts here renders every control
+ruling **R-CC24**, 2026-09-18): the form that posts here renders every term
 every time, so a submit IS a whole version of the terms.  Since step#2331
 (developer **ruling#2333**) the terms are a DATED SERIES, so the door
 saves the version FOR the date the form names -- creating it, or correcting
-the version already on that date (**R-CC27**'s set-by-date shape, the APR's)
+the version already on that date (**R-CC27**'s set-by-date shape, the APR's);
+the first save's form asks for no date, and
+:func:`~app.services.card_terms.day_the_terms_start` answers it (step#6149)
 -- and a change governs from its day: every statement that closes before it,
 and every reward on a day before it, stands (:mod:`app.services.card_statement`
 states where the boundary falls).  A second door REMOVES a version (developer
@@ -31,15 +33,19 @@ import logging
 
 from flask import Response, abort, flash, render_template, request, url_for
 
-from app.exceptions import CardTermsRemovalRefused
+from app.exceptions import CardTermsDayRefused, CardTermsRemovalRefused
 from app.extensions import db
 from app.routes._form_errors import load_form_or_redirect
 from app.routes.card._bp import card_bp
-from app.routes.card._helpers import back_to_card, load_card_or_404
+from app.routes.card._helpers import back_to_card, load_card_or_404, refused
 from app.routes.card._payments_follow import PaymentsDoor, follow_the_terms_or_ask
 from app.schemas.validation import CreditCardTermsSchema
 from app.services import card_terms
-from app.services.card_statement import statement_to_copy
+from app.services.card_statement import (
+    DueDateSchedule,
+    next_statement,
+    statement_to_copy,
+)
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import display_today
 
@@ -71,6 +77,11 @@ def save_terms(account_id):
     Before its first version the card is a dormant plain liability (design
     3.4); this door is the one act that ends that dormancy, and nothing in the
     application writes a version on the owner's behalf.
+
+    **A save says when the next statement closes and falls due**
+    (**ruling#6321**), so the owner can check the two dates they copied against
+    the upcoming closing date the same statement prints.  It is read from the
+    terms the save leaves, the ones the payments followed.
     """
     account = load_card_or_404(account_id)
     back = back_to_card(account.id)
@@ -79,12 +90,19 @@ def save_terms(account_id):
     if isinstance(data, Response):
         return data
 
-    effective_date = data.pop("effective_date")
-    due_dates_before = card_terms.due_dates_of(
-        card_terms.load_card_term_versions(account.id),
-    )
+    today = display_today()
+    versions = card_terms.load_card_term_versions(account.id)
+    try:
+        effective_date = card_terms.day_the_terms_start(
+            versions, data.pop("effective_date"),
+            data.pop("statement_closes_on"), today,
+        )
+    except CardTermsDayRefused as exc:
+        return refused(back, exc)
+    before = card_terms.due_dates_of(versions)
     card_terms.set_terms(account.id, account.user_id, effective_date, data)
-    followed = follow_the_terms_or_ask(account, due_dates_before, PaymentsDoor(
+    after = DueDateSchedule.of(card_terms.load_card_term_versions(account.id))
+    followed = follow_the_terms_or_ask(account, before, after, PaymentsDoor(
         f"You changed the terms of {account.name} from "
         f"{effective_date.strftime('%b %-d, %Y')}.",
         url_for("card.save_terms", account_id=account.id),
@@ -97,7 +115,13 @@ def save_terms(account_id):
         "Saved card terms for account %d effective %s",
         account.id, effective_date.isoformat(),
     )
-    flash("Card terms saved.", "success")
+    upcoming = next_statement(after.terms, today)
+    flash(
+        f"Card terms saved. Your next statement closes "
+        f"{upcoming.closes.strftime('%b %-d, %Y')} and is due "
+        f"{upcoming.due.strftime('%b %-d, %Y')}.",
+        "success",
+    )
     return back.to_response()
 
 
@@ -164,16 +188,15 @@ def remove_terms(account_id, row_id):
     account = load_card_or_404(account_id)
     back = back_to_card(account.id)
     versions = card_terms.load_card_term_versions(account.id)
-    due_dates_before = card_terms.due_dates_of(versions)
+    before = card_terms.due_dates_of(versions)
     try:
         removed = card_terms.remove_terms(versions, row_id)
-    except CardTermsRemovalRefused as refused:
-        db.session.rollback()
-        flash(str(refused), "danger")
-        return back.to_response()
+    except CardTermsRemovalRefused as exc:
+        return refused(back, exc)
     if not removed:
         abort(404)
-    followed = follow_the_terms_or_ask(account, due_dates_before, PaymentsDoor(
+    after = DueDateSchedule.of(card_terms.load_card_term_versions(account.id))
+    followed = follow_the_terms_or_ask(account, before, after, PaymentsDoor(
         f"You removed a set of terms from {account.name}.",
         url_for("card.remove_terms", account_id=account.id, row_id=row_id),
         back,

@@ -9,7 +9,8 @@ the postgres image lays one out, holding ``PG_VERSION``, ``contents``, what a re
 folder, in a container that is gone once it ends and stays at work when the ``docker compose run``
 waiting on it is stopped, as docker's does (measured 2026-12-23).  A container is a file under
 ``databases/``: its image's major, whether it runs, and the cluster it runs on or the volume it
-holds.
+holds.  A file under ``places/`` is a name still on the network with its container gone, as one that
+ended on a full disk leaves it, and no container of that name starts.
 
 The image's own rule at a start is kept (measured 2026-12-22 on the 18 and 19 pins): a cluster in
 its own place is started; where there is none and another major's is in the volume it refuses,
@@ -54,6 +55,7 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
         volumes="{root}/volumes"
         databases="{root}/databases"
         stopped="{root}/stopped"
+        places="{root}/places"
         last="${{!#}}"
 
         is_database() {{ [ -f "$databases/$1" ]; }}
@@ -122,6 +124,11 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             mkdir -p "$volumes/$last"
             exit 0
             ;;
+        "network disconnect")
+            [ ! -f "$places/$last" ] || {{ rm "${{places:?}}/${{last:?}}" && exit 0; }}
+            printf 'endpoint %s not found\\n' "$last" >&2
+            exit 1
+            ;;
         "volume inspect")
             [ -d "$volumes/$last" ]
             exit
@@ -154,6 +161,10 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             name="${{name:-made-up-$$}}"
             if is_database "$name"; then
                 printf 'Conflict. The container name "/%s" is already in use\\n' "$name" >&2
+                exit 1
+            fi
+            if [ -f "$places/$name" ]; then
+                printf 'endpoint with name %s already exists in network\\n' "$name" >&2
                 exit 1
             fi
             if $server; then
@@ -206,6 +217,7 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
                     ;;
                 rm)
                     rm "${{databases:?}}/${{last:?}}"
+                    [ -z "$FAKE_DISK_FILLED" ] || [ "$2" != --force ] || touch "$places/$last"
                     # One that was ending by itself: refused, and gone after.
                     if [ -n "$FAKE_ENDS_BY_ITSELF" ] && [ "$2" = --force ]; then
                         printf 'removal of container %s is already in progress\\n' "$last" >&2
@@ -224,6 +236,10 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             esac
             ;;
         inspect)
+            if [[ "$*" == *NetworkSettings.Networks* ]]; then
+                printf 'probe_backend\\n'
+                exit 0
+            fi
             if [[ "$*" == *"range .Mounts"* ]]; then
                 printf '%s\\n' "$volumes/{VOLUME}"
                 exit 0
@@ -337,7 +353,7 @@ def make_clusters(root: pathlib.Path, *, major: str, stamped: str) -> None:
         major: The PostgreSQL major the server runs.
         stamped: The revision its ``alembic_version`` holds.
     """
-    for folder in ("databases", "stopped", "volumes"):
+    for folder in ("databases", "places", "stopped", "volumes"):
         (root / folder).mkdir(exist_ok=True)
     if (root / "volumes" / VOLUME).exists():
         return

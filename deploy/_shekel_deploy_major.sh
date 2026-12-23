@@ -313,7 +313,7 @@ clear_next_database() {
     # Docker answers 0 for one that is not there, and refuses one it is already
     # removing, as it is one that ends as this asks (measured 2026-12-23), so
     # the container is asked for again until it is gone.
-    local said until=$((SECONDS + 10))
+    local said networks network until=$((SECONDS + 10))
     # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER.
     while ! said=$(docker rm --force --volumes "$NEXT_DATABASE" 2>&1); do
         if [ "$SECONDS" -ge "$until" ]; then
@@ -321,6 +321,17 @@ clear_next_database() {
             return 1
         fi
         sleep 0.5
+    done
+    # One that ended on a full disk leaves its name on the network, and docker
+    # then refuses every other container of that name (measured 2026-12-23).
+    # Mostly there is none to take off, which docker answers as an error.
+    # shellcheck disable=SC2310,SC2311 ## as above.
+    networks=$(docker inspect --format \
+        '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' \
+        "$DB_CONTAINER") || return 1
+    for network in $networks; do
+        # shellcheck disable=SC2310 ## as above.
+        docker network disconnect --force "$network" "$NEXT_DATABASE" >/dev/null 2>&1 || true
     done
     docker volume rm --force "$NEXT_DATABASE" >/dev/null
 }

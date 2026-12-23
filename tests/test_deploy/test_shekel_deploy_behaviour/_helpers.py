@@ -520,6 +520,7 @@ class _Stack:
             "FAKE_STOP_STALLS": "",
             "FAKE_VOLUME_STALLS": "",
             "FAKE_ENDS_BY_ITSELF": "",
+            "FAKE_DISK_FILLED": "",
             "FAKE_ROOM": ROOM,
             "FAKE_NEXT_DIES": "",
             "FAKE_READS_NOTHING": "",

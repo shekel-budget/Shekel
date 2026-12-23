@@ -417,8 +417,8 @@ class TestItsSqlOnRealServers:
             assert cluster.superuser("SELECT count(*) FROM budget.accounts") == "1"
 
     def test_the_room_a_real_disk_has_is_read(self, tmp_path):
-        """A new cluster's files are 30 to 300 MB, and the disk has that and more: a move that asked
-        for a million times them would be refused, by both figures."""
+        """A new cluster's files are 30 to 300 MB, and the disk has three times that: only a move
+        that asked for a million times them is refused, by both figures."""
         ask = 'compare_pg_majors "$IMAGE" "$1" "$DB_USER"; refuse_without_room'
         logins = {"OWNER_ROLE_PASSWORD": _password(), "APP_ROLE_PASSWORD": _password()}
         with _started(tmp_path, **logins) as cluster:
@@ -427,8 +427,9 @@ class TestItsSqlOnRealServers:
             refused = _tool(f"ROOM_FOR_MOVE=1000000; {ask}", cluster.container, IMAGE=image)
         assert (enough.returncode, enough.stderr) == (0, "")
         assert refused.returncode == 1, refused.stdout
-        told = re.search(r"has (\d+) MB free, and moving it to\s+PostgreSQL \d+ asks for (\d+) MB",
-                         refused.stderr)
+        told = re.search(
+            r"has (\d+) MB free, and moving it to\s+PostgreSQL \d+ asks for (\d+) MB",
+            refused.stderr)
         assert told and int(told[1]) > 0, refused.stderr
         assert 30 <= int(told[2]) / 1000000 <= 300, refused.stderr
 
@@ -436,7 +437,8 @@ class TestItsSqlOnRealServers:
         """Other majors' files and the copy beside a running server's, which goes on answering."""
         logins = {"OWNER_ROLE_PASSWORD": _password(), "APP_ROLE_PASSWORD": _password()}
         with _started(tmp_path, **logins) as cluster:
-            running = cluster.superuser("SELECT current_setting('server_version_num')::int / 10000")
+            running = cluster.superuser(
+                "SELECT current_setting('server_version_num')::int / 10000")
             left = f"{cluster.container}-next"
             made = _docker("exec", cluster.container, "mkdir", "-p", *(
                 f"/var/lib/postgresql/{name}/docker" for name in ("9", "17", "incoming", "kept")))

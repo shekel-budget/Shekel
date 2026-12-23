@@ -407,6 +407,18 @@ class TestAFailureBringsTheOldDatabaseBack:
         _is_as_it_was(stack, result, alerts, status=143)
 
 
+    def test_a_name_left_on_the_network_does_not_stop_the_next_move(self, stack):
+        """The disk filled during the copy, so docker keeps the name of the container that made it,
+        and would refuse the way back's next container and the next deploy's."""
+        result = _stopped_while_it_stalls(stack, health="healthy", answers={
+            **_TO_19, "FAKE_VOLUME_STALLS": "cp -a", "FAKE_DISK_FILLED": "1"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 143 and "WARN: the copy in" not in result.stdout, said
+        again = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        said = _said(again, stack.invocations)
+        assert again.returncode == 0 and _clusters(stack) == ["19"], said
+
+
 def _says_the_files_stay(result, said: str) -> None:
     """The run says to leave the installed files, once, and names no install of the files before
     them, which pin 18.

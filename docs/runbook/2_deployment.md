@@ -743,19 +743,24 @@ commands.
   the volume, and a sign-in worked. The exporter read 19 once 2.6's step for it was done.
 - **A failure before 19 is in place**, one planted in each run: no dump, a login's password file
   missing, the load, a role and a setting the dump does not carry, a row written during the load, 18
-  not stopping, a disk with too little room for the two copies, 19 not starting on the second copy,
-  a difference found there, the rename, and `systemctl stop` during the load and during the copy.
-  Each brought 18 and the app back with every row, Shekel down for 5 to 22 seconds, and the alert
-  said so.
+  not stopping, a disk with too little room for the two copies (before the deploy asked for it), 19
+  not starting on the second copy, a difference found there, the rename, and `systemctl stop` during
+  the load and during the copy, the copy's container still at work. Each brought 18 and the app back
+  with every row, Shekel down for 5 to 22 seconds, and the alert said so.
+- **Too little room**: with 62 MB free, the dry run and the deploy refused, asking for 332, and the
+  app stayed up. Once there was room the same deploy moved it.
 - **A disk that fills during the copy**: Shekel stayed down, with `NOT everything came back`. Once
   space was freed, the command printed under it brought everything back, every row as it was.
 - **A power cut** during the load, during the copy, with 19 in place and 18's files not yet deleted,
-  and once they were: the command above that the journal called for started Shekel with every row,
-  and the next deploy finished.
+  and once they were: Shekel started with every row, and the next deploy finished. In the last three
+  the command was the one that `sudo ls` called for, and that deploy left 19's files alone in the
+  volume and no `shekel-prod-db-next`. Cut before 18's files were deleted, the journal had lost the
+  line that said 19 was in place, both times it was tried.
 - **A failure after 19 is in place**: a migration that failed, and `systemctl stop` as 18's files
-  were deleted, left the previous version running on 19 with every row. A release that migrated and
-  then did not start was refused its rollback, and the restore the output named worked onto 19.
-  Files of 18 that could not be deleted stopped nothing.
+  were deleted, left the previous version running on 19 with every row. After the stop, the next
+  deploy deleted the copy it had left. A release that migrated and then did not start was refused
+  its rollback, and the restore the output named worked onto 19. Files of 18 that could not be
+  deleted stopped nothing.
 - **The way back**, after rows were written on 19: a release whose files pin 18 carried them to 18,
   and so did the two commands above, the version already at the pin. Shekel was down for 24 seconds
   in the first, and 2.3's `up -d --force-recreate` was then safe.

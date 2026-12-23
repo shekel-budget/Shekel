@@ -65,6 +65,9 @@ _CONFIGURE = "### 3. Configure Environment"
 _START = "### 4. Create the Database Volume and Start"
 _UPDATE = "### Updating"
 
+#: The port a browser leaves out of an ``http://`` address.
+_HTTP_PORT = 80
+
 #: How long the app and Nginx have to report themselves healthy once ``up`` has returned.
 _HEALTHY_SECONDS = 120
 
@@ -251,20 +254,29 @@ class Install:
         """The install's settings, which compose reads beside its file."""
         return self.folder / ".env"
 
+    @property
+    def origin(self) -> str:
+        """The address a browser opens this install at, as the browser writes it: with the port
+        only where it is not HTTP's own."""
+        return "http://localhost" + ("" if self.port == _HTTP_PORT else f":{self.port}")
+
     def value(self, name: str) -> str | None:
-        """What ``.env`` gives ``name``, or ``None`` when it has no line for it."""
+        """What ``.env`` gives ``name``, or ``None`` when no line of it sets it."""
         line = re.search(rf"^{name}=(.*)$", self._env_file.read_text("utf-8"), re.MULTILINE)
         return None if line is None else line.group(1)
 
     def names(self, name: str) -> bool:
-        """Whether ``.env`` has a line for ``name``."""
-        return self.value(name) is not None
+        """Whether ``.env`` has a line for ``name``: one that sets it, or one commented out, as
+        ``.env.example`` holds ``PASSKEY_ORIGIN``'s for the README's step 3 to uncomment."""
+        return re.search(rf"^(?:# )?{name}=", self._env_file.read_text("utf-8"),
+                         re.MULTILINE) is not None
 
     def set(self, name: str, value: str) -> None:
-        """Give ``name`` the value ``value`` in ``.env``, on the line it has, else on a new one."""
+        """Give ``name`` the value ``value`` in ``.env``, on the line it has, uncommented, else on
+        a new one."""
         text, line = self._env_file.read_text("utf-8"), f"{name}={value}"
         if self.names(name):
-            text = re.sub(rf"^{name}=.*$", line, text, flags=re.MULTILINE)
+            text = re.sub(rf"^(?:# )?{name}=.*$", line, text, flags=re.MULTILINE)
         else:
             text = f"{text.rstrip()}\n{line}\n"
         self._env_file.write_text(text, "utf-8")
@@ -282,6 +294,7 @@ class Install:
                 "OWNER_ROLE_PASSWORD": secrets.token_hex(24),
                 "APP_ROLE_PASSWORD": secrets.token_hex(24),
                 "SHEKEL_VALKEY_PASSWORD": secrets.token_hex(24),
+                "PASSKEY_ORIGIN": self.origin,
                 "TOTP_ENCRYPTION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
                 "SEED_USER_EMAIL": self.owner.email,
                 "SEED_USER_PASSWORD": self.owner.password,
@@ -296,12 +309,15 @@ class Install:
 
     def update_to(self, release: Release) -> None:
         """README "Updating": ``release``'s files, its pin, the one-time hand-over where the
-        install predates the owner login, and the new release's start."""
+        install predates the owner login, the passkey origin where it predates passkeys, and the
+        new release's start."""
         self.follow(release, _DOWNLOAD, "docker pull")
         self.set("SHEKEL_IMAGE", release.image)
         if not self.names("OWNER_ROLE_PASSWORD"):
             self.set("OWNER_ROLE_PASSWORD", secrets.token_hex(24))
             self.follow(release, _UPDATE, "docker exec shekel-prod-db")
+        if not self.names("PASSKEY_ORIGIN"):
+            self.set("PASSKEY_ORIGIN", self.origin)
         self.follow(release, _UPDATE, "docker compose pull")
 
 
@@ -338,7 +354,7 @@ def _check_serving(install: Install) -> None:
     """
     for container in ("app", "nginx"):
         _await_healthy(container)
-    install.owner.sign_in(f"http://localhost:{install.port}")
+    install.owner.sign_in(install.origin)
     print("   app and nginx healthy; the seeded owner signed in and read /dashboard", flush=True)
 
 

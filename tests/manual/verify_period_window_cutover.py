@@ -49,16 +49,17 @@ database can express a disagreement at all.
 
 **Usage** (from the repository root, against a production CLONE)::
 
-    DATABASE_URL=postgresql://.../shekel_dev VALKEY_PASSWORD=unused \\
+    LC_ALL=C.UTF-8 PYTHONPATH=. DATABASE_URL=postgresql://.../shekel_dev \\
         .venv/bin/python tests/manual/verify_period_window_cutover.py before.json
     # ... make the change ...
-    DATABASE_URL=postgresql://.../shekel_dev VALKEY_PASSWORD=unused \\
+    LC_ALL=C.UTF-8 PYTHONPATH=. DATABASE_URL=postgresql://.../shekel_dev \\
         .venv/bin/python tests/manual/verify_period_window_cutover.py after.json
     diff before.json after.json
 
-``VALKEY_PASSWORD``: ``create_app("production")`` refuses to build without the
-rate-limit store's password from task#2634 on, and a tree before it reads none; this
-harness reaches no store, so any value serves both sides.
+It serves no request, so it builds the deploy's configuration
+(:class:`app.config.DeployConfig`), which writes nothing at boot and asks for
+``DATABASE_URL`` alone.  A tree from before a0ddd870d (2026-11-10) has no such
+configuration, so neither side can be one.
 
 For the HEAD side use ``git worktree add`` -- never ``git checkout``, which
 reverts the working tree and discards the change under test
@@ -335,7 +336,7 @@ def _pulse_section(user_id):
 
 def main(out_path):
     """Write the dump for every user in the database to *out_path*."""
-    app = create_app("production")
+    app = create_app("deploy")
     with app.app_context():
         users = db.session.query(User).order_by(User.id).all()
         dump = {

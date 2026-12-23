@@ -15,7 +15,10 @@ month.  What is pinned, each on this test's own clone:
 * the upgrade and the DOWNGRADE each run on an empty table, which is what
   production held when the revision was written;
 * the downgrade REFUSES while a row is stored, names it, and changes nothing: no
-  closing day of the month says "25 days before the 7th".
+  closing day of the month says "25 days before the 7th";
+* a card's starting terms are stored with no date, one per card (**ruling#6358**):
+  the head's date takes NULL and its key holds two of them equal, and below it
+  the date is NOT NULL and the key is the plain one.  No stored date changes.
 
 The rows are written in raw SQL, since the model maps the head's shape alone.
 """
@@ -40,6 +43,7 @@ _MIGRATION = load_migration_module(
 
 _CLOSE_DAY_CHECK = "ck_credit_card_params_statement_close_day"
 _DAYS_CHECK = "ck_credit_card_params_days_from_close_to_due"
+_DAY_KEY = "uq_credit_card_params_account_effective_date"
 
 #: What a row holds besides the two days, each value unlike a column's default.
 _KEPT = {
@@ -94,6 +98,13 @@ def _checks():
         "WHERE conrelid = 'budget.credit_card_params'::regclass "
         "AND contype = 'c'"
     )).all())
+
+
+def _day_key():
+    """The one-version-per-day key's definition."""
+    return db.session.execute(sqlalchemy.text(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = :name"
+    ), {"name": _DAY_KEY}).scalar()
 
 
 def _refused(step):
@@ -174,6 +185,7 @@ class TestTheUpgrade:
 
             assert "statement_close_day" not in _columns()
             assert _columns()["days_from_close_to_due"] == "NO"
+            assert _columns()["effective_date"] == "YES"
             assert _CLOSE_DAY_CHECK not in _checks()
             account = _card(seed_user)
             _store(account, date(2026, 1, 1), payment_due_day=7, days_from_close_to_due=1)
@@ -187,6 +199,26 @@ class TestTheUpgrade:
                 db.session.rollback()
                 assert _DAYS_CHECK in str(excinfo.value)
 
+    def test_a_card_holds_one_row_with_no_date(self, app, seed_user):
+        """One undated row beside a dated one; a second undated is refused by the key."""
+        with app.app_context():
+            run_migration_callable(_MIGRATION.downgrade, db.session)
+            run_migration_callable(_MIGRATION.upgrade, db.session)
+            db.session.commit()
+            account = _card(seed_user)
+            days = {"payment_due_day": 7, "days_from_close_to_due": 25}
+            _store(account, None, **days)
+            _store(account, date(2026, 2, 1), **days)
+
+            with pytest.raises(IntegrityError) as excinfo:
+                _store(account, None, **days)
+            db.session.rollback()
+
+            assert _DAY_KEY in str(excinfo.value)
+            assert [row["effective_date"] for row in _rows()] == [
+                None, date(2026, 2, 1),
+            ]
+
 
 class TestTheDowngrade:
     """It puts the closing day back only while no row would lose what it says."""
@@ -196,11 +228,14 @@ class TestTheDowngrade:
     ):
         """Down: the old column, NOT NULL, and its CHECK.  Up: the head's shape again."""
         with app.app_context():
-            columns, checks = _columns(), _checks()
+            columns, checks, key = _columns(), _checks(), _day_key()
+            assert key == "UNIQUE NULLS NOT DISTINCT (account_id, effective_date)"
 
             run_migration_callable(_MIGRATION.downgrade, db.session)
             db.session.commit()
 
+            assert _columns()["effective_date"] == "NO"
+            assert _day_key() == "UNIQUE (account_id, effective_date)"
             assert _columns()["statement_close_day"] == "NO"
             assert "days_from_close_to_due" not in _columns()
             assert _DAYS_CHECK not in _checks()
@@ -209,7 +244,7 @@ class TestTheDowngrade:
             run_migration_callable(_MIGRATION.upgrade, db.session)
             db.session.commit()
 
-            assert (_columns(), _checks()) == (columns, checks)
+            assert (_columns(), _checks(), _day_key()) == (columns, checks, key)
 
     def test_a_stored_row_refuses_it_and_nothing_changes(self, app, seed_user):
         """One row, due the 7th, 25 days: named with both, and the table as it was."""

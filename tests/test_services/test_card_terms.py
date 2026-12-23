@@ -32,20 +32,17 @@ earliest is the one exception.  What is pinned:
   dormant card are ``False``, writing nothing.  The two-tab race is graded at
   the door (``tests/test_routes/test_card_terms_versions.py``), because the owner's
   lock that serialises it is a request's;
-* the day a save is for (:func:`~app.services.card_terms.day_the_terms_start`,
-  **ruling#6321**, step#6149's Decisions 7 and 11): the day named, always; with
-  none named, the closing date for a card with no terms, never one after today,
-  and again for the same form sent twice; and, for a card with any other terms,
-  a refusal that says where to correct them.
+* the starting terms (step#6149's Decision 13, **ruling#6358**): stated with no
+  date, corrected in place by a second save with none, listed and in force before
+  every dated version, and removed or refused as any other is.
 """
 
 from datetime import date
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 
-from app.exceptions import CardTermsDayRefused, CardTermsRemovalRefused
+from app.exceptions import CardTermsRemovalRefused
 from app.extensions import db
 from app.models.credit_card_params import CreditCardParams
 from app.services.card_statement import (
@@ -56,7 +53,6 @@ from app.services.card_statement import (
     terms_in_effect,
 )
 from app.services.card_terms import (
-    day_the_terms_start,
     load_card_term_versions,
     remove_terms,
     set_terms,
@@ -438,81 +434,77 @@ class TestTheRemove:
             assert len(load_card_term_versions(other.id)) == 1
 
 
-#: The statement ruling#6321's form copies, and the day its example is saved.
-_DEC_13 = date(2026, 12, 13)
-_DEC_23 = date(2026, 12, 23)
+class TestTheStartingTerms:
+    """Rule 5 (Decision 13): the first terms carry no date, and every dated one is a change."""
 
+    def test_stated_again_they_are_corrected_in_place(self, app, seed_user):
+        """No date twice: one version, its id kept, the second save's terms.
 
-def _starting(*days):
-    """Stand-in versions starting on *days*: all this rule reads of one is its date."""
-    return [SimpleNamespace(effective_date=day) for day in days]
+        The key holds two versions with no date equal, so the same statement
+        that corrects a dated version corrects this one.
+        """
+        with app.app_context():
+            account = _card(seed_user)
+            _set(account, None, _FEBRUARY)
+            first = _version_on(account, None)
 
+            _set(account, None, _MARCH)
 
-class TestTheDayASaveIsFor:
-    """Rule 5: the day named, or the closing date of a card's first terms."""
+            versions = load_card_term_versions(account.id)
+            assert [(v.id, v.effective_date) for v in versions] == [(first, None)]
+            for column, value in _MARCH.items():
+                assert getattr(versions[0], column) == value, column
 
-    @pytest.mark.parametrize(
-        "versions", [_starting(), _starting(date(2026, 1, 1), _DEC_13)],
-        ids=["no terms", "two versions"],
-    )
-    def test_the_day_named_is_the_day(self, versions):
-        """Feb 1, 2027 named: that day, though the closing date and today are before it."""
-        named = date(2027, 2, 1)
-        assert day_the_terms_start(versions, named, _DEC_13, _DEC_23) == named
+    def test_they_come_first_and_govern_until_the_first_change(self, app, seed_user):
+        """Saved last, listed first; Feb 28 reads them and Mar 1 the change.
 
-    def test_a_first_save_starts_on_the_closing_date(self):
-        """No terms, no day named: Dec 13, the last day of the cycle typed."""
-        assert day_the_terms_start([], None, _DEC_13, _DEC_23) == _DEC_13
+        A card whose only version is dated can still be given its starting
+        terms (a page left open from before it had any): they take the days
+        before Mar 1, which that version held flat until then.
+        """
+        with app.app_context():
+            account = _card(seed_user)
+            _set(account, date(2026, 3, 1), _MARCH)
 
-    def test_a_statement_closing_today_is_not_still_to_come(self):
-        """Read on Dec 13 itself, the closing date is today's and is taken."""
-        assert day_the_terms_start([], None, _DEC_13, _DEC_13) == _DEC_13
+            _set(account, None, _FEBRUARY)
 
-    @pytest.mark.parametrize(
-        ("closes", "said"),
-        [
-            (date(2026, 12, 24), "Dec 24, 2026"),
-            # The next statement's, copied off "Upcoming statement closing date".
-            (date(2027, 1, 13), "Jan 13, 2027"),
-            # The year mistyped on both dates.
-            (date(2027, 12, 13), "Dec 13, 2027"),
-        ],
-        ids=["tomorrow", "the next statement", "next year"],
-    )
-    def test_a_first_save_from_a_statement_to_come_is_refused(self, closes, said):
-        """On Dec 23 each is after today, and the sentence says which date to look for."""
-        with pytest.raises(CardTermsDayRefused) as refusal:
-            day_the_terms_start([], None, closes, _DEC_23)
-        assert str(refusal.value) == (
-            f"The last day of the billing cycle, {said}, hasn't come yet. Copy "
-            f"both dates from your latest statement, not the next one, and check "
-            f"the year on both dates."
-        )
+            versions = load_card_term_versions(account.id)
+            assert [v.effective_date for v in versions] == [None, date(2026, 3, 1)]
+            assert [
+                terms_in_effect(versions, day).payment_due_day
+                for day in (date(2020, 1, 1), date(2026, 2, 28), date(2026, 3, 1))
+            ] == [15, 15, 30]
 
-    def test_the_same_first_save_sent_again_is_the_same_day(self):
-        """The card's one version starts Dec 13, as this form's would: corrected, not refused."""
-        assert day_the_terms_start(
-            _starting(_DEC_13), None, _DEC_13, _DEC_23,
-        ) == _DEC_13
+    def test_removed_the_next_terms_take_their_days_and_keep_their_date(
+        self, app, seed_user,
+    ):
+        """ruling#2587's Remove, on the starting terms: Mar 1's govern Feb 10, still dated."""
+        with app.app_context():
+            account = _card(seed_user)
+            _set(account, None, _FEBRUARY)
+            _set(account, date(2026, 3, 1), _MARCH)
 
-    @pytest.mark.parametrize(
-        ("starts", "said"),
-        [
-            # A second tab left on the blank form, after the first saved the 10th.
-            ((date(2026, 12, 10),), "Dec 10, 2026"),
-            # A second version: this form can no longer say which it corrects.
-            ((_DEC_13, date(2027, 2, 1)), "Dec 13, 2026"),
-            ((date(2027, 2, 1), date(2026, 3, 1)), "Mar 1, 2026"),
-        ],
-        ids=["another day", "a change since", "in any order"],
-    )
-    def test_no_day_named_for_a_card_with_other_terms_is_refused(self, starts, said):
-        """The sentence names the day its terms start and the two ways on."""
-        with pytest.raises(CardTermsDayRefused) as refusal:
-            day_the_terms_start(_starting(*starts), None, _DEC_13, _DEC_23)
-        assert str(refusal.value) == (
-            f"Nothing was saved: this card already has terms, starting {said}. "
-            f"To correct them, open Terms history under Card terms and press Edit "
-            f"there. To add a change, press Edit at the top of Card terms and "
-            f"fill in \"Effective from\"."
-        )
+            assert _remove(account, _version_on(account, None)) is True
+
+            versions = load_card_term_versions(account.id)
+            assert [v.effective_date for v in versions] == [date(2026, 3, 1)]
+            assert terms_in_effect(versions, _FEB_10).payment_due_day == 30
+
+    def test_as_the_only_terms_they_are_refused_and_named(self, app, seed_user):
+        """The refusal names no date, since they have none, and says what puts them right."""
+        with app.app_context():
+            account = _card(seed_user)
+            _set(account, None, _FEBRUARY)
+            only = _version_on(account, None)
+
+            with pytest.raises(CardTermsRemovalRefused) as refused:
+                remove_terms(load_card_term_versions(account.id), only)
+            db.session.rollback()
+
+            assert refused.value.effective_date is None
+            assert str(refused.value) == (
+                "The starting terms are this card's only terms, so they were not "
+                "removed: a card always keeps one set. To correct them, press "
+                "Edit beside them."
+            )
+            assert _version_on(account, None) == only

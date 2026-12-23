@@ -212,6 +212,14 @@ class TestTheWayBack:
             [old, new], new, date(2026, 12, 23),
         ) == StatementDates(closes=date(2026, 12, 5), due=date(2026, 12, 27))
 
+    def test_starting_terms_a_change_replaced_show_their_own_last_statement(self):
+        """No date, due the 7th until Jun 1: May 13's, due Jun 7, as a dated version's would be."""
+        starting = _version(None, 7, 25)
+        change = _version(date(2026, 6, 1), 27, 22)
+        assert statement_to_copy(
+            [change, starting], starting, date(2026, 12, 23),
+        ) == StatementDates(closes=date(2026, 5, 13), due=date(2026, 6, 7))
+
     def test_a_version_with_no_statement_yet_still_has_two_dates(self):
         """Terms from Dec 20, read Dec 23: the dates they say, held flat backwards."""
         old = _version(date(2026, 1, 1), 27, 22)

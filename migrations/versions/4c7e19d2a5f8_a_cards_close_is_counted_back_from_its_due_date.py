@@ -4,10 +4,11 @@ Revision ID: 4c7e19d2a5f8
 Revises: 1ea44adfeec8
 Create Date: 2026-12-23
 
-step#6149, task#6323, Decisions 1, 3 and 4 on the card.
+step#6149, task#6323 and task#6345, Decisions 1, 3, 4 and 13 on the card.
 
 Review: Josh, 2026-12-23 (ruling#6322: ``statement_close_day`` is dropped, and
-a saved row whose payment is due on the 7th takes 25 days).
+a saved row whose payment is due on the 7th takes 25 days; ruling#6358: the
+NOT NULL on ``effective_date`` goes and the unique key is remade).
 
 **What changes**::
 
@@ -15,6 +16,8 @@ a saved row whose payment is due on the 7th takes 25 days).
         + days_from_close_to_due SMALLINT NOT NULL     backfilled, then NOT NULL
         + ck_credit_card_params_days_from_close_to_due 1 to 28
         - statement_close_day                          and its CHECK
+        ~ effective_date takes NULL                    a card's starting terms
+        ~ uq_credit_card_params_account_effective_date NULLS NOT DISTINCT
 
 A card's statement closes a fixed number of days before its due date, and the
 due date is the same day every month, so the closing day of the month moves
@@ -37,6 +40,10 @@ from then on, its past ones included, since every statement is derived from
 these terms and none is stored (ruling **R-CC2**).  Everything else a row holds,
 its cash back rate and redemption threshold among them, is kept.
 
+**The starting terms.**  The first save's form asks for no date, and a card's
+first terms store none, so the column takes NULL and the key admits one such row
+per card.  No stored row's date changes: each was typed by the owner.
+
 The NOT NULL is the three-step form: add nullable, backfill, then verify no row
 was missed before the constraint is set.  The CHECKs' text is stated here by
 name, and ``tests/test_models/test_credit_card_params.py`` holds it equal to the
@@ -45,7 +52,8 @@ model's, since autogenerate does not diff a CHECK.
 **The downgrade REFUSES while any row exists.**  No one closing day of the month
 equals "25 days before the 7th" (it is the 10th, 11th, 12th or 13th), so the old
 shape cannot hold what a row now says.  With no row it drops only what the
-upgrade added, and puts the old column and its CHECK back.
+upgrade added, and puts the old column, its CHECK, the date's NOT NULL and the
+plain key back.
 
 Self-contained dependency policy: this migration imports nothing from ``app``.
 """
@@ -75,6 +83,9 @@ _DAYS_CHECK_SQL = "days_from_close_to_due >= 1 AND days_from_close_to_due <= 28"
 _CLOSE_DAY_CHECK = 'ck_credit_card_params_statement_close_day'
 _CLOSE_DAY_CHECK_SQL = "statement_close_day >= 1 AND statement_close_day <= 31"
 
+#: The one-version-per-day key, remade so it holds two rows with no day equal.
+_DAY_KEY = 'uq_credit_card_params_account_effective_date'
+
 #: The one due day a statement has shown the days for, and those days.
 _KNOWN_DUE_DAY = 7
 _KNOWN_DAYS = 25
@@ -91,6 +102,15 @@ _STORED_ROWS = (
     "SELECT id, account_id, effective_date, payment_due_day, "
     "days_from_close_to_due FROM budget.credit_card_params ORDER BY id"
 )
+
+
+def _remake_the_day_key(one_undated: bool) -> None:
+    """Drop and add the one-version-per-day key; *one_undated*: at most one row with no day."""
+    op.drop_constraint(_DAY_KEY, _TABLE, schema='budget', type_='unique')
+    op.create_unique_constraint(
+        _DAY_KEY, _TABLE, ['account_id', 'effective_date'], schema='budget',
+        postgresql_nulls_not_distinct=one_undated,
+    )
 
 
 def upgrade():
@@ -143,6 +163,11 @@ def upgrade():
     op.create_check_constraint(_DAYS_CHECK, _TABLE, _DAYS_CHECK_SQL, schema='budget')
     op.drop_constraint(_CLOSE_DAY_CHECK, _TABLE, schema='budget', type_='check')
     op.drop_column(_TABLE, 'statement_close_day', schema='budget')
+    op.alter_column(
+        _TABLE, 'effective_date', existing_type=sa.Date(), nullable=True,
+        schema='budget',
+    )
+    _remake_the_day_key(one_undated=True)
 
 
 def downgrade():
@@ -156,7 +181,7 @@ def downgrade():
     if stored:
         named = ", ".join(
             f"row {row.id} (account {row.account_id}, from "
-            f"{row.effective_date.isoformat()}, closing "
+            f"{row.effective_date or 'the start'}, closing "
             f"{row.days_from_close_to_due} days before day {row.payment_due_day})"
             for row in stored
         )
@@ -176,3 +201,8 @@ def downgrade():
     )
     op.drop_constraint(_DAYS_CHECK, _TABLE, schema='budget', type_='check')
     op.drop_column(_TABLE, 'days_from_close_to_due', schema='budget')
+    _remake_the_day_key(one_undated=False)
+    op.alter_column(
+        _TABLE, 'effective_date', existing_type=sa.Date(), nullable=False,
+        schema='budget',
+    )

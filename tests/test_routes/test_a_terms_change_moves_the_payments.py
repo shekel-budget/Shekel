@@ -549,6 +549,30 @@ class TestATypedOverPaymentIsAskedAboutFirst:
             assert _figure(typed, seed_user) == Decimal("300.00")
 
     @pytest.mark.usefixtures("seed_periods")
+    def test_a_correction_of_the_starting_terms_is_asked_about_by_name(
+        self, app, auth_client, seed_user, monkeypatch,
+    ):
+        """Terms with no date, corrected by a form with none: the question names them so.
+
+        The form is a first save's, so its statement must have closed: the
+        schema's today is Jan 5, the closing date it copies.
+        """
+        monkeypatch.setattr(
+            "app.schemas.validation.cards.display_today", lambda: date(2026, 1, 5),
+        )
+        with app.app_context():
+            card, template = _card_with_payment(seed_user)
+            load_card_term_versions(card.id)[0].effective_date = None
+            db.session.commit()
+            _typed_over(seed_user, template, date(2026, 2, 27))
+            undated = {k: v for k, v in _DUE_ON_20_FORM.items() if k != "effective_date"}
+
+            response = auth_client.post(f"/accounts/{card.id}/card/terms", data=undated)
+
+            assert "You changed the starting terms of Visa." in response.data.decode()
+            assert _due_days(card) == [(None, 27)]
+
+    @pytest.mark.usefixtures("seed_periods")
     def test_move_drops_the_figure_and_leaves_one_payment_on_the_new_date(
         self, app, auth_client, seed_user,
     ):

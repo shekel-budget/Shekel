@@ -45,11 +45,13 @@ rewritten row could not:
    re-derives every statement and reward those days held, exactly as
    removing an APR row changes the rate from its date.  The only version
    stays, so a card never returns to dormancy by a click.
-5. **Which day a save is for** (:func:`day_the_terms_start`, developer
-   **ruling#6321**): the day the form names, or for the first save, whose form
-   asks for none, the closing date it was copied from (step#6149, Decisions 7
-   and 11).  By rule 1 that date moves no figure: the card's one version
-   governs every day, whatever its date.
+5. **The first terms carry no date** (step#6149, Decision 13, **ruling#6358**).
+   The first save's form asks for none (**ruling#6321**), so none is stored: a
+   save that names no day states the card's STARTING TERMS, making them or
+   correcting them.  They sort before every dated version
+   (:func:`app.utils.effective_dated.starts_on`), so every dated one is a change
+   somebody stated.  A card can hold none: its earliest dated version then
+   governs the days before it, by rule 1.
 
 An EMPTY series is the DORMANT state, not an error (design 3.4: no
 auto-create): a card whose owner has not stated its terms is a plain
@@ -66,7 +68,7 @@ from decimal import Decimal
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.exceptions import CardTermsDayRefused, CardTermsRemovalRefused
+from app.exceptions import CardTermsRemovalRefused
 from app.extensions import db
 from app.models.account import Account
 from app.models.credit_card_params import (
@@ -78,19 +80,20 @@ from app.services.card_statement import DueDateSchedule
 
 
 def load_card_term_versions(account_id: int) -> list[CreditCardParams]:
-    """Return the account's terms versions, earliest effective date first.
+    """Return the account's terms versions, the starting terms first, then by date.
 
     Args:
         account_id: The revolving account (the caller has decided the kind).
 
     Returns:
         Its :class:`~app.models.credit_card_params.CreditCardParams` rows in
-        ascending ``effective_date`` order; empty while the card is dormant.
+        ascending ``effective_date`` order, one with none before the rest;
+        empty while the card is dormant.
     """
     return (
         db.session.query(CreditCardParams)
         .filter_by(account_id=account_id)
-        .order_by(CreditCardParams.effective_date)
+        .order_by(CreditCardParams.effective_date.asc().nulls_first())
         # :func:`set_terms` writes around the ORM, so a version the session
         # still holds would otherwise answer with the terms a same-date
         # correction just replaced.  The save door compares the card's due
@@ -178,64 +181,8 @@ def version_with_id(
     return next((v for v in versions if v.id == row_id), None)
 
 
-def day_the_terms_start(
-    versions: list[CreditCardParams], named: date | None,
-    statement_closes_on: date, today: date,
-) -> date:
-    """Return the day the terms being saved start to govern (rule 5).
-
-    The day the form names, always.  A form that names none is the one a card
-    with no terms shows (**ruling#6321**: "Effective from" is gone the first time
-    you save), and its terms start on the closing date typed into it.
-
-    **That form can arrive twice**: a press sent twice, or a second tab still
-    showing the blank form after the first saved.  Where the card's only version
-    already starts that day, the second save states those terms again, so the
-    answer is that day and the save corrects them.  Any other version was not
-    made from this statement, and a second one dated by its closing date would
-    cut a statement at both, so it is refused.
-
-    **A first save's closing date is never after today**: it would be the next
-    statement's, or a mistyped year on both dates, and terms starting then would
-    replace, on that day, any change entered before it.
-
-    Args:
-        versions: The card's versions before the save
-            (:func:`load_card_term_versions`); empty for a dormant card.
-        named: The form's "Effective from" day, or ``None`` for a form without
-            one.
-        statement_closes_on: The closing date the form gives.
-        today: The owner's today.
-
-    Returns:
-        The day to hand :func:`set_terms`.
-
-    Raises:
-        CardTermsDayRefused: When the form names no day and the card has other
-            terms, or its closing date is still to come (nothing written).
-    """
-    if named is not None:
-        return named
-    starts = [version.effective_date for version in versions]
-    if starts and starts != [statement_closes_on]:
-        raise CardTermsDayRefused(
-            f"Nothing was saved: this card already has terms, starting "
-            f"{min(starts).strftime('%b %-d, %Y')}. To correct them, open Terms "
-            f"history under Card terms and press Edit there. To add a change, "
-            f"press Edit at the top of Card terms and fill in \"Effective from\"."
-        )
-    if statement_closes_on > today:
-        raise CardTermsDayRefused(
-            f"The last day of the billing cycle, "
-            f"{statement_closes_on.strftime('%b %-d, %Y')}, hasn't come yet. "
-            f"Copy both dates from your latest statement, not the next one, and "
-            f"check the year on both dates."
-        )
-    return statement_closes_on
-
-
 def set_terms(
-    account_id: int, user_id: int, effective_date: date,
+    account_id: int, user_id: int, effective_date: date | None,
     terms: dict[str, int | Decimal | None],
 ) -> None:
     """State the card's terms in force from *effective_date*: create or correct.
@@ -243,7 +190,9 @@ def set_terms(
     ONE statement against ``uq_credit_card_params_account_effective_date``:
     a version for the date is inserted, or the version already on that date
     has the terms *terms* names rewritten in place (its id and ``created_at``
-    kept).  The door hands the whole form, every term every time
+    kept).  The key holds two versions with no date equal, so the starting terms
+    (rule 5) are created and corrected by the same statement.  The door hands
+    the whole form, every term every time
     (:class:`~app.schemas.validation.CreditCardTermsSchema` loads a blank
     nullable term as ``None``), so a correction is the whole version.
     Because the choice is the database's, two submits in flight for one date
@@ -257,7 +206,8 @@ def set_terms(
             owner's and a card).
         user_id: The ACCOUNT's owner, which ``fk_credit_card_params_owner``
             holds the row to.
-        effective_date: The first day these terms govern.
+        effective_date: The first day these terms govern, ``None`` for the
+            card's starting terms.
         terms: The seven terms by column name, in the storage domain (the
             schema has already divided the two percents).
     """

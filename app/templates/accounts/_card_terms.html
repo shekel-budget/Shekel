@@ -150,14 +150,16 @@
       <hr>
       <h6 class="mb-2"><i class="bi bi-clock-history" aria-hidden="true"></i> Terms history</h6>
       <p class="text-muted small mb-2">
-        Each set of terms applies from its date until the next one. The earliest
-        also applies to every day before it.
+        Each set of terms applies until the date of the next one. The earliest
+        also applies to every day before that.
       </p>
       <ul class="list-group list-group-flush mb-0" id="card-terms-history">
         {% for version in card_term_versions %}
+        {% set starts = none if version.effective_date is none else version.effective_date.strftime('%b %-d, %Y') %}
+        {% set called = 'the starting terms' if starts is none else 'the terms effective ' ~ starts %}
         <li class="list-group-item px-0 py-1">
           <div class="d-flex justify-content-between align-items-center">
-            <span>{{ version.effective_date.strftime('%b %-d, %Y') }}</span>
+            <span>{{ 'Starting terms' if starts is none else starts }}</span>
             {% if version.id == card_terms.id %}
             <span class="badge text-bg-secondary">In effect today</span>
             {% endif %}
@@ -165,7 +167,7 @@
               <button type="button" class="btn btn-link btn-sm p-0"
                       hx-get="{{ url_for('card.edit_terms', account_id=account.id, row_id=version.id) }}"
                       hx-target="#card-terms-form" hx-swap="outerHTML"
-                      aria-label="Edit the terms effective {{ version.effective_date.strftime('%b %-d, %Y') }}">
+                      aria-label="Edit {{ called }}">
                 Edit
               </button>
               {% if card_term_versions|length > 1 %}
@@ -173,7 +175,7 @@
                     action="{{ url_for('card.remove_terms', account_id=account.id, row_id=version.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-link btn-sm text-danger p-0"
-                        aria-label="Remove the terms effective {{ version.effective_date.strftime('%b %-d, %Y') }}">
+                        aria-label="Remove {{ called }}">
                   Remove
                 </button>
               </form>

@@ -322,6 +322,21 @@ class TestOneVersionPerDayAndOwned:
                 excinfo.value,
             )
 
+    def test_a_second_version_with_no_date_is_refused(self, app, seed_user):
+        """A card has one set of starting terms: NULLS NOT DISTINCT (ruling#6358)."""
+        with app.app_context():
+            account = _card(seed_user)
+            db.session.add(_terms_for(account, effective_date=None))
+            db.session.add(_terms_for(account))
+            db.session.commit()
+            db.session.add(_terms_for(account, effective_date=None))
+            with pytest.raises(IntegrityError) as excinfo:
+                db.session.flush()
+            db.session.rollback()
+            assert "uq_credit_card_params_account_effective_date" in str(
+                excinfo.value,
+            )
+
     def test_a_second_date_is_a_second_version(self, app, seed_user):
         """The pair for the refusal above: another day stores beside the first.
 

@@ -7,9 +7,8 @@ every time, so a submit IS a whole version of the terms.  Since step#2331
 (developer **ruling#2333**) the terms are a DATED SERIES, so the door
 saves the version FOR the date the form names -- creating it, or correcting
 the version already on that date (**R-CC27**'s set-by-date shape, the APR's);
-the first save's form asks for no date, and
-:func:`~app.services.card_terms.day_the_terms_start` answers it (step#6149)
--- and a change governs from its day: every statement that closes before it,
+a form that asks for no date states the card's starting terms (step#6149,
+**ruling#6358**) -- and a change governs from its day: every statement that closes before it,
 and every reward on a day before it, stands (:mod:`app.services.card_statement`
 states where the boundary falls).  A second door REMOVES a version (developer
 **ruling#2587**), the fix a mistyped date needs, and refuses the card's
@@ -33,7 +32,7 @@ import logging
 
 from flask import Response, abort, flash, render_template, request, url_for
 
-from app.exceptions import CardTermsDayRefused, CardTermsRemovalRefused
+from app.exceptions import CardTermsRemovalRefused
 from app.extensions import db
 from app.routes._form_errors import load_form_or_redirect
 from app.routes.card._bp import card_bp
@@ -90,19 +89,13 @@ def save_terms(account_id):
     if isinstance(data, Response):
         return data
 
-    today = display_today()
-    versions = card_terms.load_card_term_versions(account.id)
-    try:
-        effective_date = card_terms.day_the_terms_start(
-            versions, data.pop("effective_date"),
-            data.pop("statement_closes_on"), today,
-        )
-    except CardTermsDayRefused as exc:
-        return refused(back, exc)
-    before = card_terms.due_dates_of(versions)
+    effective_date = data.pop("effective_date")
+    before = card_terms.due_dates_of(card_terms.load_card_term_versions(account.id))
     card_terms.set_terms(account.id, account.user_id, effective_date, data)
     after = DueDateSchedule.of(card_terms.load_card_term_versions(account.id))
     followed = follow_the_terms_or_ask(account, before, after, PaymentsDoor(
+        f"You changed the starting terms of {account.name}."
+        if effective_date is None else
         f"You changed the terms of {account.name} from "
         f"{effective_date.strftime('%b %-d, %Y')}.",
         url_for("card.save_terms", account_id=account.id),
@@ -113,9 +106,10 @@ def save_terms(account_id):
     db.session.commit()
     logger.info(
         "Saved card terms for account %d effective %s",
-        account.id, effective_date.isoformat(),
+        account.id,
+        "from the start" if effective_date is None else effective_date.isoformat(),
     )
-    upcoming = next_statement(after.terms, today)
+    upcoming = next_statement(after.terms, display_today())
     flash(
         f"Card terms saved. Your next statement closes "
         f"{upcoming.closes.strftime('%b %-d, %Y')} and is due "
@@ -138,7 +132,8 @@ def edit_terms(account_id, row_id):
     swaps this fragment in instead: the same form
     (``accounts/_card_terms_form.html``), filled with THAT version's seven
     terms and its date, so a save on that date corrects only what the owner
-    changed, and a save on another date adds a version starting from them.
+    changed, and a save on another date adds a version starting from them.  The
+    starting terms' form has no date control, so its save corrects them.
     Two of the terms are shown as the two statement dates that say them
     (:func:`~app.services.card_statement.statement_to_copy`).
 

@@ -118,7 +118,7 @@ def refused(back: RedirectTarget, exc: ValidationError) -> Response:
     One spelling for the doors that act through a service whose every refusal
     is a sentence for the owner, raised before it writes: the payment toward a
     statement (``card.plan_statement_payment``), the Redeem door
-    (``card.redeem_cash_back``) and the two terms doors.  The rollback ends the request's
+    (``card.redeem_cash_back``) and the terms' Remove.  The rollback ends the request's
     transaction, and with it the owner's write lock, before the redirect.
 
     Args:

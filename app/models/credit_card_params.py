@@ -23,6 +23,16 @@ existed.  Before the earliest row
 the earliest governs (:func:`app.services.card_statement.terms_in_effect`),
 so a card with one row derives exactly as the undated row did.
 
+**A card's STARTING TERMS carry no date** (step#6149, Decision 13,
+**ruling#6358**).  The first save's form asks for none (**ruling#6321**), and the
+column says "a change began this day", which nobody has said of them.  A day
+worked out for them would do nothing while they are the earliest, and become a
+change nobody stated once a real one was entered from before it: 1.5% cash back
+redeemed by hand, first saved from an Apr 12 statement, then redeemed
+automatically at $25.00 from Feb 1, went back to redeeming by hand on Apr 12.
+A price history's first price carries none for the same reason
+(:mod:`app.models.template_amount_version`).
+
 **The series is OPTIONAL, and nothing writes it but the owner** (design 3.4:
 "no auto-create").  A Credit Card account with no row here is a dormant plain
 liability -- its balance is the cash fold every non-loan account rides
@@ -102,10 +112,11 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
       ``effective_date``    -- the first day this version's terms govern; they
           govern until the next version's day (supersession, no end date, so
           two versions can never overlap -- the escrow versions' argument).
-          One version per card per day
-          (``uq_credit_card_params_account_effective_date``): a same-day save
-          CORRECTS that version (developer ruling **R-CC27**'s set-by-date
-          shape, the APR's), a later day appends one.
+          ``NULL`` is the card's starting terms, before every dated version.
+          One version per card per day, and one with no day
+          (``uq_credit_card_params_account_effective_date``, NULLS NOT
+          DISTINCT): a same-day save CORRECTS that version (developer ruling
+          **R-CC27**'s set-by-date shape, the APR's), another day appends one.
       ``payment_due_day``   -- the day of the month every statement's payment
           is due (1-31; a 31 means the month's last day in a shorter month,
           clamped by :func:`app.utils.dates.clamped_day`).  The issuer holds
@@ -168,18 +179,21 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
 
     __tablename__ = "credit_card_params"
     __table_args__ = (
-        # One version per card per day; the as-of read's index too (its
-        # leading column is the card).
+        # One version per card per day, and at most one with no day (NULLS NOT
+        # DISTINCT); the as-of read's index too (its leading column is the
+        # card).
         db.UniqueConstraint(
             "account_id", "effective_date",
             name=CREDIT_CARD_TERMS_UNIQUE_CONSTRAINT,
+            postgresql_nulls_not_distinct=True,
         ),
         # The window a stated date may fall in, the schema's bound
         # (``app.utils.dates.CALENDAR_DATE_MIN`` / ``_MAX``) at the storage
         # tier for a writer no schema stands in front of.  An HTML date input
         # accepts a four-digit-year typo, and the series holds flat
         # backwards: a stray ``0202`` would become the card's earliest
-        # version and govern every day before the next one.
+        # version and govern every day before the next one.  The starting
+        # terms have no date, and a NULL passes this check.
         db.CheckConstraint(
             f"effective_date BETWEEN DATE '{CALENDAR_DATE_MIN.isoformat()}' "
             f"AND DATE '{CALENDAR_DATE_MAX.isoformat()}'",
@@ -236,7 +250,9 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    effective_date = db.Column(db.Date, nullable=False)
+    # NULL is the card's starting terms, which name no day they began: a day on
+    # them would be a change nobody stated (the module docstring).
+    effective_date = db.Column(db.Date, nullable=True)
     payment_due_day = db.Column(db.SmallInteger, nullable=False)
     days_from_close_to_due = db.Column(db.SmallInteger, nullable=False)
     min_payment_percent = db.Column(db.Numeric(5, 4), nullable=False)

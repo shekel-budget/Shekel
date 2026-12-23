@@ -50,11 +50,11 @@ def a_card(owner, name="Visa"):
 
 
 def terms_of(account):
-    """The account's terms versions, earliest first (a list, so a duplicate shows)."""
+    """The account's terms versions, the starting terms first (a list, so a duplicate shows)."""
     db.session.expire_all()
     return db.session.query(CreditCardParams).filter_by(
         account_id=account.id,
-    ).order_by(CreditCardParams.effective_date).all()
+    ).order_by(CreditCardParams.effective_date.asc().nulls_first()).all()
 
 
 def rendered_values(page):

@@ -80,6 +80,23 @@ class TestTheDueDatesInDateOrder:
             date(2026, 12, 15), date(2027, 1, 15), date(2027, 2, 15),
         ]
 
+    def test_starting_terms_decide_the_dates_before_the_first_change(self):
+        """No date, due the 15th; due the 20th from Jan 10, both 25 days, given newest first.
+
+        Dec 21 (Jan 15 less 25) closes under the starting terms, so Jan 15; the
+        next close from Jan 10 is Jan 26 (Feb 20 less 25), so Feb 20.  A schedule
+        read back is the same value, the undated terms first.
+        """
+        starting = _version(None, 15, 25)
+        change = _version(date(2027, 1, 10), 20, 25)
+        schedule = DueDateSchedule.of([change, starting])
+
+        assert list(islice(schedule.on_or_after(date(2026, 12, 1)), 3)) == [
+            date(2026, 12, 15), date(2027, 1, 15), date(2027, 2, 20),
+        ]
+        assert schedule == DueDateSchedule.of([starting, change])
+        assert schedule.terms[0] == DueDateTerms(None, 15, 25)
+
     def test_a_short_transitional_cycle_falling_due_first_is_yielded_first(self):
         """Due the 19th, 27 days, then the 6th, 1 day, from Mar 1: Mar 6 before Mar 19.
 

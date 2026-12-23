@@ -12,17 +12,17 @@ is pinned:
   statement (**ruling#6321**), load as the two terms they say, the due day and
   the days from the close to it (step#6149; every
   pair the rule takes and refuses is ``test_the_two_statement_dates.py``'s,
-  this module that the schema asks it and names the control it refuses); the
-  due date is not kept, and the closing date is, for the door to start a card's
-  first terms on (Decision 7);
+  this module that the schema asks it and names the control it refuses), and
+  neither date is kept;
 * those two dates and the three other NOT NULL terms are
   required -- ``cashback_rate`` so a rate the owner stated is never
   silently rewritten as zero by a submit that carries no value -- each named
   in the errors when missing, and an empty control on one of them reads as
   missing;
-* the effective date is optional: a card with no terms is not asked for one, so
-  a form without it, or with it empty, loads ``None`` for the door to answer
-  (``card_terms.day_the_terms_start``);
+* a form with no effective date states the card's starting terms and loads
+  ``None`` (Decision 13), and refuses a statement that has not closed yet, while
+  one with that control EMPTY is refused, so a forgotten date never rewrites the
+  starting terms;
 * the two nullable dollar figures read an empty control as ``None`` (their
   "not set" state) and refuse zero when given, matching the model's
   ``IS NULL OR > 0`` CHECKs;
@@ -38,6 +38,7 @@ import pytest
 from marshmallow import ValidationError
 
 from app.schemas.validation import CreditCardTermsSchema
+from tests._test_helpers import freeze_today
 
 #: A whole valid form, as the browser posts it (every control, as strings).  Its
 #: statement closed Feb 20 and is due Mar 15: 8 days left of February and 15 of
@@ -92,7 +93,6 @@ class TestTheWholeRowLoads:
         data = _load()
         assert data == {
             "effective_date": date(2026, 3, 1),
-            "statement_closes_on": date(2026, 2, 20),
             "payment_due_day": 15,
             "days_from_close_to_due": 23,
             "min_payment_percent": Decimal("0.0250"),
@@ -155,9 +155,8 @@ class TestTheWholeRowLoads:
     def test_both_ends_of_the_window_are_admitted_for_the_closing_date(
         self, closes, due,
     ):
-        """Jan 1, 2000 and Dec 31, 2100, each due 25 days later, load as typed."""
+        """Jan 1, 2000 and Dec 31, 2100, each due 25 days later, load."""
         data = _load(statement_closes_on=closes, payment_due_on=due)
-        assert data["statement_closes_on"].isoformat() == closes
         assert data["days_from_close_to_due"] == 25
 
     def test_the_csrf_token_is_excluded(self):
@@ -183,12 +182,36 @@ class TestRequiredAndEmpty:
         assert set(errors) == {field}
         assert errors[field] == [answer]
 
-    @pytest.mark.parametrize("posted", (None, ""), ids=["absent", "empty"])
-    def test_no_effective_date_loads_as_none(self, posted):
-        """A first save's form has no such control: ``None``, for the door to answer."""
-        data = _load(effective_date=posted)
-        assert data["effective_date"] is None
-        assert data["statement_closes_on"] == date(2026, 2, 20)
+    def test_a_form_with_no_effective_date_states_the_starting_terms(self, monkeypatch):
+        """A first save's form has no such control: ``None``, on the day its statement closes."""
+        freeze_today(monkeypatch, date(2026, 2, 20))
+        assert _load(effective_date=None)["effective_date"] is None
+
+    def test_an_empty_effective_date_is_refused_in_words(self):
+        """``""`` is a change of terms with its day forgotten, never the starting terms."""
+        assert _errors(effective_date="") == {
+            "_schema": ['Enter the day these terms took effect in "Effective from".'],
+        }
+
+    @pytest.mark.parametrize("closes, due, said", [
+        ("2026-02-21", "2026-03-15", "Feb 21, 2026"),
+        # The year mistyped on both dates: 26 days apart in 2028, not 25.
+        ("2028-02-10", "2028-03-07", "Feb 10, 2028"),
+    ], ids=["tomorrow", "a leap year to come"])
+    def test_starting_terms_off_a_statement_to_come_are_refused(
+        self, monkeypatch, closes, due, said,
+    ):
+        """Read on Feb 20, 2026; the same dates with a day named are taken."""
+        freeze_today(monkeypatch, date(2026, 2, 20))
+        typed = {"statement_closes_on": closes, "payment_due_on": due}
+        assert _errors(effective_date=None, **typed) == {
+            "statement_closes_on": [
+                f"The last day of the billing cycle, {said}, hasn't come yet. Copy "
+                f"both dates from your latest statement, not the next one, and "
+                f"check the year on both dates.",
+            ],
+        }
+        assert _load(**typed)["effective_date"] == date(2026, 3, 1)
 
     @pytest.mark.parametrize("field", ("auto_redeem_threshold", "credit_limit"))
     def test_an_empty_nullable_control_loads_as_none(self, field):

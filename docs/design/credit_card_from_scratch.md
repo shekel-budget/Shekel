@@ -399,28 +399,29 @@ drops it collapses the two.
 
 ### 3.4 The statement cycle, and where the statement balance comes from -- FORK Q3
 
-`budget.credit_card_params` (one row per card per effective date since step#2331, CASCADE, born with
-C13-c's owner key): `payment_due_day` (SmallInt, CHECK 1-31, month-end clamp through
-`utils/dates.py`'s `clamped_day`), `days_from_close_to_due` (SmallInt, CHECK 1-28),
-`min_payment_percent` Numeric(5,4) (the form takes a percent, the column stores the fraction),
-`min_payment_floor` Numeric(12,2), `cashback_rate` Numeric(5,4) default 0, `auto_redeem_threshold`
-Numeric(12,2) NULL (NULL = manual only), `credit_limit` Numeric(12,2) NULL (utilization only). No
-auto-create: a card with no params row is a dormant plain liability and every card feature gates on
-the row. APR rides `budget.rate_history` unchanged: account-scoped, effective-dated, CHECKed to
-[0,1]; the loan loaders resolve through `LoanParams` and never see a card row; the card gets its own
-thin loader and a card-gated write route.
+`budget.credit_card_params` (one row per card per effective date since step#2331, one with none
+since step#6149, CASCADE, born with C13-c's owner key): `payment_due_day` (SmallInt, CHECK 1-31,
+month-end clamp through `utils/dates.py`'s `clamped_day`), `days_from_close_to_due` (SmallInt, CHECK
+1-28), `min_payment_percent` Numeric(5,4) (the form takes a percent, the column stores the
+fraction), `min_payment_floor` Numeric(12,2), `cashback_rate` Numeric(5,4) default 0,
+`auto_redeem_threshold` Numeric(12,2) NULL (NULL = manual only), `credit_limit` Numeric(12,2) NULL
+(utilization only). No auto-create: a card with no params row is a dormant plain liability and every
+card feature gates on the row. APR rides `budget.rate_history` unchanged: account-scoped,
+effective-dated, CHECKed to [0,1]; the loan loaders resolve through `LoanParams` and never see a
+card row; the card gets its own thin loader and a card-gated write route.
 
 **The terms are a DATED SERIES** (step#2331, developer ruling#2333, 2026-11-02; R-FI's rule 1). Each
-row is the whole term set in force from its `effective_date` until the next row's, and before the
-earliest row the earliest (it holds flat backwards, R-I's shape, so a card with one row derives
-exactly as the undated row did). Saving the form for a date creates that version or corrects the one
-already on it; a version can be removed (ruling#2587) except the card's only one. So a change of
-terms governs from its day: every statement that closes BEFORE that day, and every reward on a day
-before it, stands. The one exception is a version dated before the earliest, which takes over the
-days the earliest held flat, as the nearest terms anyone stated for them. The one walk is
-`card_statement.terms_in_effect`, and every reader takes it: a statement the version in force at its
-CLOSE, a reward the version in force on its purchase's day, and an automatic redemption the version
-in force the day before it, whose cash back reached the threshold (3.7).
+row is the whole term set in force from its `effective_date` until the next row's (the starting
+terms, which have none, until the first's), and before the earliest row the earliest (it holds flat
+backwards, R-I's shape, so a card with one row derives exactly as the undated row did). Saving the
+form for a date creates that version or corrects the one already on it; a version can be removed
+(ruling#2587) except the card's only one. So a change of terms governs from its day: every statement
+that closes BEFORE that day, and every reward on a day before it, stands. The one exception is a
+version dated before the earliest, which takes over the days the earliest held flat, as the nearest
+terms anyone stated for them. The one walk is `card_statement.terms_in_effect`, and every reader
+takes it: a statement the version in force at its CLOSE, a reward the version in force on its
+purchase's day, and an automatic redemption the version in force the day before it, whose cash back
+reached the threshold (3.7).
 
 A STATEMENT is DERIVED (R-CC2): `card_statement.py`, pure, every function that reads the terms
 taking the card's SERIES and picking the version itself -- `cycle_containing`, `statement_sequence`,
@@ -454,10 +455,17 @@ closing day itself, the statement is still open.
 **The owner copies two dates off one statement, and never counts days** (ruling#6321): the last day
 of the billing cycle and the payment due date. The due day is the second's day of the month and the
 days are the difference; neither date is stored. A pair not 1 to 28 days apart is refused, and so is
-a due date on the last day of a month shorter than 31 days, which could mean two due days. A card's
-first save asks for no "Effective from": its terms start on the closing date typed, which moves no
-figure, since the earliest version holds flat backwards. After each save the page says when the next
-statement closes and falls due, to check against the upcoming closing date the statement prints.
+a due date on the last day of a month shorter than 31 days, which could mean two due days. After
+each save the page says when the next statement closes and falls due, to check against the upcoming
+closing date the statement prints.
+
+**The first terms carry no date** (step#6149, ruling#6358). The first save asks for no "Effective
+from" (ruling#6321), so none is stored: they are the card's STARTING TERMS, `effective_date` NULL,
+at most one row per card, before every dated one. A day worked out for them (the closing date typed,
+as first built, or the day the books open) does nothing while they are the earliest, and becomes a
+change nobody stated once a real one is entered from before it. A form with no date box makes the
+starting terms or corrects them; a date box sent blank is refused. A card whose starting terms are
+removed is governed before its first dated row by that row, as below.
 
 **A change of either fact cuts one TRANSITIONAL cycle**, from the last close under the old terms to
 the first under the new, short or long by the date the owner enters: Regulation Z's own exemption

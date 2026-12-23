@@ -11,7 +11,8 @@ plain data -- the :mod:`app.services.rate_period_engine` discipline.
 
 **The terms are a DATED SERIES** (step#2331, developer **ruling#2333**):
 each :class:`~app.models.credit_card_params.CreditCardParams` version is in
-force from its ``effective_date`` until the next one's, and before the
+force from its ``effective_date`` until the next one's, the card's starting terms,
+which carry none, until the first (Decision 13), and before the
 earliest the earliest (:func:`terms_in_effect`, the ONE walk every reader of
 the terms takes -- here, because this pure module is the one every reader can
 reach).  So every function below takes the card's SERIES, never a bare day or
@@ -143,6 +144,7 @@ from app.utils.dates import (
 from app.utils.effective_dated import (
     in_effect_or_earliest,
     span_in_effect_or_earliest,
+    starts_on,
 )
 from app.utils.money import ZERO, round_money
 
@@ -279,6 +281,33 @@ def terms_printed_on(
     }
 
 
+def refuse_a_statement_to_come(statement_closes_on: date, today: date) -> None:
+    """Refuse a card's starting terms copied off a statement that has not closed.
+
+    They are copied off a statement the owner holds (**ruling#6321**), so a
+    closing date after today is the next statement's or a wrong year.  A wrong
+    year on BOTH dates is what the days between them cannot always show: Feb 10
+    and Mar 7 are 25 days apart in 2026 and 26 in 2028.  Terms saved from a named
+    day are not asked this: a bank's notice gives the first dates of terms still
+    to come.
+
+    Args:
+        statement_closes_on: The closing date typed.
+        today: The owner's today.
+
+    Raises:
+        StatementDatesRefused: When *statement_closes_on* is after *today*.
+    """
+    if statement_closes_on > today:
+        raise StatementDatesRefused(
+            "statement_closes_on",
+            f"The last day of the billing cycle, "
+            f"{statement_closes_on.strftime('%b %-d, %Y')}, hasn't come yet. "
+            f"Copy both dates from your latest statement, not the next one, and "
+            f"check the year on both dates.",
+        )
+
+
 def statement_to_copy(
     versions: "list[CreditCardParams]", terms: "CreditCardParams", today: date,
 ) -> StatementDates:
@@ -300,7 +329,7 @@ def statement_to_copy(
     Returns:
         The :class:`StatementDates`.
     """
-    _terms, _start, end = _in_force(versions, terms.effective_date)
+    _terms, _start, end = _in_force(versions, starts_on(terms))
     alone = [terms]
     closes = last_close_before(alone, today if end is None else min(today, end))
     # The month before a month shorter than 31 days always has 31.
@@ -339,7 +368,8 @@ def terms_in_effect(
     """Return the version of the card's terms that governs *day*.
 
     The ONE walk (:func:`app.utils.effective_dated.in_effect_or_earliest`):
-    the version with the greatest ``effective_date <= day``, and the earliest
+    the version with the greatest ``effective_date <= day``, one with no date
+    before every dated one, and the earliest
     version for a day before every version -- the series holds flat
     backwards, ruling **R-I**'s shape for a stated figure, which a recurring
     definition's price series already takes
@@ -655,13 +685,14 @@ class DueDateTerms:
     so a memo keyed on the row would serve dates the card no longer has.
 
     Attributes:
-        effective_date: The first day the version governs.
+        effective_date: The first day the version governs, ``None`` for the
+            card's starting terms.
         payment_due_day: Its nominal due day, 1-31.
         days_from_close_to_due: How many days before its due date a statement
             closes, 1-28.
     """
 
-    effective_date: date
+    effective_date: date | None
     payment_due_day: int
     days_from_close_to_due: int
 
@@ -721,7 +752,7 @@ class DueDateSchedule:
                 )
                 for version in versions
             ),
-            key=lambda terms: terms.effective_date,
+            key=starts_on,
         )))
 
     def falls_due_on(self, day: date) -> bool:

@@ -10,8 +10,8 @@
    decides every term the owner does not retype, and this partial names it:
 
    * For a card with no terms (form_terms none) the controls are blank and
-     there is no "Effective from" (ruling#6321): the door starts a card's
-     first terms on the closing date typed (card_terms.day_the_terms_start).
+     there is no "Effective from" (ruling#6321): a submit without that control
+     states the card's starting terms, which carry no date (ruling#6358).
    * On the page (editing false) the controls start from the version in force
      today, and the date is left blank, as the APR's is: a change of terms
      must name its day, and a pre-filled date would turn a forgotten edit
@@ -19,6 +19,7 @@
    * From a version's Edit button (editing true) they start from THAT
      version, its date included: the owner asked to correct it, and a
      correction from today's terms would write them over its other terms.
+     The starting terms have no date, so neither does their form.
 
    When a statement closes and falls due is TWO DATES copied off one statement
    (developer ruling#6321, whose words these controls carry), never a count of
@@ -44,11 +45,16 @@
    element each Edit button's fragment replaces. #}
 <form id="card-terms-form" method="POST" action="{{ url_for('card.save_terms', account_id=account.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% set starting_terms = form_terms is none or (editing and form_terms.effective_date is none) %}
   {% if editing %}
   <p class="small mb-2" id="card-terms-editing">
+    {% if starting_terms %}
+    Editing the starting terms. Saving corrects them.
+    {% else %}
     Editing the terms from {{ form_terms.effective_date.strftime('%b %-d, %Y') }}.
     Saving with this date corrects them; a different date adds a new set of
     terms starting from these.
+    {% endif %}
     <a href="{{ url_for('card.dashboard', account_id=account.id) }}#card-terms-form">Start from today's terms instead</a>
   </p>
   {% elif form_terms is not none %}
@@ -58,7 +64,7 @@
   </p>
   {% endif %}
   <div class="row g-3">
-    {% if form_terms is not none %}
+    {% if not starting_terms %}
     <div class="col-sm-6">
       <label for="effective_date" class="form-label">Effective from</label>
       <input type="date" class="form-control" id="effective_date" name="effective_date"{% if editing %} value="{{ form_terms.effective_date.isoformat() }}"{% endif %} required>

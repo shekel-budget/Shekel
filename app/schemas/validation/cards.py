@@ -5,9 +5,9 @@ renders every term every time, so a submit IS a whole version of the terms
 (developer ruling **R-CC24**, 2026-09-18: one door, one schema), stated FOR the
 date its ``effective_date`` names -- the door creates that version or corrects
 the one already on that date (step#2331, **ruling#2333**: the terms are a
-dated series).  A card with no terms yet is not asked for that date
-(**ruling#6321**), so it loads as ``None`` and the door works it out
-(:func:`app.services.card_terms.day_the_terms_start`).  **When a statement
+dated series).  A card's starting terms have no date (**ruling#6321**,
+**ruling#6358**): their form draws no such control, so it loads as ``None``,
+while a control sent blank is refused.  **When a statement
 closes and falls due is entered as two dates copied off one statement**
 (**ruling#6321**), and loads as the two facts they say, the due day and the days
 from the close to it (:func:`app.services.card_statement.terms_printed_on`).
@@ -61,8 +61,12 @@ from app.schemas.validation._helpers import (
     _normalize_percent_fields,
 )
 from app.services.card_payoff import PAYMENT_CHOICES
-from app.services.card_statement import terms_printed_on
+from app.services.card_statement import (
+    refuse_a_statement_to_come,
+    terms_printed_on,
+)
 from app.services.card_statement_payment import CHOICES as STATEMENT_PAYMENT_CHOICES
+from app.utils.dates import display_today
 
 #: A stored dollar figure that must be a real amount: above zero, under the
 #: ceiling ``_NON_NEGATIVE_MONETARY`` states (read from it, so the two cannot
@@ -91,6 +95,11 @@ _DUE_DATE_MISSING = (
     "Enter the payment due date from your latest card statement."
 )
 
+#: What an "Effective from" sent blank is answered with.
+_EFFECTIVE_FROM_BLANK = (
+    "Enter the day these terms took effect in \"Effective from\"."
+)
+
 #: What a closing date outside the calendar window is answered with.  A date box
 #: takes "26" typed for the year as the year 26, on both dates alike, and the
 #: days between the two still look right.
@@ -108,13 +117,12 @@ class CreditCardTermsSchema(BaseSchema):
     door hands them to :func:`~app.services.card_terms.set_terms` as they load.
     Two of the seven are not controls: the form posts the two statement dates,
     and :meth:`read_the_statement_dates` works out the two terms they say.
-    Beside the seven it loads what decides the day they start: the
-    ``effective_date`` named, ``None`` where the form asks for none, and
-    ``statement_closes_on``, which a card's first save starts from
-    (:func:`~app.services.card_terms.day_the_terms_start`).  Both are bounded to
-    the calendar window every effective-dated field holds, so a
+    Beside the seven it loads the day they start, ``effective_date``: ``None``
+    for the card's starting terms, whose form has no such control.  It is
+    bounded to the calendar window every effective-dated field holds, so a
     four-digit-year typo cannot become the series' earliest version
-    (which governs every day before it).  ``places`` mirrors each
+    (which governs every day before it).  The closing date is bounded the same,
+    so a two-digit year is heard.  ``places`` mirrors each
     column's scale (``Numeric(5, 4)`` for the rates, ``Numeric(12, 2)`` for the
     dollar figures) so a stored value round-trips to the form without loss,
     the same contract the APY and escrow-inflation fields state.
@@ -129,7 +137,18 @@ class CreditCardTermsSchema(BaseSchema):
         An empty ``auto_redeem_threshold`` or ``credit_limit`` becomes ``None``
         (their "not set" state); an empty required control is dropped so the
         field's own missing-data message names it.
+
+        **An "Effective from" sent blank is refused here**, before it is dropped:
+        dropped, it would read as the form with no such control, and a forgotten
+        date would rewrite the card's starting terms.
+
+        Raises:
+            ValidationError: On the whole form, in a sentence that names the
+                control: this field's key is not one whose messages are flashed,
+                as the APR form shares it.
         """
+        if data.get("effective_date") == "":
+            raise ValidationError(_EFFECTIVE_FROM_BLANK)
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
 
@@ -137,20 +156,20 @@ class CreditCardTermsSchema(BaseSchema):
     def read_the_statement_dates(self, data, **kwargs):
         """Work out the two terms the two statement dates say.
 
-        The due date is consumed here: neither date is stored (Decision 5).  The
-        closing date stays for the door, which starts a card's first terms on
-        it (Decision 7); it is no column of the row, so a door that handed it on
-        as a term would be refused by the statement, not store it.
+        Both dates are consumed here: neither is stored (Decision 5).
 
         Raises:
             ValidationError: On the control at fault, in the sentence
                 :func:`~app.services.card_statement.terms_printed_on` gives
-                (Decisions 6 and 8).
+                (Decisions 6 and 8), or for starting terms
+                :func:`~app.services.card_statement.refuse_a_statement_to_come`
+                (Decision 13).
         """
+        closes, due = data.pop("statement_closes_on"), data.pop("payment_due_on")
         try:
-            terms = terms_printed_on(
-                data["statement_closes_on"], data.pop("payment_due_on"),
-            )
+            terms = terms_printed_on(closes, due)
+            if data["effective_date"] is None:
+                refuse_a_statement_to_come(closes, display_today())
         except StatementDatesRefused as refused:
             raise ValidationError(str(refused), field_name=refused.field) from refused
         return {**data, **terms}

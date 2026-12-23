@@ -451,9 +451,10 @@ cycle's last day, since the close date opens the next cycle) would make the firs
 Apr 5 instead; the two readings agree whenever the date is not a close date.
 
 **The card's actual closing balance is an OBSERVATION**, typed on the cockpit or carried by the
-feed, and it lands in the level relation exactly as a bank's closing does (`account_anchor_history`,
-an import's row naming its import, the owner's `uncorroborated`). Until the flip it resets the card
-as it resets checking; after `X-bj-2` it moves nothing and yields
+card's statement file (3.11), and it lands in the level relation exactly as a bank's closing does
+(`account_anchor_history`, an import's row naming its import, the owner's `uncorroborated`). Until
+the flip, one the owner types resets the card as it resets checking, and one a file carries resets
+neither (`owner_declared_clause`, R-IS); after `X-bj-2` neither moves anything, and each yields
 `discrepancy = observed - computed`, shown on the card cockpit with the four remedies. The card is
 just another account to X-bj.
 
@@ -826,8 +827,21 @@ which stays (ruling#2888). This is what step#1034 built:*
   paybacks, and each purchase counts once in the Spending report, under its own category.
 - **The old shape then goes** (migrations `b7bf7238c785` and `41dcb2a1f33f`; section 4). The first
   two migrations' downgrades refuse: undoing them is a restore of the dump taken before the deploy.
-- **Afterward** the owner trues up the card's balance, then answers the card's statement review for
-  the charges no old row explains. The runbook is `CC-7o` (step#1243).
+- **Afterward**, on a release that holds step#5197, the owner imports a fresh file of the card's and
+  takes the matches the page suggests. He types the balance that file states, for the day it states
+  it, because a balance a file carries resets nothing (3.4), and ticks what is left on the card's
+  list. Then he answers the lines left: a charge recorded on checking goes on the card by Credit, or
+  its checking row is deleted where Credit refuses it; each row a line explains is matched, by hand
+  where the page does not suggest it; and only then is any line added. Last, he states the card's
+  terms and the cash back it held when its books opened (3.7). The runbook is `CC-7o` (step#1243).
+- **What that order protects.** *A line added beside the row that already records its charge* counts
+  it twice until somebody undoes it, and where that row is on checking no figure of the card's shows
+  it: checking's Books vs bank does. The other two come right once the lines are answered.
+  *A balance typed first* is taken to hold no purchase that is neither matched nor ticked
+  (ruling#5060, ruling#5061), which after the conversion is all of them, so every old purchase reads
+  as still owed on top of it. *Terms stated while lines are unanswered* work the cash back out
+  without the purchases and redemptions those lines hold, so the card's page shows automatic
+  redemptions in a number, and on days, that the card's own lines do not bear out.
 
 September's fork and rulings, which none of the code follows, are section 9 of
 `credit_card_from_scratch_record.md`.
@@ -920,7 +934,7 @@ cards' blocked-by links hold.
 | CC-5 | the movement-on-card doors: settle-with-tender (the door takes the movement's day, default the act's day, basis `entered`, refused on or before the card's opening) and the card purchase entry; the parent-account key re-cut to a plain FK; every reader in 3.2's census re-pointed onto the movement's account, the entry reduction gaining its account-keyed arm BESIDE the flag's (`_amounts.py`, `_cash_leg.py`: the balance and bank-import lanes' files, coordinated at build); the ownership gate against the ROW's owner; the movement chip (3.2), taken off since (ruling#6211). The flag itself survives to CC-7 | `X-bi-4`, with BOTH halves of the fork ruled on its entry: the key relaxed AND the fold's movement predicate `TransactionEntry.account_id` |
 | CC-6 | the payment (R-CC18 as amended by R-CC22): `card_payment_settings` with the four modes and a unique key over the card; the transfer setup flow, seated under R7f once ruled (else this leaf's loop rules the seat); the CARD amount rule pricing at the end of the day before the row's day less what is not yet inside that balance, floor zero, with its injected deriver; a mode switch as a recurrence rewrite plus regeneration; the typed-over row as the partial payment; the placed one-off as an extra payment; the payable on checking's grid; the underpayment notice (3.5). Owns **N-311** | CC-3, CC-5 |
 | CC-7 | the cutover of the cheat (3.10 as corrected; ruling#5552, ruling#5572, ruling#5573): every old Credit row and every purchase ticked CC goes on the card by a total rule, every CC Payback row is deleted, and the real card payments become transfers matched to both statements; then the old shape's code, columns and stored status go (section 4; ruling#5810, ruling#5811). Refuses to install until the card exists. Graded on a same-day production dump by the release kit. **MOVES MONEY on checking's past days, by the difference between the paybacks and the real payments.** Its findings are the ones step#1034 owns | CC-5, CC-6 |
-| CC-7o | the RELEASE runbook (step#1243; ruling#5572, ruling#5573): before the release the card is added with its books opening 2026-03-27 and its 2026 file imported; after it, a true-up of the card's balance, then the card's statement review; no payment to set up, since adding the card makes it; no per-row door act | CC-7, `X-hf` |
+| CC-7o | the RELEASE runbook (step#1243; ruling#5572, ruling#5573): before the release the card is added with its books opening 2026-03-27 and its 2026 file imported; after it, once production holds step#5197, a fresh file, the suggested matches on the card's Reconcile page, the balance the file states, a tick for what is left, then the card's statement review, checking's own rows changed and matched before any line is added, and last the card's terms and its cash back at the opening; no payment to set up, since adding the card makes it | CC-7, CC-9, `X-hf`, step#5197 |
 | CC-8 | the finance-charge definition and its rule (3.6); `template_id` is the pricing link R-IY names, so no fourth FK. Closes **N-264** | CC-3i, CC-6 |
 | CC-9 | rewards accrual and redemptions (3.7); no `system_origin_id` | CC-6 (ruled the tail by the 2026-09-15 order) |
 | CC-10 | the refusals (3.8) at both transfer doors; the `revolving` filter | CC-1 |

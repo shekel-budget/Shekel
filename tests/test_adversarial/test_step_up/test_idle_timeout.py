@@ -305,6 +305,35 @@ class TestActivityRefreshHook:
                 f"{first!r}."
             )
 
+    @pytest.mark.parametrize("path", ["/sw.js", "/manifest.json"])
+    def test_a_file_the_browser_asks_for_itself_sets_no_session_cookie(
+        self, app, client, seed_user, path,
+    ):
+        """The two static files a route serves leave the session cookie alone.
+
+        The cookie holds the whole session, so the last response to set it
+        wins.  The browser fetches ``/sw.js`` as each page opens: one that
+        set the cookie could answer just after the page's own request and
+        wipe what that wrote, a passkey add's state (step#2538).  The page
+        after it is the control: a signed-in page does set the cookie.
+        """
+        with app.app_context():
+            log_in_seed_user(client)
+            cookie = f"{app.config['SESSION_COOKIE_NAME']}="
+
+            asked = client.get(path)
+            page = client.get("/dashboard")
+
+            assert asked.status_code == 200
+            assert not [
+                value for value in asked.headers.getlist("Set-Cookie")
+                if value.startswith(cookie)
+            ]
+            assert [
+                value for value in page.headers.getlist("Set-Cookie")
+                if value.startswith(cookie)
+            ]
+
     def test_unauthenticated_request_does_not_create_stamp(
         self, app, client,
     ):

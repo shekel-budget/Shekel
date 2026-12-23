@@ -483,7 +483,13 @@ def _register_session_activity_refresh(app):
       * Static asset requests (``request.endpoint == 'static'``) --
         these would burn a Set-Cookie write per CSS / JS file with
         no auth signal in return.  Static files are not gated on
-        authentication anyway.
+        authentication anyway.  The two a route serves (``/sw.js`` and
+        ``/manifest.json``, the ``static_pass`` blueprint) are skipped as
+        they are: the browser asks for each by itself, ``/sw.js`` as every
+        page opens, and the session is one cookie, so the last response to
+        set it wins.  Stamped, ``/sw.js`` could answer just after a request
+        the page made and put back a session without what that request had
+        written: a passkey add's or re-confirm's state (step#2538).
 
       * Unauthenticated requests -- ``current_user.is_authenticated``
         triggers ``load_user``, which is a no-op when no session
@@ -510,7 +516,7 @@ def _register_session_activity_refresh(app):
         ``_register_session_activity_refresh`` docstring for the
         skip conditions.
         """
-        if request.endpoint == "static":
+        if request.endpoint == "static" or request.blueprint == "static_pass":
             return
         # Accessing current_user.is_authenticated triggers load_user
         # (which performs the idle-timeout check using the PRE-update

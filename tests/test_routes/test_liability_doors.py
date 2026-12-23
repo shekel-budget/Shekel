@@ -502,6 +502,11 @@ class TestTheBooksOpeningCard:
                 data={
                     "opened_on": new_day.isoformat(),
                     "opening_equity": "1500.00",
+                    # The card's cash back box, blank as its form renders it
+                    # for a card whose figure is not stated (step#1038,
+                    # ruling#5567); a card's save without the box is refused
+                    # as a stale form (developer, 2026-12-21).
+                    "opening_rewards": "",
                     **_OWED_FORM,
                 },
                 follow_redirects=True,

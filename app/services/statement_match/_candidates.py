@@ -19,14 +19,21 @@ writes**, which is the security property ``reconcile_service`` is built on: a
 row these do not return cannot be reached by crafting a request, and a row they
 do return cannot be refused by the write door for being out of scope.
 
+**The three arms over the owner's rows read a SET of accounts**
+(:func:`read_rows`, step#5197), because a second question needs the rows of
+the accounts this statement is NOT for: *was this money written down on
+another account?*  Those rows are never candidates, so
+:func:`~._other_accounts.rows_on_other_accounts` reads them through the same
+arms into a type of its own, and :func:`candidates_for` asks for one account.
+
 **What is ALREADY SPOKEN FOR is not part of that scope, and separating the two
 is what makes a batch safe** (plan step ``bank_import:X-f6a-3c-2``).  These two
 producers answer what an account COULD offer, which does not change while a
-review pass runs; :func:`matched_subjects` answers what a match has already
+review pass runs; :func:`~._claims.matched_subjects` answers what a match has already
 claimed, which is exactly what the pass changes.  So the pass derives the offer
 sets ONCE -- 205 ms on production's copy of 2026-12-21, 3.6 s when this was
 first measured -- and every act inside it re-reads the claims for itself and
-narrows through :func:`unmatched_rows`
+narrows through :func:`~._claims.unmatched_rows`
 (and the destinations through ``_destinations.current_destinations``, which
 re-asks the rows themselves).  Stating the narrowing once, outside the
 producers, is what stops a snapshot offering a row an earlier item in the same
@@ -102,17 +109,16 @@ data in, frozen dataclasses out, no Flask import, no clock read.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
 from app.extensions import db
-from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import cash_ledger, status_seam, transfer_legs
+from app.services import cash_ledger, status_seam
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
@@ -135,258 +141,74 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import PayCalendar
 
 
+#: One row and the id of the account it is on, as :func:`read_rows` hands it
+#: back: the arms read several accounts at once and a
+#: :class:`~._subjects.CandidateRow` names none.
+Placed = tuple[int, CandidateRow]
+
+#: The payment of a row its own account's screen withholds, and its price or
+#: ``None`` (:attr:`RowsRead.withheld`).
+Withheld = tuple[TransactionEntry, "Decimal | None"]
+
+
 @dataclass(frozen=True)
-class MatchedSubjects:
-    """What an account's accepted matches have already claimed.
-
-    **The fact a review pass CHANGES, held apart from the facts it does not**
-    (plan step ``bank_import:X-f6a-3c-2``).  The offer sets beside it are
-    derived once for a whole pass because nothing in the pass can add a row to
-    them; this one is re-read by every act, because every act adds to it.
-
-    It is also ONE query where there were two: :func:`candidates_for` read the
-    account's members to exclude what it had claimed, and the accept door read
-    them again to see an envelope whose purchase another match names.  Those
-    are the same three sets, so a caller reads them once and threads them.
-
-    **A row is CLAIMED through its PAYMENT** (plan steps
-    ``credit_card:CC-5-4a-1`` / ``CC-5-4a-2``, rulings **R-CC43**,
-    **R-CC45**): every act names the row's covering movement rather than the
-    row, so a Projected row whose kept movement an act still names is not
-    offered again (the act shows on the register as no longer holding, with
-    its Undo).  :attr:`transactions` holds the parents of the covering
-    movements among :attr:`entries` -- the ACCOUNT's own acts, every set here
-    the account's.  **It read the OWNER's acts until plan step
-    ``credit_card:CC-5-4a-5``** (leaf 5c-2b, finding **CC-385**): a payment
-    may sit on another account than its row since ``credit_card:CC-5-3``, and
-    a reverted card-paid bill was once offered on checking while the card's
-    act named its payment.  Since leaf 5c-2a (ruling **R-CC137**) such a bill
-    is withheld on Checking whether or not an act names its payment
-    (:func:`_transaction_candidates`), so every row a screen offers has its
-    payment, if any, on that screen's account, where the account's own acts
-    claim it; and the two purchase readers the owner-wide reach still decided
-    refused an envelope whose lump an act names after the envelope was set
-    back to Projected -- falsely, because the revert keeps that lump UN-DATED
-    and it counts nothing (ruling **R-CC141**, and the developer's
-    2026-10-05 answer allowing the match).  :attr:`lines` and :attr:`entries`
-    are the account's: a line belongs to one account, and a movement is
-    offered only where it is.
-
-    **A transfer's LEG is claimed through its movement too** (leaf
-    ``balance:X-bi-6-4c-1``): :attr:`legs` holds the transfers whose side on
-    THIS account an act names through that side's covering movement -- a
-    reverted transfer's kept, un-dated one -- so its still-planned leg is not
-    offered again while the act stands.  The account's own acts suffice, as
-    they do for a row's claims since finding **CC-385**: a transfer's
-    movement is always on its own side's account (``transfer_service`` names
-    no tender), and the member key holds a member to the act's account.
-    Keyed by the transfer alone because the account is this set's (ruling
-    **R-BAL159**).
+class RowReach:
+    """Whose rows :func:`read_rows` reads, and in which paychecks (step#5197).
 
     Attributes:
-        lines: The ``bank_statement_lines`` ids a match already explains.
-        transactions: The ``transactions`` ids whose covering movement a
-            match on this account already names.
-        entries: The ``transaction_entries`` ids a match already names, a
-            purchase's or a covering movement's.
-        legs: The ``transfers`` ids whose side on this account a match
-            already names through that side's covering movement.
+        account_ids: The accounts, each the owner's.  A row is on the account
+            its MONEY is on: a movement's own, and a Projected row's.
+        period_ids: The owner's saved pay-period ids, which are every arm's
+            ownership scope.
+        planned_in: The ids of the paychecks whose PLANS are read: a row still
+            Projected, and the payment a reopened row kept, which has no day.
+            Money recorded as moved is read in every one of
+            :attr:`period_ids`.  It bounds the query, so a plan outside it is
+            never priced, and pricing is what the plans cost.
     """
 
-    lines: "frozenset[int]"
-    transactions: "frozenset[int]"
-    entries: "frozenset[int]"
-    legs: "frozenset[int]"
+    account_ids: "Collection[int]"
+    period_ids: "Collection[int]"
+    planned_in: "Collection[int]"
 
 
-def matched_subjects(account_id: int) -> MatchedSubjects:
-    """Return every subject *account_id* has already matched, by kind.
+@dataclass(frozen=True)
+class RowsRead:
+    """What the three arms found on the accounts of one :class:`RowReach`.
 
-    One statement over ``statement_match_members`` rather than three: the
-    table's rows are an exclusive arc, so a single scan of the account's
-    members partitions itself.
-
-    **Every membership is a claim, with no filter** (plan step
-    ``credit_card:CC-5-4a-4``, ruling **R-CC54**: "The screens'
-    leftover-match check is deleted").  An act that had lost its last
-    movement kept its bank line alone, and this scan filtered such an act's
-    members out (``act_still_names_a_row``) so the line would not read as
-    explained forever.  That act is unrepresentable now rather than
-    filtered: the member's movement key is NO ACTION
-    (``fk_statement_match_members_entry_account``), so no statement can
-    destroy a movement an act names, and the ONE act that takes a movement
-    off the books (:mod:`app.services.movement_removal`) takes it out of its
-    matches first, withdrawing an act it leaves naming no movement.  The
-    migration that flipped the key (``c4a4e7d1b9f2``) refused to run over
-    any act already in that state.
-
-    Args:
-        account_id: The account whose matches to read.
-
-    Returns:
-        Its :class:`MatchedSubjects`.
+    Attributes:
+        settlements: Each row's payment on one of the accounts, by recorded
+            day (:func:`_by_recorded_day`).
+        transactions: Each Projected row on one of them, by id, but for the
+            :attr:`withheld` ones.
+        purchases: Each purchase on one of them, by recorded day.
+        unpriceable: The ``(kind, id)`` of the payments and Projected rows the
+            amount model could not price.
+        withheld: Each Projected row's payment that is recorded on another
+            account than the row, with its price or ``None``: not a candidate
+            on the row's account (ruling **R-CC137**), and read as a
+            settlement on its own.
     """
-    rows = (
-        db.session.query(
-            StatementMatchMember.bank_statement_line_id,
-            StatementMatchMember.transaction_entry_id,
-        )
-        .filter(StatementMatchMember.account_id == account_id)
-        .all()
-    )
-    entries = frozenset(row[1] for row in rows if row[1] is not None)
-    return MatchedSubjects(
-        lines=frozenset(row[0] for row in rows if row[0] is not None),
-        transactions=_claimed_rows(entries),
-        entries=entries,
-        legs=_claimed_legs(entries),
-    )
 
-
-def _claimed_rows(entries: "frozenset[int]") -> "frozenset[int]":
-    """Return the rows one of *entries* is the covering movement of.
-
-    :attr:`MatchedSubjects.transactions`, read off the account's matched
-    entries as :func:`_claimed_legs` reads the legs: a parent is a claim only
-    where its entry is a payment record (ruling **R-CC43**; every member since
-    migration ``2eabfa596ee0``, ruling **R-CC45**) -- a purchase member's
-    parent is NOT a claim on the envelope, whose figure is its purchases.
-
-    **A transfer side's payment names no row** -- it is filed under its
-    transfer's side (plan step ``balance:X-bi-6-4d-2``, ruling **R-BAL88**),
-    so its ``transaction_id`` is ``NULL`` and the query asks for a row
-    parent -- and it is claimed through :attr:`MatchedSubjects.legs` and its
-    movement's id instead (leaf ``balance:X-bi-6-4c-1``).  Until that step it
-    hung off a shadow row and added the shadow's id here, which no
-    candidate's :attr:`~._subjects.CandidateRow.transaction_id` could equal.
-
-    Args:
-        entries: The ``transaction_entries`` ids this account's acts name.
-
-    Returns:
-        The claimed ``transactions`` ids; empty without a query when
-        *entries* is.
-    """
-    if not entries:
-        return frozenset()
-    rows = (
-        db.session.query(TransactionEntry.transaction_id)
-        .filter(
-            TransactionEntry.id.in_(entries),
-            TransactionEntry.transaction_id.isnot(None),
-            status_seam.covering_clause(),
-        )
-        .all()
-    )
-    return frozenset(row[0] for row in rows)
-
-
-def _claimed_legs(entries: "frozenset[int]") -> "frozenset[int]":
-    """Return the transfers whose side one of *entries* is the recorded movement of.
-
-    :attr:`MatchedSubjects.legs`, read through ``transfer_legs`` (leaf
-    ``balance:X-bi-6-4c-1``): which of the account's matched entries is a
-    transfer leg's record, and of which transfer.  The account needs no
-    clause of its own -- every entry an act on this account names is on this
-    account (the member key), and a transfer's movement is on its own side's.
-
-    Args:
-        entries: The ``transaction_entries`` ids this account's acts name.
-
-    Returns:
-        The ``transfers`` ids; empty without a query when *entries* is.
-    """
-    if not entries:
-        return frozenset()
-    return frozenset(
-        leg.transfer.id
-        for leg in transfer_legs.recorded_transfer_legs(
-            TransactionEntry.id.in_(entries),
-        )
-    )
-
-
-def unmatched_rows(
-    candidates: Candidates, matched: MatchedSubjects,
-) -> "list[CandidateRow]":
-    """Return the candidate rows no accepted match has claimed.
-
-    **The ONE statement of "an already-matched row is not offerable"**, applied
-    by the screen against the claims it read and by each write door against the
-    claims IT read.  ``uq_statement_match_members_*`` would refuse a second act
-    on one anyway; narrowing here is what stops the screen offering a row whose
-    acceptance is guaranteed to fail, and what stops a shared offer set handing
-    a second act a row the first act in the same pass has just claimed.
-
-    It is a filter over an already-derived set rather than a clause inside the
-    query for exactly that reason: the query is run once per pass and the claims
-    move within it.
-
-    **A row is claimed through its PAYMENT** (plan step
-    ``credit_card:CC-5-4a-1``, ruling **R-CC43**): a TRANSACTION candidate --
-    a Projected row, perhaps a reverted one whose kept movement an act still
-    names -- is claimed when its row is in
-    :attr:`MatchedSubjects.transactions`, and a SETTLEMENT by its movement's
-    own id.
-    A PURCHASE is claimed by its own id alone: its envelope is a container,
-    never named by it.  A LEG is claimed when an act names its side's
-    covering movement (:attr:`MatchedSubjects.legs`), and a leg's payment by
-    its movement's own id, as any SETTLEMENT is.
-
-    Args:
-        candidates: The pass's derived offer set.
-        matched: The claims as of NOW.
-
-    Returns:
-        The rows still offerable, in *candidates*' own order.
-    """
-    return unclaimed(candidates.rows, matched)
-
-
-def unclaimed(
-    rows: "Iterable[CandidateRow]", matched: MatchedSubjects,
-) -> "list[CandidateRow]":
-    """Return the rows of *rows* no accepted match has claimed.
-
-    :func:`unmatched_rows` over any run of an account's candidates rather than
-    the whole set: the transfer sides a payment line is offered alone
-    (task#5273), which the grid's badge reads without the rest
-    (:func:`~._undisposed.awaiting_review_count`).
-
-    Args:
-        rows: Candidates of one account.
-        matched: The claims as of NOW.
-
-    Returns:
-        The rows still offerable, in *rows*' own order.
-    """
-    return [row for row in rows if not _is_claimed(row, matched)]
-
-
-def _is_claimed(row: CandidateRow, matched: MatchedSubjects) -> bool:
-    """Return whether an accepted act already names *row*, or its row's or leg's payment."""
-    if row.kind.names_an_entry and row.row_id in matched.entries:
-        return True
-    if row.kind is RowKind.LEG:
-        return row.row_id in matched.legs
-    return (
-        row.transaction_id is not None
-        and row.transaction_id in matched.transactions
-    )
+    settlements: "list[Placed]"
+    transactions: "list[Placed]"
+    purchases: "list[Placed]"
+    unpriceable: "list[tuple[RowKind, int]]"
+    withheld: "list[Withheld]"
 
 
 def _transaction_candidates(
-    account_id: int, calendar: "PayCalendar",
-    period_ids: "Collection[int]",
+    reach: RowReach, calendar: "PayCalendar",
     basis: "cash_ledger.AmountBasis",
-) -> "tuple[list[CandidateRow], list[tuple[RowKind, int]], tuple[HeldElsewhere, ...]]":
-    """Return the PROJECTED transactions on *account_id* a statement could be showing.
+) -> "tuple[list[Placed], list[tuple[RowKind, int]], list[Withheld]]":
+    """Return the PROJECTED transactions on *reach*'s accounts a statement could be showing.
 
     Scope, and every clause is load-bearing:
 
-    * the row is on THIS account -- a statement is one bank's record of one
-      account, and matching across accounts would book money against a
-      statement that never showed it;
+    * the row is on one of *reach*'s accounts, which is the statement's own
+      alone for anything a line may MATCH (:func:`candidates_for`) -- a
+      statement is one bank's record of one account, and matching across
+      accounts would book money against a statement that never showed it;
     * it is PROJECTED (plan step ``credit_card:CC-5-4a-1``, ruling
       **R-CC43**): a settled row's money is its covering movement, offered by
       :func:`_settlement_candidates` on whichever account the money moved
@@ -399,7 +221,8 @@ def _transaction_candidates(
       Cancelled row is not money this account moved, and it is the
       shared gate every cash reader here narrows with rather than a filter
       written again;
-    * its pay period is one of the OWNER'S -- ownership, reached through the
+    * its pay period is one of *reach*'s :attr:`~RowReach.planned_in`, every
+      one of them the OWNER'S -- ownership, reached through the
       paycheck; ``C13-b`` REFUSED ``Transaction.user_id`` here.  **The
       ids come from the CALENDAR rather than from a correlated subquery on
       ``pay_periods.user_id``, and that is what makes the window lookup below
@@ -437,16 +260,14 @@ def _transaction_candidates(
       leaf (``_moving._apply_day``), so 'Paid from' is the one door that moves
       a bill's payment between accounts.  **Split rather than filtered**:
       the clause (``status_seam.payment_recorded_elsewhere_clause``, the
-      reconcile panel's own) is SELECTED beside each row, and a row it holds
-      for is returned as :class:`~._subjects.HeldElsewhere` for the screen to
-      say (ruling **R-CC140**) -- one query, one spelling, and nothing left
-      silent.  It is priced as its PAYMENT is on the payment's own screen
-      (ruling **R-CC139**, :func:`~._valuation.held_elsewhere_of`), and one
-      that cannot be priced is reported among the unpriceable as any row
-      here is.
+      reconcile panel's own) is SELECTED beside each row, and the payment of
+      a row it holds for is returned apart, for the row's own screen to say
+      (:func:`_said_of_the_withheld`, ruling **R-CC140**) -- one query, one
+      spelling, and nothing left silent.  It is priced as its PAYMENT is on
+      the payment's own screen (ruling **R-CC139**).
 
     **What is ALREADY MATCHED is NOT a clause here** (plan step
-    ``bank_import:X-f6a-3c-2``); it is :func:`unmatched_rows`, applied by each
+    ``bank_import:X-f6a-3c-2``); it is :func:`~._claims.unmatched_rows`, applied by each
     caller against the claims that caller read.  It used to be a filter in this
     loop, which is correct for a producer called once per act and wrong for one
     called once per PASS: a row matched by the pass's third item would still
@@ -458,65 +279,60 @@ def _transaction_candidates(
     what-if scenarios land every arm must thread an operating scenario.
 
     Args:
-        account_id: The cash account the statement is for.
+        reach: Whose rows, and in which paychecks (:class:`RowReach`).  Its
+            period ids are the saved ones of *calendar*
+            (:meth:`~app.services.pay_calendar.PayCalendar.saved_by_id`),
+            resolved ONCE by the caller and threaded rather than re-derived
+            per arm.
         calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`,
             which each unsettled row's window is read from
             (:attr:`~._subjects.CandidateRow.expected_window`).  The DERIVED
             span, never ``pay_periods.end_date``: that column is a stored copy
             of a derivable fact and plan step ``pay_calendar:C4-c`` dropped it.
-        period_ids: The saved period ids of that same calendar
-            (:meth:`~app.services.pay_calendar.PayCalendar.saved_by_id`),
-            resolved ONCE by :func:`candidates_for` and threaded rather than
-            re-derived per arm.
         basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`,
-            threaded for exactly the reason ``period_ids`` above it is (plan
+            threaded for exactly the reason those period ids are (plan
             step X-au-j): one derivation the whole pass shares, resolved once
             and never rebuilt under it.
 
     Returns:
-        ``(candidates, unpriceable, held_elsewhere)`` -- one
-        :class:`~._subjects.CandidateRow` per offerable row, by id (every row
+        ``(rows, unpriceable, withheld)``, each as :class:`RowsRead` states
+        it.  By id, every one: every row
         here is Projected and carries no day, so the id is the whole of the
         deterministic order the settled arm sorts its days ahead of; the
         proposals a screen shows must not depend on what the planner happened
-        to return), the ``(kind, id)`` of the rows the amount model could
-        not price, and one :class:`~._subjects.HeldElsewhere` per row whose
-        payment is recorded on another account and worth something, by id.
+        to return.
     """
     rows = (
         db.session.query(
             Transaction,
-            status_seam.payment_recorded_elsewhere_clause(account_id),
+            status_seam.payment_recorded_elsewhere_clause(),
         )
         .options(
             selectinload(Transaction.entries),
             joinedload(Transaction.template),
         )
         .filter(
-            Transaction.account_id == account_id,
+            Transaction.account_id.in_(reach.account_ids),
             is_projected_clause(Transaction),
             balance_contributing_clause(),
-            Transaction.pay_period_id.in_(period_ids),
+            Transaction.pay_period_id.in_(reach.planned_in),
         )
         .order_by(Transaction.id)
         .all()
     )
-    candidates = []
+    placed = []
     unpriceable = []
     withheld = []
     for txn, payment, amount in _priced_rows(rows, basis):
-        if amount is None:
+        if payment is not None:
+            withheld.append((payment, amount))
+        elif amount is None:
             unpriceable.append((RowKind.TRANSACTION, txn.id))
-        elif payment is not None:
-            said = held_elsewhere_of(payment, amount)
-            if said is not None:
-                withheld.append(said)
         else:
             candidate = transaction_candidate(txn, calendar, amount)
             if candidate is not None:
-                candidates.append(candidate)
-    candidates.sort(key=lambda row: row.row_id)
-    return candidates, unpriceable, tuple(withheld)
+                placed.append((txn.account_id, candidate))
+    return placed, unpriceable, withheld
 
 
 def _priced_rows(
@@ -557,11 +373,10 @@ def _priced_rows(
 
 
 def _settlement_candidates(
-    account_id: int, calendar: "PayCalendar",
-    period_ids: "Collection[int]",
+    reach: RowReach, calendar: "PayCalendar",
     basis: "cash_ledger.AmountBasis",
-) -> "tuple[list[CandidateRow], list[int]]":
-    """Return the ROWS' covering movements on *account_id* a statement could be showing.
+) -> "tuple[list[Placed], list[tuple[RowKind, int]]]":
+    """Return the ROWS' covering movements on *reach*'s accounts a statement could be showing.
 
     **The settled subject's arm** (plan step ``credit_card:CC-5-4a-1``,
     ruling **R-CC43**): a settled row's money IS its covering movement
@@ -575,21 +390,24 @@ def _settlement_candidates(
 
     Scope, each clause load-bearing:
 
-    * the MOVEMENT is on THIS account (``TransactionEntry.account_id``,
-      ruling **R-BAL75**) -- the one clause that differs from the row arm's,
-      and the whole point;
+    * the MOVEMENT is on one of *reach*'s accounts
+      (``TransactionEntry.account_id``, ruling **R-BAL75**) -- the one clause
+      that differs from the row arm's, and the whole point;
     * it is a covering movement (:func:`status_seam.covering_clause`) --
       the seam's mirror of the row's record, never a person's purchase, which
       :func:`_purchase_candidates` offers on its own terms;
-    * its ROW is NOT this screen's candidate as a row: the complement of
+    * its ROW is NOT a candidate as a row on the MOVEMENT's account: the
+      complement of
       :func:`_transaction_candidates`' first two clauses, so a Projected row
-      on this account is offered once, as itself, and its kept movement (a
+      on that account is offered once, as itself, and its kept movement (a
       reverted row's, ruling **R-CC42**) is offered only where the row is
       not -- :func:`~._valuation.row_is_offered_here` is the same partition
       in Python, re-asked by :func:`~._valuation.repriced`;
     * its row CONTRIBUTES and is not soft-deleted and sits in one of the
       OWNER's saved periods -- the row arm's clauses, applied to the parent
       for the same reasons;
+    * where NO day is recorded for it, a reopened row's, it is a plan again
+      and its paycheck is one of :attr:`~RowReach.planned_in`;
     * its parent is a ROW, by the join on ``transaction_id``: a paid
       transfer's side is offered by
       :func:`~._transfer_sides._leg_settlement_candidates` as its
@@ -598,22 +416,18 @@ def _settlement_candidates(
       row until that leaf.
 
     **What is ALREADY MATCHED is NOT a clause here**; see
-    :func:`_transaction_candidates` for why it moved to :func:`unmatched_rows`.
+    :func:`_transaction_candidates` for why it moved to :func:`~._claims.unmatched_rows`.
 
     Args:
-        account_id: The cash account the statement is for.
+        reach: Whose rows, and in which paychecks (:class:`RowReach`).
         calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`.
-        period_ids: The owner's saved pay-period ids, threaded as every
-            other arm takes them.
         basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`, for
             the un-dated arm of :func:`~._valuation.settlement_prices`.
 
     Returns:
-        ``(candidates, unpriceable)`` -- one :class:`~._subjects.CandidateRow`
-        per offerable movement, UNORDERED (:func:`candidates_for` sorts the
-        row payments and the leg payments together, :func:`_by_recorded_day`),
-        and the ``(kind, id)`` of the movements whose ROW the amount model
-        could not price a re-settle for.
+        ``(payments, unpriceable)``, each as :class:`RowsRead` states it, the
+        second naming the movements whose ROW the amount model could not price
+        a re-settle for.
     """
     rows = (
         db.session.query(TransactionEntry)
@@ -627,30 +441,41 @@ def _settlement_candidates(
             .joinedload(Transaction.account),
         )
         .filter(
-            TransactionEntry.account_id == account_id,
+            TransactionEntry.account_id.in_(reach.account_ids),
             status_seam.covering_clause(),
             ~db.and_(
                 is_projected_clause(Transaction),
-                Transaction.account_id == account_id,
+                Transaction.account_id == TransactionEntry.account_id,
             ),
             balance_contributing_clause(),
-            Transaction.pay_period_id.in_(period_ids),
+            Transaction.pay_period_id.in_(reach.period_ids),
+            db.or_(
+                TransactionEntry.settled_on.isnot(None),
+                Transaction.pay_period_id.in_(reach.planned_in),
+            ),
         )
         .all()
     )
     # The arm's movements priced as ONE set (ruling#4557).
     prices = settlement_prices(rows, basis)
-    candidates = []
+    placed = []
     unpriceable = []
     for entry in rows:
         amount = prices[entry.id]
         if amount is None:
             unpriceable.append((RowKind.SETTLEMENT, entry.id))
             continue
-        candidate = settlement_candidate(entry, calendar, amount, account_id)
+        candidate = settlement_candidate(
+            entry, calendar, amount, entry.account_id,
+        )
         if candidate is not None:
-            candidates.append(candidate)
-    return candidates, unpriceable
+            placed.append((entry.account_id, candidate))
+    return sorted(placed, key=_placed_by_recorded_day), unpriceable
+
+
+def _placed_by_recorded_day(placed: Placed):
+    """Return :func:`_by_recorded_day`'s sort key for a row carried with its account."""
+    return _by_recorded_day(placed[1])
 
 
 def _by_recorded_day(row: CandidateRow):
@@ -666,9 +491,9 @@ def _by_recorded_day(row: CandidateRow):
 
 
 def _purchase_candidates(
-    account_id: int, calendar: "PayCalendar", period_ids: "Collection[int]",
-) -> "list[CandidateRow]":
-    """Return the purchases on *account_id* a statement could be showing.
+    reach: RowReach, calendar: "PayCalendar",
+) -> "list[Placed]":
+    """Return the purchases on *reach*'s accounts a statement could be showing.
 
     A purchase is a cash movement of its OWN since plan step
     ``balance:X-f3b``, so the bank shows it as a line in its own right -- which
@@ -695,29 +520,26 @@ def _purchase_candidates(
     no longer exists.
 
     **What is ALREADY MATCHED is NOT a clause here**; see
-    :func:`_transaction_candidates` for why it moved to :func:`unmatched_rows`.
+    :func:`_transaction_candidates` for why it moved to :func:`~._claims.unmatched_rows`.
 
     Args:
-        account_id: The cash account the statement is for.
+        reach: Whose rows (:class:`RowReach`).  A purchase records money that
+            moved, so it is read in every one of the owner's paychecks.
         calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`,
             which each purchase's envelope period is read from (plan step
-            ``bank_import:X-gz``) -- threaded for the reason *period_ids* is.
-        period_ids: The owner's saved pay-period ids -- the SAME scope
-            :func:`_transaction_candidates` applies, written once and threaded
-            so the two arms cannot drift about whose rows may be offered.
+            ``bank_import:X-gz``).
 
     Returns:
-        One :class:`~._subjects.CandidateRow` per offerable purchase, ordered as
-        :func:`_transaction_candidates` orders its own.
+        One row per offerable purchase, as :class:`RowsRead` states them.
     """
     rows = (
         db.session.query(TransactionEntry)
         .join(TransactionEntry.transaction)
         .options(contains_eager(TransactionEntry.transaction))
         .filter(
-            TransactionEntry.account_id == account_id,
+            TransactionEntry.account_id.in_(reach.account_ids),
             balance_contributing_clause(),
-            Transaction.pay_period_id.in_(period_ids),
+            Transaction.pay_period_id.in_(reach.period_ids),
             # NOT the row's own payment record (plan step **X-bi-3a**): a
             # covering movement is the settle's mirror of its parent's figure
             # and is :func:`_settlement_candidates`' subject, on the ROW's
@@ -730,11 +552,70 @@ def _purchase_candidates(
     )
     return sorted(
         (
-            purchase_candidate(entry, calendar)
+            (entry.account_id, purchase_candidate(entry, calendar))
             for entry in rows if entry.amount
         ),
-        key=lambda row: (row.settled_on is None, row.settled_on, row.row_id),
+        key=_placed_by_recorded_day,
     )
+
+
+def read_rows(
+    reach: RowReach, calendar: "PayCalendar",
+    basis: "cash_ledger.AmountBasis",
+) -> RowsRead:
+    """Return the owner's rows on *reach*'s accounts, each arm asked once.
+
+    **One query for each kind of row, however many accounts** (step#5197), so
+    the statement's own account and the owner's others are read by one
+    statement of which rows exist.  Transfers are not here:
+    :func:`~._transfer_sides.transfer_sides` reads one account's sides, and no
+    reader wants another account's.
+
+    Args:
+        reach: Whose rows, and in which paychecks.
+        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`.
+        basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`.
+
+    Returns:
+        The :class:`RowsRead`, claimed rows included.
+    """
+    settlements, unpriced_payments = _settlement_candidates(
+        reach, calendar, basis,
+    )
+    transactions, unpriced_rows, withheld = _transaction_candidates(
+        reach, calendar, basis,
+    )
+    return RowsRead(
+        settlements=settlements,
+        transactions=transactions,
+        purchases=_purchase_candidates(reach, calendar),
+        unpriceable=[*unpriced_payments, *unpriced_rows],
+        withheld=withheld,
+    )
+
+
+def _said_of_the_withheld(
+    withheld: "list[Withheld]",
+) -> "tuple[tuple[HeldElsewhere, ...], list[tuple[RowKind, int]]]":
+    """Return what a screen says of the rows planned on it and paid elsewhere.
+
+    Args:
+        withheld: :attr:`RowsRead.withheld` of the screen's one account.
+
+    Returns:
+        ``(held_elsewhere, unpriceable)`` -- one
+        :class:`~._subjects.HeldElsewhere` per row whose payment is worth
+        something, and the ``(kind, id)`` of the rows whose payment nothing
+        could price, reported as any row here is.
+    """
+    said = (
+        held_elsewhere_of(payment, amount)
+        for payment, amount in withheld if amount is not None
+    )
+    return tuple(one for one in said if one is not None), [
+        (RowKind.TRANSACTION, payment.transaction_id)
+        for payment, amount in withheld if amount is None
+    ]
 
 
 def candidates_for(
@@ -768,7 +649,7 @@ def candidates_for(
 
     **It answers what the account COULD offer, and says nothing about what is
     already spoken for** (plan step ``bank_import:X-f6a-3c-2``) -- that is
-    :func:`matched_subjects`, narrowed in by :func:`unmatched_rows`.  The split
+    :func:`~._claims.matched_subjects`, narrowed in by :func:`~._claims.unmatched_rows`.  The split
     is what lets one derivation serve a whole review pass: this answer does not
     move while the pass runs, and the claims do.
 
@@ -812,22 +693,26 @@ def candidates_for(
     # pay-calendar plan step C4-a-4 -- one spelling of "is this period SAVED",
     # which this module used to write for itself.
     period_ids = calendar.saved_by_id().keys()
-    settlements, unpriceable_settlements = _settlement_candidates(
-        account_id, calendar, period_ids, basis,
+    read = read_rows(
+        RowReach(
+            account_ids=(account_id,), period_ids=period_ids,
+            planned_in=period_ids,
+        ),
+        calendar, basis,
     )
     sides = transfer_sides(account_id, calendar, period_ids, basis)
-    transactions, unpriceable_transactions, held_elsewhere = (
-        _transaction_candidates(account_id, calendar, period_ids, basis)
-    )
+    held_elsewhere, unpriceable_withheld = _said_of_the_withheld(read.withheld)
     return Candidates(
         rows=(
-            sorted(settlements + sides.paid, key=_by_recorded_day)
-            + transactions + sides.planned
-            + _purchase_candidates(account_id, calendar, period_ids)
+            sorted(
+                [row for _account, row in read.settlements] + sides.paid,
+                key=_by_recorded_day,
+            )
+            + [row for _account, row in read.transactions] + sides.planned
+            + [row for _account, row in read.purchases]
         ),
         unpriceable=(
-            *unpriceable_settlements, *unpriceable_transactions,
-            *sides.unpriceable,
+            *read.unpriceable, *unpriceable_withheld, *sides.unpriceable,
         ),
         held_elsewhere=held_elsewhere,
         transfer_sides=sides.rows,

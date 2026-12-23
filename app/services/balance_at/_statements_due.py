@@ -13,12 +13,16 @@ money is :class:`~decimal.Decimal`.
 """
 
 import enum
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
 from app.enums import CardPaymentModeEnum
+from app.services.liability_sign import owed
 from app.utils.money import ZERO
+
+from ._assertions import CashAnchorCorrection
 
 
 class StatementShortfall(enum.Enum):
@@ -122,6 +126,42 @@ class TrueUpDrop:
 
     on: date
     by: Decimal
+
+    @classmethod
+    def between(
+        cls, corrections: "Sequence[CashAnchorCorrection]",
+        valued_on: date, lands_on: date,
+    ) -> "TrueUpDrop | None":
+        """Return what the true-ups the payment rule reads after *valued_on* lowered the card by.
+
+        ruling#4159 and ruling#4178 (:mod:`._card_payment`'s docstring).  The
+        window is the rule's own: after the statement's balance was taken, and
+        by the day before the asked payment lands, the last day the rule reads
+        a true-up for it.  The corrections in it are added up, so a typo a
+        later true-up fixes, or a charge that posts after one, lowers nothing.
+        A correction's delta is in the held sign, so what the card owes moved
+        by ``owed`` of their sum, the one sign flip; together they lowered it
+        when that is negative.
+
+        Args:
+            corrections: The card's true-ups' corrections, the fold's own, in
+                day order (:attr:`~._card_payment.CardPayments.corrections`).
+            valued_on: The day the statement's balance is taken at.
+            lands_on: The day a payment asked of its due date lands (ruling
+                R-G).
+
+        Returns:
+            The drop, dated the latest true-up in the window; ``None`` when
+            there is none, or together they did not lower the card.
+        """
+        window = [
+            correction for correction in corrections
+            if valued_on < correction.observed_on < lands_on
+        ]
+        moved = owed(sum((correction.delta for correction in window), ZERO))
+        if not window or moved >= ZERO:
+            return None
+        return cls(on=window[-1].observed_on, by=-moved)
 
 
 @dataclass(frozen=True)

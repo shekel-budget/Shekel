@@ -9,7 +9,6 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
-from app.utils.dates import display_today
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -77,10 +76,9 @@ class TestCreateOpensTheSeries:
     def test_creating_a_recurring_transaction_opens_its_series(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """POST /templates records the stated amount as of today.
+        """POST /templates records the stated amount as the first price, with no date.
 
-        Without this the definition would have a column and no history, and the
-        resolver plan step X-au-b builds would have nothing to answer from.
+        Without this the definition would generate rows nothing can price.
         """
         with app.app_context():
             resp = auth_client.post(
@@ -95,12 +93,12 @@ class TestCreateOpensTheSeries:
             versions = tas.amount_versions(template)
             assert len(versions) == 1
             assert versions[0].amount == Decimal("165.30")
-            assert versions[0].effective_date == display_today()
+            assert versions[0].effective_date is None
 
     def test_creating_a_recurring_transfer_opens_its_series(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """POST /transfers records the stated amount as of today."""
+        """POST /transfers records the stated amount as the first price, with no date."""
         with app.app_context():
             savings = create_savings_account(
                 seed_user, db.session, "Money Market", Decimal("0.00"),
@@ -122,7 +120,7 @@ class TestCreateOpensTheSeries:
             versions = tas.amount_versions(template)
             assert len(versions) == 1
             assert versions[0].amount == Decimal("250.00")
-            assert versions[0].effective_date == display_today()
+            assert versions[0].effective_date is None
 
 
 class TestOpeningTheSeriesBumpsNoCounter:
@@ -286,7 +284,7 @@ class TestEditRecordsThePrice:
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
             ] == [
-                (date(2026, 4, 1), Decimal("178.00")),
+                (None, Decimal("178.00")),
                 (date(2026, 9, 1), Decimal("165.30")),
             ]
             assert tas.amount_as_of(template, date(2026, 8, 1)) == Decimal("178.00")
@@ -343,7 +341,7 @@ class TestEditRecordsThePrice:
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
             ] == [
-                (date(2020, 4, 9), Decimal("500.00")),
+                (None, Decimal("500.00")),
                 (date(2026, 5, 21), Decimal("250.00")),
             ]
 
@@ -414,7 +412,7 @@ class TestTheOptimisticLockCounter:
         """A four-digit-year typo never reaches the series.
 
         Measured by an adversarial review before the bound existed: ``0202``
-        was accepted, became the earliest version, and could not be withdrawn.
+        was accepted, and stood as a change in effect on every day since.
         The schema now refuses it and the edit is redirected back unapplied.
         """
         with app.app_context():
@@ -434,5 +432,5 @@ class TestTheOptimisticLockCounter:
             template = db.session.get(TransactionTemplate, tid)
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
-            ] == [(date(2020, 4, 1), Decimal("178.00"))]
+            ] == [(None, Decimal("178.00"))]
             assert newest_price(template) == Decimal("178.00")

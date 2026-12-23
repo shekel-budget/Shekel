@@ -6,16 +6,24 @@ a case whose subject is something else sends what a page drawn now would.
 """
 
 from dataclasses import replace
+from decimal import Decimal
 
+from app.enums import MovementFigureSourceEnum
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.services import statement_match
+from app.services.card_cash_back import (
+    REDEEMED_BY_HAND,
+    Redemption,
+    place_redemption,
+)
 from app.services.statement_match import (
     AddPass,
     MintedEnvelopes,
     as_reviewed,
     review_set,
 )
+from app.services.stated_figure import StatedFigure
 
 from ._filing_and_the_pass import a_scope, as_shown
 
@@ -70,7 +78,7 @@ def add_purchase(seed_user, creation, *, account=None, minted=None, scope=None):
     scope = a_scope(seed_user, account) if scope is None else scope
     (sent,) = answered(scope, creation)
     return statement_match.create_purchase_from_line(
-        sent, AddPass.after_the_matches(scope, applied_by_rule=False),
+        sent, AddPass.after_the_matches(scope, filed_at_import=False),
         MintedEnvelopes.none_yet() if minted is None else minted,
     )
 
@@ -90,5 +98,38 @@ def add_income(seed_user, creation, *, account=None):
     scope = a_scope(seed_user, account)
     (sent,) = answered(scope, creation)
     return statement_match.record_income_from_line(
-        sent, AddPass.after_the_matches(scope, applied_by_rule=False),
+        sent, AddPass.after_the_matches(scope, filed_at_import=False),
     )
+
+
+def redeemed_by_hand(seed_user, card, amount, *, on, posted=None):
+    """Record a redemption the owner made on *card*, as the Redeem door writes it; committed.
+
+    The door's own refusals (a day the opening holds, a day to come) are not
+    asked: a case about something else states what it needs of the card.
+
+    Args:
+        seed_user: The seeded user bundle.
+        card: The card it is on.
+        amount: What the card paid out, as a string.
+        on: The day the owner made it.
+        posted: The :class:`~app.services.settle_day.SettleDay` a statement
+            showed it on, or ``None`` until one has.
+
+    Returns:
+        The redemption: the entry under the card's Cash back item.
+    """
+    placed = place_redemption(
+        card, a_scope(seed_user, card).period_holding(on, "this redemption"),
+        Redemption(
+            on=on,
+            paid_out=StatedFigure(
+                amount=Decimal(amount), source=MovementFigureSourceEnum.TYPED,
+            ),
+            description=REDEEMED_BY_HAND,
+            posted=posted,
+        ),
+        scenario_id=seed_user["scenario"].id,
+    )
+    db.session.commit()
+    return placed.entry

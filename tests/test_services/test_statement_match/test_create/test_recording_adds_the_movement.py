@@ -63,13 +63,13 @@ class TestRecordingALineAddsTheMovement:
             after = _balance_on(seed_user, day + timedelta(days=2))
             assert after == before - Decimal("57.96")
 
-    @pytest.mark.parametrize("applied_by_rule", [False, True])
+    @pytest.mark.parametrize("filed_at_import", [False, True])
     def test_the_act_records_WHICH_consent_it_had(
-        self, app, db, seed_user, applied_by_rule,
+        self, app, db, seed_user, filed_at_import,
     ):
         """Ruling **R-GT**, at this package's SECOND writer of a match act.
 
-        Both doors reach ``record_match``, and ``applied_by_rule`` is
+        Both doors reach ``record_match``, and ``filed_at_import`` is
         keyword-only with no default the whole way down, so each states the
         fact for itself.  **Plan step ``bank_import:X-ge`` is what made this a
         PAIR**: until it shipped, this door had one entrance -- the review
@@ -96,12 +96,12 @@ class TestRecordingALineAddsTheMovement:
 
             _record(
                 seed_user, line, transaction_id=envelope.id,
-                applied_by_rule=applied_by_rule,
+                filed_at_import=filed_at_import,
             )
             db.session.flush()
 
-            assert db.session.query(StatementMatch).one().applied_by_rule is (
-                applied_by_rule
+            assert db.session.query(StatementMatch).one().filed_at_import is (
+                filed_at_import
             )
 
     def test_the_envelope_s_recorded_cost_grows_by_the_purchase(

@@ -22,7 +22,7 @@ those cells moves BY DESIGN; a harness diffing raw HTML would drown the one
 question in that noise.  So for every desktop cell it records the row label,
 the period column, the opener's accessible label (the item's name and the
 detail string: figure, recorded-versus-estimate, status, notes), the chip's
-state class, and the three markers (transfer, override, account chip) plus
+state class, and the two markers (transfer, override) plus
 the due caption; for every mobile card, the card's accessible label and its
 badges; and for the Plan tab's static rows, the label and figure.  Two runs
 whose JSON is byte-identical drew the same words in the same cells, whatever
@@ -138,7 +138,6 @@ class _GridCells(HTMLParser):
                 "label": None,
                 "transfer": False,
                 "override": False,
-                "account_chip": None,
                 "due": None,
                 "paybtn": False,
             }
@@ -153,9 +152,6 @@ class _GridCells(HTMLParser):
                 self._cell["override"] = True
             if "paybtn" in classes:
                 self._cell["paybtn"] = True
-            if "flag-chip" in classes and self._chip_depth is None:
-                self._capture_text_into = (self._cell, "account_chip")
-                self._text_depth = self._depth
             if "cell-caption" in classes:
                 self._capture_text_into = (self._cell, "due")
                 self._text_depth = self._depth
@@ -164,7 +160,6 @@ class _GridCells(HTMLParser):
                 "label": attr.get("aria-label", "").strip(),
                 "badges": [],
                 "transfer": False,
-                "account_chip": None,
             }
             self._card_depth = self._depth
             self.cards.append(self._card)
@@ -176,9 +171,6 @@ class _GridCells(HTMLParser):
                 )
             if tag == "i" and "bi-arrow-left-right" in classes:
                 self._card["transfer"] = True
-            if "flag-chip" in classes:
-                self._capture_text_into = (self._card, "account_chip")
-                self._text_depth = self._depth
         # The Plan tab's static rows: a list item that is neither a card nor
         # a group header, holding a label span and a figure span.
         if (tag == "li" and "list-group-item" in classes
@@ -196,8 +188,8 @@ class _GridCells(HTMLParser):
             self._capture_text_into = None
             self._text_depth = None
         if self._chip_depth is not None and self._depth == self._chip_depth:
-            # The account chip and due caption sit AFTER the chip, inside
-            # the cell wrapper, so the cell stays open until its td closes.
+            # The due caption sits AFTER the chip, inside the cell wrapper,
+            # so the cell stays open until its td closes.
             self._chip_depth = None
         if self._cell_depth is not None and self._depth == self._cell_depth:
             if self._cell is not None:

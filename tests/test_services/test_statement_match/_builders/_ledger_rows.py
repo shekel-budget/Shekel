@@ -147,10 +147,37 @@ def a_transaction(
     return txn
 
 
+def an_unpriced_bill(seed_user, account, *, period=None, name="Never Stated"):
+    """Stage a bill nothing can price: its definition states no amount.
+
+    Amount rule 3 prices a recurring row off its definition, so this one is
+    refused by the amount model and counted rather than offered.
+
+    Args:
+        seed_user: The seeded user bundle.
+        account: The account it is planned on.
+        period: The pay period it is budgeted in; the bootstrap one by default.
+        name: The bill's name, and its definition's.
+
+    Returns:
+        The generated :class:`~app.models.transaction.Transaction`.
+    """
+    template = TransactionTemplate(
+        user_id=seed_user["user"].id, account_id=account.id,
+        category_id=seed_user["categories"]["Rent"].id,
+        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        name=name,
+    )
+    db.session.add(template)
+    db.session.flush()
+    make_every_period_rule(db.session, template)
+    return generate_row_of(template, period or seed_user["bootstrap_period"])
+
+
 def a_purchase(
     seed_user, parent, *, amount="25.00", description="Kroger",
     purchased_on=None, settled_on=None, reconciled_by=None,
-    settle_day_basis=None,
+    settle_day_basis=None, account=None,
 ):
     """Stage and return one purchase under *parent*.
 
@@ -174,6 +201,7 @@ def a_purchase(
             twin parameter states: that column answers WHICH statement was seen
             to show the money, and reading it as the day's provenance is finding
             **N-332**.  Pass *settle_day_basis*.
+        account: The account it was paid from; its envelope's by default.
 
     Returns:
         The staged :class:`~app.models.transaction_entry.TransactionEntry`.
@@ -191,7 +219,9 @@ def a_purchase(
             if settle_day_basis is SettledDayBasisEnum.OBSERVED else None
         ),
         transaction_id=parent.id,
-        account_id=parent.account_id,
+        account_id=(
+            parent.account_id if account is None else account.id
+        ),
         owner_id=parent.user_id,
         user_id=seed_user["user"].id,
         amount=Decimal(amount),

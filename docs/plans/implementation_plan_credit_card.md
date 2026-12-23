@@ -2,9 +2,9 @@
 
 **Status: RE-MINTED FROM SCRATCH 2026-09-18 (`credit_card:R-CC14`..`R-CC22`). The design of record
 is `docs/design/credit_card_from_scratch.md`; the arc's leaves are its section 5 (all but `CC-12`,
-outcome O7's), and its section 5 also holds the map from the seventeen 2026-07-19 leaves to these.**
-The 2026-07-19 plan (its architecture, its phases 0-6 and its consumer inventory) is archived whole
-to `historical/credit_card_plan_2026-07-19.md`.
+goal 7's), and its section 5 also holds the map from the seventeen 2026-07-19 leaves to these.** The
+2026-07-19 plan (its architecture, its phases 0-6 and its consumer inventory) is archived whole to
+`historical/credit_card_plan_2026-07-19.md`.
 
 **The 2026-07-19 "Ratified sequencing" was DISCHARGED and is ARCHIVED** to
 `historical/credit_card_sequencing_2026-07-19.md`. It stayed here, live-looking, until 2026-08-11,
@@ -78,4 +78,5 @@ of `docs/design/credit_card_from_scratch_record.md`.
   on the card, by Credit or by naming the card as the bill's account (ruling#2888, ruling#2926) ->
   statement closes -> the payoff row prices from the fold -> settle the payment -> grace holds
   (interest `$0.00`) -> force an underpayment -> the notice, and the finance-charge row once `CC-3i`
-  / `CC-8` ship -> rewards accrue -> a redemption row -> the next payment shrinks.
+  / `CC-8` ship -> cash back is earned -> a redemption, by hand and automatic (the design's 3.7) ->
+  the next payment shrinks.

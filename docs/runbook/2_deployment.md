@@ -551,7 +551,11 @@ pacman-conf IgnorePkg
 ```
 
 It must print `homelab-*`. If it does not, `forge/host/README.md`, "The line in pacman.conf", has
-the command that adds it. Then:
+the command that adds it.
+
+If the cut's `forge/host/sources.toml` names the homelab, root's key for it comes next, by the three
+steps of `forge/host/README.md`, "Root's key for the homelab": the installer that names it fetches
+it at every later apply, so without the key this step's way back is refused. Then:
 
 ```bash
 pacman -Q homelab-apply

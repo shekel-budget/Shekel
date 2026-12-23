@@ -90,10 +90,10 @@ class StatementLineSkip(UserScopedMixin, CreatedAtMixin, db.Model):
     already says what skipping means.  A note nobody was asked for is the
     speculative field ``CLAUDE.md`` rule 13 forbids.
 
-    **No ``applied_by_rule`` either**, and that absence is ruling **R-JH**: a
+    **No ``filed_at_import`` either**, and that absence is ruling **R-JH**: a
     standing *never a purchase* answer BARS THE CREATE DOOR and claims nothing
     more -- *not a purchase* is not *explained by nothing*, since a paycheck is
-    neither -- so no rule files a skip and the column would be ``false`` on
+    neither -- so no import files a skip and the column would be ``false`` on
     every row that can exist.  Adding one for a filer that does not exist is
     the same speculative shape.
 

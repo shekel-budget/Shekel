@@ -77,8 +77,8 @@ def _query_unpaid_expense_rows(
 
     **The due-soon list draws every item; the still-due totals count only
     the balance account's** (ruling#3524, task#3528):
-    :meth:`~app.services.cash_flow_set.CashFlowSet.other_member` answers the
-    member a bill on the card is on, and the card's payment out of checking is
+    :meth:`~app.services.cash_flow_set.CashFlowSet.is_on_balance_account`
+    answers no for a bill on the card, and the card's payment out of checking is
     what the totals count for it.
 
     **The dashboard's scope, stated once** (**step#2130**): the

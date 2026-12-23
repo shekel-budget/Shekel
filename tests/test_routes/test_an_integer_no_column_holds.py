@@ -28,9 +28,10 @@ chart ``horizon_years``, which the service clamps to 1-40 in Python.  That
 every such read goes through ``integer_arg`` at all is the architecture
 guard's (``tests/test_arch/test_a_query_string_integer_is_bounded.py``).
 
-One site is not ``request.args``: the cell fragment reads the PAGE's
+One site is not ``request.args``: the transfer cell reads the PAGE's
 ``account_id`` off htmx's ``HX-Current-URL`` header, through the same
-``type=integer_arg`` coercion.  And the other doors a request integer
+``type=integer_arg`` coercion (the transaction cell read it too until
+step#6210).  And the other doors a request integer
 arrives through are graded where their rule lives: a PATH id by the
 ``<int:>`` converter (``tests/test_routes/test_url_id_converter.py``), a form
 or schema id by :func:`~app.utils.digit_strings.parse_row_id` and
@@ -49,7 +50,12 @@ from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.utils.digit_strings import MAX_INTEGER_COLUMN, MIN_INTEGER_COLUMN
 from tests._csrf_tokens import without_csrf_tokens
-from tests._test_helpers import add_txn, cadence_payload, make_salary_profile
+from tests._test_helpers import (
+    cadence_payload,
+    create_account_of_type,
+    create_transfer,
+    make_salary_profile,
+)
 
 #: The header htmx sends.  An analytics tab answers a request without it with
 #: the analytics shell rather than its fragment (D13), and the grid partial is
@@ -85,9 +91,9 @@ QUERY_SITES = (
         id="recurrence-preview-account",
     ),
     pytest.param(
-        "/transactions/{txn}/cell",
+        "/transfers/cell/{xfer}",
         {"HX-Current-URL": "http://localhost/grid?account_id={v}"},
-        id="cell-fragment-current-url",
+        id="transfer-cell-current-url",
     ),
 )
 
@@ -97,7 +103,7 @@ def world(app, seed_user, seed_periods_today):
     """Seed the rows each site needs before its integer is read.
 
     The salary cockpit reads ``?profile`` only once a profile exists, the
-    cell fragment needs a transaction to draw, and the quick-create form
+    transfer cell needs a transfer to draw, and the quick-create form
     reads ``account_id`` only after its category resolves.
 
     Returns:
@@ -106,8 +112,10 @@ def world(app, seed_user, seed_periods_today):
     """
     with app.app_context():
         make_salary_profile(seed_user, db.session)
-        txn = add_txn(
-            db.session, seed_user, seed_periods_today[3], "Rent", "100.00",
+        xfer = create_transfer(
+            seed_user, seed_user["account"],
+            create_account_of_type(seed_user, db.session, "Savings", "Rainy Day"),
+            seed_periods_today[3],
         )
         db.session.commit()
         cadence = cadence_payload(
@@ -115,7 +123,7 @@ def world(app, seed_user, seed_periods_today):
             starts_on=seed_periods_today[0].start_date,
         )
         return {
-            "txn": txn.id,
+            "xfer": xfer.id,
             "period": seed_periods_today[3].id,
             "account": seed_user["account"].id,
             "category": next(iter(seed_user["categories"].values())).id,

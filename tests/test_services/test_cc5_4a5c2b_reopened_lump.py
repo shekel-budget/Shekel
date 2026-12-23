@@ -195,7 +195,7 @@ def test_a_bank_line_files_into_the_reopened_envelope(app, seed_user, accounts):
         }
         filed_by(
             seed_user, walmart, envelope, by_rule=False,
-            adds=AddPass.after_the_matches(scope, applied_by_rule=False),
+            adds=AddPass.after_the_matches(scope, filed_at_import=False),
         )
         db.session.commit()
         db.session.expire(envelope)

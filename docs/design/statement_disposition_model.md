@@ -19,7 +19,7 @@ Last evaluated: 2026-09-04, against `origin/dev` at `029c36ed`.
 - Read in full: `app/services/statement_match/` `_verbs.py`, `_panel.py`, `_cards.py`, `_batch.py`,
   `_skipping.py`, `_undisposed.py`, `_bars.py`, `_rules.py`, `_leftovers.py` (the `Leftovers` value
   and `leftovers`), `_reads.py` (the `ReviewSet` value and `review_set`), `_filing.py`
-  (`RuleFiling`, `rule_filed_acts`), `_candidates.py` (`act_still_names_a_row`); the models
+  (`ImportFiling`, `import_filed_acts`), `_candidates.py` (`act_still_names_a_row`); the models
   `merchant_rule.py` and `statement_line_skip.py`; `app/routes/accounts/statement_reconcile.py` and
   `_statement_doors.py`; `app/schemas/validation/statement_reconcile.py` and the batch schema in
   `statements.py`; the reconcile templates and `_merchant_rule_macros.html`.
@@ -72,7 +72,7 @@ absent row.
 ### 1.2 Two act stores, and what each one costs
 
 MATCH and ADD land in `budget.statement_matches` with `budget.statement_match_members`, carrying
-`applied_by_rule` (ruling **bank_import:R-GT**). SKIP lands in `budget.statement_line_skips`, which
+`filed_at_import` (ruling **bank_import:R-GT**). SKIP lands in `budget.statement_line_skips`, which
 carries `id`, `bank_statement_line_id`, `account_id`, `user_id` and `created_at` and no authorship
 column. TRANSFER lands nowhere.
 
@@ -81,7 +81,7 @@ column. TRANSFER lands nowhere.
 | Exclusivity is not a key | `_skipping.py` | *"no CHECK can carry it"* -- the pair spans two tables, so it is held by two app-tier reads (`answered_by_a_match`, `skipped_among`) plus a `FOR NO KEY UPDATE` lock in both doors, because at `READ COMMITTED` two tabs otherwise interleave into a line carrying both answers with nothing raising |
 | Explained is not a row's existence | `_candidates.act_still_names_a_row` | deleting the app rows a match names leaves the act holding its line forever, so every read filters on an `EXISTS`, and `match_withdrawal` cleans up at five enumerated doors: *"a sixth door written next year will not know to call it"* |
 | Authorship is per-store | `statement_line_skip.py` | the column ruling **R-GT** requires exists on one store and not the other |
-| The rule receipt cannot itemise a skip | `_filing.rule_filed_acts` | it selects `StatementMatch.applied_by_rule.is_(True)`; a skip leaves no `StatementMatch`, so it gets no receipt item and no one-click undo -- which is exactly what rulings **R-GH** and **R-GG** promise |
+| The rule receipt cannot itemise a skip | `_filing.import_filed_acts` | it selects `StatementMatch.filed_at_import.is_(True)`; a skip leaves no `StatementMatch`, so it gets no receipt item and no one-click undo -- which is exactly what rulings **R-GH** and **R-GG** promise |
 | Undisposed is two anti-joins | `_undisposed.undisposed` | *"two acts are two facts"* |
 | The screen grew a third card kind | `_cards.CardKind` | it *"replaced a BOOLEAN"*, `Tab.holds_settled_acts`, because a recorded skip is an act with no `StatementMatch` behind it and a bank line the reader can print |
 | Two undo doors | `statement_reconcile.py` | *"Six routes"*, two of them undos over two tables with two schemas |
@@ -117,7 +117,7 @@ budget.line_dispositions
   bank_statement_line_id   NOT NULL, UNIQUE      <- R-HP, as a key
   account_id, user_id
   verb_id                  NOT NULL -> ref.statement_verbs (match|add|transfer|skip)
-  applied_by_rule          NOT NULL              <- R-GT, for all four verbs
+  filed_at_import          NOT NULL              <- R-GT, for all four verbs
   group_id                 NULL except MATCH/ADD -> budget.statement_match_groups
   created_at
 ```
@@ -269,7 +269,7 @@ vocabulary. It does not buy the key.
    under the card arc the refusal may have no members left.
 
 *Fork 1 was **does a SKIP rule ship**, and it is RULED*: it does, with rule-authored skips shown
-SEPARATELY -- disposition rows carrying `applied_by_rule = true`, rendered under
+SEPARATELY -- disposition rows carrying `filed_at_import = true`, rendered under
 *Skipped by your rule* rather than *Skipped*, itemised on the import receipt with the one-click undo
 **R-GG** built, and EXCLUDED from `filed_total`, because a skip names no created subject. That is
 section 6.1's second panel, which stops being a hypothetical and becomes what `X-gl-3` and `X-gl-5`
@@ -290,15 +290,15 @@ An import records three fresh lines from one merchant: `+$52.31` (2026-08-14), `
 nothing the owner budgets for.
 
 **Today, if the batch value admitted a rule-consented skip.** Three rows land in
-`statement_line_skips`, indistinguishable from presses. `RuleFiling.filed_total` sums
+`statement_line_skips`, indistinguishable from presses. `ImportFiling.filed_total` sums
 `AppliedItem.amount` over what landed and reports `+$211.06` under
 *what the bank moved on the lines a rule filed* -- a rule filed nothing and created no row.
-`rule_filed_acts` returns none of the three, so there is no receipt item and no one-click undo. The
-inbox drops three cards. The hero's *off by* figure does not move, because a skip closes no
+`import_filed_acts` returns none of the three, so there is no receipt item and no one-click undo.
+The inbox drops three cards. The hero's *off by* figure does not move, because a skip closes no
 difference and `bank_agreement` goes on reporting all `+$211.06` as a disagreement. Net: three fewer
 cards, no press of the owner's, and no surface that says so.
 
-**Under this design.** The three disposition rows carry `applied_by_rule = true`. They render on
+**Under this design.** The three disposition rows carry `filed_at_import = true`. They render on
 *Skipped by your rule*, not on *Skipped*. The import receipt itemises all three with the one-click
 undo ruling **R-GG** built. `filed_total` excludes them because a skip names no created subject. The
 inbox drops three cards, the *off by* figure still does not move, and the receipt says both things.

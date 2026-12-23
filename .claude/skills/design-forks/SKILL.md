@@ -12,14 +12,13 @@ description: >
 CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four kinds of question.
 
 0. **A decision, or one of the four kinds?** Sort it first. A fork that is none of rule 8's four
-   kinds is a decision: make it by items 1-5 and record it before the work that rests on it, a
-   comment on the card headed "Decision" (`quill comment step#N --body-file TEXT`): the problem,
-   the options, the choice, why, and any ruling of Josh's it departs from. A fork that looks like
-   one of the kinds is tested before it is asked: hand a fresh subagent the problem and the code,
-   never your options, to find only whether it really is one (a fact: do his records already show
-   it; any other: does it change what its kind names, such as a screen he uses today). One that is
-   not is a decision. One that is, is always asked, however sure the research, by items 6 and 7,
-   carrying items 1-5 and a recommendation.
+   kinds is a decision: make it by items 1-5 and record it on the card before the work that rests on
+   it (`quill decide step#N --body-file TEXT`): the problem, the options, the choice, why, and any
+   ruling of Josh's it departs from. A fork that looks like one of the kinds is tested before it is
+   asked: hand a fresh subagent the problem and the code, never your options, to find only whether
+   it really is one (a fact: do his records already show it; any other: does it change what its kind
+   names, such as a screen he uses today). One that is not is a decision. One that is, is always
+   asked, however sure the research, by items 6 and 7, carrying items 1-5 and a recommendation.
 
 ## Deciding
 

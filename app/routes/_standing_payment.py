@@ -50,12 +50,10 @@ from app.routes._redirect_target import RedirectTarget
 from app.routes._transfer_creation_helpers import TRANSFER_TEMPLATE_KIND
 from app.services import loan_recurrence_sync
 from app.services.generation_schedule import TakesEffect
-from app.services.line_places import DefinitionLine
 
 
 def sync_loan_payment_start_or_refuse(
     account_id: int, *, redirect: RedirectTarget, rows_follow: bool = True,
-    before: DefinitionLine | None = None,
 ) -> Response | None:
     """Bring *account_id*'s standing payment's start onto its contract, or refuse.
 
@@ -75,9 +73,9 @@ def sync_loan_payment_start_or_refuse(
     * unarchive, where the restored transfer is standing once more -- or
       newly, if it is older than the live payment, since the seam names the
       oldest active one;
-    * the transfer update door, where the standing payment's cadence UNIT
-      moves (every paycheck to monthly keeps a payday as the monthly day
-      otherwise).
+    * the transfer update door, where a transfer is moved onto the loan (a
+      change of how often it repeats is settled before that save is written,
+      :mod:`app.services.loan_next_due`).
 
     Each door calls this with the loan the definition pays into, and the
     producer (:func:`~app.services.loan_recurrence_sync.sync_loan_payment_start`)
@@ -133,8 +131,6 @@ def sync_loan_payment_start_or_refuse(
         rows_follow: Whether a moved definition's rows are maintained here.
             ``True`` at every door but the transfer update door and the
             unarchive door, whose own passes follow.
-        before: The transfer update door's edited line, as it stood before the
-            save (:func:`~app.services.loan_recurrence_sync.sync_loan_payment_start`).
 
     Returns:
         ``None`` when the start is in step (or nothing needed writing), else
@@ -142,9 +138,7 @@ def sync_loan_payment_start_or_refuse(
         sentence flashed.
     """
     try:
-        moved = loan_recurrence_sync.sync_loan_payment_start(
-            account_id, before=before,
-        )
+        moved = loan_recurrence_sync.sync_loan_payment_start(account_id)
     except ShekelValidationError as exc:
         db.session.rollback()
         flash(str(exc), "danger")

@@ -38,7 +38,6 @@ from app.services import (
     category_service,
     template_amount_service,
 )
-from app.services.line_places import DefinitionLine
 from app.services.card_terms import configured_card_ids
 from app.services.off_schedule import by_hand_on_schedule
 from app.services.pay_calendar import DerivedPeriod, calendar_for
@@ -86,6 +85,7 @@ from app.routes._loan_destination import (
     settle_destination_for_update,
     settle_first_occurrence,
 )
+from app.routes._next_due import settle_loan_dates_for_update
 from app.routes._standing_payment import (
     regenerate_or_refuse,
     sync_loan_payment_start_or_refuse,
@@ -679,9 +679,7 @@ def update_transfer_template(template_id):
     # ``Once``-ruled transfer suffered until plan step R2e-3 made it
     # rule-less (defect D16).  ``series`` is what the save says it dropped an entry
     # from, and which one it was says whether the amount below is a new schedule's
-    # (task#6205).  ``line`` is each
-    # payment's date before the save, for a loan's own payment (step#5216).
-    line = DefinitionLine.of(template, pass_ctx, display_today())
+    # (task#6205).
     before = PreEditTemplateState(
         series=template_amount_service.series_image(template),
         series_number=template_amount_service.current_series(template),
@@ -709,8 +707,9 @@ def update_transfer_template(template_id):
     # FIRST what the destination the edit LEAVES decides about the rule's
     # bounds (plan step R7d-f-4): the submission comes back settled, the
     # derived first occurrence and the closing bound the write states in it
-    # (rulings **R-R76**, **R-R77**).  THEN re-point, rebuild, or clear the
-    # recurrence rule from the settled submission (F-24): the helper
+    # (rulings **R-R76**, **R-R77**), and the loan's date where the save changes
+    # how often a payment the loan dates repeats (step#5216).  THEN re-point,
+    # rebuild, or clear the recurrence rule from the settled submission (F-24): the helper
     # dispatches the existing-rule (mutate in place) vs no-existing-rule
     # (build + link) branches.
     #
@@ -721,6 +720,10 @@ def update_transfer_template(template_id):
         settled = settle_destination_for_update(
             template, data, submission, pass_ctx=pass_ctx, redirect=edit_form,
         )
+        if not isinstance(settled, Response):
+            settled = settle_loan_dates_for_update(
+                template, data, settled, pass_ctx=pass_ctx, redirect=edit_form,
+            )
         refusal = settled if isinstance(settled, Response) else (
             resolve_recurrence_rule_for_update(
                 template,
@@ -751,9 +754,7 @@ def update_transfer_template(template_id):
     if namedup_redirect is not None:
         return namedup_redirect
 
-    return _regenerate_and_commit_template(
-        template, before, takes_effect, line, stranding,
-    )
+    return _regenerate_and_commit_template(template, before, takes_effect, stranding)
 
 
 def _apply_update_fields(template, data):
@@ -775,17 +776,16 @@ def _apply_update_fields(template, data):
             setattr(template, field, value)
 
 
-def _regenerate_and_commit_template(
-    template, before, takes_effect, line, stranding,
-):
+def _regenerate_and_commit_template(template, before, takes_effect, stranding):
     """Regenerate a transfer template's future transfers, then commit.
 
     FIRST brings the standing payment of the destination the edit LEAVES
     onto the loan's contract (plan step R7d-g-2, ruling **R-R85**; the same
     entry helper every lifecycle door calls, and the one write this function
-    makes before regenerating).  The edit it is for: the standing payment's
-    cadence UNIT moving -- every paycheck to monthly would otherwise store a
-    payday as the monthly day until the next params edit healed it.  For
+    makes before regenerating).  The edit it is for: a transfer moved onto the
+    loan, which kept its own dates until here.  A change of how often it
+    repeats has the loan's date already (step#5216,
+    ``_next_due.settle_loan_dates_for_update``).  For
     every other edit the producer finds the start in step, or no loan at
     all, and writes nothing: a rename costs it one lookup.  Its one refusal
     is the window CHECK's (ruling **R-R82**), worded whole, and it sends the
@@ -826,9 +826,6 @@ def _regenerate_and_commit_template(
             -- its ``had_recurrence_rule`` gates the sweep; see
             :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`.
         takes_effect: When the edit does; an amount it stated gates the chooser.
-        line: The template's payments and their dates before the edit
-            (:class:`~app.services.line_places.DefinitionLine`), or ``None`` where
-            it named none.
         stranding: The route's
             :class:`~app.routes._recurrence_form_refusals.StrandingCheck`,
             built before the edit: the rows the definition's unarchive would
@@ -853,7 +850,6 @@ def _regenerate_and_commit_template(
     # definition the sync can move from this door (see the helper).
     refused = sync_loan_payment_start_or_refuse(
         template.to_account_id, redirect=edit_form, rows_follow=False,
-        before=line,
     )
     if refused is not None:
         return refused

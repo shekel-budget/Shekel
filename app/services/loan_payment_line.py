@@ -11,12 +11,15 @@ every place another month, so a paid installment was owed again or one was plann
 **So the start written is the loan's NEXT installment, with the place it belongs to**, the
 pair a date typed in "Next due" is stored as (:mod:`app.services.next_due`).  The maintain
 pass then moves each unpaid payment to its place's date, today or later (**ruling#5204**),
-and no past installment is named that no row ever answered.  A NEW payment has no line to
+and no past installment is named that no row ever answered.  Where what the transfer has
+already paid reaches past the next one, it is a later one.  A NEW payment has no line to
 keep: it starts at the loan's first installment, at its first place
 (:func:`~app.services.loan_recurrence_sync.loan_cadence_start`).
 
 **Which place.**  :func:`_place_paying` states the rule, and :func:`_is_in_step` which
-dates are left alone.
+dates are left alone.  Both are about a payment that repeats as often as it did: a change
+of that ends the line and starts another (:mod:`app.services.loan_next_due`), settled before
+its save is written.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain values and the caller's
 read pass in, a spec out; no Flask symbol, no write, and today is the line's.
@@ -42,7 +45,7 @@ from app.utils.dates import CALENDAR_DATE_MAX, month_ordinal
 
 
 @dataclass
-class _Installments:
+class LoanInstallments:
     """The loan's installments as one payment's cadence gives them, from the loan's first.
 
     Walked as far as it is asked: the walk itself does not end.
@@ -91,11 +94,12 @@ class _Installments:
                 return index
             index += 1
 
-    def nearest(self, day: date) -> int:
+    def nearest(self, day: date, *, or_earlier: bool = False) -> int:
         """Return which installment *day* is nearest, the later of two as near.
 
         Args:
             day: A place's date.
+            or_earlier: Answer the EARLIER of two as near instead.
 
         Returns:
             Its index in :attr:`dates`.
@@ -107,7 +111,8 @@ class _Installments:
         return min(
             range(past + 1),
             key=lambda index: (
-                apart(day, self.dates[index], by_month=self.by_month), -index,
+                apart(day, self.dates[index], by_month=self.by_month),
+                index if or_earlier else -index,
             ),
         )
 
@@ -121,12 +126,14 @@ class _Installments:
 def contract_start_in_line(
     line: DefinitionLine, contract: RecurrenceSpec, definition: object,
 ) -> RecurrenceSpec | None:
-    """Return *contract* starting at the loan's next installment, at the place that pays it.
+    """Return *contract* starting at the installment the line goes on from, at its place.
+
+    That is the loan's next one, or a later one the line starts at (:func:`_place_paying`).
 
     Args:
-        line: The transfer's line as it stood before the save.
-        contract: The cadence the save leaves, starting at the loan's first installment and
-            read by the loan's payment day, with the end the save leaves.
+        line: The transfer's line, repeating as often as *contract* does.
+        contract: Its cadence, starting at the loan's first installment and read by the
+            loan's payment day, with the end it is to have.
         definition: Which accounts the payment moves money between once saved: their books
             bound which installments it can pay.  The transfer itself after a save, or what
             its edit form names before one.
@@ -134,15 +141,14 @@ def contract_start_in_line(
     Returns:
         The spec to author, or ``None`` to leave the stored dates alone:
 
-        * **they are the contract's already**: the line keeps its rhythm, and it starts on
-          an installment no later than the next one, read by the loan's payment day;
+        * **they are the contract's already** (:func:`_is_in_step`);
         * **the transfer's own end** leaves nothing due from the next installment on.
 
     Raises:
         EmptyAuthoredWindowError: The transfer's own end is before the first installment it
             can pay, so it could never have been the loan's payment.
     """
-    installments = _Installments(
+    installments = LoanInstallments(
         contract=line.ctx.resolved_for(
             replace(
                 contract, starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS,
@@ -158,8 +164,8 @@ def contract_start_in_line(
     stop = contract.end_bound.columns().end_date
     if stop is not None and stop < first_day:
         raise EmptyAuthoredWindowError(starts_on=first_day, end_date=stop)
-    place = _place_paying(line, installments, due)
-    day = installments[due]
+    place, paid = _place_paying(line, installments, due)
+    day = installments[paid]
     if not contract.end_bound.admits(place_in_line=place, occurrence=day):
         return None
     return replace(
@@ -170,43 +176,53 @@ def contract_start_in_line(
 
 
 def _is_in_step(
-    stored: ResolvedRecurrence, installments: _Installments, next_day: date,
+    stored: ResolvedRecurrence, installments: LoanInstallments, next_day: date,
 ) -> bool:
     """Whether a line's current dates are the contract's already.
 
     Args:
         stored: The line's recurrence as it stands.
-        installments: The loan's installments in the rhythm the save leaves.
+        installments: The loan's installments in its rhythm.
         next_day: The next one the payment can pay.
 
     Returns:
-        ``True`` when the line starts on an installment, no later than *next_day*, and walks
-        on from it as the contract does.  **One before the books is in step too**: a payment
-        set up on an older loan starts at the loan's first installment, and each of its
-        places names its own month.
+        ``True`` when the line starts on an installment and walks on from it as the contract
+        does.  **One before the books is in step too**: a payment set up on an older loan
+        starts at the loan's first installment, and each of its places names its own month.
+        One past *next_day* is in step only at a later place than the line's first
+        (:func:`_place_paying`).
     """
     contract = installments.contract
-    if (stored.unit, stored.interval_n, stored.max_per_month) != (
-        contract.unit, contract.interval_n, contract.max_per_month,
-    ):
-        return False
     start = stored.starts_on
     return (
-        contract.starts_on <= start <= next_day
+        contract.starts_on <= start
+        and (start <= next_day or stored.starts_at_place > FIRST_PLACE_IN_LINE)
         and installments[installments.nearest(start)] == start
         and reading_on(stored, start) == reading_on(contract, start)
     )
 
 
 def _place_paying(
-    line: DefinitionLine, installments: _Installments, due: int,
-) -> int:
-    """Return the place of *line* that pays installment *due*.
+    line: DefinitionLine, installments: LoanInstallments, due: int,
+) -> tuple[int, int]:
+    """Return the place *line*'s dates are to start at, and the installment it pays.
 
     The places are read in order, from the one before the line's current dates start, each
     by the date the schedule gives it (a row can have kept an older one).  Each pays the
     installment nearest its date, and none before the first the payment can pay nor an
-    installment the place before it pays.  The first to reach *due* takes it.
+    installment the place before it pays.  The first to reach *due* is the answer.
+
+    **The line's first place pays the next installment** however far ahead its owner put it:
+    nothing before it pays the loan.  A later one pays the installment nearest its date, due
+    or not, because what comes before it pays up to there: a payment of March's made on
+    Mar 1, then made to repeat every paycheck, goes on from Apr 10 and owes nothing on
+    Mar 27 (**ruling#5684**).  Midway between two it pays the earlier, so no installment is
+    passed over on a tie: every 2 paychecks from Apr 24, on a loan whose due day then moves
+    its installments to Apr 10 and May 8, goes on from Apr 10.
+
+    **The place before the start is read only where the start follows it by one
+    installment.**  A wider gap is an older rhythm's stretch, whose payment stays as it is:
+    a start put there would owe the days it covers again.
 
     **A place from before the loan's first installment pays none**
     (:func:`_is_before_the_loan`), so what went to a savings account before the transfer was
@@ -218,19 +234,25 @@ def _place_paying(
         due: The index of the next one.
 
     Returns:
-        The place's number.
+        The place's number, and the index of the installment it pays: *due* or later.
     """
     first = installments.first_payable(installments[0])
+    start = line.resolved.starts_at_place
     paid = first - 1
     for place in line.places_through(installments[due]):
-        if place.number < line.resolved.starts_at_place - 1:
+        if place.number < start - 1:
             continue
         day = place.day if place.scheduled is None else place.scheduled
         if _is_before_the_loan(place, day, installments, first, line.today):
             continue
         paid = max(paid + 1, installments.nearest(day))
-        if paid >= due:
-            return place.number
+        leaves_a_gap = place.number < start and (
+            installments.nearest(line.resolved.starts_on) > paid + 1
+        )
+        if paid >= due and not leaves_a_gap:
+            if place.number == FIRST_PLACE_IN_LINE:
+                return place.number, due
+            return place.number, max(due, installments.nearest(day, or_earlier=True))
     raise ValueError(
         f"no place of the line starting {line.resolved.starts_on} pays the installment "
         f"due {installments[due]}: its places were read through that day, and the last of "
@@ -239,7 +261,7 @@ def _place_paying(
 
 
 def _is_before_the_loan(
-    place: LinePlace, day: date, installments: _Installments, first: int, today: date,
+    place: LinePlace, day: date, installments: LoanInstallments, first: int, today: date,
 ) -> bool:
     """Whether *place* was for a time before the loan's first installment, and is over.
 
@@ -264,4 +286,4 @@ def _is_before_the_loan(
     return 2 * (first_day - day) > installments[first + 1] - first_day
 
 
-__all__ = ["contract_start_in_line"]
+__all__ = ["LoanInstallments", "contract_start_in_line"]

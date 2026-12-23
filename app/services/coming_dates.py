@@ -8,8 +8,8 @@ save would leave them, and offers the ones that could take the date typed in "Ne
 **It cannot list what the save would not do**, because each half is the save's own answer:
 
 * which occurrence takes the date typed, why one is refused, and which the owner may pick
-  are :func:`~app.services.next_due.settle_on_line`'s, and a loan's own payment takes the
-  dates :func:`~app.services.loan_payment_line.contract_start_in_line` writes for it;
+  are :func:`~app.services.next_due.settle_on_line`'s, and the dates a loan gives its own
+  payment are :func:`~app.services.loan_next_due.settle_on_its_loan`'s;
 * the dates the schedule then gives, and where they stop, are
   :func:`~app.services.recurring_definition.resolved_submission`'s;
 * whether an unpaid one moves to its new date or keeps its own is
@@ -27,11 +27,9 @@ from dataclasses import dataclass, replace
 from datetime import date
 from heapq import merge
 
-from app.services import loan_loaders
 from app.services._line_dates import takes_its_new_day
 from app.services.line_places import DefinitionLine, LinePlace
-from app.services.loan_payment_line import contract_start_in_line
-from app.services.loan_recurrence_sync import loan_cadence_spec
+from app.services.loan_next_due import settle_on_its_loan
 from app.services.next_due import SettledNextDue, settle_on_line
 from app.services.off_schedule import staying_off_schedule
 from app.services.pay_calendar import DerivedPeriod
@@ -142,7 +140,7 @@ def coming_dates(
             :func:`~app.services.recurring_definition.resolved_submission`.
     """
     if dated_by_its_loan:
-        settled = SettledNextDue(submission)
+        settled = settle_on_its_loan(line, submission, definition)
     else:
         settled = settle_on_line(line, submission, pays_into=definition.to_account_id)
         if settled.refusal is not None and submission.taken_by is not UNSET:
@@ -152,7 +150,7 @@ def coming_dates(
             )
     if settled.refusal is not None:
         return ComingDates(refusal=settled.refusal)
-    saved = _as_saved(line, settled.submission, definition, dated_by_its_loan)
+    saved = _as_saved(line, settled.submission, definition)
     staying = staying_off_schedule(
         line, saved, starts_a_new_rhythm=settled.starts_a_new_rhythm,
     )
@@ -208,7 +206,7 @@ def _listed(
 
 def _as_saved(
     line: DefinitionLine, submission: RecurrenceSubmission,
-    definition: UnsavedDefinition, dated_by_its_loan: bool,
+    definition: UnsavedDefinition,
 ) -> ResolvedRecurrence:
     """Return what the schedule means once *submission*, its date settled, is saved.
 
@@ -216,20 +214,13 @@ def _as_saved(
         line: See :func:`coming_dates`.
         submission: The settled submission.
         definition: See :func:`coming_dates`.
-        dated_by_its_loan: See :func:`coming_dates`.
 
     Returns:
         The recurrence, its stop and its books the ones the form's accounts give it.
     """
     template, ctx = line.template, line.ctx
-    spec = submission.applied_to(template.recurrence_rule)
-    if dated_by_its_loan:
-        contract = loan_cadence_spec(
-            spec, loan_loaders.load_loan_params(definition.to_account_id),
-        )
-        spec = contract_start_in_line(line, contract, definition) or spec
     return resolved_submission(
-        spec, definition, ctx,
+        submission.applied_to(template.recurrence_rule), definition, ctx,
         rows_an_edit_adds(
             template, ctx,
             submission.rows_come_on(template.recurrence_rule, line.today),

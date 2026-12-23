@@ -27,6 +27,9 @@ with, the app's own choice always among them.
 bills stop and the new one's start after the days the latest paid or still-due one pays
 for (:class:`~app.services.new_rhythm.NewRhythm`), or on the date typed.
 
+**A payment its loan dates is not asked here**: its form has no date to settle
+(:mod:`app.services.loan_next_due`).
+
 **Settled before anything else reads the submission**, by the one function both edit
 doors call: the day added rows come onto a card, the refusals and the rule written all
 read the answer, never the date as it was typed.
@@ -51,7 +54,7 @@ from app.services.line_places import (
     reading_on,
 )
 from app.services.balance_at import BalanceContext
-from app.services.new_rhythm import NewRhythm, rhythm_of
+from app.services.new_rhythm import NewRhythm, is_a_new_rhythm
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
@@ -298,7 +301,7 @@ def settle_on_line(
     rule = line.template.recurrence_rule
     is_left_alone = submission.starts_on is UNSET or _shows(line, submission)
     spec = submission.applied_to(rule)
-    if rhythm_of(spec) != rhythm_of(line.resolved):
+    if is_a_new_rhythm(line, spec):
         return _in_a_new_rhythm(submission, NewRhythm(
             line=line, spec=spec,
             definition=UnsavedDefinition(to_account_id=pays_into),

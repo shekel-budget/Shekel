@@ -17,6 +17,9 @@ Two answers are read off the stretches:
 * :meth:`NewRhythm.taking`, which place a date goes to, proposed or typed.  The old
   rhythm's unpaid occurrences before it stay, each for the days it covers.
 
+A loan's own payment starts on one of the loan's installments, never a date its owner names:
+:mod:`app.services.loan_next_due` reads the same stretches for it.
+
 **The old rhythm's rows from that place on leave the line** (:func:`end_the_old_line`),
 because what an owner did to one of them was done to an amount and a day the new rhythm
 does not have: a February rent typed as $1,250.00 is not the second paycheck's $600.00.
@@ -74,6 +77,19 @@ def rhythm_of(
         occurrences (**ruling#5682**).
     """
     return repeat.unit, repeat.interval_n, repeat.max_per_month
+
+
+def is_a_new_rhythm(line: DefinitionLine, spec: RecurrenceSpec) -> bool:
+    """Whether *spec* repeats *line* at another rhythm than it has.
+
+    Args:
+        line: A line as it stands, before a save.
+        spec: The repeat the save leaves.
+
+    Returns:
+        ``True`` where the save ends the line and starts another (**ruling#5684**).
+    """
+    return rhythm_of(spec) != rhythm_of(line.resolved)
 
 
 @dataclass(frozen=True)
@@ -158,22 +174,34 @@ class NewRhythm:
         """Return the first day *place* covers."""
         return place.day.replace(day=1) if self._counts_in_months else place.day
 
-    def proposed(self) -> date:
-        """Return the new rhythm's first date, where the owner names none.
+    def has_begun(self) -> bool:
+        """Whether anything of the old line is paid, or came due before today."""
+        return bool(self._paid()) or next(self.line.places()).day < self.line.today
+
+    def opens_on(self) -> date:
+        """Return the first day nothing of the old line covers, where the owner names no date.
 
         Returns:
-            Its first date from the day the next stretch begins: the first to begin after
-            today and after the last paid one's.  With December's rent paid on Dec 1, the
-            first payday from Jan 1; one still due covers its stretch as a paid one does.
-            One the saved paychecks do not reach covers nothing yet
-            (:meth:`_is_not_planned_yet`), so the new rhythm starts at once in its place.
+            The day the next stretch begins: the first to begin after today and after the
+            last paid one's.  With December's rent paid on Dec 1, Jan 1; one still due
+            covers its stretch as a paid one does.  One the saved paychecks do not reach
+            covers nothing yet (:meth:`_is_not_planned_yet`), so its stretch opens at once.
         """
         covered = max((self.line.today, *(self._begins(row) for row in self._paid())))
         opens = next(
             old.begins for old in self._still_open()
             if old.begins > covered or self._is_not_planned_yet(old.place)
         )
-        return self._first_from(max(opens, self.line.today))
+        return max(opens, self.line.today)
+
+    def proposed(self) -> date:
+        """Return the new rhythm's first date, where the owner names none.
+
+        Returns:
+            Its first date from :meth:`opens_on`: with December's rent paid on Dec 1, the
+            first payday from Jan 1.
+        """
+        return self._first_from(self.opens_on())
 
     def _is_not_planned_yet(self, place: LinePlace) -> bool:
         """Whether *place* is still to come and past the saved paychecks, so no row holds it.
@@ -326,9 +354,12 @@ class NewRhythm:
     def first_open_from(self, day: date) -> LinePlace:
         """Return the first of the old line's places after its last paid one due from *day*.
 
-        What a card's own payment starts at when it is switched between paydays and due
-        dates: it pays what is owed whenever it falls, so it starts in the current
-        paycheck (**ruling#2669**) and no day of it is paid for already.
+        Where no day from *day* on is paid for already:
+
+        * a card's own payment switched between paydays and due dates pays what is owed
+          whenever it falls, so it starts in the current paycheck (**ruling#2669**);
+        * a loan's own payment that has made none of the loan's payments yet, and one that
+          has, from the day :meth:`opens_on` answers (:mod:`app.services.loan_next_due`).
 
         Args:
             day: The first day the new rhythm covers.
@@ -431,4 +462,4 @@ def end_the_old_line(
     return frozenset(left)
 
 
-__all__ = ["NewRhythm", "end_the_old_line", "rhythm_of"]
+__all__ = ["NewRhythm", "end_the_old_line", "is_a_new_rhythm", "rhythm_of"]

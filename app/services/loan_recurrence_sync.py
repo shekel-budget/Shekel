@@ -511,10 +511,7 @@ def loan_first_payment(
     )
 
 
-def _sync_loan_cadence(
-    template: "TransferTemplate", params: "LoanParams",
-    before: DefinitionLine | None,
-) -> bool:
+def _sync_loan_cadence(template: "TransferTemplate", params: "LoanParams") -> bool:
     """Bring a loan recurrence's opening bound onto the loan's contract.
 
     Nothing else re-points a loan payment after a ``payment_day`` edit (the
@@ -557,7 +554,6 @@ def _sync_loan_cadence(
     Args:
         template: The loan's standing payment.
         params: The loan's :class:`~app.models.loan_params.LoanParams`.
-        before: Its line as it stood before the save, or ``None`` to read it now.
 
     Returns:
         ``True`` when the rule was re-authored and ``False`` when it was left
@@ -574,7 +570,7 @@ def _sync_loan_cadence(
     rule = template.recurrence_rule
     current = recurrence_spec(rule)
     contract = loan_cadence_spec(current, params)
-    line = before or DefinitionLine.of(
+    line = DefinitionLine.of(
         template, BalanceContext.build(template.user_id), display_today(),
     )
     try:
@@ -613,9 +609,7 @@ def _sync_loan_cadence(
     return True
 
 
-def sync_loan_payment_start(
-    account_id: int, *, before: DefinitionLine | None = None,
-) -> "TransferTemplate | None":
+def sync_loan_payment_start(account_id: int) -> "TransferTemplate | None":
     """Re-derive a loan's standing payment's opening bound from the loan's contract.
 
     **The tenth of the ten chokepoints, and the only one left** (plan step
@@ -633,8 +627,8 @@ def sync_loan_payment_start(
     and, since plan step R7d-g-2 (ruling **R-R85**), at every door where
     WHICH definition is standing can move: loan setup, archive and
     hard-delete (the next-oldest is promoted), unarchive (the restored one is
-    standing again, or newly), and the transfer update door (the standing
-    payment's cadence unit).  Each calls it AFTER its write is flushed, so the
+    standing again, or newly), and the transfer update door (a transfer moved
+    onto the loan).  Each calls it AFTER its write is flushed, so the
     lookup below answers for the state the door leaves; the route-side
     helper ``_standing_payment.sync_loan_payment_start_or_refuse`` is the one
     spelling of that call and of the refusal's handling.
@@ -644,17 +638,13 @@ def sync_loan_payment_start(
     start already matches the contract.  Flushes into the caller's
     transaction (does NOT commit).
 
-    **A door that edits a transfer hands in its line from before the write**
-    (step#5216).  Which payment is which is read off the dates they had, and
-    an edit of how often it repeats has replaced them by the time this runs.
-    Every other door leaves the transfer's own rule alone, so its line is read
-    here.
+    **An edit of how often it repeats is settled before its save writes
+    anything** (step#5216, :mod:`app.services.loan_next_due`): the line it ends
+    is gone by the time this runs, and this finds the new one in step.
 
     Args:
         account_id: The loan account whose standing payment's ``starts_on`` to
             re-derive.
-        before: The edited transfer's line as it stood before the save.  Read only
-            where that transfer is the loan's standing payment.
 
     Returns:
         The standing payment's :class:`~app.models.transfer_template
@@ -682,8 +672,6 @@ def sync_loan_payment_start(
     if params is None:
         # Not a configured loan (no LoanParams) -- the bound is not defined.
         return None
-    if before is not None and before.template is not template:
-        before = None
-    if _sync_loan_cadence(template, params, before):
+    if _sync_loan_cadence(template, params):
         return template
     return None

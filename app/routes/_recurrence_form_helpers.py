@@ -382,8 +382,8 @@ def resolve_recurrence_rule_for_update(
         #
         # A change of how often it repeats ends the old schedule's line where the new
         # one starts (ruling#5684), in one act with the rule's write.  A submission
-        # naming no place keeps the stored dates, which its loan's sync replaces, or
-        # belongs to a definition whose old dates cannot be worked out.
+        # naming no place keeps the stored dates, or belongs to a definition whose old
+        # dates cannot be worked out.
         ends_the_line = submission.starts_at_place is not UNSET and (
             rhythm_of(recurrence_spec(rule)) != rhythm_of(reauthored)
         )

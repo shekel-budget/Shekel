@@ -474,8 +474,7 @@ def settle_destination_for_update(
        definition, because it is what makes every move settled below a move
        of a definition whose bounds are its OWNER's: the bounds rule 2
        states cannot trip the refusal the edit door keeps for the standing
-       payment (``refuse_recurrence_update``'s
-       ``LOAN_PAYMENT_BOUND_IS_DERIVED`` arm asks the submission's
+       payment (``refuse_a_bound_the_loan_states`` asks the submission's
        ``states_a_bound``, and rule 2 states the start, its reading and the
        stop in it).
     2. **The standing branch, where the definition WOULD be the standing
@@ -638,8 +637,9 @@ def left_to_its_loan(submission: RecurrenceSubmission) -> RecurrenceSubmission:
     """Return what an edit states of a repeating transfer that becomes a loan's payment.
 
     It has payments already, and which of them pays which installment is read off the
-    dates they have (step#5216).  So the save keeps those dates, whatever start was posted,
-    and the sync that follows it in the same save writes the loan's.
+    dates they have (step#5216).  So no start its owner posted is read, and the loan's is
+    written in the same save: by the sync that follows it, or, where the save also changes
+    how often it repeats, with it (``_next_due.settle_loan_dates_for_update``).
 
     Args:
         submission: What the form stated, its cadence among it.

@@ -717,3 +717,25 @@ commands.
   18's data under files that pin 19, and 19's under files that pin 18, each refused in those words
   with the container `Restarting`. The files that pin the data's major and the `up` above exited 0,
   with every row there.
+- **The deploy's own move**, on a throwaway machine laid out as production, its packages installed
+  and a copy of its newest dump loaded: 18.6 to 19.0 and the release after it, `exit=0` in 33
+  seconds, Shekel down for 25 of them. Both comparisons were equal, 19's files alone were left in
+  the volume, and a sign-in worked. The exporter read 19 once 2.6's step for it was done.
+- **A failure before 19 is in place**, one planted in each run: no dump, a login's password file
+  missing, the load, a role and a setting the dump does not carry, a row written during the load, 18
+  not stopping, a disk with too little room for the two copies, 19 not starting on the second copy,
+  a difference found there, the rename, and `systemctl stop` during the load and during the copy.
+  Each brought 18 and the app back with every row, Shekel down for 5 to 22 seconds, and the alert
+  said so.
+- **A disk that fills during the copy**: Shekel stayed down, with `NOT everything came back`. Once
+  space was freed, the command printed under it brought everything back, every row as it was.
+- **A power cut** during the load, during the copy, with 19 in place and 18's files not yet deleted,
+  and once they were: the command above that the journal called for started Shekel with every row,
+  and the next deploy finished.
+- **A failure after 19 is in place**: a migration that failed, and `systemctl stop` as 18's files
+  were deleted, left the previous version running on 19 with every row. A release that migrated and
+  then did not start was refused its rollback, and the restore the output named worked onto 19.
+  Files of 18 that could not be deleted stopped nothing.
+- **The way back**, after rows were written on 19: a release whose files pin 18 carried them to 18,
+  and so did the two commands above, the version already at the pin. Shekel was down for 24 seconds
+  in the first, and 2.3's `up -d --force-recreate` was then safe.

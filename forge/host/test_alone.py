@@ -252,15 +252,15 @@ def test_an_interrupt_waits_until_the_install_is_recorded(
 
 
 def _running(mark: str) -> list[str]:
-    """The name of each process running that was started with ``mark``, ``NAME=VALUE``, in its
-    environment, whoever started it."""
+    """The name of each process this account runs that was started with ``mark``, ``NAME=VALUE``,
+    in its environment."""
     names = []
     for process in Path("/proc").glob("[0-9]*"):
         try:
             if mark.encode() in (process / "environ").read_bytes().split(b"\0"):
                 names.append((process / "comm").read_text(encoding="utf-8").strip())
         except (FileNotFoundError, ProcessLookupError, PermissionError):
-            # It ended meanwhile, or is another account's.
+            # It ended meanwhile, is still starting, or is another account's.
             continue
     return names
 
@@ -275,11 +275,13 @@ def test_an_install_leaves_nothing_running(
     keeps a signal held off.  On CI it is Ubuntu's dash, which lets it through, so the helper ends
     there with or without ``throwaway._FAKEROOT``'s env (measured 2026-12-23)."""
     mark = f"THROWAWAY={tmp_path}"
-    # The search finds a process that carries the mark.
-    with subprocess.Popen(["/usr/bin/sleep", "60"], env=dict([mark.split("=", 1)])) as marked:
-        found = _running(mark)
-        marked.kill()
-    assert found == ["sleep"]
+    # The search finds a process that carries the mark, once it answers: until a program runs, its
+    # environment may not be there to read.
+    with subprocess.Popen(["/usr/bin/cat"], env=dict([mark.split("=", 1)]), bufsize=0,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as marked:
+        marked.stdin.write(b"running\n")
+        assert marked.stdout.readline() == b"running\n"
+        assert _running(mark) == ["cat"]
     commit = shekel.commit("packages", NAMED)
     shekel.git("branch", "main")
     machine = dataclasses.replace(shared.machine, commands=dataclasses.replace(

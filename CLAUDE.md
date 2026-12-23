@@ -92,6 +92,9 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
   on this machine, read and written only through its client, the installed `quill` (Commands), and
   the next step is `quill next`'s answer. A card's body is its spec. Whether a card shipped is git's
   answer, never the card's state: its done file `plan/ships/N` in the merge of `dev` and `main`.
+- **The tracker's own code is another repository**, `~/projects/shekel-tracker`. These rules govern
+  work on it too, and its `CLAUDE.md`, read before a card that changes it is built, says what is
+  different there: what needs Josh's word, its gate, and how its code lands.
 - **A card is built on its branch `card/N`**, which `quill claim` makes from `dev` with the done
   file as its first commit, so merging the branch ships the card and reverting the merge reopens it.
   The card's tasks, in order, are its plan, and each commit belongs to the task in progress.

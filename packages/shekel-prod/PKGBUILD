@@ -14,12 +14,11 @@
 # it, and package() copies it from there: the build exports the whole commit
 # and runs makepkg in this folder, so the tree is two folders up.  A link stays
 # a link.  A file's mode is the one git records, 0755 where it is executable
-# and 0644 where not, and each folder's is 0755, so the repository's
-# executable bit decides it here as everywhere else (provision_roles.sh must
-# stay executable: the postgres image runs an executable hook and sources any
-# other).  The last chmod makes it so: cp carries the mode the export was
-# unpacked with, which the build's umask decides before makepkg sets its own,
-# and a file unpacked 0600 would be one no container could read.
+# and 0644 where not, and each folder's is 0755, as the build unpacks them
+# (forge/host/build.py) and cp carries them, so the repository's executable
+# bit decides it here as everywhere else (provision_roles.sh must stay
+# executable: the postgres image runs an executable hook and sources any
+# other).
 #
 # Installed:
 #   /etc/shekel/docker-compose.yml           the stack, docker-compose.yml
@@ -122,7 +121,6 @@ package() {
         "${tree}/scripts/_backup_lib.sh" \
         "${tree}/scripts/generate_pg_cert.sh" \
         "${stack}/scripts/"
-    chmod --recursive u=rwX,go=rX "${stack}"
 
     ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh "${pkgdir}/usr/local/bin/shekel-deploy"
     ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh \

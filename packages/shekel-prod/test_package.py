@@ -11,8 +11,9 @@ script, a ``backup=`` file, a member not root's or writable by another account. 
 what production asks of its own: each file, link and mode, the version and name the deploy reads,
 and the layout the deploy's behaviour tests run.
 
-The build unpacks the commit under the umask it runs with, so the package is built under each a
-build might run with.  It needs Arch's ``makepkg``, which CI's tools job installs.
+The build unpacks the commit with the modes git records whatever umask it is started with, which
+the package's ``cp`` relies on, so it is built here under two.  It needs Arch's ``makepkg``, which
+CI's tools job installs.
 """
 
 import dataclasses
@@ -200,7 +201,7 @@ def _released(tmp_path_factory: pytest.TempPathFactory) -> Released:
 
 
 @pytest.fixture(name="built", scope="module", params=[0o022, 0o077],
-                ids=["unpacked-umask-022", "unpacked-umask-077"])
+                ids=["started-umask-022", "started-umask-077"])
 def _built(request: pytest.FixtureRequest, released: Released,
            tmp_path_factory: pytest.TempPathFactory) -> Built:
     """The package homelab-apply builds from the commit and re-packs, the build run under the
@@ -210,8 +211,8 @@ def _built(request: pytest.FixtureRequest, released: Released,
 
 
 def test_it_installs_production_files_as_the_tree_holds_them(built: Built) -> None:
-    """Each file is the tree's, with the mode git records for it, whatever umask the tree was
-    unpacked under, but the sudo rule, 0440; each link is the tree's, a command's or an enabled
+    """Each file is the tree's, with the mode git records for it, whatever umask the build was
+    started with, but the sudo rule, 0440; each link is the tree's, a command's or an enabled
     unit's; each folder above them is 0755, but the sudo rule's, 0750; and nothing else is
     installed."""
     sources = FROM_THE_TREE | {f"{STACK}/{name}": name for name in _listed()

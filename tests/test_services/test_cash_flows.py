@@ -66,6 +66,7 @@ from app.enums import StatusEnum
 from app.services import status_seam, transaction_service
 from app.services.cash_ledger import in_flight_movements, planned_deltas
 from app.services.transfer_legs import planned_transfer_legs
+from tests._cards import add_card
 from tests._test_helpers import (
     add_entry,
     add_txn,
@@ -106,9 +107,7 @@ def _set_status(txn, status_enum):
     are display only.  The suites this moved from queried
     ``Status.filter_by(name=...)`` directly, and this assigned ``status_id``
     past the seam; :func:`~app.services.status_seam.apply_status_change`
-    reaches the status the cases below need (Cancelled; the legacy Credit
-    case writes its status as a column, since no door enters Credit after
-    task#3057).
+    reaches the status the cases below need (Cancelled).
     """
     status_seam.apply_status_change(txn, ref_cache.status_id(status_enum))
 
@@ -121,16 +120,19 @@ def _add_outstanding_purchases(db_session, seed_user, txn, entries):
         seed_user: The ``seed_user`` fixture dict.
         txn: The envelope :class:`~app.models.transaction.Transaction`
             (``create_envelope_txn``'s) the purchases are made against.
-        entries: An iterable of ``(amount, is_credit)`` pairs.  Every purchase
+        entries: An iterable of ``(amount, on_card)`` pairs, *on_card*
+            putting the purchase ON a card added for it (the old CC flag stood
+            for that until step#1034's task#5586).  Every purchase
             is left with a NULL ``settled_on`` -- not yet seen on a statement,
             and so OUTSTANDING -- which is the shape these reduction tests were
             written on: which BUCKET a purchase falls in is
             ``test_cash_amounts/``'s subject, not this file's.
     """
-    for amount, is_credit in entries:
+    card = add_card(seed_user) if any(on_card for _, on_card in entries) else None
+    for amount, on_card in entries:
         add_entry(
             db_session, seed_user, txn, Decimal(amount), _PURCHASED_ON,
-            is_credit=is_credit,
+            account_id=card.id if on_card else None,
         )
 
 
@@ -142,21 +144,23 @@ class TestOnlyProjectedRowsContribute:
     plan LOADER narrows on in SQL
     (:func:`~app.services.cash_ledger.planned_cash_rows`) and the entries-aware
     reservation re-applies -- so the loader and the door cannot disagree
-    about which rows are in the plan.  A row that has settled, been cancelled,
-    or carries the legacy Credit status is money that is no longer a
+    about which rows are in the plan.  A row that has settled or been
+    cancelled is money that is no longer a
     RESERVATION: either it already moved (and the walk counts it) or it never
     will.
 
     **Only the SETTLED case has a firing control, and that is stated rather
     than left to be discovered.**  Measured: deleting the ``is_projected`` gate
-    fails the settled test alone.  A Cancelled or Credit row is
+    fails the settled test alone.  A Cancelled row is
     OVER-DETERMINED -- ``Transaction.effective_amount`` independently returns
     ``0`` for a status flagged ``excludes_from_balance``, so the gate and the
     valuation both zero it and no mutation of one can be seen through the
-    other.  Those two tests pin a real user-visible property (a cancelled bill
-    must not reduce a projected balance) with defence in depth behind it; they
-    are NOT evidence that the gate works, and reading them as such is the N-69
-    mistake.  They were equally over-determined in the suite they moved from.
+    other.  Its test pins a real user-visible property (a cancelled bill
+    must not reduce a projected balance) with defence in depth behind it; it
+    is NOT evidence that the gate works, and reading it as such is the N-69
+    mistake.  It was equally over-determined in the suite it moved from, as
+    was the legacy Credit status's case, which went at step#1034 with the
+    last row stored in Credit (ruling#5552).
     """
 
     def test_a_settled_row_contributes_nothing(
@@ -199,27 +203,6 @@ class TestOnlyProjectedRowsContribute:
 
             assert planned_deltas([txn], _unreconciled(txn)) == {txn: _ZERO}
 
-    def test_a_credit_status_row_contributes_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The legacy Credit status is excluded from the reduction.
-
-        An entry-capable row should never reach Credit (OQ-10); this pins the
-        legacy edge rather than endorsing it.  Figure: 0.00 (reduction: (0.00, 0.00)).
-        (Was: the balance stayed at 5000.00.)  The status is written as a
-        column: no door enters Credit since task#3057, and
-        production holds no Credit row that tracks purchases (2026-11-09).
-        """
-        with app.app_context():
-            txn = create_envelope_txn(
-                seed_user, db.session, seed_periods[1], "Groceries", Decimal("500.00"),
-            )
-            _add_outstanding_purchases(db.session, seed_user, txn, [("300.00", True)])
-            txn.status_id = ref_cache.status_id(StatusEnum.CREDIT)
-            db.session.commit()
-
-            assert planned_deltas([txn], _unreconciled(txn)) == {txn: _ZERO}
-
 
 class TestTheTwoLegs:
     """Income counts at its amount; expense counts at its reservation."""
@@ -233,11 +216,11 @@ class TestTheTwoLegs:
         reservation -- an EXPENSE rule -- cannot price it.  Figure: +2000.00
         (reduction: (2000.00, 0.00)).  (Was: 5000 + 2000 = 7000.)
 
-        **The $500.00 credit entry is what gives this test teeth, and it is
-        the only shape that can.**  The version this moved from asserted the
-        same figure on an income row carrying NO entries, where both valuation
-        rules return ``effective_amount`` and the assertion therefore held
-        whichever one priced it -- finding N-69's shape.  Measured: routing the
+        **The $500.00 purchase is what gives this test teeth.**  The version
+        this moved from asserted the same figure on an income row carrying NO
+        entries, where both valuation rules return ``effective_amount`` and
+        the assertion therefore held whichever one priced it -- finding
+        N-69's shape.  Measured: routing the
         income leg through ``_entry_aware_amount`` failed nothing until the entry
         was added.  With it, the expense rule would answer
         max(2000.00 - 0 - 500.00, 0) = 1500.00 and this fails.
@@ -256,7 +239,6 @@ class TestTheTwoLegs:
             )
             add_entry(
                 db.session, seed_user, txn, Decimal("500.00"), _PURCHASED_ON,
-                is_credit=True,
             )
             db.session.commit()
 
@@ -338,7 +320,7 @@ class TestEachItemIsPricedByItsOwnRule:
         Groceries: est=500, uncleared_debit=200, credit=100 ->
         max(500 - 0 - 100, 200) = 400, which is the reservation
         max(500 - 300, 0) = 200 (-200.00) plus the debit in flight (-200.00);
-        the card purchase leaves through its payback, never in flight.
+        the card purchase is in flight on the card, never on checking.
         Gas: est=80, uncleared_debit=60, credit=0 -> max(80 - 0 - 0, 60) = 80,
         the reservation max(80 - 60, 0) = 20 (-20.00) plus the debit in
         flight (-60.00).  Sum: -480.00 (reduction: (0.00, 480.00)).

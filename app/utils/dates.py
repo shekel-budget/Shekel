@@ -48,15 +48,13 @@ DISPLAY_TIMEZONE = ZoneInfo("America/New_York")
 # ``ck_template_amount_versions_effective_date_range``,
 # ``ck_recurrence_rules_starts_on_range``, since plan step balance:X-bh-2
 # ``ck_pay_schedule_history_opens_range``, and since step#2331
-# ``ck_credit_card_params_effective_date_range`` (a card's dated terms, which
-# hold flat backwards as a template's amounts do).  The count is restated
+# ``ck_credit_card_params_effective_date_range`` (a card's dated terms).  The count is restated
 # rather than left at "two", which is what it read until X-bh-2 added the
 # third: a number in prose about a set that grows is the copy nobody re-reads.
 #
 # An HTML date input accepts a four- or five-digit-year typo, and both columns
-# STORE what they are given: a stray ``0202`` becomes a template's earliest
-# amount version -- anchoring every date before the series, which the
-# withdrawal door refuses to remove -- and a stray ``9999`` overflows the pay
+# STORE what they are given: a stray ``0202`` becomes a price change in effect
+# on every day the app prices, and a stray ``9999`` overflows the pay
 # calendar's forward projection with an ``OverflowError`` no handler catches.
 CALENDAR_DATE_MIN: date = date(2000, 1, 1)
 CALENDAR_DATE_MAX: date = date(2100, 12, 31)

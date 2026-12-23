@@ -17,7 +17,9 @@ from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     create_envelope_txn,
+    create_savings_account,
     create_settled_cash_transaction,
+    create_transfer,
     last_covered_day,
     mark_purchase_settled,
     read_pass,
@@ -137,12 +139,13 @@ class TestThePlannedTier:
         assert folded[date(2026, 4, 9)] == Decimal("910.00")
         assert folded[date(2026, 5, 20)] == Decimal("910.00")
 
-    def test_a_row_with_no_due_date_lands_on_its_period_start(
+    def test_a_transfer_with_no_due_date_lands_on_its_period_start(
         self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The attribution fallback, clamped forward like any other.
 
-        A $30.00 row with no ``due_date`` in period 8 (2026-04-24 ..) falls back
+        A $30.00 ad-hoc transfer to savings with no ``due_date``, the one item
+        that can have none, in period 8 (2026-04-24 ..) falls back
         to that period's START, 04-24.  Read at ``as_of = 2026-04-02`` that is
         already in the future, so the floor does not move it.  Hand-computed:
         $1,000.00 on 04-23, $970.00 from 04-24.
@@ -150,10 +153,15 @@ class TestThePlannedTier:
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, _instant(2026, 1, 1))
         assert seed_periods[8].start_date == date(2026, 4, 24)
-        add_txn(
-            db.session, seed_user, seed_periods[8], "undated", "30.00",
+        transfer = create_transfer(
+            seed_user, account,
+            create_savings_account(
+                seed_user, db.session, "Savings", Decimal("0.00"),
+            ),
+            seed_periods[8], amount=Decimal("30.00"),
         )
         db.session.commit()
+        assert transfer.due_date is None, "precondition: undated"
 
         folded = _fold(account, scenario, [
             date(2026, 4, 23), date(2026, 4, 24),

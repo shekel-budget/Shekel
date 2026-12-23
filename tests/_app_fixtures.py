@@ -40,6 +40,7 @@ from tests._seeded_start_states import (
 )
 from tests._test_helpers import (
     bind_db_clock_rewriter,
+    step_down_through_the_old_credit_drop,
     step_down_through_the_transfer_column_drop,
 )
 from tests._worker_database import (
@@ -441,6 +442,18 @@ def db(app, setup_database, request, disable_hibp_check):  # pylint: disable=unu
                 finally:
                     _drop_worker_database(_WORKER_DB_NAME)
             _profile_write_row(nodeid, timings)
+
+
+@pytest.fixture()
+def below_the_old_credit_drop(db):
+    """The case's database, stepped down below step#1034's column drop.
+
+    For a case of a revision below ``b7bf7238c785`` that plants or reads the
+    old Credit shape, requested as ``pytest.mark.usefixtures``;
+    :func:`tests._test_helpers.step_down_through_the_old_credit_drop` says what
+    it restores and why it does not come back up.
+    """
+    step_down_through_the_old_credit_drop(db.session)
 
 
 @pytest.fixture()

@@ -79,9 +79,9 @@ forwards   :meth:`period_starting_on_or_after`          :meth:`period_starting_a
 ``pay_period_service.get_next_period`` and ``companion_service.get_previous_period``,
 which asked "the next / previous paycheck" as ``period_index +/- 1`` queries.
 Reaching for an INCLUSIVE search to mean "the next one" answers with the SAME
-period, and two of the callers write the answer into
-``transactions.pay_period_id`` -- so the wrong pick files a credit-card payback
-in the paycheck it is paying back.  The 2x2 is above the table for that reason,
+period -- so the wrong pick has the dashboard call this paycheck the next one.
+Two more callers, the old CC Payback's writers, filed a row by the answer until
+step#1034 deleted the last.  The 2x2 is above the table for that reason,
 and ``test_pay_calendar_value.test_which_period_holds_a_day.TestPeriodStartingAfter``
 pins all four corners.
 
@@ -668,11 +668,9 @@ class PayCalendar:
         **C2-f** retired ``pay_period_service.get_next_period`` -- a query on
         ``period_index + 1`` -- and "add a day, then search from there" is an
         off-by-one each of its callers would otherwise carry a copy of.  A copy
-        that got it wrong would answer with the SAME paycheck, which for the
-        two credit-payback writers means a payback landing in the period it is
-        paying back.  **FOUR ``app/`` call sites, not the five the retired
-        reader had**: the companion view's two collapsed into one
-        ``_period_neighbours``, which asks this and its mirror together.
+        that got it wrong would answer with the SAME paycheck.  TWO ``app/``
+        call sites (2026-12-22): the dashboard's pulse, and the companion
+        view's ``_period_neighbours``, which asks this and its mirror together.
 
         Equal to the ordinal query it replaces by construction: this calendar's
         ``period_index`` IS payday order, so "the next index" and "the next
@@ -681,12 +679,12 @@ class PayCalendar:
         police on the stored columns, all five deleted with their subject at
         plan step C4-c.
 
-        **MATERIALISED, and that filter is what makes the answer safe to write
-        into a foreign key** -- the same enforcement :meth:`filing_period`
-        carries, taken here for the same reason and put in before shipping by
-        an adversarial review of C2-f1.  Two of the four callers write this
-        period's id into ``transactions.pay_period_id``, which is ``NOT NULL``,
-        and :attr:`~._derive.DerivedPeriod.period_id` is nullable in general.
+        **MATERIALISED, and that filter is what makes the answer's id safe to
+        use** -- the same enforcement :meth:`filing_period`
+        carries, put in before shipping by
+        an adversarial review of C2-f1.  Both callers read the period's id, the
+        dashboard to load that paycheck's rows and the companion view to link to
+        it, and :attr:`~._derive.DerivedPeriod.period_id` is nullable in general.
         A projection is NOT the risk (this search never projects); the risk is
         the OTHER way a period is unmaterialised -- an unsaved candidate, which
         :func:`~._derive.derive_periods` accepts by design and which plan step
@@ -721,10 +719,9 @@ class PayCalendar:
         two independent ordinal queries never had, and one
         ``test_pay_calendar_value`` asserts across the whole schedule.
 
-        MATERIALISED for the reason :meth:`period_starting_after` gives, and
-        symmetrically rather than because this side writes a foreign key: its
-        one caller builds a URL from the id, and a link to ``/companion/period/None``
-        is the same defect one register down.
+        MATERIALISED for the reason :meth:`period_starting_after` gives: its
+        one caller builds a URL from the id, and must not link to
+        ``/companion/period/None``.
 
         Args:
             day: The payday to search backward from, itself excluded.

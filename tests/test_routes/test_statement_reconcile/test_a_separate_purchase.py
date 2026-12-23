@@ -26,6 +26,7 @@ from app.services.statement_match import (
     review_set,
 )
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
+from tests._cards import add_card
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import (
     reconcile_form_fields,
@@ -401,6 +402,109 @@ class TestPickingAnotherEnvelopeAsksAgain:
         assert status(mine, suggested) == 404
         assert status(mine, theirs) == 404
         assert status(seed_second_user["account"].id, theirs) == 404
+
+
+class TestARowOnAnotherAccountIsAskedAboutToo:
+    """A card's page, and a purchase written down as paid from Checking (step#5197)."""
+
+    @pytest.fixture(name="card_account")
+    def _card_account(self, app, seed_user):  # pylint: disable=unused-argument
+        """The owner's credit card, whose statement the charge is on."""
+        return add_card(seed_user, "Everyday Card")
+
+    def test_the_card_lists_it_and_the_press_carries_the_answer(
+        self, auth_client, db, seed_user, card_account,
+    ):
+        """$50.00 on Checking for the card's $54.12: listed, refused, then answered."""
+        groceries = an_envelope(seed_user)
+        logged = a_purchase(
+            seed_user, groceries, amount="50.00", description=MERCHANT,
+        )
+        line = _a_charge(seed_user, an_import(seed_user, card_account))
+        a_rule(
+            seed_user, MERCHANT, template_id=groceries.template_id,
+            account=card_account,
+        )
+        db.session.commit()
+        page = auth_client.get(
+            f"/accounts/{card_account.id}/statements/reconcile",
+        ).get_data(as_text=True)
+        card = _card(page, line.id)
+
+        assert _box(card, line.id) == _token(logged)
+        assert (
+            "Your records already hold 1 row(s) totalling -$50.00 leaving that "
+            "you have matched to no bank line. Groceries: Food Lion ($50.00) is "
+            "on Checking. If this line is that money, do not add it too. Change "
+            "that row on the grid so it is on Everyday Card, and you can match "
+            "it here. If the row gives you no way to change its account, delete "
+            "it and record it once on Everyday Card."
+        ) in " ".join(card.split())
+        assert "data-rec-one-click" not in card
+
+        def recorded():
+            db.session.expire_all()
+            return sorted(
+                entry.amount for entry in db.session.query(TransactionEntry)
+            )
+
+        unanswered = reconcile_form_fields(page) + [("ok", str(line.id))]
+        refused = _post(
+            auth_client, seed_user, unanswered, page, account=card_account,
+        )
+        assert "was not added" in refused.get_data(as_text=True)
+        assert recorded() == [Decimal("50.00")]
+
+        _post(
+            auth_client, seed_user,
+            unanswered + [(f"separate-{line.id}", _box(card, line.id))],
+            page, account=card_account,
+        )
+        assert recorded() == [Decimal("50.00"), Decimal("54.12")]
+
+    @pytest.mark.parametrize("on_checking", ["Target", MERCHANT])
+    def test_picking_an_envelope_finds_this_accounts_purchases_and_loses_no_other(
+        self, auth_client, db, seed_user, card_account, on_checking,
+    ):
+        """$50.00 on the card and $60.00 on Checking, both in Household.
+
+        The pick finds the card's own, whatever it is called.  The one on
+        Checking is listed for its name alone (ruling#6153), and then
+        whichever envelope is picked.
+        """
+        household = an_envelope(seed_user, name="Household")
+        here = a_purchase(
+            seed_user, household, amount="50.00", description="Target",
+            account=card_account,
+        )
+        there = a_purchase(
+            seed_user, household, amount="60.00", description=on_checking,
+        )
+        line = _a_charge(seed_user, an_import(seed_user, card_account))
+        db.session.commit()
+
+        def after_picking(value):
+            answered = auth_client.post(
+                _held_url(card_account.id, line.id),
+                data={f"destination-{line.id}": value},
+            )
+            assert answered.status_code == 200
+            return answered.get_data(as_text=True)
+
+        elsewhere, picked = after_picking("new"), after_picking(str(household.id))
+
+        assert "Household: Target" in picked
+        assert "Household: Target" not in elsewhere
+        if on_checking == MERCHANT:
+            named = "Household: Food Lion ($60.00) is on Checking."
+            assert named in elsewhere and named in picked
+            assert _box(elsewhere, line.id) == _token(there)
+            assert _token(here) in _box(picked, line.id)
+            assert _token(there) in _box(picked, line.id)
+        else:
+            assert elsewhere.strip() == ""
+            assert "Checking" not in picked
+            assert _box(picked, line.id) == _token(here)
 
 
 class TestThePressCarriesWhatTheCardShowed:

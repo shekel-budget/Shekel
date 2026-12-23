@@ -196,8 +196,7 @@ def reject_suggested_line(
         )
     if subject.proposal is not None:
         suggested = " and ".join(
-            f"{row.label} (${abs(row.cash_amount):,.2f})"
-            for row in subject.proposal.rows
+            row.label_and_figure for row in subject.proposal.rows
         )
         raise ValidationError(_refused(
             line, act,
@@ -236,8 +235,7 @@ def reject_unanswered_rows(
         f"your records {_as_now(separate_from)}hold "
         f"${abs(held.total):,.2f} {held.which}, and this line could be "
         f"that money",
-        "Match it to the row it is, or say it is separate from all of "
-        f"them, then {act.again}.",
+        held.what_to_do_when_refused(act.again),
     ))
 
 

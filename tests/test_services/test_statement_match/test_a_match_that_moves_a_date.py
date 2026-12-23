@@ -66,8 +66,8 @@ def _purchase(purchased_on, row_id=10, amount="-25.00", period=_PERIOD):
     """Return one purchase nobody has settled, dated *purchased_on*."""
     return CandidateRow(
         version_id=1, kind=RowKind.PURCHASE, row_id=row_id,
-        label=f"Groceries: Food Lion {row_id}", cash_amount=Decimal(amount),
-        settled_on=None, is_settled=False, states_own_figure=True,
+        name=f"Groceries: Food Lion {row_id}", cash_amount=Decimal(amount),
+        settled_on=None, is_settled=False,
         parent_id=900, purchased_on=purchased_on, period=period,
     )
 
@@ -239,8 +239,8 @@ class TestEachRowSaysItWhetherTickedOrNot:
         """A bill budgeted in a paycheck the bank's day comes before."""
         bill = CandidateRow(
             version_id=1, kind=RowKind.TRANSACTION, row_id=10,
-            label="Electricity", cash_amount=Decimal("-25.00"),
-            settled_on=None, is_settled=False, states_own_figure=True,
+            name="Electricity", cash_amount=Decimal("-25.00"),
+            settled_on=None, is_settled=False,
             period=_PERIOD,
         )
 
@@ -288,9 +288,9 @@ class TestNoBulkControlMovesADateUnannounced:
         ``"correct"`` captions *move a day onto the bank's*.
         """
         settled = CandidateRow(
-            version_id=1, kind=RowKind.PURCHASE, row_id=10, label="Food Lion",
+            version_id=1, kind=RowKind.PURCHASE, row_id=10, name="Food Lion",
             cash_amount=Decimal("-25.00"), settled_on=date(2026, 7, 25),
-            is_settled=True, states_own_figure=True, parent_id=900,
+            is_settled=True, parent_id=900,
             purchased_on=date(2026, 7, 23), period=_PERIOD,
         )
 

@@ -66,7 +66,7 @@ fi
 
 # --- Check 4: state-changing hx-get (should be hx-post) ---
 # Heuristic verb stems include this app's actual mutation vocabulary (status
-# workflow projected->done|credit|cancelled, done->settled; UI verbs mark/
+# workflow projected->done|received|cancelled and back; UI verbs mark/
 # settle/cancel/toggle/approve; move_/mark_ underscore forms). 'pay' is
 # deliberately absent: it matches read-only URLs like /payments.
 HX_GET_STATE=$(grep -nP 'hx-get=.*(delet|remov|creat|updat|mark[-_]|settle|cancel|toggle|approve|move[-_])' "$FILE")

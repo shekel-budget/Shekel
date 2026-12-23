@@ -132,8 +132,8 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
     The series arm shared by rule 3 and by :func:`_resolve_transfer_amount`, so
     the two cannot come to disagree about what "the definition's price" means.
     Resolution itself is ``template_amount_service.amount_as_of``: the newest
-    version at or before the date, holding FLAT before the earliest one, which
-    is what makes it total for a row generated into a historical period.
+    version at or before the date, and before every change the undated first
+    price, which is what answers a row generated into a historical period.
 
     Two refusals, and both are states the app can reach:
 
@@ -147,12 +147,12 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
       versions stated while it was manual (X-au-a's stated behaviour -- they are
       the record of what was stated then), so an emptiness test would answer a
       derive-mode payment from a price nobody is stating any more.
-    * **an empty series** on a definition that DOES own its amount: its creator
-      never stated a price through ``template_amount_service.set_amount``, the
-      one write door (until plan step X-bp it could have written the
-      ``default_amount`` scalar instead).  Nobody ever
-      stated a price, and X-au-a's own docstring names this refusal as the
-      reason it answers ``None`` instead of guessing.
+    * **no first price** on a definition that DOES own its amount: its creator
+      never stated one through ``template_amount_service.open_series``, the one
+      door that does, so its series is empty or, on a day before every change it
+      holds, silent (it held flat at the earliest change there until step#5313,
+      which hid the missing first price).  ``amount_as_of`` answers ``None``
+      rather than guess, and this refuses.
 
     **A third refusal -- no due date -- was DELETED at plan step X-bv-2**
     (ruling **R-BAL17**), not re-targeted.  It refused a linked row carrying
@@ -160,7 +160,7 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
     period begins up to two weeks before the installment it funds, ruling
     D5's contract time, so a price change inside that window would answer
     one figure here and another everywhere else).  That argument is now the
-    schema's: ``ck_transactions_template_row_needs_due_date`` and
+    schema's: ``Transaction.due_date``'s NOT NULL and
     ``ck_transfers_template_row_needs_due_date`` refuse the row at flush,
     every writer of a linked row dates it (``compute_due_date``'s answer,
     which always exists, or ``one_off.due_date_for``'s where the definition
@@ -190,7 +190,7 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
 
     Raises:
         AmountUnresolvable: When the definition's amount is derived rather than
-            stated, or when the series is empty.
+            stated, or when no version answers *on_date*.
     """
     if template is None:
         raise AmountUnresolvable(
@@ -219,12 +219,10 @@ def _stated_amount(template, on_date: date, subject: str) -> Decimal:
         raise AmountUnresolvable(
             f"{subject} is priced by template "
             f"{template.id}, which states no amount for {on_date.isoformat()} "
-            "-- its price series is EMPTY. Either its amount is derived rather "
-            "than stated (template_amount_service.owns_its_amount is False), "
-            "or it was created without going through set_amount, the one write "
-            "door. There is deliberately no fallback: a single figure has no "
-            "time dimension, so reading one here would price a March row at "
-            "June's figure."
+            "-- its price series holds NO FIRST PRICE. It was created without "
+            "going through template_amount_service.open_series, the one door "
+            "that states one. There is deliberately no fallback: reading a "
+            "later change here would price a March row at June's figure."
         )
     return stated
 
@@ -417,8 +415,8 @@ def _occurrence_cash(
 
     **An EMPTY series REFUSES here as it does on the row**, where the copy
     this replaces answered the contract instead.  A definition owning its
-    amount with no version was written around the one write door
-    (``template_amount_service.set_amount``), and the honest answer for money
+    amount with no version was written around the door that states a first price
+    (``template_amount_service.open_series``), and the honest answer for money
     nobody has stated is the refusal the row would raise, not a figure the
     definition never gave.  Both live loan definitions state a price
     (measured on the 2026-09-11 production clone).

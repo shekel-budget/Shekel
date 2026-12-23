@@ -18,9 +18,10 @@ rules was measured to be load-bearing on the developer's own production clone
   ``CC Payback: Mint Mobile`` row 0.106% away and an `Amazon` swipe with a
   ``Kayla`` envelope 0.339% away, while the genuine `Geico` pairs sit 0.180%
   out, so no distance separates them;
-* the row's own FIGURE -- 2 of those 4 wrong candidates are CC paybacks the
-  accept door refuses by name, so offering one renders an Accept that cannot
-  succeed;
+* the row's own FIGURE -- 2 of those 4 wrong candidates were CC paybacks the
+  accept door refused by name, so offering one rendered an Accept that could
+  not succeed.  Its one member since step#1034's task#5717 is a transfer's
+  side, whose figure is its transfer's;
 * the DAY WINDOW, shared with the exact tier rather than re-derived;
 * being the ONLY candidate on both sides, because two rows that both name the
   merchant have exhausted the evidence and separating them by two basis points
@@ -30,6 +31,8 @@ rules was measured to be load-bearing on the developer's own production clone
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+
+import pytest
 
 from app.enums import SettledDayBasisEnum
 from app.services.pay_calendar import DerivedPeriod
@@ -68,22 +71,22 @@ def _line(line_id, amount, posted_on=_DAY, merchant="Geico"):
 
 
 def _row(  # pylint: disable=too-many-arguments
-    row_id, amount, settled_on=_DAY, label="Geico",
-    states_own_figure=True, transfer_id=None, kind=RowKind.TRANSACTION,
+    row_id, amount, settled_on=_DAY, name="Geico",
+    transfer_id=None, kind=RowKind.TRANSACTION,
 ):
     """Return one SETTLED candidate row whose window is its settle day.
 
-    Pylint: too-many-arguments (7/5) -- **each names one admission rule this
+    Pylint: too-many-arguments (6/5) -- **each names one admission rule this
     tier applies**, and a case that could not vary them one at a time could not
     show which rule refused.  A parameter object here would be a value with no
     consumer but this file.
     """
     return CandidateRow(
         version_id=1,
-        kind=kind, row_id=row_id, label=label,
+        kind=kind, row_id=row_id, name=name,
         cash_amount=Decimal(amount), settled_on=settled_on,
         is_settled=settled_on is not None,
-        states_own_figure=states_own_figure, transfer_id=transfer_id,
+        transfer_id=transfer_id,
         period=_PERIOD,
         # A purchase's budget clock is its own day; the period start stands
         # in for it here exactly as ``expected_on`` did before X-gz, and a
@@ -104,9 +107,9 @@ def _reconciled(row_id, amount, made, asserted):
     """
     return CandidateRow(
         version_id=1,
-        kind=RowKind.PURCHASE, row_id=row_id, label="Groceries: Walmart",
+        kind=RowKind.PURCHASE, row_id=row_id, name="Groceries: Walmart",
         cash_amount=Decimal(amount), settled_on=asserted, is_settled=True,
-        states_own_figure=True, parent_id=900,
+        parent_id=900,
         purchased_on=made, period=_PERIOD,
         settle_day_basis=SettledDayBasisEnum.ASSERTED,
     )
@@ -235,7 +238,7 @@ class TestTheBoundIsRELATIVE:
         """
         proposals, _ = _offered(
             [_line(1, "2573.38", merchant="Clayton")],
-            [_row(1, "2586.24", label="Clayton Payroll")],
+            [_row(1, "2586.24", name="Clayton Payroll")],
         )
 
         assert len(proposals) == 1
@@ -263,7 +266,7 @@ class TestTheROWMustNAMETheMerchant:
         """
         proposals, undecided = _offered(
             [_line(310, "-131.74", merchant="Lowe's")],
-            [_row(2772, "-131.60", label="CC Payback: Mint Mobile")],
+            [_row(2772, "-131.60", name="CC Payback: Mint Mobile")],
         )
 
         assert proposals == []
@@ -297,7 +300,7 @@ class TestTheROWMustNAMETheMerchant:
         """
         proposals, _ = _offered(
             [_line(1, "-121.16", merchant="Walmart")],
-            [_row(1, "-121.12", label="Groceries: WALMART")],
+            [_row(1, "-121.12", name="Groceries: WALMART")],
         )
 
         assert len(proposals) == 1
@@ -319,12 +322,12 @@ class TestTheROWMustNAMETheMerchant:
         """
         assert _offered(
             [_line(1, "-100.00", merchant="BP")],
-            [_row(1, "-100.14", label="Subprime Loan Payment")],
+            [_row(1, "-100.14", name="Subprime Loan Payment")],
         )[0] == []
 
         assert len(_offered(
             [_line(1, "-100.00", merchant="BP")],
-            [_row(1, "-100.14", label="BP Fuel")],
+            [_row(1, "-100.14", name="BP Fuel")],
         )[0]) == 1
 
     def test_a_merchant_naming_PART_of_a_word_is_not_a_match(self):
@@ -337,23 +340,70 @@ class TestTheROWMustNAMETheMerchant:
         """
         assert _offered(
             [_line(1, "-100.00", merchant="Amazon")],
-            [_row(1, "-100.14", label="Amazonas Travel Fund")],
+            [_row(1, "-100.14", name="Amazonas Travel Fund")],
         )[0] == []
 
-    def test_the_merchant_may_sit_ANYWHERE_in_the_row_label(self):
-        """A purchase's label is ``{envelope}: {description}``.
+    def test_the_merchant_may_sit_ANYWHERE_in_the_rows_name(self):
+        """A purchase's name is ``{envelope}: {description}``.
 
         The two near misses R-GE named are both this shape --
-        ``Groceries: Walmart`` -- so a rule anchored at the start of the label
+        ``Groceries: Walmart`` -- so a rule anchored at the start of the name
         would refuse exactly the cases the ruling exists for.
         """
         proposals, _ = _offered(
             [_line(1, "-192.39", merchant="Walmart")],
-            [_row(1, "-192.24", label="Groceries: Walmart",
+            [_row(1, "-192.24", name="Groceries: Walmart",
                   kind=RowKind.PURCHASE)],
         )
 
         assert len(proposals) == 1
+
+
+class TestTheWordsAScreenAddsNameNothing:
+    """finding#6072: a row's own name is read, never the words beside it.
+
+    Each row sits `$0.05` from a `$120.05` line, 0.042% of it and well inside
+    the 0.5% bound, so the name is all that decides.
+    """
+
+    @pytest.mark.parametrize(("said_beside", "merchant", "label"), [
+        (
+            {"budgeted_on": "Amazon Savings"}, "Amazon",
+            "Hotel (budgeted on Amazon Savings)",
+        ),
+        (
+            {"kind": RowKind.LEG, "transfer_id": 77}, "Leg",
+            "Hotel (transfer leg)",
+        ),
+    ])
+    def test_a_line_only_those_words_name_is_not_offered(
+        self, said_beside, merchant, label,
+    ):
+        """The screen says the words, and the tier says the row does not name it."""
+        row = replace(_row(1, "-120.00", name="Hotel"), **said_beside)
+        assert row.label == label, "the case is about a word the label holds"
+
+        proposals, declined = _offered(
+            [_line(1, "-120.05", merchant=merchant)], [row],
+        )
+
+        assert proposals == []
+        assert "does not name this merchant" in declined[1]
+
+    @pytest.mark.parametrize(("said_beside", "name"), [
+        ({"budgeted_on": "Rainy Day"}, "Amazon Prime"),
+        ({"kind": RowKind.LEG, "transfer_id": 77}, "Transfer to Amazon Card"),
+    ])
+    def test_a_line_the_rows_own_name_holds_still_is(self, said_beside, name):
+        """A bill called after the store, and the account a transfer pays."""
+        row = replace(_row(1, "-120.00", name=name), **said_beside)
+
+        [proposal], declined = _offered(
+            [_line(1, "-120.05", merchant="Amazon")], [row],
+        )
+
+        assert proposal.rows == (row,)
+        assert declined == {}
 
 
 class TestItOffersNothingTheDoorWouldREFUSE:
@@ -364,37 +414,17 @@ class TestItOffersNothingTheDoorWouldREFUSE:
     :attr:`~._subjects.CandidateRow.figure_is_correctable` exists for.
     """
 
-    def test_a_row_whose_FIGURE_IS_NOT_ITS_OWN_is_not_offered(self):
-        """An envelope worth its purchases, a payback worth what it repays.
-
-        Measured live: 2 of the 4 wrong near candidates on the developer's own
-        clone are CC paybacks, and the door refuses both by name -- so without
-        this clause the screen offers an Accept button that always fails.
-        """
-        proposals, undecided = _offered(
-            [_line(1, "-178.29")],
-            [_row(1, "-178.32", states_own_figure=False)],
-        )
-
-        assert proposals == []
-        # **...and the tier does NOT report it**, which is a measured decision
-        # rather than an oversight (plan step ``bank_import:X-ge-1``).  A row
-        # whose figure is whatever its contents come to is the ordinary shape
-        # here -- every envelope is one -- so publishing it as *the pass
-        # declined a candidate* withheld the very Groceries filing ruling
-        # R-GU exists to perform.  The two refusals this tier DOES publish are
-        # about evidence for the pairing; this one is about the row's own
-        # model.  See ``_near._FIGURE_ADMITTED``.
-        assert set(undecided) == set()
-
     def test_a_TRANSFER_side_another_statement_showed_is_not_offered(self):
         """A transfer's two halves move its ONE figure, and the other bank has stated it.
 
         The two statements disagree about the transfer, and the door refuses
         to choose between them, so the pairing is never put in front of the
         owner as an accept.
+        It is the refusal's one member since step#1034's task#5717
+        (finding#5716): a row whose figure was its purchases or the card
+        spend it repaid reached it until then, and its case went with it.
         """
-        proposals, _ = _offered(
+        proposals, undecided = _offered(
             [_line(1, "-178.29")],
             [replace(
                 _row(1, "-178.32", transfer_id=77, kind=RowKind.LEG),
@@ -403,6 +433,11 @@ class TestItOffersNothingTheDoorWouldREFUSE:
         )
 
         assert proposals == []
+        # **...and the tier does NOT report it**, a decision rather than an
+        # oversight (plan step ``bank_import:X-ge-1``): the two refusals this
+        # tier DOES publish are about evidence for the pairing, and this one
+        # is about the row's own model.  See ``_near._FIGURE_ADMITTED``.
+        assert set(undecided) == set()
 
     def test_a_SIGN_disagreement_cannot_reach_the_bound(self):
         """Arithmetic rather than a clause, and asserted so it stays true.
@@ -436,7 +471,7 @@ class TestItOffersNothingTheDoorWouldREFUSE:
 class TestTheCorrectableAccessorItself:
     """:attr:`~._subjects.CandidateRow.figure_is_correctable` in its own right.
 
-    The composite BOTH the proposer and the accept door ask, reached only
+    The one term BOTH the proposer and the accept door ask, reached only
     through :func:`~._near.near_misses` above.  It is asserted directly too
     because it is the one statement of *could the door take a variance here*,
     and a shape it got wrong would show up on this screen as an Accept button
@@ -445,17 +480,11 @@ class TestTheCorrectableAccessorItself:
     """
 
     def test_an_ordinary_row_and_a_purchase_are_correctable(self):
-        """Both store a figure of their own and belong to no transfer."""
+        """Neither belongs to a transfer."""
         assert _row(1, "-25.00").figure_is_correctable is True
         assert _row(
             1, "-25.00", kind=RowKind.PURCHASE,
         ).figure_is_correctable is True
-
-    def test_a_DERIVED_figure_is_not(self):
-        """An envelope worth its purchases, a payback worth what it repays."""
-        assert _row(
-            1, "-25.00", states_own_figure=False,
-        ).figure_is_correctable is False
 
     def test_a_TRANSFER_side_another_statement_showed_is_not(self):
         """A transfer's two halves move its ONE figure, and the other bank has stated it.
@@ -515,8 +544,8 @@ class TestAContestIsREPORTEDRatherThanSettled:
         """
         proposals, undecided = _offered(
             [_line(1, "-120.00", merchant="Amazon")],
-            [_row(1, "-120.36", label="Shopping: Amazon"),
-             _row(2, "-120.38", label="Shopping: Amazon")],
+            [_row(1, "-120.36", name="Shopping: Amazon"),
+             _row(2, "-120.38", name="Shopping: Amazon")],
         )
 
         assert proposals == []
@@ -645,8 +674,8 @@ class TestTheTiersInPROPOSE:
         a line they sum to EXACTLY are proposed, and ten cents later they are
         not.
         """
-        first = _row(1, "-120.00", label="Geico")
-        second = _row(2, "-80.10", label="Geico")
+        first = _row(1, "-120.00", name="Geico")
+        second = _row(2, "-80.10", name="Geico")
 
         exact = propose([_line(1, "-200.10")], [first, second]).proposals
         near = propose([_line(2, "-200.00")], [first, second]).proposals

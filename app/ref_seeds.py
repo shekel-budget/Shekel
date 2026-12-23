@@ -119,7 +119,6 @@ _REF_TABLE_SEEDS = (
         {"name": "Projected", "is_settled": False, "is_immutable": False, "excludes_from_balance": False},
         {"name": "Paid",      "is_settled": True,  "is_immutable": True,  "excludes_from_balance": False},
         {"name": "Received",  "is_settled": True,  "is_immutable": True,  "excludes_from_balance": False},
-        {"name": "Credit",    "is_settled": False, "is_immutable": True,  "excludes_from_balance": True},
         {"name": "Cancelled", "is_settled": False, "is_immutable": True,  "excludes_from_balance": True},
     ]),
     ("FilingStatus", [

@@ -147,7 +147,7 @@ class TestEnvExampleSanitized:
         # The docker-secrets escape hatch must be discoverable from
         # the .env.example comment block -- not just from the runbook.
         assert "docker secret" in comment_block.lower() or (
-            "/opt/docker/shekel/secrets" in comment_block
+            "/etc/shekel/secrets" in comment_block
             and "F-148" in comment_block
         ), (
             ".env.example POSTGRES_PASSWORD comment block does not "

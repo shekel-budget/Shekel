@@ -260,7 +260,7 @@ class TestTheCaptionMapIsREQUIRED:
             id=1, name="Rent", settled_amount=None,
             estimated_amount=Decimal("1200.00"), due_date=date(2026, 1, 8),
             status=SimpleNamespace(is_settled=False, name="Projected"),
-            status_id=99, transfer_id=None, credit_payback_for_id=None,
+            status_id=99, transfer_id=None,
             is_expense=True, tracks_purchases=False, notes=None,
         )
         template = app.jinja_env.get_template("grid/_transaction_cell.html")
@@ -273,15 +273,7 @@ class TestTheCaptionMapIsREQUIRED:
                     budgets={1: Decimal("1200.00")},
                     settled={1: None},
                     retained={1: None},
-                    # The balance line is the FIFTH required key since plan
-                    # step credit_card:CC-4-2 and is read before the caption;
-                    # ``None`` (no balance line) is a legitimate value that
-                    # draws no chip, so the render reaches the map under test.
-                    # Its own absence is graded by
-                    # ``test_grid.test_accounts_and_cards``'s
-                    # ``TestTheChipMarksARowOnAnotherAccount``.
-                    account=None,
-                    # What the C key does is read before the caption too, at
+                    # What the C key does is read before the caption, at
                     # the amount's span (task#3114); ``None`` (no
                     # Credit offered) is a legitimate value, so the render
                     # reaches the map under test.  Its own absence is graded

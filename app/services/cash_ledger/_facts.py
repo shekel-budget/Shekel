@@ -461,13 +461,13 @@ def planned_cash_rows(
 
     The eligibility gate is the shared
     :func:`~app.utils.balance_predicates.balance_contributing_clause`
-    (``is_deleted = FALSE AND status_id NOT IN (Credit, Cancelled)``) composed
+    (``is_deleted = FALSE AND status_id NOT IN (Cancelled)``) composed
     with :func:`~app.utils.balance_predicates.is_projected_clause` -- the SQL form
     of the very ``is_projected`` predicate
     :func:`~app.services.cash_ledger.planned_deltas` re-applies when it values
     these rows, so the loader and the door cannot disagree about which rows
-    are in the plan.  The status pair is redundant by construction (Projected
-    is neither Credit nor Cancelled) and composed anyway, so this loader and
+    are in the plan.  The status gate is redundant by construction (Projected
+    is not Cancelled) and composed anyway, so this loader and
     its settled twin state "which rows exist at all" through one shared clause
     rather than two hand-written filters.
 

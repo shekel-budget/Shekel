@@ -79,9 +79,9 @@ _CASES = [
     },
     {
         "id": "credit_only",
-        # A same-period credit entry zeroes the reservation entirely
-        # (the user already got the money back; the envelope's hold
-        # on checking is released).
+        # A same-period purchase ON THE CARD zeroes the reservation entirely:
+        # the envelope's budget is spent, and the money moved on the card,
+        # so its hold on checking is released.
         #   cleared_debit   = 0
         #   uncleared_debit = 0
         #   sum_credit      = 300.00

@@ -117,7 +117,7 @@ class TestRefuseUnlessLoopback:
 
     @pytest.mark.parametrize("uri, host", [
         # Production's own address for its database, on its docker network
-        # (/opt/docker/shekel/docker-compose.yml).
+        # (/etc/shekel/docker-compose.yml).
         ("postgresql://shekel_user:pw@db:5432/shekel", "db"),
         ("postgresql://shekel_user:pw@172.18.0.2:5432/shekel", "172.18.0.2"),
         ("postgresql://shekel_user:pw@shekel-prod-db:5432/shekel", "shekel-prod-db"),
@@ -200,7 +200,8 @@ class TestDevSecret:
 class TestWriteDevKey:
     """The dev key becomes the account's two-factor, replacing a copy's."""
 
-    def test_productions_two_factor_on_a_copy_is_replaced_whole(self, app, seed_user):
+    @pytest.mark.usefixtures("app")
+    def test_productions_two_factor_on_a_copy_is_replaced_whole(self, seed_user):
         """Production's secret, backup codes, replay step and pending setup all go.
 
         Afterwards the row is on, its secret decrypts to the dev key, and
@@ -222,7 +223,8 @@ class TestWriteDevKey:
         assert row.pending_secret_expires_at is None
         assert row.confirmed_at >= before
 
-    def test_an_account_without_two_factor_gets_it(self, app, seed_companion):
+    @pytest.mark.usefixtures("app")
+    def test_an_account_without_two_factor_gets_it(self, seed_companion):
         """An account with no two-factor row gets one, on, under the dev key.
 
         The seed companion: her owner has just made her, and she has none.
@@ -236,7 +238,8 @@ class TestWriteDevKey:
         assert row.is_enabled is True
         assert mfa_service.decrypt_secret(row.totp_secret_encrypted) == _DEV_KEY
 
-    def test_an_unknown_email_writes_nothing(self, app, seed_user):
+    @pytest.mark.usefixtures("app")
+    def test_an_unknown_email_writes_nothing(self, seed_user):
         """An email no account has is refused by name, and no row is written or changed.
 
         The owner's own two-factor keeps its secret, and the table holds the
@@ -253,7 +256,8 @@ class TestWriteDevKey:
         assert two_factor_secret_of(user_id) == secret_before
         assert db.session.query(MfaConfig).count() == rows_before
 
-    def test_the_dev_keys_code_signs_the_copied_account_in(self, app, client, seed_user):
+    @pytest.mark.usefixtures("app")
+    def test_the_dev_keys_code_signs_the_copied_account_in(self, client, seed_user):
         """After the write, the password then a dev-key code reach the account's pages.
 
         Through the real forms: the password sends the browser to the code

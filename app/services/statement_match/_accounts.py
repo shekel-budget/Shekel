@@ -57,6 +57,9 @@ class PassAccounts:
         owner_id: The user the caller proved owns the statement's account.
         statement_id: The account the statement is for.  Every line, match,
             movement and balance the pass touches is this account's.
+        statement_name: What the owner calls that account, for a sentence
+            that has to tell it from another of theirs
+            (:attr:`~._already_held.AlreadyHeld.what_to_do`).
         budget_ids: The accounts whose envelopes this statement's spending can
             be filed into, never empty, the owner's PRIMARY account first where
             the statement's account is one of the owner's checking-and-cards
@@ -65,6 +68,7 @@ class PassAccounts:
 
     owner_id: int
     statement_id: int
+    statement_name: str
     budget_ids: "tuple[int, ...]"
 
     @classmethod
@@ -96,6 +100,7 @@ class PassAccounts:
         )
         return cls(
             owner_id=owner_id, statement_id=account_id,
+            statement_name=account.name,
             budget_ids=budget.member_ids,
         )
 

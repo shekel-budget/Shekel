@@ -53,6 +53,7 @@ from tests._test_helpers import (
 )
 from tests.test_models._default_amount_drop import (
     step_down_through_the_default_amount_drop,
+    take_the_first_prices_dates_away,
 )
 
 _MIGRATION = load_migration_module(
@@ -223,7 +224,11 @@ class TestTheUpgrade:
     def test_down_then_up_drops_both_copies_again_and_moves_no_price(
         self, app, db, seed_user,
     ):
-        """A round trip leaves the schema at head and every version as it was."""
+        """A round trip leaves the schema at head and every version as it was.
+
+        The step down dates each first price, and the later revision's upgrade
+        takes the date away again.
+        """
         with app.app_context():
             make_expense_template(db.session, seed_user, amount="15.49", name="Netflix")
             db.session.commit()
@@ -234,6 +239,7 @@ class TestTheUpgrade:
             step_down_through_the_default_amount_drop(db.session)
             assert _is_nullable("transaction_templates") == "NO"
             run_migration_callable(_MIGRATION.upgrade, db.session)
+            take_the_first_prices_dates_away(db.session)
 
             _assert_head_schema()
             assert db.session.execute(sa.text(

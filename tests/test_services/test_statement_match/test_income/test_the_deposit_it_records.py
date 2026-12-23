@@ -89,11 +89,12 @@ class TestTheRowItWrites:
         balance:X-bi-7b** (rulings R-BAL20 / R-BAL24): every plan item has
         exactly one definition, so the row a bank line's money requires is
         born through the one-off producer -- a rule-less definition carrying
-        the name, type and figure (one version dated on the row's due date)
+        the name, type and figure (its first price, which has no date)
         plus this placed row, priced ``derived(TEMPLATE)``.  A link-less row
         owning its figure was a third meaning of ``template_id IS NULL``.
-        It still names no card spend (and no transfer, which no row can name
-        since plan step balance:X-bi-6-5 dropped the column).
+        It names no transfer, which no row can name since plan step
+        balance:X-bi-6-5 dropped the column, and repays no card, which no row
+        can since step#1034 deleted the payback.
         """
         line = _a_deposit(seed_user)
 
@@ -107,7 +108,6 @@ class TestTheRowItWrites:
             AmountSourceEnum.TEMPLATE,
         )
         assert row.estimated_amount is None
-        assert row.credit_payback_for_id is None
         # The definition carries what the row used to: no category (R-FN),
         # the deposit's type, the merchant's name.
         assert row.template.category_id is None

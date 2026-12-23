@@ -195,7 +195,7 @@ class TestTheConflictChooserRoundTrip:
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
             ] == [
-                (date(2020, 4, 1), Decimal("178.00")),
+                (None, Decimal("178.00")),
                 (future, Decimal("200.00")),
             ]
             # The newest price the series states is still December's: the
@@ -680,7 +680,7 @@ class TestTheBoxLeavesOutAStandingExtra:
 
         Returns:
             ``(template, series)``, committed; *series* is its one stated
-            price, ``[(today, $500.00)]``.
+            price, its first, ``[(None, $500.00)]``.
         """
         loan = create_loan_account(seed_user, db.session)
         template = make_loan_payment_template(
@@ -689,7 +689,7 @@ class TestTheBoxLeavesOutAStandingExtra:
         )
         db.session.commit()
         series = TestTheConflictChooserRoundTrip._series(template)
-        assert series == [(display_today(), Decimal("500.00"))], (
+        assert series == [(None, Decimal("500.00"))], (
             "precondition: one stated price, $500.00"
         )
         return template, series

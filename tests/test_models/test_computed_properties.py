@@ -52,7 +52,6 @@ from tests._test_helpers import (
     create_settled_transfer,
     default_settle_day,
     one_off_row_of,
-    payback_row_of,
     priced_alone,
     refused_by_database_rule,
     settle_day_columns,
@@ -244,19 +243,6 @@ class TestTransactionEffectiveAmount:
         with app.app_context():
             txn = self._make_txn(seed_user, seed_periods, "Paid", Decimal("150.00"))
             assert settled_contribution(txn) == Decimal("150.00")
-
-    def test_credit_status_returns_zero(self, app, seed_user, seed_periods):
-        """Credit-status transaction contributes Decimal('0').
-
-        Credit transactions are excluded from checking balance calculations
-        because the charge is on a credit card, not the checking account.
-        Expected: the contribution == Decimal('0') regardless of estimated_amount.
-        """
-        with app.app_context():
-            txn = self._make_txn(
-                seed_user, seed_periods, "Credit", Decimal("250.00"),
-            )
-            assert settled_contribution(txn) == Decimal("0")
 
     def test_cancelled_status_returns_zero(self, app, seed_user, seed_periods):
         """Cancelled transaction contributes Decimal('0').
@@ -709,14 +695,8 @@ class TestPaycheckBreakdownTotals:
 class TestDaysUntilDue:
     """Tests for Transaction.days_until_due computed property."""
 
-    def _make_txn(
-        self, seed_user, seed_periods, status_name, due_date_val, is_envelope=False,
-    ):
-        """Helper: create a transaction with given status and due_date.
-
-        *is_envelope* makes its definition track purchases, so a card
-        purchase under it mints a payback.
-        """
+    def _make_txn(self, seed_user, seed_periods, status_name, due_date_val):
+        """Helper: create a transaction with given status and due_date."""
         status = db.session.query(Status).filter_by(name=status_name).one()
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
         txn = one_off_row_of(
@@ -729,7 +709,6 @@ class TestDaysUntilDue:
             transaction_type_id=expense_type.id,
             category_id=seed_user["categories"]["Groceries"].id,
             due_date=due_date_val,
-            is_envelope=is_envelope,
         )
         txn.status_id = status.id
         db.session.flush()
@@ -757,34 +736,6 @@ class TestDaysUntilDue:
             future = add_months(date.today(), 12)
             txn = self._make_txn(seed_user, seed_periods, "Paid", future)
             assert txn.days_until_due is None
-
-    def test_days_until_due_no_due_date(self, app, seed_user, seed_periods):
-        """An UNDATED row returns None.
-
-        The undated row is a card payback, which its producer writes with no
-        due date: a placed one-off is dated on its paycheck's start (R-BAL22)
-        and the cutover (plan step balance:X-bi-7d-2) dated every legacy one
-        the same way, so a row NO definition prices is what still reaches
-        the ``None`` arm.  It was a transfer's shadow until plan step
-        ``balance:X-bi-6-4d-2`` refused the shadow, and the card cutover
-        (``credit_card:CC-7``, rulings **R-CC17** / **R-CC20**) deletes the
-        payback, so this case goes with the arm.  The payback is Projected,
-        so the settled arm, which also answers ``None``, cannot answer for
-        it.
-        """
-        with app.app_context():
-            envelope = self._make_txn(
-                seed_user, seed_periods, "Projected",
-                seed_periods[0].start_date, is_envelope=True,
-            )
-            payback = payback_row_of(
-                db.session, seed_user, envelope, Decimal("40.00"),
-                seed_periods[0].start_date,
-            )
-            db.session.flush()
-            assert payback.due_date is None
-            assert payback.status.is_settled is False
-            assert payback.days_until_due is None
 
 
 class TestSettleDayRefusesAnInstant:

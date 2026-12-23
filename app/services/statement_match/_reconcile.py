@@ -502,19 +502,19 @@ def _chips(
 def _unexamined(review: "ReviewSet") -> "tuple[str, ...]":
     """Return what this pass did NOT look at, one sentence each.
 
-    **Two of the four bounds, and the partition is decided HERE.**  The
+    **Three of the five bounds, and the partition is decided HERE.**  The
     other two are stated elsewhere on the page and stating either twice is
     the clutter this rebuild removed:
     :attr:`~._gaps.ReviewBounds.before_calendar_count` is a
     :class:`HoldingChip` above the fold, and
     :attr:`~._gaps.ReviewBounds.books` is
     :attr:`ReconcilePage.books_bound`, which carries an ACT and so cannot
-    be one of these plain sentences.  A template picking two of four
+    be one of these plain sentences.  A template picking three of five
     would be the *second place for a partition to be wrong* this package
     refuses everywhere else.
 
-    **It said THREE of FIVE until plan step ``bank_import:X-gm``**, which
-    deleted ``ReviewBounds.impossible_day_count`` rather than reworded its
+    **``ReviewBounds.impossible_day_count`` was one more until plan step
+    ``bank_import:X-gm``**, which deleted it rather than reworded its
     sentence here: the lines it counted are inbox cards now, each carrying its
     own refusal, so a sentence in this panel would be announcing work the page
     is already showing.  :class:`~._gaps.ReviewBounds` carries the argument.
@@ -539,6 +539,12 @@ def _unexamined(review: "ReviewSet") -> "tuple[str, ...]":
             f"{bounds.unpriceable_count} of your rows could not be priced, "
             f"so nothing here was offered against them."
         )
+    if bounds.unpriceable_elsewhere_count:
+        said.append(
+            f"{bounds.unpriceable_elsewhere_count} of the rows on your other "
+            f"accounts could not be priced, so the app could not check "
+            f"whether a line here is one of them."
+        )
     return tuple(said)
 
 
@@ -561,10 +567,8 @@ def _opened_pane(
     because the SEARCH widens it and 67 rows a keystroke is what finding
     **N-374** is about; this render has no search at all, so the period would
     be a bound the owner cannot widen -- which is the cap **N-374** refused --
-    and :mod:`._panel` measures the class it would strand: all 9 of the 9 card
-    payments on the developer's own Checking have payback rows their own
-    period does NOT hold (2026-08-30), and a hand-built group against those
-    paybacks is the ONLY act ruling **R-GJ** leaves such a line.
+    and :mod:`._panel` measured the class it would strand (2026-08-30): a line
+    whose rows its own period does NOT hold.
 
     **Nothing is derived unless THIS RENDER holds that card**, and the test is
     membership of the sections actually built rather than the tab's KIND

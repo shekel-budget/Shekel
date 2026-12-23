@@ -60,12 +60,6 @@ class TestMobilePlanTab:
         ``app.jinja_globals.register_ref_id_globals``.
         """
         template = app.jinja_env.get_template("grid/_mobile_plan.html")
-        # The balance line is a REQUIRED key of the partial since plan step
-        # credit_card:CC-4-2 (the static row decides its account chip against
-        # it); ``None`` is the "no balance line" value and draws no chip, so
-        # the structural assertions below see the rows they always did.  A
-        # caller that names its own passes it through ``ctx``.
-        ctx.setdefault("account", None)
         with app.test_request_context("/"):
             return template.render(**ctx)
 
@@ -324,7 +318,6 @@ class TestMobilePlanTab:
                 estimated_amount=Decimal("1200.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             html = self._render_plan_partial(
                 app,
@@ -402,7 +395,6 @@ class TestMobilePlanTab:
                 estimated_amount=Decimal("2500.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             html = self._render_plan_partial(
                 app,
@@ -478,14 +470,12 @@ class TestMobilePlanTab:
                 estimated_amount=Decimal("100.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             txn_b = SimpleNamespace(
                 id=11, name="Groceries", settled_amount=None,
                 estimated_amount=Decimal("25.00"),
                 status=SimpleNamespace(is_settled=False),
                 status_id=99, transfer_id=None,
-                credit_payback_for_id=None,
             )
             html = self._render_plan_partial(
                 app,

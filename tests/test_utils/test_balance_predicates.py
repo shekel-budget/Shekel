@@ -8,9 +8,10 @@ conditional) plus two identically-bodied helpers under different names.
 ``ref_cache``-backed source. This file pins the predicate's behavior at
 the boundaries that matter:
 
-- Every status's contribution decision under the seeded
+- Every stored status's contribution decision under the seeded
   ``excludes_from_balance`` matrix (``Projected``, ``Paid``,
-  ``Received``, ``Credit``, ``Cancelled``, ``Settled``).
+  ``Received``, ``Cancelled``; no row stores ``Credit``, which a row on
+  a card is drawn as, since step#1034).
 - Soft-deleted rows always exclude regardless of status.
 - The SQLAlchemy clause and the Python predicate classify a mixed-status
   seeded set identically -- the load-bearing parity test that prevents
@@ -47,7 +48,6 @@ from app.utils.balance_predicates import (
     balance_excluded_status_ids,
     is_balance_contributing,
     is_cancelled,
-    is_credit,
     is_done,
     is_projected,
     is_projected_clause,
@@ -104,24 +104,13 @@ class TestIsBalanceContributing:
             txn = _make_txn(db, seed_user, seed_periods, StatusEnum.PROJECTED)
             assert is_balance_contributing(txn) is True
 
-    def test_credit_excluded(self, app, db, seed_user, seed_periods):
-        """C2-2: a Credit txn does not contribute to the balance.
-
-        ``Credit`` is one of the two seed rows with
-        ``excludes_from_balance=True`` (settled elsewhere via credit
-        card, so the projected checking balance must not subtract it).
-        """
-        with app.app_context():
-            txn = _make_txn(db, seed_user, seed_periods, StatusEnum.CREDIT)
-            assert is_balance_contributing(txn) is False
-
     def test_cancelled_excluded(self, app, db, seed_user, seed_periods):
         """C2-3: a Cancelled txn does not contribute to the balance.
 
-        ``Cancelled`` is the second seed row with
-        ``excludes_from_balance=True``. Pinning ``Credit`` and
-        ``Cancelled`` separately documents that the predicate honors
-        the whole exclusion set, not just one row.
+        ``Cancelled`` is the status a row stores that carries
+        ``excludes_from_balance=True``.  ``Credit``, the other seed row
+        carrying it, was pinned beside it until step#1034: no row stores
+        Credit since (ruling#5552).
         """
         with app.app_context():
             txn = _make_txn(db, seed_user, seed_periods, StatusEnum.CANCELLED)
@@ -185,19 +174,17 @@ class TestPredicateClauseParity:
     def test_clause_matches_predicate(self, app, db, seed_user, seed_periods):
         """C2-6: clause-filtered IDs == Python-filtered IDs on a realistic mix.
 
-        Seeded mix: one txn per StatusEnum member (6 rows) plus a
-        second Projected txn marked ``is_deleted=True`` (7 rows total).
+        Seeded mix: one txn per status a row stores (4 rows) plus a
+        second Projected txn marked ``is_deleted=True`` (5 rows total).
         Expected classification:
 
         - Projected (live): contributing
         - Paid:             contributing
         - Received:         contributing
-        - Credit:           excluded (excludes_from_balance)
         - Cancelled:        excluded (excludes_from_balance)
-        - Settled:          contributing
         - Projected (soft-deleted): excluded (is_deleted)
 
-        Both paths must return exactly the four contributing IDs.
+        Both paths must return exactly the three contributing IDs.
         """
         with app.app_context():
             txns_by_status = {
@@ -248,8 +235,8 @@ class TestPredicateClauseParity:
 class TestBalanceExcludedStatusIds:
     """Pins the cached exclusion ID set."""
 
-    def test_excluded_ids_are_credit_cancelled(self, app, db):
-        """C2-7: the set is exactly {Credit.id, Cancelled.id}.
+    def test_the_excluded_id_is_cancelled_alone(self, app, db):
+        """C2-7: the set is exactly {Cancelled.id}, Credit's too until step#1034 (ruling#5810).
 
         Derives the expected IDs by querying the seeded ``Status``
         rows whose ``excludes_from_balance=True`` (independent of the
@@ -268,11 +255,10 @@ class TestBalanceExcludedStatusIds:
                 )
             }
             assert seeded_excluded_ids == {
-                ref_cache.status_id(StatusEnum.CREDIT),
                 ref_cache.status_id(StatusEnum.CANCELLED),
             }, (
                 "Seed matrix in app/ref_seeds.py has changed -- only "
-                "Credit and Cancelled should carry excludes_from_balance=True"
+                "Cancelled should carry excludes_from_balance=True"
             )
             assert balance_excluded_status_ids() == frozenset(seeded_excluded_ids)
 
@@ -487,9 +473,8 @@ class TestIsProjected:
     ):
         """A txn with any other status returns ``False``.
 
-        Iterates every non-Projected ``StatusEnum`` member so a future
-        new status added to the enum cannot silently be classified as
-        Projected by omission.
+        Iterates every non-Projected status so a future new status added to
+        the enum cannot silently be classified as Projected by omission.
         """
         with app.app_context():
             for member in StatusEnum:
@@ -520,61 +505,6 @@ class TestIsProjected:
             assert is_projected(txn) is True
 
 
-class TestIsCredit:
-    """Pins ``is_credit`` (Commit 29 / MED-02 residual).
-
-    Centralizes the inline ``status_id == credit_id`` /
-    ``status_id != credit_id`` comparisons in ``credit_workflow.py``
-    (mark-as-credit idempotency check; unmark-credit precondition
-    guard) and ``entry_service.create_entry`` (block entries on
-    credit-status transactions). The contract mirrors
-    ``is_projected``: pure status equality, ``is_deleted`` irrelevant.
-    """
-
-    def test_is_credit_true_for_credit_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A txn with ``status_id == Credit.id`` returns ``True``."""
-        with app.app_context():
-            txn = _make_txn(db, seed_user, seed_periods, StatusEnum.CREDIT)
-            assert is_credit(txn) is True
-
-    def test_is_credit_false_for_non_credit_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A txn with any other status returns ``False``.
-
-        Iterates every non-Credit ``StatusEnum`` member so a future
-        new status added to the enum cannot silently be classified as
-        Credit by omission.
-        """
-        with app.app_context():
-            for member in StatusEnum:
-                if member is StatusEnum.CREDIT:
-                    continue
-                txn = _make_txn(db, seed_user, seed_periods, member)
-                assert is_credit(txn) is False, (
-                    f"is_credit returned True for {member.name}"
-                )
-
-    def test_is_credit_ignores_is_deleted(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """``is_credit`` is pure status equality; ``is_deleted`` is
-        irrelevant.
-
-        The credit_workflow idempotency guards call this on the
-        post-lock locked row whose ``is_deleted`` state is not
-        consulted; pinning that the predicate honors that contract.
-        """
-        with app.app_context():
-            txn = _make_txn(
-                db, seed_user, seed_periods,
-                StatusEnum.CREDIT, is_deleted=True,
-            )
-            assert is_credit(txn) is True
-
-
 class TestIsCancelled:
     """Pins ``is_cancelled`` (Commit 29 / MED-02 residual).
 
@@ -582,9 +512,10 @@ class TestIsCancelled:
     in ``app/routes/grid/`` (skip-cancelled row-key collection,
     mirroring the templates' ``!= STATUS_CANCELLED`` guards) and
     ``entry_service.create_entry`` (block entries on
-    cancelled-status transactions). Narrower than
-    ``is_balance_contributing``: ``Credit`` is excluded from balance
-    but is NOT cancelled, and the grid still renders the Credit row.
+    cancelled-status transactions).  It was graded narrower than
+    ``is_balance_contributing`` on a row stored in Credit, excluded from
+    balance but not cancelled, until step#1034: no row stores Credit since
+    (ruling#5552).
     """
 
     def test_is_cancelled_true_for_cancelled_txn(
@@ -600,10 +531,7 @@ class TestIsCancelled:
     def test_is_cancelled_false_for_non_cancelled_txn(
         self, app, db, seed_user, seed_periods,
     ):
-        """A txn with any other status returns ``False`` -- including
-        ``Credit`` (which shares ``excludes_from_balance=True`` with
-        Cancelled but is rendered with strike-through, not omitted).
-        """
+        """A txn in any other status a row stores returns ``False``."""
         with app.app_context():
             for member in StatusEnum:
                 if member is StatusEnum.CANCELLED:
@@ -612,25 +540,6 @@ class TestIsCancelled:
                 assert is_cancelled(txn) is False, (
                     f"is_cancelled returned True for {member.name}"
                 )
-
-    def test_is_cancelled_narrower_than_balance_contributing(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A ``Credit`` txn is NOT cancelled, but IS excluded from
-        balance.
-
-        Pins the documented contract: ``is_cancelled`` and
-        ``is_balance_contributing`` are independent predicates with
-        different membership sets. The grid uses ``is_cancelled`` to
-        omit only Cancelled rows; ``is_balance_contributing`` excludes
-        both Cancelled AND Credit from numeric balance contribution.
-        """
-        with app.app_context():
-            credit_txn = _make_txn(
-                db, seed_user, seed_periods, StatusEnum.CREDIT,
-            )
-            assert is_cancelled(credit_txn) is False
-            assert is_balance_contributing(credit_txn) is False
 
 
 class TestIsDone:
@@ -658,9 +567,9 @@ class TestIsDone:
     def test_is_done_false_for_non_paid_txn(
         self, app, db, seed_user, seed_periods,
     ):
-        """A txn with any other status returns ``False``.
+        """A txn in any other status a row stores returns ``False``.
 
-        Includes ``Settled``, which is also ``is_settled=True`` but
+        Includes ``Received``, which is also ``is_settled=True`` but
         a distinct ref-table row; ``is_done`` is narrow status
         equality and must not collapse the two.
         """
@@ -693,7 +602,7 @@ class TestIsProjectedClause:
         ``is_projected_clause(Transaction)`` returns only the
         Projected IDs.
 
-        Seeded matrix: one transaction per StatusEnum member (6
+        Seeded matrix: one transaction per status a row stores (4
         rows). Expected: the clause selects exactly the Projected
         row.
         """
@@ -775,17 +684,15 @@ class TestCreditCancelledSingleDefinition:
     tree.
     """
 
-    def test_no_competing_credit_cancelled_helper(self):
-        """No other module defines a helper that returns the
-        ``[Credit, Cancelled]`` ID list.
+    def test_no_competing_excluded_status_helper(self):
+        """No other module defines a helper that returns the excluded ID set.
 
-        Greps for the ``_get_excluded_status_ids`` name (the
-        pre-Commit-29 duplicated helper in
-        ``year_end_summary_service``) plus the inline list-literal
-        pattern ``[ref_cache.status_id(StatusEnum.CREDIT)``. Either
-        match outside ``balance_predicates.py`` would be a
-        regression: a future contributor would have re-introduced
-        the duplication MED-02 fixes.
+        Greps for the ``_get_excluded_status_ids`` name, the pre-Commit-29
+        duplicated helper in ``year_end_summary_service``.  It grepped for an
+        inline ``[CREDIT, CANCELLED]`` list too until step#1034 took Credit
+        out of ``StatusEnum`` (ruling#5810), which leaves that list
+        unwritable; an inline comparison with Cancelled's id is
+        :class:`TestNoInlineStatusBusinessLogic`'s.
         """
         app_root = Path(__file__).resolve().parents[2] / "app"
         offenders: list[str] = []
@@ -798,24 +705,8 @@ class TestCreditCancelledSingleDefinition:
                     f"{py_path.relative_to(app_root)}: defines "
                     "_get_excluded_status_ids (pre-Commit-29 dup)"
                 )
-            # The inline list literal whose first element binds the
-            # CREDIT status id is the structural form of the
-            # pre-Commit-29 ``excluded_status_ids = [CREDIT,
-            # CANCELLED]`` reproduction.  Detected by the substring
-            # "StatusEnum.CREDIT)," appearing in a list-literal
-            # context (the trailing comma differentiates it from a
-            # bare ``ref_cache.status_id(StatusEnum.CREDIT)`` access).
-            if (
-                "ref_cache.status_id(StatusEnum.CREDIT),"
-                in source.replace(" ", "").replace("\n", "")
-            ):
-                offenders.append(
-                    f"{py_path.relative_to(app_root)}: inline "
-                    "[CREDIT, CANCELLED] list literal "
-                    "(pre-Commit-29 dup)"
-                )
         assert not offenders, (
-            "The [Credit, Cancelled] exclusion set is re-derived "
+            "The balance-excluded status set is re-derived "
             "outside balance_predicates.py. Route through "
             "balance_excluded_status_ids() instead. Offenders: "
             + "; ".join(offenders)
@@ -937,7 +828,7 @@ class TestNoInlineStatusBusinessLogic:
         assert not violations, (
             "Inline business-logic status comparisons found outside "
             "the centralized predicate module. Route through "
-            "is_projected / is_credit / is_cancelled / is_done / "
+            "is_projected / is_cancelled / is_done / "
             "is_projected_clause from app/utils/balance_predicates.py. "
             "Offenders: " + "; ".join(violations)
         )

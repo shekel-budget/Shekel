@@ -50,7 +50,7 @@ def _a_refusal_between_two_prices(seed_user, seed_periods):
 
     The first and third price off one definition's series, under its old
     price and its new one; the middle row's definition states no price at
-    all, which amount rule 3 refuses ("series is EMPTY").
+    all, which amount rule 3 refuses ("holds NO FIRST PRICE").
     """
     priced = _priced_template(seed_user)
     rows = [
@@ -87,7 +87,7 @@ class TestARefusedItemAnswersAlone:
             refused.id: None,
             third.id: _NEW_PRICE,
         }
-        with pytest.raises(AmountUnresolvable, match="series is EMPTY"):
+        with pytest.raises(AmountUnresolvable, match="holds NO FIRST PRICE"):
             own([first, refused, third], basis)
 
 
@@ -116,7 +116,7 @@ class TestTheOwnFormStopsAtItsFirstRefusal:
         own, per_item = _PAIRS[door]
         basis = _basis_for(seed_user)
 
-        with pytest.raises(AmountUnresolvable, match="series is EMPTY"):
+        with pytest.raises(AmountUnresolvable, match="holds NO FIRST PRICE"):
             own([refused, paycheck], basis)
         with pytest.raises(UnsupportedStateError, match="is in 'QQ'"):
             per_item([refused, paycheck], basis)

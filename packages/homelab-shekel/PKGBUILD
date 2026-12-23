@@ -25,7 +25,7 @@
 #   /etc/shekel/docker-compose.yml           the stack, docker-compose.yml
 #   /etc/shekel/docker-compose.override.yml  production's override,
 #                                            deploy/docker-compose.prod.yml
-#   /etc/shekel/deploy/                      the deploy: its script, the four
+#   /etc/shekel/deploy/                      the deploy: its script, the five
 #                                            files it loads beside it, its
 #                                            settings file, the launcher, and
 #                                            the entries of the emergency
@@ -118,6 +118,7 @@ package() {
         "${tree}/deploy/_shekel_deploy_lib.sh" \
         "${tree}/deploy/_shekel_deploy_refusals.sh" \
         "${tree}/deploy/_shekel_deploy_run.sh" \
+        "${tree}/deploy/_shekel_deploy_major.sh" \
         "${tree}/deploy/_shekel_deploy_restore.sh" \
         "${tree}/deploy/shekel-deploy.conf" \
         "${tree}/deploy/shekel-deploy-launcher.sh" \

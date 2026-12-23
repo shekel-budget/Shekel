@@ -16,10 +16,11 @@ clone but the secret material never reaches the repo.
 
 The directory also holds `provision_roles.sh`, the one place a Shekel database login is made or its
 password set (ruling#3412, ruling#3413): it makes `shekel_owner`, which owns the database and runs
-the deploy, and `shekel_app`, the web server's login, and hands the owner the schemas, tables and
-routines another login owns. It runs inside the `db` container, as the superuser over the
-container's socket, when the image first creates the cluster and whenever an operator runs it by
-hand; its header says when and how.
+the deploy, `shekel_app`, the web server's login, and, where its password file is mounted, as
+production mounts it, `postgres_exporter`, the monitoring exporter's (ruling#5627), and hands the
+owner the schemas, tables and routines another login owns. It runs inside the `db` container, as the
+superuser over the container's socket, when the image first creates the cluster and whenever an
+operator runs it by hand; its header says when and how.
 
 ## Generating
 
@@ -35,9 +36,9 @@ The defaults match the shared-mode topology:
 
 - CN: `shekel-prod-db`
 - Validity: 825 days
-- Key owner and group: `root`, `70` (the `postgres` user's group inside `postgres:18-alpine`), mode
-  `0640`: Postgres reads a root-owned key through its group, and production's deploy refuses a file
-  in its stack's folder owned by any account but root
+- Key owner and group: `root`, `70` (the `postgres` user's group in the image `docker-compose.yml`
+  pins), mode `0640`: Postgres reads a root-owned key through its group, and production's deploy
+  refuses a file in its stack's folder owned by any account but root
 - Output directory: this directory, or production's, `/etc/shekel/deploy/postgres`
 
 See `scripts/generate_pg_cert.sh --help` for the full flag list and rotation guidance.

@@ -69,7 +69,8 @@ taken with neither. It will:
 
 1. Check, before it changes anything, that the database container holds its provisioning script,
    that the compose project the app container was made from still parses, read from the container's
-   own labels, and that it can write the safety dump's directory: `BACKUP_LOCAL_DIR`, or
+   own labels, and pins the PostgreSQL major the database runs (a restore moves no database to
+   another, 2.7), and that it can write the safety dump's directory: `BACKUP_LOCAL_DIR`, or
    `/var/backups/shekel` when that is not set
 2. Validate the backup file: a plain SQL backup decrypts, its gzip stream is whole, and it is not
    empty; a `.dump` decodes end to end in the database container's `pg_restore`

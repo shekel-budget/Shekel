@@ -49,7 +49,8 @@
       <div data-passkey-add-sign-in hidden>
         <p class="small mb-2">
           Your device has made the passkey. Sign in with it once to finish
-          adding it.
+          adding it. Shekel keeps it only then: if you stop here, delete it
+          from your password manager.
         </p>
         <button type="button" class="btn btn-primary"
                 data-action="passkey-add-sign-in">
@@ -58,11 +59,8 @@
       </div>
       <div class="alert alert-warning small mt-3 mb-0" role="alert"
            data-passkey-message hidden></div>
-      {# Inside the form, so passkey.js can tell the device of a passkey it
-         made that Shekel did not keep before the page goes. #}
       <div class="mt-3">
-        <a href="{{ url_for('auth.security') }}" class="small text-muted"
-           data-passkey-add-cancel>Cancel</a>
+        <a href="{{ url_for('auth.security') }}" class="small text-muted">Cancel</a>
       </div>
     </form>
     {% endcall %}

@@ -39,16 +39,16 @@ goes next, the Security page, with the passkey's flash.
 **What a refusal answers** (:func:`_refused`): the service's sentence, with
 422, and two things ``passkey.js`` does next.  ``retry``: the sign-in was by
 another of the device's passkeys (``NOT_THE_NEW_PASSKEY`` says how to tell
-the new one), so the page asks again with the options it
-holds.  After any other refusal of the registration or the keeping the page
-begins a new add, which replaces the refused one on the server.
-``forget``: the page then tells the device that the passkey it made is kept
-nowhere (``PublicKeyCredential.signalUnknownCredential``), where the browser
-can, so its pickers stop offering it.  Whether to is the database's answer
-alone (:func:`~app.services.passkey_service.may_be_kept`): never while any
-account keeps a passkey of the id the answer names (one the device answered
-with although the options excluded it, or one a replayed keeping finds
-already kept), nor for an answer naming no id that can be read.  The options'
+the new one), so the page asks again with the options it holds.  After any
+other refusal of the registration or the keeping the page begins a new add,
+which replaces the refused one on the server.  ``forget``: the page then says
+that Shekel did not keep the passkey the device just made, and to delete it
+from the password manager, which would go on offering it.  Whether to is the
+database's answer alone
+(:func:`~app.services.passkey_service.may_be_kept`): never while any account
+keeps a passkey of the id the answer names (one the device answered with
+although the options excluded it, or one a replayed keeping finds already
+kept), nor for an answer naming no id that can be read.  The options'
 refusal (``TOO_MANY``) ends nothing and asks nothing of the page but the
 sentence.  Each refusal is committed: the service only flushes the delete of
 an add it finds expired, and a rollback would leave the dead row
@@ -136,7 +136,7 @@ def _refused(
         The JSON answer, with :data:`_REFUSED`: ``message``, ``retry`` (the
         page asks again with the options it holds) and ``forget`` (the page
         begins a new add, and no account keeps the passkey the answer names,
-        so the page tells the device it is kept nowhere).
+        so the page says to delete it).
     """
     # An expired add's row is deleted by a flush the refusal followed.
     db.session.commit()

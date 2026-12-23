@@ -16,14 +16,7 @@ import logging
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from flask import (
-    current_app,
-    flash,
-    redirect,
-    render_template,
-    request,
-    url_for,
-)
+from flask import flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
 from marshmallow import ValidationError as MarshmallowValidationError
@@ -74,26 +67,16 @@ def security() -> str:
     user has two-factor on: the login gate holds one without it at setup
     (step#3452), so the page has no state for an account without it.
 
-    The page also carries which passkeys the account holds, for
-    ``passkey.js`` to tell the device
-    (:func:`~app.services.passkey_service.accepted_passkeys`), so a password
-    manager that heeds it stops offering one that was removed.
-
     Returns:
         The rendered page.
     """
-    passkeys = passkey_service.list_passkeys(current_user.id)
     return render_template(
         "auth/security.html",
         # How long a trusted device stays trusted, which the page states in
         # its sentences: the one value, never a second spelling of it.
         trust_days=TRUST_LIFETIME.days,
         trusted_devices=trusted_device_rows(current_user.id),
-        passkeys=passkeys,
-        accepted_passkeys=passkey_service.accepted_passkeys(
-            current_user.id, passkeys,
-            origin=current_app.config["PASSKEY_ORIGIN"],
-        ),
+        passkeys=passkey_service.list_passkeys(current_user.id),
     )
 
 

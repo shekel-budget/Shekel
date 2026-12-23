@@ -13,8 +13,7 @@ posts the new passkey and the name the form holds to its
 
 A refusal answers the service's sentence with 422 and two things the page does
 next: ``retry`` (the same options ask again) and ``forget`` (no account keeps
-the passkey the answer names, so the page tells the device it is kept
-nowhere).  The cases grade each against what the database holds: ``forget``
+the passkey the answer names, so the page says to delete it).  The cases grade each against what the database holds: ``forget``
 is never true for a passkey an account keeps, nor for an answer naming no
 passkey that can be read.
 """
@@ -35,7 +34,6 @@ from app.services.passkey_service import CHALLENGE_LIFETIME, MAX_PASSKEYS
 from app.utils.security_events import SecurityEventKind
 from app.utils.session_helpers import FRESH_LOGIN_AT_KEY
 from tests._passkeys import (
-    ORIGIN,
     T0,
     Clock,
     SoftwareAuthenticator,
@@ -45,6 +43,7 @@ from tests._passkeys import (
     passkey_row,
     post_answer,
 )
+from tests._companions import text_of
 from tests._form_controls import rendered_form_controls
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import freeze_today
@@ -255,6 +254,15 @@ class TestThePage:
         assert form.actions == ["passkey-add", "passkey-add-sign-in"]
         assert "/static/js/passkey.js" in form.scripts
 
+    def test_the_second_step_says_what_stopping_there_leaves(self, auth_client):
+        """A passkey made and not signed in with is not kept, so it is the person's to delete."""
+        page, _ = _page(auth_client)
+
+        assert (
+            "Shekel keeps it only then: if you stop here, delete it from your "
+            "password manager."
+        ) in text_of(page)
+
     def test_the_name_asks_what_the_service_asks(self, auth_client):
         """Required, at most the column's length, and not blank: what the service refuses."""
         _, form = _page(auth_client)
@@ -369,7 +377,7 @@ class TestAdding:
         again = _refusal(post_answer(auth_client, page, form, answer))
 
         # The replay names the passkey the first keeping kept, so the page is
-        # never told to have the device forget it.
+        # never told to say it should be deleted.
         assert again == {"message": _TOO_LONG, "retry": False, "forget": False}
         assert _passkeys_of(seed_user["user"].id) == ["Once"]
 

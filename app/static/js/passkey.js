@@ -64,12 +64,11 @@
  * because the first spent the person's gesture and a request lies between
  * them.  A refusal says the server's sentence; one that leaves the add in
  * flight (another passkey chose) asks again, and any other begins a new add.
- * A passkey the device made and Shekel did not keep is reported to the device
- * as unknown, where the browser can, so its pickers stop offering it: when a
- * refusal says to (the server finds no account keeping it), and when the add
- * is left after its registration was accepted (Cancel, a reload, the page
- * closed, its sign-in lapsed), the last two as the page goes, which it may
- * not finish.  A passkey whose keeping went unanswered is never reported.
+ * A passkey the device made and Shekel did not keep stays in the password
+ * manager, so an add that ends without keeping it says to delete it there
+ * (ADD_MESSAGES.notKept), once the server finds no account keeping it; the
+ * second step says it too, for an add that is left.  One whose keeping went
+ * unanswered may have been kept, so nothing says to delete it.
  *
  * WebAuthn wants bytes where its JSON carries unpadded base64url text, both
  * ways.  This module converts them itself rather than through
@@ -96,10 +95,6 @@
  *     <div data-passkey-add-sign-in hidden>   the second, holding
  *       <button data-action="passkey-add-sign-in">
  *     <div data-passkey-message hidden>
- *
- * The Security page has no passkey form, only an element whose
- * data-passkeys-accepted names every passkey the account holds, which this
- * module tells the device each time the page opens (reportAccepted).
  */
 
 (function () {
@@ -107,12 +102,6 @@
 
   /** The status the add's requests answer a refusal with. */
   var REFUSED = 422;
-
-  /**
-   * How long leaving the add page waits, at most, for the device to be told
-   * that the passkey it made is kept nowhere, in milliseconds.
-   */
-  var LEAVE_WAIT = 1000;
 
   /** What the add form tells the person, in plain words, where it cannot go on. */
   var ADD_MESSAGES = {
@@ -125,6 +114,8 @@
       "You can try again.",
     failed: "Your device could not be asked just then. Please try again.",
     lapsed: "That took too long. Please make the passkey again.",
+    notKept: "Shekel did not keep the passkey you just made: delete it from " +
+      "your password manager.",
     unknown: "Shekel could not be reached to finish adding the passkey. " +
       "Your Security page shows whether it was added."
   };
@@ -321,8 +312,7 @@
    * the form token's check, so once *renewable* (options have arrived on
    * this page, so its token was good) it is the token lapsing, and a reload
    * brings a new one.  Either way the promise is rejected with an error whose
-   * reload is true, and the caller reloads: the add page first tells the
-   * device of a passkey it made that Shekel did not keep.
+   * reload is true, and the caller reloads.
    *
    * @param {string} url  Where to post.
    * @param {string} token  The page's form token.
@@ -354,54 +344,6 @@
       return response.json().then(function (answer) {
         return { answer: answer };
       });
-    });
-  }
-
-  /**
-   * Tell the device a passkey it made is kept nowhere, where the browser can.
-   *
-   * PublicKeyCredential.signalUnknownCredential() lets the device or its
-   * password manager hide or delete it, so its pickers stop offering a
-   * passkey that cannot sign in.  Not every browser has it, and nothing
-   * waits on it.
-   *
-   * @param {Object} passkey  {rpId, credentialId}: the site the passkey is
-   *   for, and its id as base64url text.
-   * @returns {Promise} Settled once the device is told, or could not be.
-   */
-  function forgetPasskey(passkey) {
-    if (typeof PublicKeyCredential.signalUnknownCredential !== "function") {
-      return Promise.resolve(null);
-    }
-    return PublicKeyCredential.signalUnknownCredential(passkey).catch(function () {
-      // The device could not be told: it keeps offering the passkey, and a
-      // sign-in with it is refused as one no account holds.
-      return null;
-    });
-  }
-
-  /**
-   * Tell the device every passkey Shekel accepts for the signed-in account.
-   *
-   * PublicKeyCredential.signalAllAcceptedCredentials() lets the device or its
-   * password manager hide each other passkey it holds for the account: one
-   * removed here, by the budget's owner or by a two-factor reset.  Not every
-   * browser has it, and nothing waits on it: Safari 26's was reported never
-   * to answer (WebKit bug 298951).
-   *
-   * @param {HTMLElement} element  The element whose data-passkeys-accepted is
-   *   the call's argument, as JSON.
-   */
-  function reportAccepted(element) {
-    if (!supported() ||
-        typeof PublicKeyCredential.signalAllAcceptedCredentials !== "function") {
-      return;
-    }
-    PublicKeyCredential.signalAllAcceptedCredentials(
-      JSON.parse(element.dataset.passkeysAccepted)
-    ).catch(function () {
-      // The device could not be told: it keeps offering the passkey, and the
-      // page a Remove lands on says to delete it there.
     });
   }
 
@@ -625,7 +567,6 @@
     var makeStep = form.querySelector("[data-passkey-add-make]");
     var signInStep = form.querySelector("[data-passkey-add-sign-in]");
     var message = form.querySelector("[data-passkey-message]");
-    var cancel = form.querySelector("[data-passkey-add-cancel]");
     var name = form.elements.namedItem("name");
     var field = form.elements.namedItem("credential");
     var token = form.elements.namedItem("csrf_token").value;
@@ -638,10 +579,8 @@
     var fetching = null;
     // Whether options have ever arrived on this page (post's renewable).
     var arrived = false;
-    // The passkey the device made in this add, {rpId, credentialId}, from
-    // the moment it is made until the add keeps it or ends; null otherwise.
-    var made = null;
-    // Its sign-in's options, {options, asked}, once the server checked it.
+    // The new passkey's sign-in's options, {options, asked}, once the server
+    // checked it, until the add keeps it or ends; null otherwise.
     var signIn = null;
     // Whether the device is being asked, or a step's answer posted.
     var asking = false;
@@ -693,7 +632,7 @@
           ready = { options: result.answer, asked: asked };
         }, function (error) {
           if (error && error.reload) {
-            leave(reload);
+            window.location.reload();
             return;
           }
           // The button is left on: a tap says so and asks again.
@@ -703,60 +642,15 @@
     }
 
     function startOver(text, forget) {
-      // The add has ended: the passkey the device made, if it made one, is
-      // kept nowhere unless the server said an account keeps it.
-      if (forget && made !== null) {
-        forgetPasskey(made);
-      }
-      made = null;
+      // The add has ended after the device made its passkey: forget is
+      // whether no account keeps it, so that it is right to delete it.
       signIn = null;
       showSignIn(false);
-      say(text);
+      say(forget ? text + " " + ADD_MESSAGES.notKept : text);
       prepare();
     }
 
-    function keeping() {
-      // The keeping is posted and unanswered: it may keep the passkey.
-      return asking && signIn !== null;
-    }
-
-    function checked() {
-      // The device's new passkey passed its registration, so the server has
-      // found no account keeping a passkey of its id; the page reports no
-      // other passkey on its own word, only on a refusal's forget.
-      return made !== null && signIn !== null;
-    }
-
-    function leave(next) {
-      // The page is going, and an add it began cannot finish once it has:
-      // a checked() passkey, which Shekel has not kept, is reported first,
-      // waiting at most LEAVE_WAIT.  Never called while keeping().
-      var passkey = checked() ? made : null;
-      made = null;
-      var gone = false;
-      function go() {
-        if (!gone) {
-          gone = true;
-          next();
-        }
-      }
-      if (passkey === null) {
-        go();
-        return;
-      }
-      forgetPasskey(passkey).then(go);
-      window.setTimeout(go, LEAVE_WAIT);
-    }
-
-    function reload() {
-      window.location.reload();
-    }
-
-    function register(credential, held) {
-      made = {
-        rpId: held.options.publicKey.rp.id,
-        credentialId: toText(credential.rawId)
-      };
+    function register(credential) {
       field.value = registrationJSON(credential);
       var body = new FormData(form);
       field.value = "";
@@ -773,14 +667,13 @@
         asking = false;
         if (error && error.reload) {
           // Refused before the route ran (the re-confirm lapsed, the session
-          // ended, the form token lapsed): nothing was kept, nor checked().
-          leave(reload);
+          // ended, the form token lapsed): nothing was kept.
+          window.location.reload();
           return;
         }
         // Whatever the server did, nothing is kept until the sign-in, and
-        // the new add replaces this one.  The device is not told: the
-        // passkey is not checked().
-        startOver(ADD_MESSAGES.failed, false);
+        // the new add replaces this one.
+        startOver(ADD_MESSAGES.failed, true);
       });
     }
 
@@ -806,10 +699,10 @@
         asking = false;
         if (error && error.reload) {
           // Refused before the route ran: nothing was kept.
-          leave(reload);
+          window.location.reload();
           return;
         }
-        // The server may have kept the passkey: it is never reported unknown,
+        // The server may have kept the passkey: nothing says to delete it,
         // and the Security page says whether it is listed.
         finished = true;
         say(ADD_MESSAGES.unknown);
@@ -869,7 +762,7 @@
         })
         .then(function (credential) {
           ready = null;
-          register(credential, held);
+          register(credential);
         }, function (error) {
           asking = false;
           makeButton.disabled = false;
@@ -888,7 +781,7 @@
         return;
       }
       if (lapsed(signIn)) {
-        // Never kept (a keeping that kept it ends the page), and checked().
+        // Never kept: a keeping that kept it ends the page.
         startOver(ADD_MESSAGES.lapsed, true);
         return;
       }
@@ -910,32 +803,6 @@
           say(error && error.name === "NotAllowedError"
             ? ADD_MESSAGES.signInCancelled : ADD_MESSAGES.failed);
         });
-    });
-
-    // Cancel leaves an add the page cannot finish once it is gone, so the
-    // device is told first; while the keeping is unanswered it may keep the
-    // passkey, so the link goes as it is.
-    cancel.addEventListener("click", function (event) {
-      if (!checked() || finished || keeping()) {
-        return;
-      }
-      event.preventDefault();
-      leave(function () {
-        window.location.assign(cancel.href);
-      });
-    });
-
-    // Any other way off the page (a reload, another link, the tab closed):
-    // the device is told as the page goes, which it may not finish.  The add
-    // is put back to its first step, for a page the browser restores.
-    window.addEventListener("pagehide", function () {
-      if (!checked() || finished || keeping()) {
-        return;
-      }
-      forgetPasskey(made);
-      made = null;
-      signIn = null;
-      showSignIn(false);
     });
 
     if (!supported() || typeof navigator.credentials.create !== "function") {
@@ -964,10 +831,6 @@
     var adds = document.querySelectorAll("form[data-passkey-add]");
     for (let i = 0; i < adds.length; i++) {
       initAdd(adds[i]);
-    }
-    var accepted = document.querySelector("[data-passkeys-accepted]");
-    if (accepted !== null) {
-      reportAccepted(accepted);
     }
   }
 

@@ -103,9 +103,8 @@ Architecture:
     database transaction boundary.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
-from fido2.utils import websafe_encode
 from fido2.webauthn import UserVerificationRequirement
 from sqlalchemy import ColumnElement, delete, exists, select
 
@@ -129,14 +128,12 @@ from app.services.passkey_service._refusals import (
     PasskeyRefused,
 )
 from app.services.passkey_service._responses import read_assertion, read_credential
-from app.utils.passkey_origin import relying_party_id
 
 __all__ = [
     "CHALLENGE_LIFETIME",
     "MAX_PASSKEYS",
     "PasskeyRefusal",
     "PasskeyRefused",
-    "accepted_passkeys",
     "add_passkey",
     "complete_re_confirm",
     "complete_registration",
@@ -390,36 +387,6 @@ def list_passkeys(user_id: int) -> list[Passkey]:
         .where(Passkey.user_id == user_id)
         .order_by(Passkey.created_at.desc(), Passkey.id.desc())
     ).scalars())
-
-
-def accepted_passkeys(
-    user_id: int, passkeys: Sequence[Passkey], *, origin: str,
-) -> dict[str, str | list[str]]:
-    """Return what tells *user_id*'s device which passkeys this site still accepts.
-
-    Removing a passkey removes Shekel's record of it, never the key, which the
-    device or a password manager keeps and goes on offering.  Told the whole
-    list, one that heeds it stops offering the rest: those the account
-    removed, those an owner or a reset removed, and one an add never kept.
-
-    Args:
-        user_id: The ``auth.users.id``, the signed-in user's own.
-        passkeys: Every passkey the account holds (:func:`list_passkeys`):
-            one left out is one the device may hide.
-        origin: The site's origin, from configuration.
-
-    Returns:
-        The argument of the browser's
-        ``PublicKeyCredential.signalAllAcceptedCredentials()``, binary as
-        base64url text (Web Authentication Level 3, 5.1.10.3).
-    """
-    return {
-        "rpId": relying_party_id(origin),
-        "userId": websafe_encode(_ceremony.user_handle(user_id)),
-        "allAcceptedCredentialIds": [
-            websafe_encode(passkey.credential_id) for passkey in passkeys
-        ],
-    }
 
 
 def remove_passkey(user_id: int, passkey_id: int) -> None:

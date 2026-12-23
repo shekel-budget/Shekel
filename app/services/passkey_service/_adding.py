@@ -347,13 +347,12 @@ def _credential_kept(credential_id: bytes) -> bool:
 def may_be_kept(response_json: str) -> bool:
     """Return whether the passkey a refused add's answer names may be one an account keeps.
 
-    Asked before the page is told that the device's new passkey is kept
-    nowhere, which lets the device delete it, so the answer errs to "may":
-    true when any account keeps a passkey of that id (one the device
-    answered with although the options excluded it, or one a replayed
-    keeping finds already kept), and true when the answer names no id this
-    service can read, since then nothing shows it is not kept.  Only a
-    readable answer naming an id no account keeps is false.
+    Asked before the page says to delete the device's new passkey, so the
+    answer errs to "may": true when any account keeps a passkey of that id
+    (one the device answered with although the options excluded it, or one a
+    replayed keeping finds already kept), and true when the answer names no
+    id this service can read, since then nothing shows it is not kept.  Only
+    a readable answer naming an id no account keeps is false.
 
     Args:
         response_json: The browser's answer to one of the add's steps, a

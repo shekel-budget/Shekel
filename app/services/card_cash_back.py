@@ -61,9 +61,14 @@ not in production):
 
 **A redemption by hand is the card page's Redeem door's**
 (:func:`redeem_by_hand`, task#5577): the same entry, dated the day the owner
-redeemed it, refused where the walk of the card's cash back
-(:func:`app.services.balance_at.card_rewards`) says the cash back does not
-cover it.
+redeemed it.  **Never refused for being more than the cash back covers**
+(task#6168): the card company is the authority on what it paid out, and the
+walk of the card's cash back (:func:`app.services.balance_at.card_rewards`)
+knows only what this app has been told.  Nor could a door hold the two to each
+other: a purchase deleted, an opening restated or a statement imported each
+moves the cash back under a redemption already recorded.  So whichever door
+wrote it, the walk says where it runs short (:func:`short_in_words`): on the
+card's page for as long as it does, and in the answer to the press.
 
 Boundary discipline (``CLAUDE.md`` Architecture): ORM rows in, ORM rows out, no
 Flask import.  It reads the owner's today
@@ -425,15 +430,10 @@ def redeem_by_hand(
       redeem by itself is worked out, never typed (ruling#5569);
     * a day no saved pay period covers, which no budget can hold;
     * a day on or before the books' opening, whose cash back the opening
-      figure already holds (``books_hold``, the walk's own test);
-    * a redemption the cash back does not cover: with it counted among the
-      recorded ones (:meth:`~app.services.balance_at.CardRewards.short_after`),
-      the cash back would end its day below zero, or the day of a redemption
-      after it, which it would then leave too little for.  So redeeming more than
-      the recorded ones leave is refused, and so is recording by hand, dated
-      before it, a redemption the statement has already brought in.  One the card
-      made by itself that no record shows is not taken off first, since it may be
-      the one being recorded (task#6167), and the sentence says so.
+      figure already holds (``books_hold``, the walk's own test).
+
+    One the cash back does not cover is recorded, and the door says so
+    (:func:`short_after_the_press`; the module docstring says why).
 
     Does NOT commit: the door owns the unit of work.  FLUSHES, through
     :func:`place_redemption`.
@@ -477,7 +477,7 @@ def redeem_by_hand(
             f"{card.name} has no card terms, so it earns no cash back to "
             f"redeem.  State its terms on its page first.  Nothing was changed."
         )
-    _reject_uncovered(card, rewards, on, amount)
+    _reject_before_the_books(card, rewards.opened_on, on)
     placed = place_redemption(
         card, period,
         Redemption(
@@ -503,64 +503,78 @@ def redeem_by_hand(
     return placed.entry
 
 
-def _reject_uncovered(
-    card: Account, rewards: CardRewards, on: date, amount: Decimal,
-) -> None:
-    """Refuse a redemption the books cannot hold, or the cash back cannot cover.
-
-    :func:`redeem_by_hand`'s two refusals the walk answers, in one read of it.
+def _reject_before_the_books(card: Account, opened_on: date, on: date) -> None:
+    """Refuse a redemption on a day the books' opening already holds.
 
     Args:
         card: The card, for its name.
-        rewards: Its cash back on the door's pass.
+        opened_on: The day its books open.
         on: The day the redemption was made.
-        amount: What it redeems, above zero.
 
     Raises:
-        ValidationError: When *on* is on or before the books' opening, or the
-            cash back would end *on*, or a later redemption's day, below zero.
+        ValidationError: When *on* is on or before *opened_on*
+            (:func:`~app.utils.books_boundary.books_hold`).
     """
-    opened = rewards.opened_on.strftime(DAY_IN_WORDS)
-    if not books_hold(rewards.opened_on, on):
-        raise ValidationError(
-            f"{card.name}'s books open on {opened}, and the cash back it held "
-            f"that day already counts every redemption made by then.  Date "
-            f"this redemption after {opened}.  Nothing was changed."
-        )
-    short = rewards.short_after(on, amount)
-    if short is None:
+    if books_hold(opened_on, on):
         return
-    redeeming = (
-        f"Redeeming ${amount:,.2f} on {on.strftime(DAY_IN_WORDS)}"
+    opened = opened_on.strftime(DAY_IN_WORDS)
+    raise ValidationError(
+        f"{card.name}'s books open on {opened}, and the cash back it held "
+        f"that day already counts every redemption made by then.  Date "
+        f"this redemption after {opened}.  Nothing was changed."
     )
-    if short.on == on:
-        # The redemptions the card made by itself that no record shows are not
-        # asked: the owner may be recording one of them.  So where there is one
-        # the figure is above the page's, and the sentence says why.
-        counted = (
-            "purchases and the redemptions recorded here"
-            if any(each.on <= on for each in rewards.automatic)
-            else "purchases and redemptions"
-        )
-        refusal = (
-            f"{redeeming} is ${-short.closes_at:,.2f} more cash back than "
-            f"{card.name} holds at the end of that day, as this app works it "
-            f"out from the card's {counted}."
-        )
-    else:
-        refusal = (
-            f"{redeeming} would leave {card.name}'s cash back "
-            f"${-short.closes_at:,.2f} short of the redemption already there "
-            f"on {short.on.strftime(DAY_IN_WORDS)}.  If that is this "
-            f"redemption, it is recorded already."
-        )
-    unstated = (
-        "" if rewards.opening is not None else
-        f"  The cash back it held when its books opened on {opened} is not "
-        f"stated, so this counts from $0.00: state it on the account's edit "
-        f"page."
+
+
+def short_in_words(card: Account, rewards: CardRewards) -> "str | None":
+    """Say where *card*'s recorded redemptions leave its cash back short, or ``None``.
+
+    The one sentence for it (task#6168), which the Cash back card draws above
+    what can cause it, and which each door that writes a redemption by hand
+    answers with (:func:`short_after_the_press`).
+
+    Args:
+        card: The card, for its name.
+        rewards: Its cash back, whose
+            :attr:`~app.services.balance_at.CardRewards.short` this words.
+
+    Returns:
+        The sentence, naming the day and how far below zero it ends, or
+        ``None`` while every redemption is covered.
+    """
+    short = rewards.short
+    if short is None:
+        return None
+    return (
+        f"{card.name}'s cash back ends {short.on.strftime(DAY_IN_WORDS)} "
+        f"${-short.closes_at:,.2f} below zero, as this app works it out."
     )
-    raise ValidationError(f"{refusal}{unstated}  Nothing was changed.")
+
+
+def short_after_the_press(card: Account, ctx: BalanceContext) -> "str | None":
+    """Answer a redemption recorded, edited or deleted by hand, where one is left short.
+
+    task#6168: Redeem and the edit of a redemption take what the owner says the
+    card paid out, and say so where this app's figure does not cover it.  So a
+    mistyped amount, or one redemption recorded twice, shows here only where it
+    comes to more than the cash back covers.
+
+    Args:
+        card: The card, owner-checked by the caller.
+        ctx: A read pass built AFTER the write, for the card's owner.
+
+    Returns:
+        :func:`short_in_words`' sentence and where its causes are listed, or
+        ``None`` while every redemption is covered, and for an account that
+        works out no cash back.
+    """
+    rewards = card_rewards(card, ctx)
+    said = None if rewards is None else short_in_words(card, rewards)
+    if said is None:
+        return None
+    return (
+        f"{said}  The Cash back card on {card.name}'s page lists what can "
+        f"cause that."
+    )
 
 
 __all__ = [
@@ -576,4 +590,6 @@ __all__ = [
     "place_redemption",
     "redeem_by_hand",
     "redeemed_under",
+    "short_after_the_press",
+    "short_in_words",
 ]

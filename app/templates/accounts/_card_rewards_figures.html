@@ -22,9 +22,14 @@
    service's (app.services.card_cash_back_reading.CashBackCheck); a reading
    moves none of the figures above it.
 
+   A redemption the cash back does not cover is recorded all the same, since the
+   card company is the authority on what it paid out; this says which day it
+   leaves short, and what can cause it, for as long as it does (task#6168).
+
    Context: account, card_rewards (app.services.balance_at.CardRewards),
-   card_cash_back_check (its CashBackCheck, or none before the first
-   reading). #}
+   card_cash_back_short (card_cash_back.short_in_words: the sentence, or none
+   while every redemption is covered), card_cash_back_check (its CashBackCheck,
+   or none before the first reading). #}
 {# How a redemption the card made comes to be recorded.  Reconcile first: an
    import files a cash back line only when the line is new to it, so importing
    again records nothing for one an earlier import left waiting there. #}
@@ -33,6 +38,14 @@ If the statement that shows it is already imported, its line waits on
 <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id) }}">Reconcile</a>.
 If not, import that statement, or record it with Redeem.
 {%- endmacro %}
+{# What makes this app's figure wrong whichever way it is found out: the check
+   against the card company, or a redemption it does not cover. #}
+{% macro wrong_facts() %}
+      <li>A purchase or refund missing here, or recorded at another amount or day.</li>
+      <li>The cash back the card held when its books opened is not stated, or is wrong:
+        <a href="{{ url_for('accounts.edit_account', account_id=account.id) }}#books-opening">restate it</a>.</li>
+      <li>A change of the card's cash back rate not entered under Card terms.</li>
+{% endmacro %}
 <dl class="row small mb-0">
   <dt class="col-7 fw-normal text-muted">Earned, not yet redeemed</dt>
   <dd class="col-5 text-end font-mono fw-semibold mb-2" id="card-rewards-balance">{{ money(card_rewards.balance) }}</dd>
@@ -68,6 +81,16 @@ If not, import that statement, or record it with Redeem.
   {% endif %}
   {{ missing_redemption_remedy() }}
 </p>
+{% endif %}
+{% if card_cash_back_short is not none %}
+<div class="small mt-2" id="card-rewards-short">
+  <p class="mb-1">{{ card_cash_back_short }} What can cause it:</p>
+  <ul class="text-muted mb-0 ps-3">
+    <li>A purchase no statement has shown yet: it earns its cash back once it posts.</li>
+    {{ wrong_facts() }}
+    <li>A redemption recorded twice, or at another amount or day than the card made it.</li>
+  </ul>
+</div>
 {% endif %}
 {% if card_rewards.opening is none %}
 <p class="text-muted small mt-2 mb-0" id="card-rewards-opening">
@@ -106,11 +129,8 @@ If not, import that statement, or record it with Redeem.
       than this app works out. This app's figure stays as it is; what can cause the difference:
     </p>
     <ul class="text-muted mb-0 ps-3" id="card-rewards-check-remedies">
-      <li>A purchase or refund missing here, or recorded at another amount or day.</li>
+      {{ wrong_facts() }}
       <li>A redemption the card made that is not recorded here. {{ missing_redemption_remedy() }}</li>
-      <li>The cash back the card held when its books opened is not stated, or is wrong:
-        <a href="{{ url_for('accounts.edit_account', account_id=account.id) }}#books-opening">restate it</a>.</li>
-      <li>A change of the card's cash back rate not entered under Card terms.</li>
       <li>A mistyped reading: read the site again and record it. The newest reading is the one shown.</li>
     </ul>
   </div>

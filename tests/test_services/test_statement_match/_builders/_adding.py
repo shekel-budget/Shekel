@@ -105,7 +105,7 @@ def add_income(seed_user, creation, *, account=None):
 def redeemed_by_hand(seed_user, card, amount, *, on, posted=None):
     """Record a redemption the owner made on *card*, as the Redeem door writes it; committed.
 
-    The door's own refusals (what the cash back covers, a day to come) are not
+    The door's own refusals (a day the opening holds, a day to come) are not
     asked: a case about something else states what it needs of the card.
 
     Args:

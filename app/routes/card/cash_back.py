@@ -9,8 +9,8 @@ Two doors, each a POST from the Cash back card on the card's own page
   line lands there by itself, and a Redeem button adds one by hand"): an
   amount and the day it was redeemed.  The write and every refusal are
   :func:`app.services.card_cash_back.redeem_by_hand`'s: an entry under the
-  card's Cash back item, dated that day, refused where the walk of the card's
-  cash back says it does not cover it.
+  card's Cash back item, dated that day.  Where the walk of the card's cash
+  back does not cover it, it is recorded and the page says so (task#6168).
 * **A reading** (task#5578, ruling#5570: "a rewards balance read off the
   issuer's site is stored as a check beside the walk's figure, never a
   reset"): the figure the card company's site showed and its day.  The write
@@ -92,8 +92,8 @@ def redeem_cash_back(account_id):
     **Two presses at once are one after the other** on the owner's write
     lock, which this request's writing transaction takes before it reads any
     of the owner's data (``app.db_transaction``, plan step ``balance:X-bn``),
-    so the second walks the cash back with the first's entry counted, and is
-    refused where the two together are more than the card holds.
+    so the second is answered with the first's entry counted: where the two
+    together are more than the card's cash back covers, its message says so.
     """
     account = load_configured_card_or_404(account_id)
     back = back_to_card(account.id)
@@ -108,6 +108,11 @@ def redeem_cash_back(account_id):
         )
     except ValidationError as exc:
         return refused(back, exc)
+    # Asked before the commit gives up the owner's write lock, so it answers for
+    # this press and never for one waiting behind it.
+    short = card_cash_back.short_after_the_press(
+        account, BalanceContext.build(account.user_id),
+    )
     # The service logged the act (``cash_back_redeemed``), naming the entry.
     db.session.commit()
     flash(
@@ -117,6 +122,8 @@ def redeem_cash_back(account_id):
         f"statement that shows it, its line is offered as the match.",
         "success",
     )
+    if short is not None:
+        flash(short, "warning")
     return back.to_response()
 
 

@@ -74,15 +74,14 @@ None is a row (ruling#5802): the grid's Period timing row reads rows
 row explains.  This module imports nothing of the fold, and the door that
 reads a card's cash back off its fold is :mod:`._card_rewards_door`.
 
-**A redemption by hand is judged by the recorded ones** (task#5577,
-:meth:`CardRewards.short_after`): with it counted, it is refused
-where the cash back would end its own day below zero, or the day of a
-recorded redemption after it, which it would then leave too little for.  The
-automatic ones are not asked: one worked out gives way to one recorded
-(:func:`_automatic`).  Only a
-redemption's day is asked after its own: a refund may take back more than is
-left (the issuer then holds a negative balance), so a day the cash back ends
-below zero for a refund is no reason to refuse a redemption before it.
+**A redemption is never refused for being more than the walk holds; the walk says
+where it runs short** (task#6168, :attr:`CardRewards.short`).  The card company is
+the authority on what it paid out, and this figure runs low wherever it has not
+been told enough: a purchase no statement has shown yet, one never entered, an
+opening not stated.  Only a day a redemption is recorded on is asked about: a
+refund may take back more than is left (the issuer then holds a negative
+balance), so a day the cash back ends below zero for a refund alone is no
+redemption left short.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE: the seam's face re-exports the door.
@@ -134,9 +133,9 @@ class _Step(NamedTuple):
         amount: By how much: positive earned, negative taken back by a refund
             or redeemed.
         redeems: Whether it is a redemption, an entry below zero under the
-            card's Cash back item, which :meth:`CardRewards.short_after` asks
-            the cash back to cover; one the card took back only puts cash back
-            back, so it asks for none.
+            card's Cash back item, which :attr:`CardRewards.short` asks
+            whether the cash back covers; one the card took back only puts cash
+            back back, so it asks for none.
     """
 
     on: date
@@ -146,13 +145,11 @@ class _Step(NamedTuple):
 
 @dataclass(frozen=True)
 class CashBackShort:
-    """Where a redemption by hand would leave a card's cash back short (task#5577).
+    """Where a card's recorded redemptions leave its cash back short (task#6168).
 
     Attributes:
-        on: The first day the cash back would end below zero with the
-            redemption counted: its own day, or the day of a later
-            redemption it would leave too little for.
-        closes_at: What the cash back would end that day at, below zero.
+        on: The first day holding a redemption that ends below zero.
+        closes_at: What the cash back ends that day at, below zero.
     """
 
     on: date
@@ -289,38 +286,25 @@ class CardRewards:
         """
         return _closing(self.opening, self.steps, self.automatic, day)
 
-    def short_after(self, on: date, amount: Decimal) -> "CashBackShort | None":
-        """Return where redeeming *amount* by hand on *on* leaves the cash back short.
+    @property
+    def short(self) -> "CashBackShort | None":
+        """The first day a recorded redemption leaves the cash back below zero (task#6168).
 
-        task#5577.  The recorded redemptions with this one counted, asked about
-        the end of *on* and of each later day a redemption is recorded or in
-        flight, the first that ends below zero answered.  So a redemption the
-        card cannot cover is refused, and so is one recorded by hand before a
-        redemption the statement already brought in, which would count it twice.
+        A redemption is what the card company paid out, so none is refused for
+        being more than this walk knows was earned: the walk says where it runs
+        short instead, whichever door recorded the redemption and whatever was
+        changed under it since.  ``None`` while every one is covered.
 
-        **The automatic redemptions are not asked** (task#6167): one worked out
-        gives way to one recorded (:func:`_automatic`), so the cash back it takes
-        is the owner's to record as redeemed.  $28.00 held on Feb 3 and $25.00
-        redeemed by itself Feb 4 leave $3.00; $28.00 by hand on Feb 10 is
-        covered, and Feb 4's is then not worked out.
-
-        Args:
-            on: The day the card credits it, one the books hold (after
-                :attr:`opened_on`: the caller refuses an earlier one, whose
-                cash back the opening figure already holds) and a pay period
-                covers.
-            amount: What it redeems, above zero.
-
-        Returns:
-            The :class:`CashBackShort`, or ``None`` where the cash back covers
-            it and every redemption after it.
+        **What the day ends at is :meth:`balance_on`'s figure for it.**  An
+        automatic redemption is worked out only where every recorded one on or
+        after its day is still covered (:func:`_automatic`), so none stands on or
+        before a day that ends short.
         """
-        steps = sorted((*self.steps, _Step(on, -amount, redeems=True)))
         return next(
             (
                 CashBackShort(on=day, closes_at=closes_at)
-                for day, closes_at in _redemption_closes(self.opening, steps)
-                if day >= on and closes_at < ZERO
+                for day, closes_at in _redemption_closes(self.opening, self.steps)
+                if closes_at < ZERO
             ),
             None,
         )
@@ -737,9 +721,9 @@ def _redemption_closes(
 
     ``opening + steps through the day``, no automatic redemption taken: what is
     left for the redemptions recorded by then.  The one figure the two questions
-    about covering them ask: whether one more by hand leaves enough
-    (:meth:`CardRewards.short_after`), and whether one the card makes by itself
-    would (:func:`_automatic`).
+    about covering them ask: whether the recorded ones are covered
+    (:attr:`CardRewards.short`), and whether one the card makes by itself would
+    leave them so (:func:`_automatic`).
 
     Args:
         opening: The cash back held at the books' opening, or ``None``.

@@ -76,6 +76,10 @@
                           was rejected by the optimistic-lock check.
                           See commit C-18 of the 2026-04-15 security
                           remediation plan.
+     cash_back_short   -- str, optional -- on a Cash back row, after an edit
+                          or a delete that leaves a redemption the card's cash
+                          back does not cover: what was saved stands, and this
+                          says which day is short (task#6168).
      error             -- str, optional -- rejection message.  When set,
                           surface a danger banner naming why the last
                           submission was refused; the route wraps the
@@ -125,6 +129,12 @@
        role="alert">
     <i class="bi bi-exclamation-triangle text-warning" aria-hidden="true"></i>
     <span>This entry was changed by another action.  The list below shows the latest values.</span>
+  </div>
+  {% elif cash_back_short is defined and cash_back_short %}
+  <div class="alert alert-warning py-1 px-2 mb-2 small d-flex align-items-center gap-1"
+       role="alert">
+    <i class="bi bi-exclamation-triangle text-warning" aria-hidden="true"></i>
+    <span>{{ cash_back_short }}</span>
   </div>
   {% endif %}
   {% if entries %}

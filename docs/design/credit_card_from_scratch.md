@@ -678,9 +678,18 @@ It is stored as a refund is, a purchase below zero, and told from one by the ite
 statement's cash-back line is recorded at import with no press, under the guards a line filed by a
 rule gets (ruling#5675), and listed as "Filed at import" (ruling#5726); one the books may already
 hold, as when it was entered by hand, waits and is offered as that entry's match. By hand, the card
-page's Redeem form takes an amount and the day it was redeemed, and refuses one the cash back that
-day, or on the day of a redemption already recorded after it, does not cover, the recorded
-redemptions alone counted: one the card made by itself may be the one being recorded.
+page's Redeem form takes an amount and the day it was redeemed.
+
+**A redemption is never refused for being more than the cash back covers** (task#6168, decided on
+step#1038): the card company is the authority on what it paid out, and this figure runs low wherever
+the app has not been told enough. `$18.00` held and a `$1,000.00` purchase no statement has shown
+yet: `$33.00` the card paid is recorded, and today reads `-$15.00` until the purchase posts. Nor
+could a door hold the two together, since a purchase deleted, an opening restated or a statement
+imported moves the cash back under a redemption already recorded. So the walk says the first day a
+redemption leaves it below zero, whichever door wrote it: on the Cash back card with what can cause
+it, for as long as it is so, and in the answer to Redeem and to an edit or a delete in the
+redemption list. A mistyped amount, or one redemption recorded twice, shows there only where it
+comes to more than the cash back covers.
 
 **Cash back the card takes back is that entry above zero** (task#5679, decided on step#1038). A line
 the statement calls cash back that takes money out of the card undoes a redemption: `$25.00` taken

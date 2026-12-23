@@ -30,6 +30,7 @@ from app.enums import CardPaymentModeEnum
 from app.models.account import Account
 from app.models.credit_card_params import CreditCardParams
 from app.services import card_apr, card_payoff, card_statement_payment
+from app.services.card_cash_back import short_in_words
 from app.services.card_cash_back_reading import cash_back_check
 from app.services.balance_at import (
     BalanceContext,
@@ -290,7 +291,9 @@ def cash_back_context(account: Account, ctx: BalanceContext) -> dict:
         ctx: The request's read pass.
 
     Returns:
-        ``card_rewards`` (:class:`~app.services.balance_at.CardRewards`) and
+        ``card_rewards`` (:class:`~app.services.balance_at.CardRewards`),
+        ``card_cash_back_short`` (the sentence saying which redemption the cash
+        back does not cover, ``None`` while it covers them all; task#6168) and
         ``card_cash_back_check``
         (:class:`~app.services.card_cash_back_reading.CashBackCheck`, ``None``
         before the card's first reading).
@@ -298,6 +301,7 @@ def cash_back_context(account: Account, ctx: BalanceContext) -> dict:
     rewards = card_rewards(account, ctx)
     return {
         "card_rewards": rewards,
+        "card_cash_back_short": short_in_words(account, rewards),
         "card_cash_back_check": cash_back_check(account, rewards),
     }
 
@@ -342,7 +346,7 @@ def card_page_context(
         ``card_apr_today`` and ``card_payment``;
         :func:`statements_due_context`'s two keys: no warning for a dormant
         card, which has no statements; and, for a card with terms,
-        :func:`cash_back_context`'s two and ``card_redeem_today`` (the owner's
+        :func:`cash_back_context`'s three and ``card_redeem_today`` (the owner's
         today, for its Redeem form).
     """
     payment = _payment_on_page(account)

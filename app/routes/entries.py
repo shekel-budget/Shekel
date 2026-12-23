@@ -34,6 +34,8 @@ from app.schemas.validation import (
     ShownLinesSchema,
 )
 from app.services import entry_service
+from app.services.balance_at import BalanceContext
+from app.services.card_cash_back import short_after_the_press
 from app.services.card_cash_back_item import holds_cash_back
 from app.services.movement_account import purchase_choices
 from app.services.match_press import NOTHING_SHOWN, OwnerOnly, Press, Shown, Silent
@@ -125,11 +127,13 @@ class _Notice(NamedTuple):
             error-fragment path; :func:`_error_entry_response`), or
             ``page_refusal`` (:attr:`~app.exceptions.PageOutOfDate.facts`,
             drawn above the list as it is now; ruling **R-CC128**'s shape,
-            :func:`_refused_entry_response`).
+            :func:`_refused_entry_response`), or
+            ``cash_back_short`` (what was saved leaves a redemption the card's
+            cash back does not cover; :func:`_cash_back_notice`).
         value: ``True`` for a conflict; the sentence otherwise.
     """
 
-    name: Literal["conflict", "error", "page_refusal"]
+    name: Literal["conflict", "error", "page_refusal", "cash_back_short"]
     value: "bool | str"
 
 
@@ -384,6 +388,26 @@ def _gone_entry_list_response(
     )
 
 
+def _cash_back_notice(txn: Transaction) -> "_Notice | None":
+    """Say where a saved redemption leaves its card's cash back short, or ``None``.
+
+    task#6168: the answer Redeem gives (``routes.card.cash_back``), in the same
+    sentence, to an edit or a delete in a Cash back row's list.  What the owner
+    says the card paid out is saved either way.
+
+    Args:
+        txn: The row, after the write is committed.
+
+    Returns:
+        The notice; ``None`` for any row that is not a card's Cash back item's,
+        and while the cash back covers every redemption.
+    """
+    if not holds_cash_back(txn):
+        return None
+    short = short_after_the_press(txn.account, BalanceContext.build(txn.user_id))
+    return None if short is None else _Notice("cash_back_short", short)
+
+
 def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue:
     """Build the shared success response for an entries mutation.
 
@@ -393,6 +417,9 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     budget was carried into (:func:`render_carried_into_cells`).  The primary
     swap replaces only the list inside the popover, so without them the grid
     shows old figures until it reloads.
+
+    On a card's Cash back row, for the owner, the list says where a redemption
+    is left short (:func:`_cash_back_notice`).
 
     Two gates on the fragments, both required:
 
@@ -419,8 +446,10 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     Returns:
         Flask response tuple ``(html, 200, headers)``.
     """
-    response = _render_entry_list(txn, host=host)
     is_owner = txn.user_id == current_user.id
+    response = _render_entry_list(
+        txn, host=host, notice=_cash_back_notice(txn) if is_owner else None,
+    )
     if host == "" and is_owner:
         response += render_transaction_cell(txn, wrap_div=True, wrap_oob=True)
         response += render_carried_into_cells(txn.rolled_into)

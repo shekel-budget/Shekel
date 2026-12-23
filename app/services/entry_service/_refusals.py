@@ -107,7 +107,8 @@ def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | Non
     route refuses with.  Every row :func:`closed_purchases_refusal` closes,
     and a card's Cash back row besides (step#1038): its entries are the cash
     back the card has redeemed, and the one door that records one by hand is
-    Redeem on the card's page, which asks whether the cash back covers it.  A
+    Redeem on the card's page, which dates it, files it under the row of its
+    own paycheck and makes that row where there is none.  A
     redemption already there is corrected or deleted like any purchase, so
     this is asked of an add alone, and of the owner's own: the writer of a
     redemption (``card_cash_back.place_redemption``) adds through the same

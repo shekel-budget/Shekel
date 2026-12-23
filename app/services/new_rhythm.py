@@ -52,9 +52,11 @@ from app.services.line_places import DefinitionLine, LinePlace, reading_on
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
+    Cadence,
     MonthReading,
     RecurrenceSpec,
     ResolvedRecurrence,
+    canonical_cadence,
     has_day_of_month_coordinate,
     occurrences,
 )
@@ -63,20 +65,19 @@ from app.utils.dates import CALENDAR_DATE_MAX, add_months, month_ordinal
 _DAYS_IN_A_WEEK = 7
 
 
-def rhythm_of(
-    repeat: RecurrenceSpec | ResolvedRecurrence,
-) -> tuple[RecurrenceUnitEnum, int, int | None]:
+def rhythm_of(repeat: RecurrenceSpec | ResolvedRecurrence) -> Cadence:
     """Return how often *repeat* repeats, as the one value a change of rhythm changes.
 
     Args:
         repeat: A repeat, as authored or as resolved.
 
     Returns:
-        ``(unit, interval_n, max_per_month)``.  The day it falls on and the paycheck that
-        funds it are no part of it: a change of either re-dates or re-funds the same
-        occurrences (**ruling#5682**).
+        Its cadence in the one spelling the rule stores, so "every 12 months" is no change
+        for a yearly bill.  The day it falls on and the paycheck that funds it are no part
+        of it: a change of either re-dates or re-funds the same occurrences
+        (**ruling#5682**).
     """
-    return repeat.unit, repeat.interval_n, repeat.max_per_month
+    return canonical_cadence(repeat.interval_n, repeat.unit, repeat.max_per_month)
 
 
 def is_a_new_rhythm(line: DefinitionLine, spec: RecurrenceSpec) -> bool:
@@ -133,10 +134,12 @@ class NewRhythm:
         )
 
     def _still_open(self) -> Iterator[_Stretch]:
-        """Yield the old line's places after its last paid one, without end.
+        """Yield the old rhythm's places after the line's last paid one, without end.
 
         A paid one is never one the new rhythm takes: what follows it would be owed at a
-        place already paid.
+        place already paid.  **Nor is one left from a rhythm before the old one**: it stays
+        due as it is however many changes follow.  Rent of $1,200.00 due Dec 15, made
+        $600.00 every paycheck and then every 2 paychecks, still owes the $1,200.00.
 
         Yields:
             Each with the days it covers.  In months, from the first of its own to the
@@ -146,7 +149,7 @@ class NewRhythm:
             stretch the two then share.
         """
         last_paid = max(self._paid(), key=lambda row: row.number, default=None)
-        for place, following in pairwise(self.line.places()):
+        for place, following in pairwise(self.line.of_this_rhythm(self.line.places())):
             if last_paid is None or place.number > last_paid.number:
                 if has_day_of_month_coordinate(self.line.resolved.unit):
                     until = following.day.replace(day=1)

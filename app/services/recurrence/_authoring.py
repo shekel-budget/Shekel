@@ -72,9 +72,11 @@ from app.models.transfer_template import TransferTemplate
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
+    canonical_cadence,
     has_day_of_month_coordinate,
 )
-from app.services.recurrence._resolution import resolve
+from app.services.recurrence._reading import stored_cadence
+from app.services.recurrence._resolution import ResolvedRecurrence, resolve
 from app.services.recurrence._spec import RecurrenceSpec
 
 class EmptyAuthoredWindowError(RecurrenceResolutionError):
@@ -128,6 +130,32 @@ class EmptyAuthoredWindowError(RecurrenceResolutionError):
 RecurrenceOwner = TransactionTemplate | TransferTemplate | PaycheckLine
 
 
+def _where_its_repeat_begins(rule: RecurrenceRule, resolved: ResolvedRecurrence) -> int:
+    """Return the place in its line where *rule*'s repeat begins, once it is *resolved*.
+
+    **Worked out here and stated by no caller** (step#5216's task#6405), so a door that
+    changes how often a rule repeats cannot forget it.  What makes a change is what makes
+    one for :func:`app.services.new_rhythm.rhythm_of`: both compare the canonical cadence,
+    so a yearly bill saved as "every 12 months" goes on as the repeat it was.
+
+    Args:
+        rule: The rule as it stands, before the write.  A new one repeats at nothing yet.
+        resolved: What it is about to mean.
+
+    Returns:
+        The new dates' first place where how often it repeats changes, or cannot be read as
+        it stands.  Otherwise the stored one, or the new start where that is earlier: every
+        place from the start on is dated by this repeat, whichever began there.
+    """
+    begins = resolved.starts_at_place
+    repeated = stored_cadence(rule)
+    if repeated is None or repeated.cadence != canonical_cadence(
+        resolved.interval_n, resolved.unit, resolved.max_per_month,
+    ):
+        return begins
+    return min(rule.rhythm_starts_at_place, begins)
+
+
 def _author(
     rule: RecurrenceRule, spec: RecurrenceSpec, calendar: PayCalendar,
 ) -> None:
@@ -145,9 +173,10 @@ def _author(
     ``pattern_id`` / ``interval_n`` / ``day_of_month`` derived from them.  All
     three of the second set are dropped, and what remains is a straight write of
     what the caller stated -- which is what makes "a stored authored value is a
-    fact" true of every column on the row rather than of five of eight.  The
-    one column nobody states is the unit's carried flag (step#2302),
-    and its key holds it to the unit rather than this function's word.
+    fact" true of every column on the row rather than of five of eight.  Two
+    columns nobody states: the unit's carried flag (step#2302), which its key
+    holds to the unit rather than this function's word, and where the current
+    repeat begins (:func:`_where_its_repeat_begins`).
 
     **The two-axis columns are AUTHORED from plan step R7c-b**, which is what
     retires the "a stored derivation is a cache" objection ruling R2d raised
@@ -242,8 +271,9 @@ def _author(
     # a value a caller states, and no encoding beside them -- seven since plan
     # step salary:R15-a added the per-month ceiling, eight since plan step
     # recurrence:R8-c added the weekday reading, nine since step#5216 added
-    # where the line's current dates start, with the carried unit flag
-    # below the one column no caller states since step#2302.  They are written
+    # where the line's current dates start.  Two columns no caller states: the
+    # carried unit flag (step#2302), and where the repeat begins, which is read
+    # off the rule BEFORE the cadence it is compared with is overwritten.  They are written
     # from the ONE ``resolve`` call above, whose cadence has already been
     # through
     # :func:`~app.services.recurrence._frequency.canonical_cadence` -- so
@@ -256,6 +286,7 @@ def _author(
     # paycheck-space cadence and ``resolve`` answers the payday of the paycheck
     # that hosts it, so what reaches the column is always a real occurrence
     # (ruling **R-R16**).  For every other unit the two are the same value.
+    rule.rhythm_starts_at_place = _where_its_repeat_begins(rule, resolved)
     rule.interval_n = resolved.interval_n
     rule.unit_id = ref_cache.recurrence_unit_id(resolved.unit)
     # The unit's flag, carried so the row's CHECKs can read it

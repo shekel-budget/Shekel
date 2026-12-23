@@ -42,8 +42,12 @@ from app.services.recurrence import (
 #: current dates start, which the door writes off the resolved value, and
 #: ``resolve`` carries the spec's across verbatim, so the stored value is the
 #: request's and no schedule rebuild moves it.
+#: **``rhythm_starts_at_place`` ARRIVED at step#5216's task#6405**, and is the one
+#: name here no caller states: the door works out where the current repeat began
+#: from the row it is about to overwrite.  It is listed for what the assertions
+#: built on this list ask, that re-authoring a rule as it stands moves nothing.
 _AUTHORED_COLUMNS = (
-    "end_date", "max_occurrences", "starts_at_place",
+    "end_date", "max_occurrences", "starts_at_place", "rhythm_starts_at_place",
 )
 
 

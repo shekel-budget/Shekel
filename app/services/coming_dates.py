@@ -84,8 +84,9 @@ class ComingDates:
     """What an edit page shows is due next.
 
     Attributes:
-        dates: The occurrences still to be paid, in the schedule's order.  Empty where the
-            save is refused, and where nothing more is due.
+        dates: The occurrences still to be paid, in the schedule's order, each left from how
+            it repeated before among them by its day.  Empty where the save is refused, and
+            where nothing more is due.
         refusal: Why the save would be refused, in the words it would use, or ``None``.
         notice: What the save would say beside going ahead, or ``None``.
         gone_by: The date typed where it has passed, which states the day alone, or
@@ -156,7 +157,8 @@ def coming_dates(
     )
     return ComingDates(
         dates=_listed(settled, merge(
-            _in_order(line, saved, settled),
+            _from_an_older_rhythm(line, saved, settled),
+            _of_this_rhythm(line, saved, settled),
             (
                 ComingDate(
                     place_in_line=None, due_now=row.day, due_after=row.day,
@@ -229,10 +231,52 @@ def _as_saved(
     )
 
 
-def _in_order(
+def _from_an_older_rhythm(
+    line: DefinitionLine, saved: ResolvedRecurrence, settled: SettledNextDue,
+) -> list[ComingDate]:
+    """Return the unpaid rows of how it repeated before *saved*, in the order they are due.
+
+    **A list of their own, because they can fall among the schedule's**: each keeps its day,
+    while the schedule's first date can be set ahead of it ($50.00 due Mar 20 and 27, beside
+    $200.00 due Mar 17).
+
+    Args:
+        line: The line as it stood.
+        saved: What the save leaves (:func:`_as_saved`).
+        settled: What the date typed came to.
+
+    Returns:
+        Each on its own day while the schedule's end keeps it
+        (:meth:`~app.services._line_dates.LineDates.leaves_on_its_own_day`).
+    """
+    begins = _rhythm_begins(line, saved, settled)
+    return [
+        _staying(line, row)
+        for row in sorted(line.rows.values(), key=lambda row: (row.day, row.number))
+        if row.number < begins and _stays_due(row, saved)
+    ]
+
+
+def _rhythm_begins(
+    line: DefinitionLine, saved: ResolvedRecurrence, settled: SettledNextDue,
+) -> int:
+    """Return the first place of the rhythm the save leaves."""
+    if settled.starts_a_new_rhythm:
+        return saved.starts_at_place
+    return min(line.rhythm_starts_at, saved.starts_at_place)
+
+
+def _stays_due(place: LinePlace, saved: ResolvedRecurrence) -> bool:
+    """Whether *place*, before *saved*'s dates start, is still to be paid once it is saved."""
+    return place.is_unpaid and saved.closing.admits(
+        place_in_line=place.number, occurrence=place.day,
+    )
+
+
+def _of_this_rhythm(
     line: DefinitionLine, saved: ResolvedRecurrence, settled: SettledNextDue,
 ) -> Iterator[ComingDate]:
-    """Yield the occurrences still to be paid once *saved* is the schedule, in order.
+    """Yield the occurrences still to be paid of the rhythm *saved* has, in order.
 
     Args:
         line: The line as it stood.
@@ -253,12 +297,11 @@ def _in_order(
         row.day: row for number, row in line.rows.items()
         if number >= saved.starts_at_place
     } if settled.starts_a_new_rhythm else None
-    stood = line.places()
+    begins = _rhythm_begins(line, saved, settled)
+    stood = (place for place in line.places() if place.number >= begins)
     now = next(stood, None)
     while now is not None and now.number < saved.starts_at_place:
-        if now.number in line.rows and now.is_unpaid and saved.closing.admits(
-            place_in_line=now.number, occurrence=now.day,
-        ):
+        if now.number in line.rows and _stays_due(now, saved):
             yield _staying(line, now)
         now = next(stood, None)
     for occurrence in occurrences(saved, line.ctx.calendar(), through=CALENDAR_DATE_MAX):

@@ -11,6 +11,13 @@ edit form's "Next due" box (:mod:`app.services.next_due`) and the date a loan's 
 gives its own payment (:mod:`app.services.loan_payment_line`).  They share what a place is
 and how near two dates are (:func:`apart`); which place takes the date is each one's own rule.
 
+**A line can hold bills of more than one rhythm.**  A change of how often a definition repeats
+leaves the old rhythm's unpaid bills due, each on its own day (**ruling#5684**), and the new
+one goes on from the next place, which the rule stores
+(``RecurrenceRule.rhythm_starts_at_place``).  A re-dating is of the rhythm there is now, so it
+reads that one's places alone (:meth:`DefinitionLine.of_this_rhythm`): $50.00 due Mar 13, 20
+and 27 from every week stays, whatever day $200.00 a month moves to.
+
 **A leaf below both.**  ``next_due`` reads the composed door
 (:mod:`app.services.recurring_definition`), which reads the loan's half
 (:mod:`app.services.loan_recurrence_sync`), so this module imports none of them.
@@ -19,7 +26,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): a definition and the 
 read pass in, plain values out; no Flask symbol, no write, and today is handed in.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 
@@ -82,13 +89,15 @@ class DefinitionLine:
     Attributes:
         template: Whose line it is.  Every other attribute is what was read when the line
             was; this is the definition itself, so after a save it is the one saved.
-        resolved: The rule's meaning with no end: which places the schedule's end admits
-            is asked where it matters, because the save may change the end too.
-        authored: The end the rule stores.
+        resolved: The rule's meaning.  Its end stops none of the line's places
+            (:meth:`places`): which of them it admits is asked where it matters, because the
+            save may change the end too.
         rows: The definition's rows by place, a live one ahead of a deleted one; none for
             an owner with no baseline scenario, whose form renders all the same.
         ctx: The caller's read pass.
         today: The owner's day.
+        rhythm_starts_at: The first place of the rhythm the definition has now.  One before
+            it is an older rhythm's, and no date of this one is its.
         left_over: The places whose row was first funded by a paycheck that has ended, so
             an edit keeps it while it is unpaid (**ruling#4960**,
             :meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`).
@@ -96,10 +105,10 @@ class DefinitionLine:
 
     template: TransactionTemplate | TransferTemplate
     resolved: ResolvedRecurrence
-    authored: EndBound
     rows: Mapping[int, LinePlace]
     ctx: BalanceContext
     today: date
+    rhythm_starts_at: int
     left_over: frozenset[int] = frozenset()
 
     @classmethod
@@ -129,27 +138,33 @@ class DefinitionLine:
         schedule = GenerationSchedule.for_pass(ctx)
         return cls(
             template=template,
-            resolved=replace(resolved, closing=Closing(authored=NEVER_ENDS)),
-            authored=resolved.closing.authored,
+            resolved=resolved,
             rows={
                 number: _place_held_by(row, template, ctx)
                 for number, row in rows.items()
             },
             ctx=ctx,
             today=today,
+            rhythm_starts_at=rule.rhythm_starts_at_place,
             left_over=frozenset(
                 number for number, row in rows.items()
                 if schedule.is_left_over(row, today)
             ),
         )
 
+    @property
+    def authored(self) -> EndBound:
+        """The end the rule stores."""
+        return self.resolved.closing.authored
+
     def places(self) -> Iterator[LinePlace]:
         """Yield the line's places in order, without end: each row's, else the schedule's."""
         for number in sorted(self.rows):
             if number < self.resolved.starts_at_place:
                 yield self.rows[number]
+        endless = replace(self.resolved, closing=Closing(authored=NEVER_ENDS))
         for occurrence in occurrences(
-            self.resolved, self.ctx.calendar(), through=CALENDAR_DATE_MAX,
+            endless, self.ctx.calendar(), through=CALENDAR_DATE_MAX,
         ):
             row = self.rows.get(occurrence.place_in_line)
             yield LinePlace(
@@ -157,6 +172,24 @@ class DefinitionLine:
                 is_unpaid=occurrence.day >= self.today,
                 is_held=False, scheduled=occurrence.day,
             ) if row is None else replace(row, scheduled=occurrence.day)
+
+    def of_this_rhythm(self, places: Iterable[LinePlace]) -> Iterator[LinePlace]:
+        """Return those of *places* that are of the rhythm the definition has now.
+
+        Args:
+            places: Places of this line, in any order, without end if need be.
+
+        Returns:
+            Each from :attr:`rhythm_starts_at` on, in the order given, read as asked for.
+        """
+        return (place for place in places if place.number >= self.rhythm_starts_at)
+
+    def older_ones_are_due(self) -> bool:
+        """Whether a bill of an older rhythm is still to be paid."""
+        return any(
+            place.number < self.rhythm_starts_at and place.is_held and place.is_unpaid
+            for place in self.rows.values()
+        )
 
     def places_through(self, day: date) -> tuple[LinePlace, ...]:
         """Return the line's places in order, far enough to answer for *day*.
@@ -181,15 +214,16 @@ class DefinitionLine:
         return tuple(found)
 
     def first_unpaid(self) -> LinePlace | None:
-        """Return the first place still to be paid that the schedule's end admits.
+        """Return this rhythm's first place still to be paid that the schedule's end admits.
 
         Returns:
-            The place, an overdue one included, or ``None`` when nothing more is due.  A
+            The place, an overdue one included, or ``None`` when nothing more of this
+            rhythm is due (:meth:`older_ones_are_due` answers for the ones before it).  A
             place a live row holds is owed whatever the end says of it.
         """
         return next(
             (
-                place for place in self.places_through(self.today)
+                place for place in self.of_this_rhythm(self.places_through(self.today))
                 if place.is_unpaid and (
                     place.is_held or self.authored.admits(
                         place_in_line=place.number, occurrence=place.day,

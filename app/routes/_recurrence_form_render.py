@@ -85,7 +85,7 @@ from app.routes._recurrence_form_refusals import bounds_are_the_loans
 from app.schemas.validation import EFFECTIVE_DATE_MAX, EFFECTIVE_DATE_MIN
 from app.services.balance_at import BalanceContext
 from app.services.loan_recurrence_sync import loan_first_payment
-from app.services.next_due import has_next_due, next_due_of
+from app.services.next_due import NextDue, has_next_due, next_due_of
 from app.services.recurrence import (
     NEVER_ENDS,
     UNREADABLE_CADENCE_MESSAGE,
@@ -150,12 +150,12 @@ class RecurrenceStart:
             since R7d-f).  A locked control is ``disabled`` and posts nothing,
             and the server refuses a crafted submission that states one anyway
             (:data:`~app.routes._recurrence_form_refusals.LOAN_PAYMENT_BOUND_IS_DERIVED`).
-        is_next_due: Whether the row asks when this is NEXT DUE (**ruling#5860**) rather
-            than when it starts: the edit form of a definition that repeats.  Its box is
-            blank when nothing more is due.
-        next_due_place: The place in the schedule's line *starts_on* is the date of,
-            posted beside it so an unchanged date is known for one; ``None`` on every
-            row that asks for a start, and on a blank one.
+        next_due: What the box is about where the row asks when this is NEXT DUE
+            (**ruling#5860**) rather than when it starts: the edit form of a definition that
+            repeats.  Its box is blank when nothing more is due.  The place of the one
+            *starts_on* is the date of is posted beside it, so an unchanged date is known
+            for one; and where bills from how it repeated before are still to be paid, which
+            the box is not about, the sentence under it says where they are.
     """
 
     starts_on: date | None
@@ -163,8 +163,7 @@ class RecurrenceStart:
     day_choices: tuple[int, ...] = ()
     weekday_choices: dict[str, str] = field(default_factory=dict)
     locked: bool = False
-    is_next_due: bool = False
-    next_due_place: int | None = None
+    next_due: NextDue | None = None
 
 
 @dataclass(frozen=True)
@@ -662,18 +661,19 @@ def _next_due_start(template: Any, ctx: BalanceContext) -> RecurrenceStart:
         ctx: The read pass the route built.
 
     Returns:
-        The row: the first occurrence still to be paid, its place, and how the repeat
-        reads its day; or a blank box when nothing more is due.
+        The row: the schedule's first occurrence still to be paid, its place, and how the
+        repeat reads its day; or a blank box when nothing more of it is due.
     """
     due = next_due_of(template, ctx, display_today())
-    if due is None:
-        return RecurrenceStart(starts_on=None, is_next_due=True)
+    if due.first is None:
+        return RecurrenceStart(starts_on=None, next_due=due)
     return RecurrenceStart(
-        starts_on=due.day,
+        starts_on=due.first.day,
         reading=due.reading,
-        **_reading_choices(modelled_unit(template.recurrence_rule.unit_id), due.day),
-        is_next_due=True,
-        next_due_place=due.place_in_line,
+        **_reading_choices(
+            modelled_unit(template.recurrence_rule.unit_id), due.first.day,
+        ),
+        next_due=due,
     )
 
 

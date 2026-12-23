@@ -207,8 +207,9 @@ def _place_paying(
 ) -> tuple[int, int]:
     """Return the place *line*'s dates are to start at, and the installment it pays.
 
-    The places are read in order, from the one before the line's current dates start, each
-    by the date the schedule gives it (a row can have kept an older one).  Each pays the
+    The places are read in order, from the one before the line's current dates start where the
+    payment repeated then as it does now, each by the date the schedule gives it (a row can
+    have kept an older one).  Each pays the
     installment nearest its date, and none before the first the payment can pay nor an
     installment the place before it pays.  The first to reach *due* is the answer.
 
@@ -220,9 +221,14 @@ def _place_paying(
     passed over on a tie: every 2 paychecks from Apr 24, on a loan whose due day then moves
     its installments to Apr 10 and May 8, goes on from Apr 10.
 
+    **An older rhythm's payment stays as it is**
+    (:meth:`~app.services.line_places.DefinitionLine.of_this_rhythm`): paid every paycheck
+    with Mar 27 still due and made monthly from Apr 1, a due day moved to the 28th leaves
+    Mar 27 where it is and starts the monthly ones on Apr 28.
+
     **The place before the start is read only where the start follows it by one
-    installment.**  A wider gap is an older rhythm's stretch, whose payment stays as it is:
-    a start put there would owe the days it covers again.
+    installment.**  A wider gap is a month its owner left out, so that payment stays as it is
+    too: a start put there would owe the month again.
 
     **A place from before the loan's first installment pays none**
     (:func:`_is_before_the_loan`), so what went to a savings account before the transfer was
@@ -239,7 +245,7 @@ def _place_paying(
     first = installments.first_payable(installments[0])
     start = line.resolved.starts_at_place
     paid = first - 1
-    for place in line.places_through(installments[due]):
+    for place in line.of_this_rhythm(line.places_through(installments[due])):
         if place.number < start - 1:
             continue
         day = place.day if place.scheduled is None else place.scheduled

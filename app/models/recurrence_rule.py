@@ -9,10 +9,11 @@ statement of any of them.**  ``interval_n`` / ``unit_id`` / ``placement_id`` /
 ``shift_id`` / ``starts_on`` / ``nominal_day`` / ``weekday_reading`` /
 ``max_per_month`` are what a caller AUTHORS and what every reader takes;
 beside them sit only the closing bound's exclusive arc, one carried flag
-(below), and ``starts_at_place``, where the schedule's current dates start in
-its line (step#5216: a record of the schedule's re-datings, never a second
-statement of when it fires).  ``due_day_of_month`` -- a servicer's date for a bill the cadence
-scheduled elsewhere -- was dropped at plan step
+(below), and two places in the schedule's line (step#5216): ``starts_at_place``,
+where its current dates start, and ``rhythm_starts_at_place``, where the way it
+repeats now began.  They record its re-datings and its changes of rhythm, never
+a second statement of when it fires.  ``due_day_of_month`` -- a servicer's date
+for a bill the cadence scheduled elsewhere -- was dropped at plan step
 recurrence:R5-a (ruling **R-R96**, migration ``1c569c51b449``): a rule's own day
 IS the day its rows are due, and a recurring due day that differs from the day
 money moves is a term of the LOAN (``loan_params.payment_day``), not of the
@@ -368,6 +369,13 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             "starts_at_place >= 1",
             name="ck_recurrence_rules_positive_starts_at_place",
         ),
+        # The current repeat gives every date from ``starts_at_place`` on, so it
+        # began there or earlier.  ``recurrence._authoring._author``, its one
+        # writer, never states a later one; this backs a writer that is not it.
+        db.CheckConstraint(
+            "rhythm_starts_at_place BETWEEN 1 AND starts_at_place",
+            name="ck_recurrence_rules_rhythm_starts_at_place_range",
+        ),
         # The carried flag IS its unit's (step#2302), onto
         # ``uq_recurrence_units_id_has_day_of_month``.  ``ON DELETE RESTRICT``
         # matches ``fk_recurrence_rules_unit_id``, which stays beside it as
@@ -518,6 +526,20 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # docstring).  The one write door states it on every write all the same
     # (``recurrence._authoring._author``), from the value it read back.
     starts_at_place = db.Column(
+        db.Integer, nullable=False, server_default=db.text("1"),
+    )
+    # WHERE THE WAY IT REPEATS NOW BEGAN IN ITS LINE (step#5216's task#6405).  A
+    # change of how often it repeats leaves the old repeat's unpaid bills due,
+    # each on its own day (ruling#5684), at places before this one.  No date of
+    # the current repeat is theirs, so an edit's re-dating passes over them.  A
+    # re-dating moves ``starts_at_place`` and leaves this alone, which is why it
+    # is a fact of its own: $200.00 a month whose May bill is re-dated still
+    # began at April's.
+    #
+    # ``server_default`` 1 as above: a new rule's repeat begins its line
+    # (migration ``a4c81f0e6d25``).  No caller states it; ``_author`` works it
+    # out from the rule it is about to overwrite.
+    rhythm_starts_at_place = db.Column(
         db.Integer, nullable=False, server_default=db.text("1"),
     )
     # The day the rule MEANS when ``starts_on``'s own month was too short to

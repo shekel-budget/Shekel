@@ -296,6 +296,25 @@ class TestALaterSaveLeavesIt:
             *_PAYDAYS_GONE, _MAR_27, _APR_15, date(2026, 5, 15),
         ]
 
+    @pytest.mark.parametrize("day", [26, 28])
+    def test_the_due_day_moves_beside_an_old_payment_still_due(
+        self, auth_client, seed_user, day,
+    ):
+        """Mar 27 is still due from every paycheck: it stays, and the monthly ones move.
+
+        Due the 26th or the 28th, March has an installment left, and seven paychecks' payments
+        pay March.  Mar 27's was moved onto that installment, and took the start (task#6405).
+        """
+        loan = _loan(seed_user, _DEC_10)
+        paid = _own(seed_user, loan, cadence=EVERY_PERIOD)
+        _pay_each(auth_client, paid, _PAYDAYS_GONE)
+        _changed(auth_client, paid, **_repeats(_EVERY_MONTH))
+
+        _set_payment_day(auth_client, loan, day)
+
+        assert _stored(paid) == (date(2026, 4, day), 8)
+        assert _live_dates(paid) == [*_PAYDAYS_GONE, _MAR_27, date(2026, 4, day)]
+
     def test_every_other_paycheck_moved_by_half_its_step(self, auth_client, seed_user):
         """From Apr 24, then due the 20th: installments on Apr 10 and May 8, and it pays both.
 

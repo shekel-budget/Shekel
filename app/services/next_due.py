@@ -2,8 +2,8 @@
 Shekel Budget App -- The date a recurring definition is next due, shown and typed
 
 An edit form's date box is "Next due" (**ruling#5860**): it opens on the first
-occurrence still to be paid, and a date typed there is the day an occurrence is
-due.  :func:`next_due_of` answers what the box opens on.  :func:`settle_next_due`
+occurrence of the schedule still to be paid, and a date typed there is the day an
+occurrence is due.  :func:`next_due_of` answers what the box opens on.  :func:`settle_next_due`
 turns the date typed into the two facts the rule stores, the date and the place in
 the schedule's line that takes it (``starts_on`` and ``starts_at_place``,
 **ruling#5682**, **ruling#5685**), so the maintain pass re-dates the bills there are
@@ -26,6 +26,12 @@ with, the app's own choice always among them.
 **A change of how often it repeats is no re-dating** (**ruling#5684**): the old schedule's
 bills stop and the new one's start after the days the latest paid or still-due one pays
 for (:class:`~app.services.new_rhythm.NewRhythm`), or on the date typed.
+
+**From then on the box is the new schedule's** (task#6405's Decision): the date, "repeating
+on" and how often describe one schedule, so the box opens on that one's next bill and a date
+typed goes to one of its bills alone.  With $50.00 still due Mar 13, 20 and 27 from every
+week, "the 17th" typed on a monthly $200.00 moves the $200.00 and leaves the three.  A day
+one of the three already has is still refused.
 
 **A payment its loan dates is not asked here**: its form has no date to settle
 (:mod:`app.services.loan_next_due`).
@@ -104,16 +110,17 @@ class NextDue:
     """What the "Next due" box opens on.
 
     Attributes:
-        place_in_line: The place of the first occurrence still to be paid, which the
-            form posts so an unchanged date is read as unchanged.
-        day: The day it is due.
-        reading: How that day is read by the repeat ("repeating on"): the 31st where
-            the box shows Feb 28, the third Tuesday, or its own day of the month.
+        first: The schedule's first occurrence still to be paid, or ``None`` for a blank
+            box.  The form posts its place, so an unchanged date is read as unchanged.
+        reading: How its day is read by the repeat ("repeating on"): the 31st where the box
+            shows Feb 28, the third Tuesday, or its own day of the month.
+        older_ones_are_due: Whether bills from how it repeated before are still to be paid,
+            which the box is not about and the list below it shows.
     """
 
-    place_in_line: int
-    day: date
-    reading: MonthReading
+    first: LinePlace | None = None
+    reading: MonthReading = MonthReading()
+    older_ones_are_due: bool = False
 
 
 @dataclass(frozen=True)
@@ -187,7 +194,8 @@ def _place_taking(
 
     Args:
         day: The first date the new schedule gives from the one typed.
-        places: The line's places, far enough for *day* (:meth:`DefinitionLine.places_through`).
+        places: The schedule's places (:meth:`DefinitionLine.of_this_rhythm`), far enough
+            for *day* (:meth:`DefinitionLine.places_through`).
         by_month: See :func:`apart`.
         is_ahead: Whether *day* is today or later.
 
@@ -214,10 +222,10 @@ def _place_taking(
 
 def next_due_of(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext, today: date,
-) -> NextDue | None:
-    """Return what *template*'s "Next due" box opens on, or ``None`` for a blank box.
+) -> NextDue:
+    """Return what *template*'s "Next due" box opens on.
 
-    Ask :func:`has_next_due` first: ``None`` here says only that nothing more is due.
+    Ask :func:`has_next_due` first: a blank box here says only that nothing more is due.
 
     Args:
         template: The definition being edited, owner-checked by the caller.
@@ -225,14 +233,18 @@ def next_due_of(
         today: The owner's day.
 
     Returns:
-        The :class:`NextDue`, or ``None``.  **A loan's payoff is not asked about**: a
-        second transfer into a loan shows its next date by its owner's own end.
+        The :class:`NextDue`.  **A loan's payoff is not asked about**: a second transfer
+        into a loan shows its next date by its owner's own end.
     """
     line = DefinitionLine.of(template, ctx, today)
-    place = None if line is None else line.first_unpaid()
-    if place is None:
-        return None
-    return NextDue(place.number, place.day, line.reading_of(place))
+    if line is None:
+        return NextDue()
+    first = line.first_unpaid()
+    return NextDue(
+        first=first,
+        reading=MonthReading() if first is None else line.reading_of(first),
+        older_ones_are_due=line.older_ones_are_due(),
+    )
 
 
 def has_next_due(
@@ -460,14 +472,17 @@ def _re_dated(
     first = next(days_from(new.starts_on), submission.starts_on)
     is_ahead = first >= line.today
     places = line.places_through(first)
-    if not is_ahead and first < places[0].day:
+    # The schedule's own, which alone a new date can go to.  The refusals read them all: an
+    # older rhythm's bill keeps its day, so nothing else may be due on it.
+    its_own = tuple(line.of_this_rhythm(places))
+    if not is_ahead and first < its_own[0].day:
         first = _nearest_to_the_first_place(
-            days_from(first), places[0], by_month=by_month,
+            days_from(first), its_own[0], by_month=by_month,
         )
-    place = _place_taking(first, places, by_month=by_month, is_ahead=is_ahead)
+    place = _place_taking(first, its_own, by_month=by_month, is_ahead=is_ahead)
     end = submission.end_bound_over(line.authored)
     unplanned = _unplanned(line, first)
-    could_take = _could_take(first, place, places, end, unplanned) if is_ahead else ()
+    could_take = _could_take(first, place, its_own, end, unplanned) if is_ahead else ()
     if is_ahead and submission.taken_by is not UNSET:
         place = next(
             (one for one in could_take if one.number == submission.taken_by), None,
@@ -484,14 +499,13 @@ def _re_dated(
             _with_the_dates_kept(rule, submission, line),
             notice=_NOTHING_LEFT_TO_MOVE.format(day=_worded(submission.starts_on)),
         )
-    refusal = _refusal_of(first, place, places, end, unplanned) if is_ahead else None
     return SettledNextDue(
         replace(
             submission, starts_on=first, reading=reading_on(new, first),
             starts_at_place=place.number,
             taken_by=place.number if is_ahead else UNSET,
         ),
-        refusal=refusal,
+        refusal=_refusal_of(first, place, places, end, unplanned) if is_ahead else None,
         could_take=tuple(
             one for one in could_take
             if _refusal_of(first, one, places, end, unplanned) is None
@@ -527,7 +541,7 @@ def _could_take(
     Args:
         day: The settled date.
         chosen: The one that takes it by itself (:func:`_place_taking`).
-        places: The line's places.
+        places: The schedule's places, as :func:`_place_taking` reads them.
         end: The end the save leaves.
         unplanned: See :func:`_unplanned`.
 
@@ -555,14 +569,14 @@ def _could_take(
 def _nearest_to_the_first_place(
     days: Iterator[date], first_place: LinePlace, *, by_month: bool,
 ) -> date:
-    """Return the new schedule's date for a line's first place, for a date typed before it.
+    """Return the new schedule's date for its first place, for a date typed before it.
 
-    A past date states the day alone, and no bill was owed before the line's first: with
+    A past date states the day alone, and no bill of it was owed before its first: with
     the first on Feb 3, Jan 18 typed on Jan 25 is the 18th, so the first is due Feb 18.
 
     Args:
         days: The new schedule's dates from the one typed.
-        first_place: The line's first place.
+        first_place: The schedule's first place.
         by_month: See :func:`apart`.
 
     Returns:
@@ -609,7 +623,7 @@ def _refusal_of(
     Args:
         day: The settled date.
         taking: The place that takes it.
-        places: The line's places.
+        places: The line's places, an older rhythm's among them.
         end: The end the save leaves.
         unplanned: See :func:`_unplanned`.
 

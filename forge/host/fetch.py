@@ -8,6 +8,9 @@ Each apply fetches, into each source's mirror (``mirror.py``):
 Exactly one source must then hold the commit, and at least one of its branches must take it: the
 commit keeps that branch's rule (``sources.py``).  What the apply installs is what the branches
 that take it name (``convention.select``).
+
+A program asked for no commit, but for a branch's newest, fetches that branch the same way
+(``newest``), as the build of production's image does (step#4380).
 """
 
 import re
@@ -70,6 +73,19 @@ def fetch(sources: Sequence[Source], commit: str, mirrors: Path) -> Fetched:
                                          if branch.name not in declining), declining)
 
 
+def newest(source: Source, branch: str, mirrors: Path) -> tuple[Mirror, str]:
+    """Fetch ``branch`` of ``source``, and nothing else, into its mirror under ``mirrors``: the
+    mirror, and the branch's newest commit.
+
+    Raises Refusal when the mirror cannot be made or the branch cannot be fetched, as when it
+    moved backwards.
+    """
+    mirror = Mirror.of(source, mirrors)
+    _make(mirror)
+    _fetch_branch(mirror, branch)
+    return mirror, mirror.newest(branch)
+
+
 def _fetch_into(mirror: Mirror, commit: str) -> str | None:
     """Fetch each of the source's branches into ``mirror``, then ``commit`` unless the mirror
     holds it.
@@ -77,24 +93,37 @@ def _fetch_into(mirror: Mirror, commit: str) -> str | None:
     Returns None when ``mirror`` then holds ``commit``, and otherwise why not.  Raises Refusal
     when the mirror cannot be made or a branch cannot be fetched.
     """
-    source = mirror.source
-    mirror.path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # Safe on a mirror made before: it keeps what is there.
-    mirror.output("init", "--quiet", "--bare", "--template=")
-    for branch in source.branches:
-        ref = f"refs/heads/{branch.name}"
-        # No ``+``: a branch that moved backwards, or onto another line, is refused rather than
-        # taken.
-        fetched = mirror.run("fetch", "--quiet", "--no-tags", "--", source.url, f"{ref}:{ref}")
-        if fetched.returncode != 0:
-            raise Refusal(f"{source.name}'s branch {branch.name} cannot be fetched from "
-                          f"{source.url}: {fetched.stderr.strip()}")
+    _make(mirror)
+    for branch in mirror.source.branches:
+        _fetch_branch(mirror, branch.name)
     if _holds(mirror, commit):
         return None
-    fetched = mirror.run("fetch", "--quiet", "--no-tags", "--", source.url, commit)
+    fetched = mirror.fetch(commit)
     if fetched.returncode != 0:
         return fetched.stderr.strip()
     return None if _holds(mirror, commit) else f"{commit} is not a commit"
+
+
+def _make(mirror: Mirror) -> None:
+    """Make ``mirror``'s repository, or keep the one made before.
+
+    Raises Refusal when git cannot.
+    """
+    mirror.path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    mirror.output("init", "--quiet", "--bare", "--template=")
+
+
+def _fetch_branch(mirror: Mirror, branch: str) -> None:
+    """Fetch the source's branch ``branch`` into ``mirror``.
+
+    Raises Refusal when it cannot be fetched.  A branch that moved backwards, or onto another
+    line of history, is refused rather than taken: its refspec has no ``+``.
+    """
+    ref = f"refs/heads/{branch}"
+    fetched = mirror.fetch(f"{ref}:{ref}")
+    if fetched.returncode != 0:
+        raise Refusal(f"{mirror.source.name}'s branch {branch} cannot be fetched from "
+                      f"{mirror.source.url}: {fetched.stderr.strip()}")
 
 
 def _holds(mirror: Mirror, commit: str) -> bool:
@@ -127,7 +156,7 @@ def _declines(mirror: Mirror, branch: Branch, commit: str) -> str | None:
         return (f"it does not descend from {last}, the one installed from {branch.name}: "
                 f"installing it would undo what that one installed")
     # Once the commit is installed, root moves the branch to it, never by force (``install.py``).
-    head = mirror.output("rev-parse", "--verify", f"refs/heads/{branch.name}^{{commit}}").strip()
+    head = mirror.newest(branch.name)
     if not _descends(mirror, head, commit):
         return (f"it does not descend from {head}, {branch.name}'s newest commit: once it is "
                 f"installed, root moves {branch.name} to it, which would drop that commit")

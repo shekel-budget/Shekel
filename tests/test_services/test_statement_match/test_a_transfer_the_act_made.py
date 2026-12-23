@@ -106,7 +106,7 @@ def _an_act_that_made(seed_user, transfer):
                 definition_version_id=1,
             ),),
         ),
-        applied_by_rule=False,
+        filed_at_import=False,
     )
     db.session.flush()
     return accepted, line, handed

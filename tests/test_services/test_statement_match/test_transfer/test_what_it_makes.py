@@ -238,7 +238,7 @@ class TestTheMatchAndItsRecord:
         (match,) = matches_of(seed_user)
         assert match.id == made.match_id
         assert match.account_id == seed_user["account"].id
-        assert match.applied_by_rule is False
+        assert match.filed_at_import is False
         members = db.session.query(StatementMatchMember).filter_by(
             match_id=match.id,
         ).all()

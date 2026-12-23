@@ -325,7 +325,8 @@ class TestTheImportPost:
             TransactionEntry.transaction_id == envelope_id,
         ).count() == 1
         # ...and the act is on the page, with the control that takes it back.
-        assert b"Filed by your rules" in response.data
+        assert b'<i class="bi bi-signpost-split"></i> Filed at import' \
+            in response.data
         assert b"match_id" in response.data
 
     def test_the_receipt_SENDS_the_owner_where_the_acts_actually_are(
@@ -361,7 +362,7 @@ class TestTheImportPost:
         toasts = _flash_toasts(page)
 
         assert any(
-            "every one of them is on the Filed by rules tab of the "
+            "every one of them is on the Filed at import tab of the "
             "Reconcile screen" in message
             for _, message in toasts
         ), toasts
@@ -399,7 +400,7 @@ class TestTheImportPost:
         reconcile = f"/accounts/{account_id}/statements/reconcile"
         merchants = f"/accounts/{account_id}/statements/merchants"
         assert f'href="{reconcile}?tab=explained"' in page
-        assert f'href="{reconcile}?tab=filed_by_rules"' in page
+        assert f'href="{reconcile}?tab=filed_at_import"' in page
         assert f'href="{merchants}#merchant-rules"' in page
         assert f'href="/accounts/{account_id}/statements/register"' not in page
 
@@ -472,7 +473,7 @@ class TestTheImportPost:
         ), toasts
         # The receipt CARD, which is a different surface from the banner's
         # explanation of what a rule would do.
-        assert b'<i class="bi bi-signpost-split"></i> Filed by your rules' \
+        assert b'<i class="bi bi-signpost-split"></i> Filed at import' \
             not in response.data
         assert db.session.query(TransactionEntry).count() == 0
 
@@ -505,7 +506,7 @@ class TestTheImportPost:
         assert db.session.query(StatementImport).count() == 1
         assert db.session.query(TransactionEntry).count() == 1
         assert db.session.query(statement_match_model).filter(
-            statement_match_model.applied_by_rule.is_(True),
+            statement_match_model.filed_at_import.is_(True),
         ).count() == 1
 
     def test_a_BUDGET_the_app_cannot_derive_still_records_the_bank_s_lines(

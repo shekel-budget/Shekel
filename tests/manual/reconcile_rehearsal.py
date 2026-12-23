@@ -248,7 +248,7 @@ def _imported(run: Run) -> None:
                   f"{found.declared_end}, covering the books' last day {run.books_last}")
     filed = db.session.execute(db.select(StatementMatch).where(
         StatementMatch.account_id == run.account_id,
-        StatementMatch.applied_by_rule.is_(True),
+        StatementMatch.filed_at_import.is_(True),
         StatementMatch.id.not_in(run.snapshot.matches),
     ).order_by(StatementMatch.id)).scalars().all()
     run.sheet.say(f"- Your standing rules filed {len(filed)} new line(s) at import:")

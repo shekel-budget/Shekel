@@ -223,9 +223,11 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
 
     What stays ALLOWED, and is pinned beside the refusals: a transfer INTO the
     card (its payment), a move of a transfer's DESTINATION onto a card, and
-    direct income on the card at the transaction-create doors (a refund, a
-    redemption), which refuse an amortizing loan only
-    (:func:`app.routes.transactions.create._reject_transaction_on_loan`).
+    direct income on the card at the transaction-create doors (a refund planned
+    as money coming in), which refuse an amortizing loan only
+    (:func:`app.routes.transactions.create._reject_transaction_on_loan`).  A
+    redemption of the card's cash back is no income: it is a purchase below
+    zero under the card's Cash back item (:mod:`app.services.card_cash_back`).
 
     Args:
         from_account: The transfer's source account (already ownership-checked,

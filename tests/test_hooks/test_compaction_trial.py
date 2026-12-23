@@ -97,7 +97,7 @@ class TestATrialCardIsCarriedThrough:
         (AFTER, "`git log origin/dev..HEAD`"),
         (AFTER, f"on its branch `card-{TRIAL[0]}`, read there the same way "
                 "against `origin/main`"),
-        (AFTER, 'a decision in a comment of its own headed "Decision"'),
+        (AFTER, f"each decision with `quill decide step#{TRIAL[0]} --body-file TEXT`"),
         (AFTER, "`quill note` is a stop's note, not this"),
         (AFTER, "a figure in the summary is measured again"),
         (AFTER, "/charter is invoked again when its text is not in the context"),

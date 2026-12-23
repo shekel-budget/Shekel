@@ -107,14 +107,14 @@ def _a_match(db, seed_user, account=None):
 
     Returns:
         The staged :class:`~app.models.statement_match.StatementMatch`.  A
-        TICK: ``applied_by_rule`` is NOT NULL with no default (ruling
+        TICK: ``filed_at_import`` is NOT NULL with no default (ruling
         **R-GT**), so every construction states who consented, and a fixture
         that did not would be staging an act nobody agreed to.
     """
     match = StatementMatch(
         account_id=(account or seed_user["account"]).id,
         user_id=seed_user["user"].id,
-        applied_by_rule=False,
+        filed_at_import=False,
     )
     db.session.add(match)
     db.session.flush()

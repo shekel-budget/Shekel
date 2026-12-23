@@ -35,7 +35,7 @@ own sentence: an account re-type that would leave a payment on a non-card
 transfer edit moving a card payment's destination
 (:func:`app.routes.transfers._helpers._first_template_fk_refusal`).  The
 database is the backstop for every other writer:
-:mod:`app.card_payment_infrastructure`'s triggers, which read the
+:mod:`app.card_only_infrastructure`'s payment rule, which reads the
 card's type through its account, so the type is never copied here.
 """
 

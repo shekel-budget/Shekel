@@ -611,12 +611,35 @@ EVT_STATEMENT_LINE_RECORDED = _register(
 EVT_STATEMENT_INCOME_RECORDED = _register(
     "statement_income_recorded", BUSINESS,
     "A bank line of money COMING IN that no app row explained became an "
-    "uncategorized income row, which MOVES MONEY: the app now records a "
-    "deposit it did not have (ruling bank_import:R-GW).  Its own event beside "
-    "``statement_line_recorded`` because the two doors record opposite "
-    "DIRECTIONS of movement into different shapes -- a purchase against a "
+    "uncategorized income row, or, where a card's statement calls it cash "
+    "back, an entry under that card's Cash back item (step#1038, "
+    "``redeems_cash_back`` says which, and ``amount`` is below zero for cash "
+    "back the card took back, task#5679), which MOVES MONEY: the app now "
+    "records money it did not have (ruling bank_import:R-GW).  Its own event "
+    "beside ``statement_line_recorded`` because the two doors record "
+    "movements into different shapes -- a purchase against a "
     "container that reserves for it, and a top-level row that reserves "
     "nothing -- so one event covering both would name neither.",
+)
+
+EVT_CASH_BACK_REDEEMED = _register(
+    "cash_back_redeemed", BUSINESS,
+    "A redemption of a card's cash back was recorded by hand on the card's "
+    "page (step#1038, task#5577): an entry under the card's Cash back item on "
+    "the day it was redeemed, which MOVES MONEY: a credit on the card lowers "
+    "what it owes, so its payment from checking drops by it.  "
+    "Its own event beside ``statement_income_recorded``, which records the "
+    "statement's line of a redemption, because this one is the owner's word "
+    "and that one the bank's.",
+)
+
+EVT_CASH_BACK_READ = _register(
+    "cash_back_read", BUSINESS,
+    "An owner recorded a card's cash back as the card company's site showed "
+    "it on a day (step#1038, task#5578, ruling#5570): a stored reading the "
+    "card's page sets beside the figure this app works out for that day.  It "
+    "MOVES NO MONEY and changes no figure: the cash back is derived, and a "
+    "reading is only ever a check of it.",
 )
 
 EVT_STATEMENT_TRANSFER_MADE = _register(
@@ -651,17 +674,22 @@ EVT_STATEMENT_BATCH_APPLIED = _register(
 
 EVT_STATEMENT_RULES_FILED = _register(
     "statement_rules_filed", BUSINESS,
-    "An import filed NEW swipe lines as purchases under the owner's own "
-    "standing merchant rules, with no press (ruling R-GH, plan step "
-    "bank_import:X-ge).  It MOVES MONEY, and it is the only door in the app "
-    "that does so without an act in the same request: the consent was given "
-    "when the rule was stated.  Its own event beside statement_imported, "
+    "An import filed NEW lines with no press: what the owner's own standing "
+    "merchant rules answer for (ruling R-GH, plan step bank_import:X-ge), and "
+    "a card's cash back, which no rule files (step#1038, ruling#5675).  "
+    "``filed_count`` and ``filed_total`` are everything it filed, and "
+    "``redeemed_count`` and ``redeemed_total`` the card's cash back among "
+    "them.  It MOVES MONEY, and it is the only door in the app that does so "
+    "without an act in the same request: the consent was given when the rule "
+    "was stated, and for cash back by the ruling.  Its own event beside "
+    "statement_imported, "
     "because recording what the bank said and filing it into the budget are "
     "different acts with different consequences -- the first moves no figure "
     "and this one does.  ``withheld_count`` is the half a count of what "
-    "landed cannot report: lines a rule ANSWERS FOR that this pass refused to "
-    "file, because it could not finish searching for a counterpart or because "
-    "the destination is one the same statement already explains whole.",
+    "landed cannot report: lines a rule answers for, or cash back, that this "
+    "pass held back, because it could not finish searching for a counterpart, "
+    "because the books may already hold the money, or because the destination "
+    "is one the same statement already explains whole.",
 )
 
 EVT_MERCHANT_RULE_STATED = _register(

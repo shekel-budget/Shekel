@@ -32,12 +32,22 @@ _MIGRATION = load_migration_module(
     "c6e1d4f8a27b_a_cards_spending_is_budgeted_on_checking.py",
 )
 
-#: task#5267's revision above, whose transfer key is held to the owner column
-#: this revision's downgrade drops.  The round trip steps down through it first
-#: and back up after, as the chain does.
-_ABOVE = load_migration_module(
+#: The NEWER revision that put back one of the two superkeys this one drops
+#: (task#5575): a card's Cash back item names its definition by
+#: ``uq_transaction_templates_id_account``.  This revision's downgrade makes
+#: that superkey itself, so the round trip steps the newer one down FIRST,
+#: before it reads the schema this revision left, and up LAST.
+_M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py")
+
+#: The three revisions above that hold a made transfer's record to the owner
+#: column this revision's downgrade drops, newest first (task#5267's transfer
+#: key and the two checks written over it since).  The round trip steps down
+#: through them first and back up after, as the chain does.
+_ABOVE = tuple(load_migration_module(name) for name in (
+    "e11ecf940de6_a_record_of_a_made_transfer_keeps_its_definitions_revision.py",
+    "b5e1d8c3a7f2_a_record_an_act_was_handed_says_so.py",
     "846687c4c05e_an_act_can_record_the_transfer_it_made.py",
-)
+))
 
 #: The four tables whose constraints the revision touches.
 _TABLES = (
@@ -71,7 +81,7 @@ def _an_act_that_made(bundle, row, account):
     """One act on *account*'s statement, recorded as having made *row*."""
     match = StatementMatch(
         account_id=account.id, user_id=bundle["user"].id,
-        applied_by_rule=False,
+        filed_at_import=False,
     )
     db.session.add(match)
     db.session.flush()
@@ -116,10 +126,10 @@ class TestBothDirections:
     ):
         """TWO owners, so a backfill writing one constant cannot pass.
 
-        **It steps down through ``846687c4c05e`` first and back up last**
+        **It steps down through the revisions above first and back up last**
         (task#5267): this revision's downgrade drops the owner column, which
-        would take that revision's transfer key with it and leave this
-        upgrade unable to put it back.  ``after`` is therefore the schema
+        would take their transfer key and checks with it and leave this
+        upgrade unable to put them back.  ``after`` is therefore the schema
         just above THIS revision, which is what the round trip grades.
         Developer confirmation 2026-12-21 (rule 5), asked with that
         migration: "Approve the step-down".
@@ -131,7 +141,10 @@ class TestBothDirections:
             _an_answer_naming(bundle, row, bundle["account"])
             owners[creation.id] = bundle["user"].id
         assert len(set(owners.values())) == 2
-        _run(_ABOVE.downgrade, db.session)
+        at_head = _constraints()
+        _run(_M_ITEM.downgrade, db.session)
+        for newer in _ABOVE:
+            _run(newer.downgrade, db.session)
         after = _constraints()
 
         _run(_MIGRATION.downgrade, db.session)
@@ -183,7 +196,11 @@ class TestBothDirections:
             "   AND table_name = 'statement_match_creations'"
         )).scalar() == "NO"
 
-        _run(_ABOVE.upgrade, db.session)
+        for newer in reversed(_ABOVE):
+            _run(newer.upgrade, db.session)
+        _run(_M_ITEM.upgrade, db.session)
+
+        assert _constraints() == at_head
 
 
 class TestTheDowngradeRefuses:

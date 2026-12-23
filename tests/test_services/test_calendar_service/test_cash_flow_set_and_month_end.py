@@ -81,7 +81,7 @@ class TestTheCalendarReadsTheCashFlowSet:
     def test_a_bill_on_the_card_is_on_the_months_calendar(
         self, app, seed_user, seed_periods, db,
     ):
-        """The card's row is drawn, marked as the card's, in no total (ruling#3526).
+        """The card's row is drawn at $45.00 and adds $0.00 (ruling#3526).
 
         total_expenses = 300.00, checking's Rent alone (it read 345.00 until
         task#3529); the 5th holds "Phone" on the card; the month-end
@@ -97,7 +97,9 @@ class TestTheCalendarReadsTheCashFlowSet:
                 user_settings=None,
             )
             assert result.total_expenses == Decimal("300.00")
-            assert [(e.name, e.other_accounts) for e in result.day_entries[5]] == [("Phone", (card,))]
+            assert [
+                (e.name, e.amount, e.on_balance) for e in result.day_entries[5]
+            ] == [("Phone", Decimal("45.00"), Decimal("0.00"))]
             assert result.account_name == "Checking"
             assert result.projected_end_balance == Decimal("700.00")
             assert result.daily.daily_balances[30] == Decimal("700.00")
@@ -107,7 +109,7 @@ class TestTheCalendarReadsTheCashFlowSet:
     ):
         """``account_id=<card>`` is the same paycheck, seen from the card.
 
-        The rows are unchanged (Rent still on the 2nd, now checking's chip);
+        The rows are unchanged (Rent still on the 2nd, now adding $0.00);
         the totals (Phone's 45.00), the name and the month-end are the card's.
         """
         with app.app_context():
@@ -121,8 +123,8 @@ class TestTheCalendarReadsTheCashFlowSet:
             )
             assert result.total_expenses == Decimal("45.00")
             [rent] = result.day_entries[2]
-            assert (rent.name, [a.id for a in rent.other_accounts]) == (
-                "Rent", [seed_user["account"].id],
+            assert (rent.name, rent.amount, rent.on_balance) == (
+                "Rent", Decimal("300.00"), Decimal("0.00"),
             )
             assert result.account_name == "Rewards Card"
             assert result.projected_end_balance == Decimal("-545.00")

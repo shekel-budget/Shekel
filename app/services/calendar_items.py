@@ -291,8 +291,7 @@ def query_transactions_for_range(
     **And a row filed outside the set with money on the balance account**
     (ruling#4938): a Savings bill marked Paid from checking, or Savings
     income received into checking.  The day totals count that money, as the
-    grid's do, so the row it belongs to is drawn, with its own account's chip;
-    neither was until task#4808.
+    grid's do, so the row it belongs to is drawn; neither was until task#4808.
 
     **It TAKES the window rather than resolving one** (plan step C2-f1).  Its
     caller (:func:`span_items`) already holds the answer -- the calendar
@@ -325,7 +324,7 @@ def query_transactions_for_range(
     apart, were listed in whatever order the planner returned them.
 
     Eager-loads category, status, template -> recurrence_rule, pay_period
-    and entries (an item's figure, its drawn status and its chips read them)
+    and entries (an item's figure and its drawn status read them)
     on the rows to prevent N+1 queries downstream.  A leg reads its
     transfer's own columns and ``lazy="joined"`` relationships alone, so the
     transfers take no load (task#4569; they took the loader's pricing

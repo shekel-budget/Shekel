@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 from ._bars import CreationBar
 from ._came_back import aimed_again
 from ._panel import AddAct, AddTab, VerbPanel
+from ._rules import is_inflow
 from ._sentence import NAMED_ROW_LIMIT, Span, choose
 from ._sentence import for_card_payment, for_income_placement
 from ._sentence import for_parked_transfer, for_placement, for_proposal
@@ -528,7 +529,7 @@ class CardSection:
             (:class:`Section`), or ``None`` for a tab that has one unnamed
             section.
         cards: The cards, all of one kind: :class:`LineCard` on To explain
-            and Transfers, :class:`ActCard` on Explained and Filed by rules,
+            and Transfers, :class:`ActCard` on Explained and Filed at import,
             :class:`SkipCard` on Skipped.  Which kind is the TAB's fact
             (:class:`CardKind`), so the three are rendered by three partials
             and none ever meets another's type.  *It named Skipped among the
@@ -537,7 +538,7 @@ class CardSection:
             a recorded skip.*
         withheld: How many cards a BOUND left out -- ``0`` where none did.
             **No default**, which is the discipline
-            :attr:`~._accepted_view.AcceptedGroup.applied_by_rule` keeps for
+            :attr:`~._accepted_view.AcceptedGroup.filed_at_import` keeps for
             its own reason: ``0`` is the value that reads as safe, and it
             claims *the whole record is here*.  **A truncated list that does not say it
             is truncated is a page claiming to be the whole record**, which is
@@ -694,7 +695,11 @@ def inflow_card(
     **On a credit card the lines here are its cash back**, and any deposit a
     rule names a category for (task#5052): a card's payments and
     refunds are never this list's (:func:`~._bars.line_pipeline`), so the ADD
-    tab says the row is a credit on the card rather than income.
+    tab says the row is a credit on the card rather than income.  **Cash back
+    is a redemption** (step#1038, ruling#5568): its tab names the card's Cash
+    back item and the item's category, and no rule's, since none is read for
+    it (:attr:`~._leftovers.RecordableInflow.redeemed_under`).  Cash back the
+    card took back gets the same tab, saying it raises what is owed.
 
     **The reason a rule withheld is a NOTE and never a suppressed sentence.**
     An unresolved placement carries one -- an archived category, or a spending
@@ -716,6 +721,7 @@ def inflow_card(
     gap = review.search_gap_for(inflow.line)
     placement = inflow.placement
     files_here = placement is not None and placement.records
+    redemption = inflow.redeemed_under
     withheld_by_rule = (
         placement.unresolved_reason if placement is not None else None
     )
@@ -748,14 +754,26 @@ def inflow_card(
             # (plan step ``bank_import:X-gj-2b-3``): an income row is filed
             # against no container, so it is not a refund -- and a default
             # would have meant that silently for every future builder too.
-            add=AddTab(
-                act=(
-                    AddAct.CARD_CREDIT if review.answers.bars.on_a_card
-                    else AddAct.INCOME
-                ),
-                destinations=(), placement=None, records_a_refund=False,
-                income_category=placement.category if files_here else None,
-                refused=refused,
+            add=(
+                AddTab(
+                    act=(
+                        AddAct.REDEMPTION if is_inflow(inflow.line.amount)
+                        else AddAct.CASH_BACK_TAKEN_BACK
+                    ),
+                    destinations=(), placement=None, records_a_refund=False,
+                    income_category=redemption.category,
+                    refused=refused, cash_back_item=redemption.item,
+                )
+                if redemption is not None
+                else AddTab(
+                    act=(
+                        AddAct.CARD_CREDIT if review.answers.bars.on_a_card
+                        else AddAct.INCOME
+                    ),
+                    destinations=(), placement=None, records_a_refund=False,
+                    income_category=placement.category if files_here else None,
+                    refused=refused,
+                )
             ),
             proposal=None,
             transfer=offers.transfer,

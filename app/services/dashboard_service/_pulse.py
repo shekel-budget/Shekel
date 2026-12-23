@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from app.models.user import UserSettings
 from app.services import balance_at, cash_ledger
 from app.services.entry_service import compute_remaining
-from app.services.grid_view_service import draws_blank, other_accounts
+from app.services.grid_view_service import draws_blank
 from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem, cell_key
 from app.utils.money import round_money
@@ -267,7 +267,9 @@ def compute_pulse_section(
     # status-dependent -- so a contribution cannot stand in for it.
     budgets = cash_ledger.amounts_by_key(unpaid, balance_ctx.amounts())
 
-    due_soon = _due_soon(unpaid, contributions, budgets, current_period, section)
+    due_soon = _due_soon(
+        unpaid, contributions, budgets, current_period, balance_ctx.as_of,
+    )
 
     return {
         # The key is present BY CONSTRUCTION since pay-calendar plan step
@@ -296,7 +298,7 @@ def compute_pulse_section(
             forward_periods, end_balances, current_period,
         ),
         "still_due": _still_due(
-            [item for item in unpaid if section.cash_flow.other_member(item) is None],
+            [item for item in unpaid if section.cash_flow.is_on_balance_account(item)],
             contributions, budgets, current_period, next_period,
         ),
         "street": _street(current_period, balance_ctx.as_of),
@@ -689,8 +691,8 @@ def _still_due(
         transfer-out shadow row).
       * Only the balance account's items count (ruling#3524,
         task#3528): the caller hands in the items
-        :meth:`~app.services.cash_flow_set.CashFlowSet.other_member` answers
-        ``None`` for.  A bill on the card is paid off by the card's payment
+        :meth:`~app.services.cash_flow_set.CashFlowSet.is_on_balance_account`
+        answers yes for.  A bill on the card is paid off by the card's payment
         out of checking, a leg this total counts, so adding the bill too
         counted one purchase twice: ``$800`` on the card Jan 3 read ``$800``
         still due in the Jan 2 paycheck and ``$800`` in Jan 16's, where
@@ -845,13 +847,13 @@ def _due_soon(
     contributions: dict,
     budgets: dict,
     current_period: "DerivedPeriod",
-    section: DashboardSection,
+    as_of: date,
 ) -> list[dict]:
     """Build the current period's due-soon rows (the street / mobile list).
 
     Reuses the shared row query and the shared :func:`txn_to_bill_dict`
     bill builder (the same dicts the live bills card renders), then adds
-    three fields each row needs for the street band and its mobile
+    two fields each row needs for the street band and its mobile
     fallback:
 
       * ``day_offset`` -- ``(due_date - current_period.start_date).days``
@@ -861,13 +863,11 @@ def _due_soon(
       * ``undated`` -- ``True`` when the item has no ``due_date``, which only
         an ad-hoc transfer's leg can lack (it lands on the "anytime this
         period" shelf, not a day position).
-      * ``other_accounts`` -- the NAMES of the accounts the item's money is on
-        other than the balance account, each drawn as an account chip: the one
-        rule the grid's and the calendar's chips follow
-        (:func:`~app.services.grid_view_service.other_accounts`).  A bill ON
-        another member is listed but not in the still-due totals
-        (ruling#3524, :meth:`~app.services.cash_flow_set.CashFlowSet.other_member`);
-        an envelope on this one with purchases on the card is in both.
+
+    A bill ON another member of the cash-flow set is listed but not in the
+    still-due totals (ruling#3524,
+    :meth:`~app.services.cash_flow_set.CashFlowSet.is_on_balance_account`); an
+    envelope on the balance account with purchases on the card is in both.
 
     Only the current period's unpaid rows are returned (the audit's
     Tier-2 scope: overdue + rest of current period; prior-period unpaid
@@ -894,10 +894,9 @@ def _due_soon(
             same way -- the E-21 base an entry-tracked bill's amount cell and
             its progress fields both answer on.
         current_period: The period containing the pass's day.
-        section: The render's :class:`~._section.DashboardSection`: its cash-flow
-            set names the account each bill is on, and its read pass's pinned
-            day is what each bill's ``days_until_due`` counts from.  That day
-            was a ``date.today()`` of this function's own until pay-calendar
+        as_of: The read pass's pinned day, which each bill's
+            ``days_until_due`` counts from.  It was a ``date.today()`` of this
+            function's own until pay-calendar
             plan step C2-f2e -- a third clock on one render, beside the street
             marker's and the hero staleness count's -- so a bill could read
             "due today" under a street band that had already moved to
@@ -916,11 +915,7 @@ def _due_soon(
         if draws_blank(txn, contributions[key], retained[key]):
             continue
         bill = txn_to_bill_dict(
-            txn, section.balance_ctx.as_of, contributions[key], budgets[key],
-        )
-        bill["other_accounts"] = tuple(
-            account.name
-            for account in other_accounts(txn, section.cash_flow.balance)
+            txn, as_of, contributions[key], budgets[key],
         )
         if txn.due_date is not None:
             bill["day_offset"] = (txn.due_date - current_period.start_date).days

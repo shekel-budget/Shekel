@@ -35,8 +35,8 @@ everything with a person or a judgment in it is here.
   that line and does not start the release. The worktree is made once, by `git worktree add
   ~/projects/shekel-release dev` (git refuses while another worktree holds `dev`), and that line
   keeps its venv its own, on `dev`'s lock (ruling#2828): it removes a link an earlier release
-  left, as `uv sync` writes through one into the main checkout's venv. Never in `~/projects/Shekel`,
-  which stays clean on `main`: every worktree's edit hooks run its venv, and step 11 runs its
+  left, as `uv sync` writes through one into the main checkout's venv. Never in `~/projects/Shekel`
+  (CLAUDE.md, Multi-session operation): step 8 alone moves it, and step 11 runs its
   `deploy/verify_prod_deploy.sh`.
 - **Production changes by two commands**, `sudo shekel-install` and `sudo shekel-deploy`
   (`docs/runbook/2_deployment.md` 2.1), which a session runs only on Josh's word: his "release" for

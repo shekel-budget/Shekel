@@ -161,4 +161,4 @@ class TestTheBatchCarriesIt:
         line = a_line(seed_user)
 
         with pytest.raises(ValueError, match="cannot carry a transfer"):
-            _batch(_creation(line, savings), consent=Consent.STANDING_RULE)
+            _batch(_creation(line, savings), consent=Consent.STANDING)

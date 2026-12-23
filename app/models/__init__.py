@@ -64,6 +64,11 @@ from app.models.transfer import Transfer
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.card_payment_settings import CardPaymentSettings
+from app.models.card_cash_back_item import CardCashBackItem
+from app.models.card_cash_back_reading import (
+    CardCashBackReading,
+    CardCashBackReadingImmutableError,
+)
 from app.models.savings_goal import SavingsGoal
 from app.models.interest_params import InterestParams
 from app.models.loan_params import LoanParams
@@ -161,6 +166,9 @@ __all__ = [
     "TemplateAmountVersion",
     "LoanPaymentSettings",
     "CardPaymentSettings",
+    "CardCashBackItem",
+    "CardCashBackReading",
+    "CardCashBackReadingImmutableError",
     "SavingsGoal",
     "InterestParams",
     "LoanParams",

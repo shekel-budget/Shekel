@@ -34,7 +34,6 @@ from app.services.grid_view_service import (
     draws_blank,
     drawn_status,
     leg_dom_id,
-    other_accounts,
 )
 from app.services.statement_match import (
     BankLine,
@@ -287,8 +286,6 @@ def register_template_filters(app: Flask) -> None:
     # What an item's status is drawn as (task#3054): Credit for a row
     # put on the card, which is stored Paid.
     app.add_template_global(drawn_status, "drawn_status")
-    # The accounts an item's money is on beside the balance line's: its chips.
-    app.add_template_global(other_accounts, "other_accounts")
     # Whether a cell draws no figure (task#3698): a card's payoff
     # row with nothing to pay.
     app.add_template_global(draws_blank, "draws_blank")

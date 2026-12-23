@@ -37,10 +37,22 @@ deliberately.
 unchanged, effective-dated and account-scoped, through a card-gated loader and
 write door of its own (plan step CC-3); the statement itself is DERIVED from
 these terms and the fold at the close instant, never stored (**R-CC2**, CC-3's
-``card_statement.py``); the payment definition is CC-6's; rewards ACCRUE as a
-derived figure and only a REDEMPTION is a recorded event (**R-CC4**, CC-9).
-These rows are the terms those derivations read, each the version in force on
-the day it governs: a statement's at its close, a reward's at its purchase.
+``card_statement.py``); the payment definition is CC-6's; the card's cash back
+is a derived figure, and so is a redemption the card has yet to make by itself
+(**R-CC4** as amended by **ruling#5569**, CC-9:
+:mod:`app.services.balance_at._card_rewards`), while a redemption made is a
+recorded entry (:mod:`app.models.card_cash_back_item`).  These rows are the
+terms those derivations read, each the version in force on the day it governs:
+a statement's at its close, a purchase's cash back at its purchase, an automatic
+redemption's on the day the cash back reaches the threshold.
+
+**Redeeming by hand and redeeming automatically are both the series'.**  A card
+redeemed by hand until the owner turned the issuer's automatic redemption on
+holds two versions, the first with no ``auto_redeem_threshold`` and the second,
+dated the day it was turned on, with one; no automatic redemption is worked out
+under the first, and a redemption by hand is recorded under either
+(**ruling#5569**, the developer's note: "the app needs to accommodate both
+manual and automatic redemptions").
 
 **Every rate is stored as a FRACTION** (``0.0200`` for 2%), the E-28 / HIGH-06
 convention every rate column in this schema holds: the form takes a percent,
@@ -108,15 +120,19 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
           the balance and never below zero
           (:func:`app.services.card_statement.minimum_payment`, **R-CC29**).
       ``min_payment_floor``   -- the dollar floor of that minimum.
-      ``cashback_rate``       -- the flat reward fraction on purchases
-          (**R-CC4**); ``0`` is a value, not missing (E-12), and the default
-          is in the SAFE direction: a card whose owner never stated a rate
-          accrues nothing.
-      ``auto_redeem_threshold`` -- the accrued balance at which rewards are
-          redeemed automatically (**R-CC4**: "auto-redeem at
-          ``auto_redeem_threshold`` (nullable, e.g. $25)"); NULL means manual
-          redemption only, so a stored value is always a real threshold, above
-          zero.
+      ``cashback_rate``       -- the flat cash back fraction on purchases
+          (**R-CC4**).  Each purchase bought while this version is in force
+          earns ``round_money(cashback_rate x amount)`` on its own, on the day
+          it posts, and a refund takes back its own rounded figure
+          (**ruling#5566**, **ruling#5571**).  ``0`` is a value, not missing
+          (E-12), and the default is in the SAFE direction: a card whose owner
+          never stated a rate earns nothing.
+      ``auto_redeem_threshold`` -- the cash back at which the card redeems by
+          itself, and exactly what it redeems: on the day after one whose cash
+          back closes at or above it, this much and no more, again while what
+          is left is still at or above it (**ruling#5569**).  NULL means
+          redeemed by hand only, so a stored value is always a real threshold,
+          above zero.
       ``credit_limit``        -- the issuer's limit, read for utilization only
           (CC-11); NULL means not tracked, so a stored value is above zero.
 

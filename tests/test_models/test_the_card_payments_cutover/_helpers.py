@@ -15,7 +15,10 @@ old Credit shape's columns, which this revision's statements still name.  So
 each case steps down through it first (``below_the_old_credit_drop``, every
 module's ``pytestmark``), plants the lines there and runs this revision's
 ``upgrade`` again (:func:`upgrade`), or drives one of its module-level acts
-directly.
+directly.  **One later change is put back for the write alone**: step#1038's
+``f1a6c93e7b20`` renamed the flag this revision writes on
+``budget.statement_matches``, and the doors the twin below is made through read
+it by its name today (:func:`the_flag_under_its_old_name`).
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30 2026 and on
 to May 8, every one in the past.  The owner's card (:func:`tests._cards.add_card`)
@@ -59,6 +62,12 @@ from tests.test_services.test_statement_match._builders import (
 
 #: The revision under test.
 M = load_migration_module("078c307c3932_the_real_card_payments_become_transfers.py")
+
+#: step#1038's rename of ``budget.statement_matches``' flag, whose old name the
+#: revision under test writes.
+_THE_RENAME = load_migration_module(
+    "f1a6c93e7b20_the_no_press_flag_says_filed_at_import.py"
+)
 
 #: What Capital One names a payment made to its card, one of the words its
 #: statement is read by (``_vocabulary.SOURCE_WORDS``).
@@ -194,9 +203,25 @@ def admitted():
     assert M.refuse_unpairable(db.session.connection()) is None
 
 
+def the_flag_under_its_old_name():
+    """Give ``budget.statement_matches``' flag the name this revision writes, committed.
+
+    By the rename's own ``downgrade``, so what this revision meets is the
+    column as it left it.
+    """
+    run_migration_callable(_THE_RENAME.downgrade, db.session)
+
+
 def upgrade():
-    """Run the revision's ``upgrade`` on the test connection, committed; expire the session."""
+    """Run the revision's ``upgrade`` on the test connection, committed; expire the session.
+
+    With the flag under its old name for the write and back under today's
+    after it, as a deploy runs the two, so the case reads through today's
+    models on either side.
+    """
+    the_flag_under_its_old_name()
     run_migration_callable(M.upgrade, db.session)
+    run_migration_callable(_THE_RENAME.upgrade, db.session)
     db.session.expire_all()
 
 

@@ -103,9 +103,10 @@ from app.services.pay_calendar import PayCalendarError
 from app.services.statement_match import (
     RECEIPT_LIMIT,
     ReviewScope,
-    RuleFiling,
+    ImportFiling,
+    Tab,
     file_new_swipes,
-    rule_filed_acts,
+    import_filed_acts,
 )
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import parse_row_id
@@ -199,15 +200,20 @@ def statements(account_id):
         evidence_copy=EVIDENCE_COPY,
         not_placed_copy=NOT_PLACED_COPY,
         # **The receipt ruling R-GH asks for, and it is a READ** (plan step
-        # ``bank_import:X-ge``).  What a standing rule filed is stored -- the
-        # purchase, the match naming it, and ``applied_by_rule`` saying a rule
+        # ``bank_import:X-ge``).  What an import filed is stored -- the row,
+        # the match naming it, and ``filed_at_import`` saying no press
         # performed it -- so this is here rather than in the flash the import
         # sets: a flash cannot carry an Undo control, it rides in the signed
         # session cookie which this screen's sibling has already measured
         # overflowing, and it is gone on the next page load.  An owner who
-        # comes back tomorrow to check what their rules have been doing sees
+        # comes back tomorrow to check what their imports have been doing sees
         # the same list.
-        filed_by_rules=rule_filed_acts(current_user.id, account_id),
+        filed_at_import=import_filed_acts(current_user.id, account_id),
+        # **The list's NAME, the Reconcile tab's own label** (ruling#5726):
+        # one list, one name on both pages, so it is rendered from the tab
+        # rather than spelled a second time in the markup -- the reason the
+        # bound beside it is.
+        filed_label=Tab.FILED_AT_IMPORT.label,
         # The BOUND, stated once (in the service) and rendered rather than
         # spelled a second time in the markup: the card says how many it
         # shows, and a template literal would be a second copy of a number
@@ -297,7 +303,9 @@ def import_statement(account_id):
     payload = upload.read()
 
     def _file_under_rules(outcome):
-        """Return what standing rules filed, or why they could not be asked.
+        """Return what the import filed with no press, or why it could not.
+
+        What standing rules answer for, and a card's cash back (ruling#5675).
 
         **Recording what the bank said does not depend on the budget being
         derivable, and this arm is the whole of what makes that true.**
@@ -324,7 +332,7 @@ def import_statement(account_id):
             outcome: What :func:`record_statement` just did.
 
         Returns:
-            The :class:`~app.services.statement_match.RuleFiling`.
+            The :class:`~app.services.statement_match.ImportFiling`.
         """
         try:
             scope = ReviewScope.build(
@@ -332,15 +340,18 @@ def import_statement(account_id):
             )
         except (PayCalendarError, BaselineMissingError):
             _logger.warning(
-                "user_id=%d imported into account %d and the standing rules "
-                "could not be consulted: the pass could not be derived",
+                "user_id=%d imported into account %d and nothing could be "
+                "filed at import: the pass could not be derived",
                 current_user.id, account_id, exc_info=True,
             )
-            return RuleFiling.could_not_run(
+            # **"Filing", not "a rule"** (step#1038): a card's cash back is
+            # filed with no rule, into the same budget, so the reason is true
+            # of a card holding none.
+            return ImportFiling.could_not_run(
                 "your pay calendar or your baseline scenario could not be "
-                "worked out, and a rule files into a budget the app has to be "
-                "able to derive. Your bank's lines are recorded either way -- "
-                "fix that and import the same file again, which is safe"
+                "worked out, and filing a line needs a budget the app can "
+                "derive. Your bank's lines are recorded either way -- fix "
+                "that and import the same file again, which is safe"
             )
         return file_new_swipes(scope, outcome.import_id)
 
@@ -353,7 +364,7 @@ def import_statement(account_id):
         staged its lines, because those lines are what the rules are for.
 
         Returns:
-            ``(ImportOutcome, RuleFiling)``.
+            ``(ImportOutcome, ImportFiling)``.
         """
         outcome = record_statement(
             account_id=account.id,
@@ -373,7 +384,7 @@ def import_statement(account_id):
         rather than in the services.
 
         Args:
-            result: ``(ImportOutcome, RuleFiling)`` from
+            result: ``(ImportOutcome, ImportFiling)`` from
                 :func:`_record_and_file`.
 
         Returns:
@@ -397,14 +408,21 @@ def import_statement(account_id):
         # and an event saying a pass filed nothing on every such import would
         # be the noise that makes the ones that DID file unfindable.
         if not filing.says_nothing:
+            # **The cash back named apart** (step#1038): ``filed_count`` and
+            # ``filed_total`` are everything the pass filed, and the
+            # redemptions among them are no rule's (ruling#5675), so the
+            # event says how many and how much were the card's cash back.
             log_event(
                 _logger, logging.INFO, EVT_STATEMENT_RULES_FILED, BUSINESS,
-                "Standing rules filed new swipe lines at import.",
+                "An import filed new lines with no press: under standing "
+                "rules, and as a card's cash back.",
                 user_id=current_user.id,
                 account_id=account.id,
                 import_id=outcome.import_id,
                 filed_count=filing.filed_count,
                 filed_total=str(filing.filed_total),
+                redeemed_count=filing.outcome.redeemed_count,
+                redeemed_total=str(filing.redeemed_total),
                 envelopes_created=filing.outcome.envelopes_created,
                 refused_count=filing.outcome.refused_count,
                 withheld_count=len(filing.withheld),
@@ -660,8 +678,9 @@ def delete_statement_import(account_id):
 def release_filed_match(account_id):
     """Undo one match from this page's receipt, and come back to it.
 
-    Plan step ``bank_import:X-gf-2``.  The receipt above lists what standing
-    rules filed at import (ruling **R-GH**), each act carrying the same undo
+    Plan step ``bank_import:X-gf-2``.  The receipt above lists what an
+    import filed with no press (ruling **R-GH**; a card's cash back too,
+    ruling#5675), each act carrying the same undo
     the register offers -- and the owner reading a receipt of twenty acts
     belongs on the receipt afterwards.  It posted to the review screen's own
     release door until this step, which redirected there: a different page,

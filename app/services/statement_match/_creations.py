@@ -47,6 +47,7 @@ from ._outcome import FiledMerchant
 from ._submission import parse_day
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.models.transaction import Transaction
     from app.services.pay_calendar import DerivedPeriod
 
     from ._submission import ReviewedLine, ReviewedRow
@@ -510,6 +511,46 @@ class CreatedSubject:
         )
 
 
+def created_with_its_row(
+    entry: CandidateRow, row: "Transaction", row_created: bool,
+) -> "tuple[CreatedSubject, ...]":
+    """Return what an act that recorded *entry* under *row* BROUGHT INTO EXISTENCE.
+
+    Ruling **R-GG**, plan step ``bank_import:X-f6f``: which is not what the
+    act names.  The entry (a purchase, or a card's cash back redeemed) is
+    both, created, and named because it is what the bank line IS.  The row
+    holding it is created and never named: naming a container beside its own
+    entry would count the same money twice, so the act names the entry alone.
+    That asymmetry is exactly why the record is its own relation rather than a
+    column on the membership.  ONE statement of it for the two doors that
+    record a line under a row: the purchase door
+    (:func:`~._create.create_purchase_from_line`) and the income door's
+    redemption arm (:func:`~._income.record_income_from_line`, step#1038).
+
+    **The row's revision is read AFTER the act's writes are flushed**, by the
+    caller: a container is written twice (born Projected, then closed), so
+    the revision the act LEFT is the only one an undo can compare against
+    without reporting the act's own second write as somebody else's edit.
+
+    Args:
+        entry: The entry the act created, already priced.
+        row: The budget line it went into.
+        row_created: Whether THIS act made that budget line.
+
+    Returns:
+        One :class:`CreatedSubject` per row the act made, the entry first.
+    """
+    made = (CreatedSubject.of(entry),)
+    if not row_created:
+        return made
+    return (
+        *made,
+        CreatedSubject(
+            kind=RowKind.TRANSACTION, row_id=row.id, version_id=row.version_id,
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
     """What recording one bank line as a purchase did.
@@ -653,34 +694,64 @@ class IncomeCreation:
 
 
 @dataclass(frozen=True)
+class FiledUnder:
+    """What the row holding one bank line of money coming in is filed under.
+
+    Read off the row the door wrote, so a receipt says what the books hold
+    (task#5678).  It said *with no category yet* of every row until then, a
+    rule-filed one included (finding#5658).
+
+    Attributes:
+        category: The display name of the row's category
+            (:attr:`~._subjects.CandidateRow.category_id`), or ``None`` while
+            it has none.  A deposit's is what the owner's rule says it is, a
+            redemption's its Cash back item's.
+        cash_back_item: For a redemption, the name of the card's Cash back
+            item it is recorded under; ``None`` for a deposit that is no
+            redemption (step#1038).  The batch counts a redemption apart from
+            a deposit by it and the receipts name the item from it, so a
+            redemption is never counted under a caption false of it
+            (:attr:`~._outcome.BatchOutcome.redeemed_count`).
+    """
+
+    category: "str | None"
+    cash_back_item: "str | None"
+
+
+@dataclass(frozen=True)
 class RecordedIncome:
-    """What recording one bank line as an income row did.
+    """What recording one bank line of money coming in did.
 
     Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  :class:`CreatedPurchase`
-    without the container half and without the second clock: the row this act
-    creates is filed under nothing and IS the movement, so it has neither a
-    budget line to name nor a day it was "made" apart from the day the bank
-    credited it.
+    without the container half and without the second clock: a deposit's row
+    is filed under nothing and IS the movement, so it has neither a budget
+    line to name nor a day it was "made" apart from the day the bank credited
+    it.  A card's cash back is an entry under its card's Cash back item
+    instead (step#1038, ruling#5812), and :attr:`filed_under` names it.
 
     Attributes:
         transaction_id: The ``budget.transactions`` row now holding the
-            movement, born uncategorized so the ledger books it to the
-            per-owner Uncategorized fallback.
+            movement: the deposit's own, born uncategorized unless a rule says
+            what it is, or the Cash back item's row a redemption is under.
         match_id: The ``budget.statement_matches`` act recording that this line
             IS that row, so the line stops being unexplained and a re-import
             does not re-offer it.
-        label: What the row is called on screen, as the candidate constructor
-            renders it -- taken from the priced row rather than recomposed, so
-            the receipt names what the grid will show.
-        amount: The row's signed cash effect, POSITIVE -- what the bank paid
-            in.  Already the bank's own direction, so a receipt prints it
-            without a second convention.
-        posts_on: The day the bank credited it, which is the row's settle day
+        label: What the movement is called on screen, as the candidate
+            constructor renders it -- taken from the priced candidate rather
+            than recomposed, so the receipt names what the grid will show.
+        amount: The movement's signed cash effect, on the bank's own
+            convention: positive for what the bank paid in, below zero for
+            cash back a card took back (task#5679), the one act of this door
+            whose money went out.
+        posts_on: The day the bank credited it, which is the money's settle day
             and the day its pay period is resolved from.
         pay_period_id: The period the row is budgeted in, which is the period
             holding :attr:`posts_on`.  Carried out rather than re-derived,
             because it was resolved once BEFORE the write and a second
             derivation is how two answers to one question get made.
+        filed_under: The row's category, and for a redemption its item
+            (:class:`FiledUnder`).  **The door states it and nothing re-derives
+            it**: the receipt's sentence and the pass's counts read this one.
     """
 
     transaction_id: int
@@ -689,6 +760,7 @@ class RecordedIncome:
     amount: Decimal
     posts_on: date
     pay_period_id: int
+    filed_under: FiledUnder
 
 
 #: What the Transfer pane submits for extra toward principal: a word no day

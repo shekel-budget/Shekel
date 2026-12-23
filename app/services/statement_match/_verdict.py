@@ -8,7 +8,7 @@ if not, why not*.
 
 **It exists because that verdict had exactly one reader and no surface.**
 ``_rule_filings`` decided it inside the import request and reported it on
-:class:`~._filing.RuleFiling`, whose only rendering is the import's FLASH.  The
+:class:`~._filing.ImportFiling`, whose only rendering is the import's FLASH.  The
 review screen then re-rendered the same lines and could say nothing about it --
 so a line the owner's own rule was supposed to have handled sat in the queue
 looking like one nobody had answered for.  The screen could not restate the

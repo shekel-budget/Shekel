@@ -34,6 +34,13 @@ _IGNORING = "IgnorePkg = homelab-*\n"
 # The setting by which a throwaway machine's repository serves only signed packages.
 _SIGNED = "SigLevel = Required DatabaseOptional\n"
 
+# What a throwaway machine's pacman runs under.  fakeroot ends its helper by SIGTERM alone, which
+# an install's lock holds off all it starts (``alone.py``), so the helper would run for good.  This
+# host's env, GNU's, lets SIGTERM through, so this pacman, unlike production's, does not have it
+# held off.  Ubuntu 26.04's env, CI's, does not, but there fakeroot's own shell, dash, lets each
+# signal through (measured 2026-12-23).
+_FAKEROOT = ("/usr/bin/env", "--default-signal=TERM", "/usr/bin/fakeroot")
+
 # The environment of the packaging tools the tests run themselves.
 _ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C"}
 
@@ -205,8 +212,8 @@ def new_machine(folder: Path) -> Machine:
     busctl.write_text(_BUSCTL.format(units=repr(str(folder / "units.json"))), encoding="utf-8")
     busctl.chmod(0o755)
     return Machine(root, Commands(
-        ("/usr/bin/fakeroot", PACMAN, "--config", str(configuration), "--root", str(root),
-         "--dbpath", str(database)), (PACMAN_CONF, "--config", str(configuration)),
+        (*_FAKEROOT, PACMAN, "--config", str(configuration), "--root", str(root), "--dbpath",
+         str(database)), (PACMAN_CONF, "--config", str(configuration)),
         _systemctl(folder, "systemctl", 0), (str(busctl),), _fonts(folder)),
         (os.getuid(), os.getgid()), list)
 

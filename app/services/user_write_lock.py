@@ -11,8 +11,10 @@ reads any of the owner's data; what it reads first, none of it a row a write
 decides on, is listed in :func:`app.db_transaction._lock_the_open_transaction`
 -- and at a sign-in (:func:`app.db_transaction.bind_sign_in_owner`): the code
 step and a known browser's password step right after the account is found,
-before their checks, and a stranger's password step only once its check has
-committed and found the password right (ruling#3110); and this module's
+before their checks, a stranger's password step only once its check has
+committed and found the password right (ruling#3110), and a passkey
+sign-in once the passkey has named its account, before the passkey is read
+(step#2538); and this module's
 :func:`lock_every_user_writes`, at the start of the two-factor reset script
 (ruling#3823).  *That form also took every owner's at the start of each
 of the deploy's three ledger reconciles, until task#3077 deleted

@@ -17,15 +17,18 @@ import pytest
 from tools.rehearsal import bench, sides
 
 
-def _side(root: Path, dockerfile: str) -> Path:
-    """A planted side's tree: its Dockerfile."""
-    root.mkdir(parents=True, exist_ok=True)
-    (root / "Dockerfile").write_text(dockerfile, encoding="utf-8")
-    return root
-
-
 _DOCKERFILE = ('FROM python\nENV PATH="/opt/venv/bin:$PATH"\nRUN true\nENV PSYCOPG_IMPL=c\n'
                "ENV LC_ALL=C.UTF-8\nENV TZ=America/New_York\n")
+_PROD_COMPOSE = ("services:\n  app:\n    environment:\n"
+                 "      PASSKEY_ORIGIN: https://shekel.example.com\n")
+
+
+def _side(root: Path, dockerfile: str, compose: str = _PROD_COMPOSE) -> Path:
+    """A planted side's tree: its Dockerfile and production compose file."""
+    (root / "deploy").mkdir(parents=True)
+    (root / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+    (root / "deploy" / "docker-compose.prod.yml").write_text(compose, encoding="utf-8")
+    return root
 
 
 def _state(worktree: Path, python: Path) -> bench.State:
@@ -44,8 +47,10 @@ def test_the_side_environment_is_built_whole_from_the_side_s_tree(tmp_path, monk
     configuration, URL, key, a store password no store holds, and the seed, and the side's
     venv first: nothing else, so a variable of the shell that runs the kit never reaches the
     side, the store's password among them, and no store address, which the app names in its
-    own code (task#2634; ruling#2473)."""
+    own code (task#2634; ruling#2473).  The passkey origin is the side's compose file's,
+    never the shell's (task#3488)."""
     monkeypatch.setenv("DATABASE_URL_APP", "postgresql:///operator")
+    monkeypatch.setenv("PASSKEY_ORIGIN", "https://operator.example.com")
     monkeypatch.setenv("SHEKEL_FAKE_TODAY", "2026-01-01")
     monkeypatch.setenv("RATELIMIT_STORAGE_URI", "redis://operator:6379/0")
     monkeypatch.setenv("VALKEY_PASSWORD", "the-operator-s")
@@ -54,6 +59,7 @@ def test_the_side_environment_is_built_whole_from_the_side_s_tree(tmp_path, monk
                                    "postgresql:///copy", "k" * 64)
     assert built == {
         "PSYCOPG_IMPL": "c", "LC_ALL": "C.UTF-8", "TZ": "America/New_York",
+        "PASSKEY_ORIGIN": "https://shekel.example.com",
         "FLASK_ENV": "production", "SECRET_KEY": "k" * 64,
         "DATABASE_URL": "postgresql:///copy",
         "VALKEY_PASSWORD": "rehearsal.invalid",
@@ -84,10 +90,36 @@ def test_a_side_s_zone_is_its_image_s_whatever_its_compose_file_sets(tmp_path, c
     """finding#3772: the zone is read from the image alone (ruling#3807), so a
     production compose file beside it, its ``TZ`` an anchor and its alias, as task#3422 wrote
     it, or another zone, changes nothing: the kit reads New York, the Dockerfile's."""
-    tree = _side(tmp_path, _DOCKERFILE)
-    (tree / "deploy").mkdir()
-    (tree / "deploy" / "docker-compose.prod.yml").write_text(compose, encoding="utf-8")
+    tree = _side(tmp_path, _DOCKERFILE, compose)
     assert sides.image_environment(tree)["TZ"] == "America/New_York"
+
+
+def test_a_side_whose_compose_file_names_no_origin_is_given_none(tmp_path, monkeypatch):
+    """A tree from before task#3488 names no ``PASSKEY_ORIGIN``, and its app reads none: its
+    side is given none, the shell's included, rather than one its own files never named."""
+    monkeypatch.setenv("PASSKEY_ORIGIN", "https://operator.example.com")
+    tree = _side(tmp_path, _DOCKERFILE, "services:\n  app:\n    environment:\n")
+    assert sides.image_environment(tree) == {
+        "PSYCOPG_IMPL": "c", "LC_ALL": "C.UTF-8", "TZ": "America/New_York"}
+
+
+def test_a_side_whose_compose_file_names_two_origins_is_refused(tmp_path):
+    """Two ``PASSKEY_ORIGIN`` lines are refused by name rather than one chosen."""
+    tree = _side(tmp_path, _DOCKERFILE,
+                 _PROD_COMPOSE + "      PASSKEY_ORIGIN: https://other.example.com\n")
+    with pytest.raises(bench.BenchError,
+                       match=r"docker-compose\.prod\.yml names 2 PASSKEY_ORIGIN lines"):
+        sides.image_environment(tree)
+
+
+def test_a_side_with_no_production_compose_file_is_refused(tmp_path):
+    """The origin is read, never assumed absent: a tree whose compose file cannot be read is
+    refused by name rather than given no origin."""
+    tree = _side(tmp_path, _DOCKERFILE)
+    (tree / "deploy" / "docker-compose.prod.yml").unlink()
+    with pytest.raises(bench.BenchError,
+                       match=r"cannot give production's environment: .*docker-compose\.prod\.yml"):
+        sides.image_environment(tree)
 
 
 _RECORDER = """#!{python}

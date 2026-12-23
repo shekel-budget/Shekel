@@ -76,6 +76,7 @@ def _tree(root: Path, held: dict[str, str], later: dict[str, str] | None = None)
     over it on the later day (in December, 45 days past the planted dump's)."""
     for name, source in {
             "Dockerfile": "FROM python\nENV TZ=America/New_York\n",
+            "deploy/docker-compose.prod.yml": "services:\n",
             "scripts/init_database.py": "", "app/__init__.py": "", "tests/__init__.py": "",
             "tests/figures/__init__.py": "", "tests/figures/read.py": _READER,
             "tests/figures/held.py": f"HELD = {held!r}\nLATER = {later or {}!r}\n",

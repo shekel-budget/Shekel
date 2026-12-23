@@ -23,11 +23,12 @@ from marshmallow import ValidationError as MarshmallowValidationError
 
 from app.extensions import db
 from app.schemas.validation import ChangePasswordSchema, ReauthSchema
-from app.services import auth_service, known_device_service
+from app.services import auth_service, passkey_service
 from app.exceptions import AuthError, ValidationError
 from app.routes._trusted_devices import forget_device_or_404, trusted_device_rows
 from app.routes.auth._bp import auth_bp
 from app.routes.auth._helpers import (
+    _complete_re_confirm,
     _first_validation_message,
     _is_safe_redirect,
     _known_device,
@@ -35,12 +36,10 @@ from app.routes.auth._helpers import (
     _spend_a_try,
     _totp_accepted_or_key_failure,
 )
-from app.utils.device_cookie import device_token, set_device_cookie
 from app.utils.log_events import (
     AUTH,
     EVT_PASSWORD_CHANGED,
     EVT_REAUTH_FAILED,
-    EVT_REAUTH_SUCCESS,
     EVT_SESSIONS_INVALIDATED,
     log_event,
 )
@@ -60,13 +59,13 @@ logger = logging.getLogger(__name__)
 def security() -> str:
     """Display the signed-in user's Security page (ruling#3435).
 
-    Each user's own sign-in: password, two-factor, trusted devices and
-    sessions.  No owner gate: every route the page posts to acts on the
-    signed-in user alone, and a companion manages her own here, her password
-    included (ruling#3437).  It lived in Settings, which is the
-    household's and the owner's alone, until that ruling.  Its user has
-    two-factor on: the login gate holds one without it at setup (step#3452),
-    so the page has no state for an account without it.
+    Each user's own sign-in: password, two-factor, passkeys (step#2538),
+    trusted devices and sessions.  No owner gate: every route the page posts
+    to acts on the signed-in user alone, and a companion manages her own
+    here, her password included (ruling#3437).  It lived in Settings,
+    which is the household's and the owner's alone, until that ruling.  Its
+    user has two-factor on: the login gate holds one without it at setup
+    (step#3452), so the page has no state for an account without it.
 
     Returns:
         The rendered page.
@@ -77,6 +76,7 @@ def security() -> str:
         # its sentences: the one value, never a second spelling of it.
         trust_days=TRUST_LIFETIME.days,
         trusted_devices=trusted_device_rows(current_user.id),
+        passkeys=passkey_service.list_passkeys(current_user.id),
     )
 
 
@@ -188,15 +188,19 @@ def forget_trusted_device(device_id):
 
 
 def _render_reauth_form(safe_next: str | None) -> str:
-    """Render the re-confirm form, from its five render sites.
+    """Render the re-confirm page, from each of ``/reauth``'s five render sites.
 
     Its Cancel link goes where a sign-in lands this user (``_landing_page``):
     the owner's dashboard, or a companion's own page, who reaches this form
     from "Regenerate Backup Codes" on her Security page and whom the
-    dashboard answers 404 (step#2407).
+    dashboard answers 404 (step#2407).  It offers the passkey beside the
+    password and code for an account holding one (ruling#3541), asked
+    afresh at each render, so a passkey removed in another tab is no longer
+    offered.
 
     Args:
-        safe_next: The validated ``next`` the form posts back, or ``None``.
+        safe_next: The validated ``next`` the page's forms post back, or
+            ``None``.
 
     Returns:
         The rendered ``/reauth`` page.
@@ -204,6 +208,7 @@ def _render_reauth_form(safe_next: str | None) -> str:
     return render_template(
         "auth/reauth.html", next=safe_next,
         home=_landing_page(current_user, None),
+        passkey_offered=passkey_service.has_passkey(current_user.id),
     )
 
 
@@ -217,6 +222,12 @@ def reauth():
     ``_fresh_login_at`` to ``now`` via
     :func:`~app.utils.session_helpers.stamp_reauth_session` and
     redirects to the validated ``next`` URL.
+
+    For an account holding a passkey the page offers it too, beside the
+    password and code, which stay (ruling#3541): its answer posts to
+    ``/reauth/passkey`` (:func:`~app.routes.auth.passkeys.passkey_re_confirm`),
+    and both doors finish through the one completion of a re-confirm,
+    :func:`~app.routes.auth._helpers._complete_re_confirm`.
 
     Verification mirrors the /login flow:
 
@@ -261,17 +272,11 @@ def reauth():
     check this account faces has passed.  A stranger's re-confirm clears the
     account's count and lock if the record still holds what the read of the
     lock found, so a stranger's guess judged during these checks stands, and
-    gets no cookie: it has no record.  A known
-    browser's renews its record
-    (:func:`~app.services.known_device_service.record_re_confirm`): a new
-    cookie and its own count cleared, so a stolen copy of the old cookie
-    stops working here, as at a sign-in (ruling#3070).  The record's
-    thirty days do not move, and nor does the session's: a re-confirm is not
-    a sign-in (ruling#3069).  The strangers' count and lock are left
-    alone.  The record is read again for the renewal, after the code's commit
-    and under the owner's lock that the next transaction takes again: a record
-    a copy of the cookie deleted in between gets nothing, and the account's
-    count is not cleared in its place.
+    gets no cookie: it has no record.  A known browser's renews its record, a
+    new cookie and its own count cleared (ruling#3070), and leaves the
+    strangers' count and lock alone.  What the completion does, and why the
+    record is read again for the renewal, is
+    :func:`~app.routes.auth._helpers._complete_re_confirm`'s to say.
 
     The ``next`` parameter is validated through ``_is_safe_redirect``
     on every read (storage time and post-success redirect) so an
@@ -350,23 +355,9 @@ def reauth():
     # Every check has passed.  ``device`` is asked only whether it was None:
     # with two-factor, the code's commit has expired it, and a copy of this
     # cookie may have deleted its row since, so it is never read again here.
-    token = None
-    if device is None:
-        auth_service.clear_failed_attempts(checked)
-    else:
-        token = known_device_service.record_re_confirm(
-            current_user.id, device_token(current_user.id),
-        )
-        db.session.commit()
-    stamp_reauth_session(datetime.now(timezone.utc))
-    log_event(
-        logger, logging.INFO, EVT_REAUTH_SUCCESS, AUTH,
-        "Step-up re-auth succeeded", user_id=current_user.id,
+    return _complete_re_confirm(
+        current_user, safe_next, known=device is not None, checked=checked,
     )
-    response = redirect(_landing_page(current_user, safe_next))
-    if token is not None:
-        set_device_cookie(response, current_user.id, token)
-    return response
 
 
 @auth_bp.route("/security-event/dismiss", methods=["POST"])

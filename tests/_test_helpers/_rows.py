@@ -287,8 +287,8 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
     plus its placed row (ruling **R-BAL20**; plan step ``balance:X-bi-7b``),
     and the application has exactly one constructor for it:
     :func:`app.services.one_off.place_one_off`, which mints the definition,
-    opens its one-version price series dated on the row's due date
-    (**R-BAL21**) and places the row through
+    states its first price, the one version of its series
+    (**R-BAL21**), and places the row through
     :func:`~app.services.one_off.place_row_of` -- both grid create doors,
     ``mint_uncategorized`` and bank import's envelope mint call it.  This
     helper does not restate any of that; it CALLS it, with the paycheck

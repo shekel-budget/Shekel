@@ -7,7 +7,9 @@ shipped ``upgrade``:
 * **each payment is a one-time transfer, settled, matched on both
   statements**: a twin of the same payment made through the doors
   (:func:`~._helpers.a_twin`) ends the same in every column of the six tables
-  but each row's own id, instants and revision and the definition's name;
+  but each row's own id, instants and revision and the definition's name, once
+  ``7c2e9f4b1d60``, which every database runs after this revision, takes the
+  date off the price it wrote;
 * **each side is dated by its own line**, and the transfer sits in the
   paycheck it left checking in;
 * **the free name** numbers each definition past every name the owner holds,
@@ -32,6 +34,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
 from app.services.statement_match import matched_subjects
 from tests._cards import add_card
+from tests.test_models._default_amount_drop import take_the_first_prices_dates_away
 
 from ._helpers import (
     JAN_8,
@@ -153,7 +156,9 @@ class TestAPayment:
         conversion's definition takes the next free name.  Read plainly: Paid
         at $612.40 ``resolved``, due and occurring Jan 12, checking's side on
         Jan 12 and the Visa's on Jan 8, each ``observed`` and matched to its own
-        line, which each statement's matcher reads as matched.
+        line, which each statement's matcher reads as matched.  The doors write
+        a first price with no date, and the conversion's loses the date it was
+        written with on the way to head (``7c2e9f4b1d60``).
         """
         card = add_card(seed_user)
         checking = seed_user["account"]
@@ -164,6 +169,7 @@ class TestAPayment:
         twin_id = twin.id
 
         upgrade()
+        take_the_first_prices_dates_away(db.session)
 
         [_, converted] = transfers_into(card)
         assert converted != twin_id
@@ -207,7 +213,8 @@ class TestAPayment:
         """One price, $612.40, effective the database's today, the day the migration prices from.
 
         The transfer states no amount of its own: it reads its definition's
-        series, which holds flat before its one price, so on Jan 12 too.
+        series.  At head that one price is the first and holds no date
+        (``7c2e9f4b1d60``), so it answers Jan 12 too.
         """
         card = add_card(seed_user)
         statements = Statements.of(seed_user, card)
@@ -231,6 +238,9 @@ class TestAPayment:
             "SELECT transfer_template_id FROM budget.transfers WHERE id = :id",
             id=converted,
         ))
+        take_the_first_prices_dates_away(db.session)
+        db.session.expire_all()
+        assert template_amount_service.series_image(definition) == ((None, SIX_TWELVE),)
         assert template_amount_service.amount_as_of(definition, JAN_12) == SIX_TWELVE
 
 

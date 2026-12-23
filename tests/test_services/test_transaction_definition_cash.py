@@ -140,9 +140,9 @@ class TestAStatedDefinitionIsPricedOnItsDueDate:
     ):
         """The 01-16 bill's estimate and its written row both read $15.49.
 
-        The series opens at $15.49 on the owner's today and holds flat before
-        its earliest version, so a row due 01-16 is $15.49, and the estimate
-        of the same occurrence must be the same figure.
+        The first price is $15.49 and the only change starts 06-01, so a row
+        due 01-16 is $15.49, and the estimate of the same occurrence must be
+        the same figure.
         """
         template = make_expense_template(db.session, seed_user, amount="15.49")
         state_template_price(

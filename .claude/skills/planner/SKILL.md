@@ -1,6 +1,6 @@
 ---
 name: planner
-description: Sort every open step of Shekel's plan into one of Josh's goals or the Backlog, each with its reason, merge the steps that say the same, drop the ones with nothing left to build, with evidence, and propose goals for Josh to accept or set aside. It decides no design, builds nothing and claims nothing. Invoke when Josh asks for the plan to be sorted, when `quill unsorted` lists steps after he changes a goal, or when a card says to run it.
+description: Sort every open step of Shekel's plan into one of Josh's goals or the Backlog, each with its reason, merge the steps that say the same, drop the ones with nothing left to build, with evidence, and propose goals for Josh to accept or set aside, one he names among them. It decides no design, builds nothing and claims nothing. Invoke when Josh asks for the plan to be sorted, when he says "new goal", when `quill unsorted` lists steps after he changes a goal, or when a card says to run it.
 ---
 
 # The planner
@@ -9,44 +9,51 @@ Josh's goals say what the work is for (ruling#5774). This skill keeps every open
 serves, or in the Backlog, so the plan he looks at is true. A step is sorted by what a goal says
 **done means**, never by its title, its arc or its Priority. CLAUDE.md's Rules hold here: rules 3, 4
 and 8 most of all. The planner never decides how a step is built (R-BAL335): a step whose fix looks
-wrong is sorted by its problem, and its text is left alone.
+wrong is sorted by its problem, and its text is left alone. It pauses nothing and lifts no pause: On
+hold is Josh's.
 
-`quill unsorted` says what is left: every open step's title, those not sorted by the goals as they
-are first. A step is sorted by `quill goal` alone, and stays so until the words it was judged by
-change (`server/sorting.py` in the tracker). An empty first part is the end of the job.
+`quill unsorted` says what is left: every open step's title and the goal it is in, those not sorted
+by the goals as they are first. A step is sorted by `quill goal` alone, and stays so until the words
+it was judged by change (`server/sorting.py` in the tracker). An empty first part is the end of the
+job.
 
 ## 1. Read the goals and the list
 
-Save each to your scratchpad, and read both whole:
+Everything a run reads and answers is kept in a folder of its own, since a run can outlast its
+session:
 
 ```bash
-quill goals > goals.txt        # its first line is the version, V below
-quill unsorted > unsorted.txt
+D=~/projects/shekel-handoffs/planner-$(date +%F); mkdir -p $D/cards
+quill goals > $D/goals.txt        # its "goals version" line gives V below
+quill unsorted > $D/unsorted.txt
+for n in 12 15 16; do quill show step#$n > $D/cards/$n.txt; done   # each to judge, and its pieces
 ```
 
-A step listed with "was put in" was judged before the goals changed: read that reason first.
+**A run that stopped halfway** left such a folder with no `finished` file in it. Go on in that one.
+An answer saved there counts while the goals' version is the same and `quill show` still prints the
+card it was made from: `quill show step#12 | diff -I '^  board:' $D/cards/12.txt -` prints nothing.
 
-A step marked "(On hold)" waits for something its card names, a date or a paper not yet posted. Look
-whether it has come, on the page the card names. Where it has, `quill hold step#N --lift`, so the
-step is handed out.
+**A step listed with "changed since"** was sorted before those goals changed. One reader judges it
+by those goals alone, from its title and the reason it holds, and opens the card only where their
+words might fit. The rest of this skill is for the steps nobody has sorted, and for the ones that
+reader says now fit elsewhere.
 
 ## 2. Make batches
 
 About 40 steps each, one arc at a time, and within an arc the titles that touch one subject
-together. Steps that may say the same go in one batch whatever their arc, since a reader who has to
-look the others up costs twice as much. Save each batch's cards whole, one file a batch, with each
-open piece listed under a step:
-
-```bash
-for card in step#12 step#15 step#16; do quill show $card; echo ----; done > batch-1.txt
-```
+together. Steps that may say the same go in one batch whatever their arc, so that no reader has to
+look the others up. A batch is one file of its cards whole, a split step's pieces after it.
 
 ## 3. Sort: one reader a batch
 
 One batch, read it yourself. More, hand each to a fresh subagent, two at a time, with `goals.txt`,
-`unsorted.txt`, its batch and this section word for word. It changes nothing. It answers one line a
-step: `step#N | verdict | reason | evidence`, the evidence being the proof of a finished step, what
-a repeat asks that the step it repeats does not, or what a step that waits is waiting for.
+`unsorted.txt`, its batch and this section word for word. It writes its answers to a file of its own
+in the run's folder, one line a step: `step#N | verdict | reason | evidence`, the evidence being the
+proof of a finished step, what a repeat asks that the step it repeats does not, or what a step that
+waits is waiting for.
+
+**A reader changes nothing.** Of `quill` it runs `show`, `goals`, `unsorted` and `spec-history`
+alone. It edits no file but its answers, commits nothing and starts no test suite.
 
 **The verdict is the first of these that holds:**
 
@@ -56,21 +63,24 @@ a repeat asks that the step it repeats does not, or what a step that waits is wa
    its own or another's, are never evidence. Where the card asks for a measurement, make it if
    making it changes nothing; else the step is not finished.
 2. **Repeat of step#M**: both cards name the same problem, and once M is built nothing of this step
-   would be left. Read both whole.
+   would be left. Read both whole. M is the lowest number of all that say the same.
    - Alike is not a repeat: two tax years, two screens or two causes are two steps.
    - A small mend is not a repeat of a larger step that will one day delete the thing it mends. The
      harm is there until then, so the mend stays.
-   - Look for M in the whole list, by its subject, not in your batch alone.
-   - M is the claimed one of the group, else the one with the lowest number. What the others ask
-     beyond it is added to it (section 5), so which has the best text does not matter.
-3. **Goal G**: G cannot be closed without it. Either some words of G's done-means are false until it
-   is built, or a step in G needs it. Where that is so of several goals, G is the highest in Josh's
-   rank. The reason names what stays false.
+   - Look for M in the whole list, by its subject, not in your batch alone. Where your step is the
+     lowest itself, its evidence names the others.
+3. **Goal G**: some words of G's done-means are false until it is built. Where that is so of several
+   goals, G is the highest in Josh's rank, since it cannot be closed without the step. The reason
+   names what stays false.
    - Words are false when something the app or the machine lets happen today makes them so, whether
      or not it has happened. A fault only a later change to the code could reach does not, nor does
-     a new feature or a tidier way.
-   - A check that falls due on a later date keeps something right or current, so it is in that goal,
-     and it is put On hold until its date (`quill hold step#N`).
+     a new feature or a tidier way. For Upkeep the thing is the tool or the test itself: one that
+     misbehaves or proves nothing today counts, and a test nobody wrote of code that is right does
+     not.
+   - A check that falls due on a later date, or once something else is done, keeps something right
+     or current, so it is in that goal, and the reason says what it waits for.
+   - That a step in G needs this one does not put it in G: `quill next` hands out what a step needs
+     just ahead of it, whatever goal it is in.
    - A goal's words mean what the rulings and documents on it say: the checkers of Fences made
      unnecessary are every fence of `docs/audits/fence_census_2026-10-11.md`.
 4. **The Backlog**: every goal, active or proposed, can be closed without it. The reason says what
@@ -78,11 +88,16 @@ a repeat asks that the step it repeats does not, or what a step that waits is wa
 
 **A split step** is judged by what its open pieces still owe, and is in the highest goal any of them
 serves, since the pieces go where it goes. A piece that is itself finished, or a repeat of any step,
-gets a line of its own.
+gets a line of its own, and any other piece none.
 
 **Josh's word on a step stands.** Where a ruling holding his own words settles its goal or its pace,
-it is never moved to a goal lower in his rank, nor to the Backlog. The reason names the ruling, and
-where the step's own words fit another goal, section 6's report says which.
+it is never moved to a goal lower in his rank, nor to the Backlog. Where one says it is to be built,
+it is never dropped but by a later ruling of his. The reason names the ruling.
+
+**A step only Josh can judge**, because which goal it serves, or whether to build it at all, turns
+on what his money means or what he wants, stays in the goal it is in, and its reason begins "Waits
+on Josh:" and says what he has to settle. How a step should come out is its own lane's to ask him,
+and changes no verdict here.
 
 **Unsure is not a verdict.** Between a goal and the Backlog, it is the goal: a wrong step in a goal
 is seen when it is handed out, and one in the Backlog is seen by nobody. Between dropping and
@@ -91,81 +106,125 @@ keeping, keep.
 **The reason is one sentence** of at most 280 characters, in plain words Josh would use, ending in a
 full stop.
 
-**Never drop** a step that is claimed, that is Urgent, or that holds a comment of Josh's no answer
-has followed.
-
 ## 4. Check: a second reader, who has not seen the first's reasons
 
-Every verdict of finished, repeat or Backlog goes to a fresh subagent with the same files and
-section 3 word for word. Tell it which steps to judge, and never what was decided or why. Compare
-the two. Where they agree, it stands. Where they differ, read the card and the goal's words
-yourself: the words settle it, and when they do not, section 3's rule for the unsure does.
+A fresh subagent, with the same files and section 3 word for word, judges every step whose verdict
+is finished, repeat or the Backlog, and every step that would leave an active goal or go to a lower
+one. Tell it which steps to judge, and never what was decided or why. Compare the two. Where they
+agree, it stands. Where they differ, read the card and the goal's words yourself: the words settle
+it, and when they do not, section 3's rule for the unsure does.
 
-A goal's placings are not checked twice.
+The other placings in a goal are not checked twice.
 
 ## 5. Record, in this order
 
-The order matters: a proposal changes what every step in the Backlog is judged by, so those are
-written last.
+`--goals-version` is always the version the step's last reader judged by, never a newer one.
 
-**Goals first**, each with its reason, and a hold on each step that waits:
+**Goals first**, each with its reason:
 
 ```bash
 quill goal step#N --to G --why "..." --goals-version V
-quill hold step#N              # its card names what it waits for; add it where it does not
 ```
 
-**Then repeats and drops.** A drop is final: no command takes it back. Gather the repeats of all the
-batches first, so that each group has one step that stays (S), by section 3's test. Before each
-other step of the group (L) goes:
+**Then repeats and drops.** A drop is final: no command takes it back. So just before each, run the
+`diff` of section 1 on the card again, and judge again one that has changed.
 
-- what L's text or comments say that S's do not is added to S (`quill edit`, or `quill comment` for
-  a measurement or a finding);
-- each open step on L's `needed by` lines is made to need S (`quill block step#K --by step#S`), and
-  the old need removed (`--remove`); what L needs and S does not is added to S;
-- each open finding L owns is handed on (`quill hand finding#F --to step#S`);
-- a Priority Josh gave L that is higher than S's, and a label S lacks, go to S.
+Gather the repeats of all the batches first, into groups. A finished step leaves its group before
+anything else is settled. Then see what each step of the group holds that a drop would lose:
 
-Then `quill drop step#L --why "..."`, naming S and why nothing of L is left. A finished step's drop
-gives the file and line or the commit, and its needs and findings are moved or settled the same way
-first.
+- a claim, its own or a piece's (`claim:` in `quill show`), or work a released claim left behind
+  (`git ls-remote --heads origin 'released/N/*'`);
+- open pieces or open tasks;
+- a ruling or a question it owns;
+- Urgent.
 
-**Then proposals.** At most five goals stand proposed and undecided at once, counting those there
-already. Propose one where several steps share an outcome Josh would recognise as his, that no goal
-holds and that he has not set aside. Its done-means is something he could check by looking, in a few
-sentences, and it can end.
+Then one of these:
+
+- **None holds any.** The lowest number stays.
+- **One does.** That one stays.
+- **The one that stays is claimed, or a second one holds something too.** Nothing is dropped. Each
+  of the others is made to need the one that stays (`quill block step#L --by step#S`), so it waits.
+  It is placed like any step, and a later run finds it finished.
+
+In the first two, before each other step (L) goes, the one that stays (S) takes over from it:
+
+- what L asks, or its comments say, that S does not is added to S (`quill edit`, or `quill comment`
+  for a measurement or a finding);
+- each open step on L's `needed by` lines is made to need S, and its need of L removed
+  (`quill block step#K --by step#L --remove`); a need S has of L is removed; what else L needs and S
+  does not is added to S;
+- each open finding L owns is handed on (`quill hand finding#F --to step#S`), to the open piece that
+  would fix it where S is split;
+- a Priority of L's higher than S's, and each label S lacks, go to S.
+
+Then `quill drop step#L --why "..."`, naming S and saying that nothing of L is left.
+
+**A finished step** is dropped with the file and line or the commit as its reason. What waits on it
+waits for nothing, so each such need is removed. Each open finding it owns is dropped if it is
+proved fixed too, else handed on. One that is Urgent, is claimed or has released work is not
+dropped: it is placed where it is, and the report names it.
+
+A drop the server refuses names what it would lose. Settle that, never go round it.
+
+**Then proposals**, from steps no active goal holds. At most five goals stand proposed and undecided
+at once, counting those there already. Propose one where several steps share an outcome Josh would
+recognise as his, that no goal holds and that he has not set aside (`quill goals` lists those). Its
+done-means is something he could check by looking, in a few sentences, and it can end.
 
 ```bash
 quill propose --title "..." --done-means "..."
-quill goals > goals.txt        # a new version: use it from here on
-quill goal step#N --to NEW --why "..." --goals-version V
+quill goals > $D/goals-2.txt      # a new version, V2
+quill goal step#N --to NEW --why "..." --goals-version V2
 ```
 
 **The work a goal still lacks.** For a goal Josh named, read its done-means against its steps: where
 some of its words no open step reaches, file the step that would, after a search of the open titles
-for it. For a goal you propose, say in the report what is missing; filing it waits until he accepts.
+for it. For a goal you propose yourself, say in the report what is missing; filing it waits until he
+accepts.
 
-**The Backlog last**, by the newest version:
+**The Backlog last.** Compare the goals' words now with the ones the readers had. Where a goal is
+new or reworded, by you or by Josh, one reader judges every step bound for the Backlog against that
+goal alone, from its title and its reason; those that fit go there. Then the rest, by the version
+that reader had:
 
 ```bash
-quill goal step#N --backlog --why "..." --goals-version V
+quill goal step#N --backlog --why "..." --goals-version V2
 ```
 
-An answer saying a step "is still not sorted" means the goals changed while you worked: judge it
-again by the new words.
+An answer saying a step "is still not sorted" means the goals changed again: judge it by what
+changed.
 
 ## 6. Finish
 
 `quill unsorted` says `not sorted: 0 open steps`, or names only steps filed while you worked, which
-you sort too. Then tell Josh, in plain words and few of them:
+you sort too. Write the report to `$D/finished`, and tell Josh the same, in plain words and few of
+them:
 
-- how many steps each goal gained, how many were dropped as finished and as repeats, and how many
-  are in the Backlog;
+- how many steps each goal gained and lost, and each one that left a goal he holds or went to a
+  lower one, with why;
+- how many were dropped as finished and how many as repeats, how many wait behind the step they
+  repeat, and how many are in the Backlog;
+- for each goal, the sessions left and how many of its steps have no estimate (`quill goals`);
 - each goal proposed, in a sentence, and that he accepts it or sets it aside on the board's Goals
   page;
-- how many steps fit no goal, and what the largest groups of them are, in one sentence;
-- each step his ruling keeps in a goal its own words do not fit, and the goal they fit; and each
-  drop of a step he once ruled on, with the later ruling it rests on.
+- the largest groups of steps that fit no goal, in one sentence;
+- each step a ruling of his keeps where its own words do not fit, and the goal they fit;
+- each step that waits for a date or a paper, and what for: a pause until then is his to set.
 
-It asks him nothing. A step only he can judge, because it turns on what his money means or what he
-wants, stays where it is, and the report names it.
+Then ask him what each step that waits on him turns on, by `/design-forks`.
+
+## A goal Josh names
+
+He says "new goal: ..." to any session (ruling#5775). It comes back to him as a proposal with its
+steps:
+
+1. Propose it in his words, with a done-means he could check by looking.
+2. One reader takes `unsorted.txt` and picks the steps whose titles might serve it, then reads those
+   cards whole and judges each against it alone. Those in no active goal that fit go in it, by
+   `quill goal`. Those an active goal holds stay there, and are named to him.
+3. File the work it lacks, as section 5 says.
+4. Tell him what it holds, what was filed, the sessions left and how many of its steps have no
+   estimate.
+
+Every step in the Backlog is then to be judged by the new goal: section 1's "changed since" says
+how, in the same run.

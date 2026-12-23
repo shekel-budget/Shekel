@@ -27,9 +27,10 @@
 # It runs as root, by gitea-backup.service each night (gitea-backup.timer, 01:40), and holds the
 # forge's lock throughout, so nothing else starts or stops Gitea meanwhile. It fails, which alerts,
 # unless Gitea and its database are running when it begins (a Gitea someone stopped is left
-# stopped), Gitea stops cleanly, and Gitea is healthy afterwards. Once it has stopped Gitea,
-# whatever ends it but a kill outright starts Gitea again, with --leave-stopped too until the copy
-# is whole: an upgrade never starts from a copy that failed.
+# stopped, and one with no container waits for a copy to be put back), Gitea stops cleanly, and
+# Gitea is healthy afterwards. Once it has stopped Gitea, whatever ends it but a kill outright
+# starts Gitea again, with --leave-stopped too until the copy is whole: an upgrade never starts from
+# a copy that failed.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -50,9 +51,16 @@ if $leave_stopped; then
 fi
 
 take_turns
-running=$(docker inspect --format '{{.State.Running}}' gitea)
+for name in gitea gitea-db; do
+    made=$(container "$name")
+    [[ -n $made ]] \
+        || fail "no container is made for $name, so the forge is not copied: put a copy back first."
+done
+# Each inspect says `container`: the forge's network is named gitea too, and with no container of
+# that name a bare `docker inspect` answers about the network (measured 2026-12-23).
+running=$(docker container inspect --format '{{.State.Running}}' gitea)
 [[ $running == true ]] || fail "Gitea is not running, so no copy is made and it is left stopped."
-running=$(docker inspect --format '{{.State.Running}}' gitea-db)
+running=$(docker container inspect --format '{{.State.Running}}' gitea-db)
 [[ $running == true ]] || fail "Gitea's database is not running, so no copy is made."
 set=$(runs_by)
 
@@ -67,7 +75,7 @@ trap 'start_gitea "$set"' EXIT
 stopped=$(date +%s%N)
 docker stop gitea >/dev/null
 # 0 is a clean shutdown; 137 is the kill after its grace (the compose file's), mid-write.
-code=$(docker inspect --format '{{.State.ExitCode}}' gitea)
+code=$(docker container inspect --format '{{.State.ExitCode}}' gitea)
 [[ $code == 0 ]] || fail "Gitea did not stop cleanly (exit code $code), so its copy may be torn."
 docker exec gitea-db pg_dump -U gitea -Fc -Z0 gitea >"$partial/gitea.dump"
 cp -a --reflink=always "$data" "$partial/data"

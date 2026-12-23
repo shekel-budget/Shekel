@@ -473,7 +473,8 @@ through `notify-failure@`:
 Whatever starts, stops or copies the forge waits for its turn, so an apply in the middle of a copy
 lets the copy finish. A copy that fails or is stopped starts Gitea again. One that is killed
 outright while Gitea is stopped cannot, and alerts: `sudo systemctl restart homelab-forge` brings
-Gitea up.
+Gitea up. With `no container is made for`, there is no forge to copy: Gitea is down, and the table
+in "When `homelab-forge.service` fails" says what to do.
 
 What the checks catch, each measured 2026-12-14 on a copy broken for it: a corrupt object
 (`git fsck`), refs that moved, a truncated dump, and a secret Gitea cannot read (no health check).

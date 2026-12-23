@@ -34,8 +34,11 @@ _CREATED = ["--filter", "label=com.docker.compose.project=gitea", "--filter", "s
 
 
 def _named(held: dict[str, dict], name: str) -> dict:
-    """The live forge's container called ``name``."""
-    return next(one for one in held.values() if one["name"] == name)
+    """The live forge's container called ``name``, without which docker does nothing."""
+    for one in held.values():
+        if one["name"] == name:
+            return one
+    sys.exit(f"Error response from daemon: No such container: {name}")
 
 
 class Docker:
@@ -201,7 +204,8 @@ class Docker:
         time.sleep(max(0.0, one["until"] - time.time()))
 
     def _inspect(self, asked: str, names: list[str]) -> None:
-        """``docker inspect --format``."""
+        """``docker container inspect --format``. A bare ``docker inspect`` is refused: of a name
+        with no container it answers about the network of that name."""
         held = self.containers()
         if asked == "{{.Config.Image}}":
             print("\n".join(held[key]["image"] for key in names))
@@ -241,17 +245,17 @@ class Docker:
             calls.write(" ".join(asked) + "\n")
         if asked[:2] == ["compose", "--file"] and asked[3] == "--file":
             self._compose([asked[2], asked[4]], asked[5:])
-        elif asked[:2] == ["inspect", "--format"]:
-            self._inspect(asked[2], asked[3:])
+        elif asked[:3] == ["container", "inspect", "--format"]:
+            self._inspect(asked[3], asked[4:])
         elif asked[0] == "stop":
             self._stop(asked[1])
         elif asked[0] == "start":
             self._start(asked[1:])
         elif asked[0] == "volume":
             self._volume(asked[1:])
-        elif asked == ["ps", "--all", "--quiet", "--no-trunc", "--filter", "name=^gitea$"]:
+        elif asked[:-1] == ["ps", "--all", "--quiet", "--no-trunc", "--filter"]:
             print("\n".join(key for key, one in self.containers().items()
-                            if one["name"] == "gitea"))
+                            if asked[-1] == f"name=^{one['name']}$"))
         elif asked[:3] == ["exec", "gitea-db", "pg_dump"]:
             assert _named(self.containers(), "gitea")["state"] == "exited", "Gitea is running"
             if self._fault("dump") == "fails":

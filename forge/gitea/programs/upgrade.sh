@@ -56,18 +56,13 @@ compose_for live "$ran_by"
 compose_for live "$installed"
 "${compose[@]}" "${pull[@]}"
 
-# gitea: print the id of Gitea's container, or nothing when it has none.
-gitea() {
-    docker ps --all --quiet --no-trunc --filter name='^gitea$'
-}
-
 # as_it_was: the EXIT trap from the copy to the end of the move. put-back.sh removes Gitea's
 # container before it changes anything else, so while the one there was stands, nothing has been
 # changed, and it can be started.
 as_it_was() {
     local now
     trap '' INT TERM HUP
-    now=$(gitea)
+    now=$(container gitea)
     if [[ $now == "$before" ]]; then
         start_gitea "$ran_by"
     fi
@@ -80,7 +75,7 @@ as_it_was() {
             "homelab-forge-put-back $copy" >&2
     fi
 }
-before=$(gitea)
+before=$(container gitea)
 # With a trap of its own, a signal waits until the program running now has ended, so Gitea is never
 # started while a copy of it is still being made.
 trap 'exit 1' INT TERM HUP

@@ -106,6 +106,12 @@ all_made() {
         "no container is made for ${missing//$'\n'/, }, so the forge is left as it is: put a copy back first."
 }
 
+# container NAME: print the id of the forge's container NAME, or nothing when there is none. It fails
+# only when docker cannot be asked; an inspect fails both ways, and so tells neither from the other.
+container() {
+    docker ps --all --quiet --no-trunc --filter name="^$1\$"
+}
+
 # images: have `pinned` be the images the set in `compose` pins, and `running` those the forge's
 # containers were made from, each sorted, on one line. They differ until the forge is upgraded.
 images() {
@@ -114,7 +120,7 @@ images() {
     pinned=$(sort -u <<<"$pinned")
     containers=$("${compose[@]}" ps --all --quiet)
     mapfile -t containers <<<"$containers"
-    running=$(docker inspect --format '{{.Config.Image}}' "${containers[@]}")
+    running=$(docker container inspect --format '{{.Config.Image}}' "${containers[@]}")
     running=$(sort -u <<<"$running")
     pinned=${pinned//$'\n'/, } running=${running//$'\n'/, }
 }
@@ -125,7 +131,8 @@ images() {
 # hold the link and no set (measured 2026-12-23).
 runs_by() {
     local made_from set
-    made_from=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' gitea)
+    made_from=$(docker container inspect \
+        --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' gitea)
     set=$(readlink -e "$made_from") || set=
     [[ $set == "$sets"/* ]] || fail "Gitea runs by $made_from, which is no frozen set."
     printf '%s\n' "$set"

@@ -161,6 +161,34 @@ def test_a_stopped_forge_is_left_as_it_is(forge, name):
     assert not list(forge.copies.iterdir())
 
 
+@pytest.mark.parametrize("name", ["gitea", "gitea-db"])
+def test_a_forge_with_no_container_says_to_put_a_copy_back(forge, name):
+    """With no container for Gitea or its database, as while a copy is part-way back, no copy is
+    made, and what it says, which the alert sends, is that alone: which has none and what to do."""
+    containers = {key: one for key, one in forge.containers().items() if one["name"] != name}
+    forge.stand(containers)
+
+    done = forge.run("backup.sh")
+
+    assert done.returncode == 1
+    assert done.stderr == (f"backup: no container is made for {name}, so the forge is not copied:"
+                           " put a copy back first.\n")
+    assert forge.containers() == containers
+    assert not list(forge.copies.iterdir())
+
+
+def test_a_docker_that_does_not_answer_is_not_a_missing_container(forge):
+    """When Docker cannot be asked, the run fails by Docker's own words and never says to put a
+    copy back, which over a forge that is whole would lose what was written since the copy."""
+    forge.stand_in("docker", 'import sys\nsys.exit("failed to connect to the docker API")\n')
+
+    done = forge.run("backup.sh")
+
+    assert done.returncode == 1
+    assert done.stderr == "failed to connect to the docker API\n"
+    assert not list(forge.copies.iterdir())
+
+
 @pytest.mark.parametrize("arguments", [(), ("--leave-stopped",)], ids=["nightly", "upgrade"])
 @pytest.mark.parametrize(("fault", "says"), [
     ({"dump": "fails"}, "pg_dump: error"),

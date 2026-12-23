@@ -496,7 +496,9 @@ def test_a_dump_one_major_behind_is_refused_when_no_state_pins_its_major(dump, m
     made = Bench(dump, {"cut": "HEAD"})
     with pytest.raises(BenchError, match=r"^the dump was made by PostgreSQL (\d+) and the "
                                          r"cluster runs PostgreSQL \d+, and the states pin "
-                                         r"cut \d+; a dump older than the cluster"):
+                                         r"cut \d+; a dump of another major than the "
+                                         r"cluster's is restored only when one state pins its "
+                                         r"major and one the cluster's"):
         with made:
             pass
     assert not made.made

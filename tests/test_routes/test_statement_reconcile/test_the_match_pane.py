@@ -548,7 +548,7 @@ class TestTheLiveFragmentShowsTheDatesAHumanVerifiesBy(
         labelled too.  Asserted on the candidate row's own control id, which
         only the candidate list emits.  It is made on the bank's own day,
         because the search reaches only rows the recorded statement could
-        have shown (``_reads._could_have_been_shown``) and the account holds
+        have shown (``_covered.covered_paychecks``) and the account holds
         one recorded line.
         """
         line, _, later = self._the_finding_s_case(seed_user, db)

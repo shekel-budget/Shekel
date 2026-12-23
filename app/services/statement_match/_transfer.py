@@ -107,7 +107,7 @@ from app.utils.log_events import (
 )
 
 from ._accept import MatchContent, record_match
-from ._candidates import matched_subjects
+from ._claims import matched_subjects
 from ._card_offers import transfer_waits
 from ._creations import CreatedSubject, MadeTransfer, TransferCreation
 from ._held_transfers import held_for_transfer, reject_unanswered

@@ -144,13 +144,13 @@ class TestAPassThatCouldNotFinishLookingWITHHOLDS:
 
 
 class TestEveryBoundThePassPublishesWITHHOLDS:
-    """The three arms of :meth:`ReviewSet.search_gap_for`, each shown FIRING.
+    """The four arms of :meth:`ReviewSet.search_gap_for`, each shown FIRING.
 
-    **Two of the three are unreachable from ordinary data and that is exactly
+    **Three of the four are unreachable from ordinary data and that is exactly
     why they are graded here.**  A crowded day needs more than
     :data:`~._propose.MAX_GROUP_DAY_ROWS` candidate rows sharing a bucket, and
-    an unpriceable row needs an amount model that cannot value it -- both
-    measure ZERO on the developer's own 378 lines.  An arm nothing can reach is
+    an unpriceable row, here or on another account, needs an amount model that
+    cannot value it -- the first two measure ZERO on the developer's own 378 lines.  An arm nothing can reach is
     an arm nothing can catch breaking, so these build the published bound
     directly, on the value the pass hands out, rather than waiting for data
     that would make the defect expensive first.
@@ -165,7 +165,10 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             # barred*, and that is the value that reads as safe.  This helper
             # exercises no SKIP and no card-payment merchant, so empty is honest.
             answers=nothing_said(),
-            proposals=(), unmatched=(), held_rows=HeldRows(rows=()),
+            proposals=(), unmatched=(),
+            held_rows=HeldRows(
+                rows=(), on_other_accounts=(), account_name="Checking",
+            ),
             creatable=(), parked=(), add_shut=(),
             recordable_inflows=(),
             merchants=MerchantSection(merchants=(), templates=()),
@@ -175,6 +178,9 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
                 before_calendar_last_day=None,
                 crowded_days=bounds.get("crowded_days", ()),
                 unpriceable_count=bounds.get("unpriceable_count", 0),
+                unpriceable_elsewhere_count=bounds.get(
+                    "unpriceable_elsewhere_count", 0,
+                ),
             ),
             declined_lines=bounds.get("declined", {}),
             # No account a transfer may name (task#5274): these cases
@@ -195,7 +201,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
         )
 
     def test_a_clean_pass_reports_no_gap(self):
-        """The control that stops the three arms firing on everything."""
+        """The control that stops the four arms firing on everything."""
         day = date(2026, 8, 17)
 
         assert self._a_review().search_gap_for(self._a_line(day)) is None
@@ -263,3 +269,33 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
         )
 
         assert gap is not None and "could not be priced" in gap
+
+    def test_an_UNPRICEABLE_row_on_ANOTHER_account_withholds_every_line(self):
+        """A line here could be its money too, and the sentence says where it is."""
+        day = date(2026, 8, 17)
+
+        gap = self._a_review(unpriceable_elsewhere_count=3).search_gap_for(
+            self._a_line(day),
+        )
+
+        assert gap == (
+            "3 row(s) on your other accounts could not be priced, so the app "
+            "could not compare them against this line"
+        )
+
+    def test_the_two_counts_are_never_ADDED(self):
+        """One bill counted on both sides is one bill.
+
+        Planned on this account with its kept payment on another, and nothing
+        can price it: each count holds it once, and two would be one too many.
+        """
+        day = date(2026, 8, 17)
+
+        gap = self._a_review(
+            unpriceable_count=1, unpriceable_elsewhere_count=1,
+        ).search_gap_for(self._a_line(day))
+
+        assert gap == (
+            "1 row(s) on this account could not be priced, so the app could "
+            "not compare them against this line"
+        )

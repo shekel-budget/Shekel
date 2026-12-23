@@ -335,7 +335,7 @@ def _own_clauses(statement: _rows.Statement) -> tuple:
     """
     return (
         Transaction.account_id == statement.account_id,
-        ~status_seam.payment_recorded_elsewhere_clause(statement.account_id),
+        ~status_seam.payment_recorded_elsewhere_clause(),
     )
 
 

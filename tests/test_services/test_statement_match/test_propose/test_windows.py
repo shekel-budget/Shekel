@@ -39,7 +39,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
         """Return one purchase candidate with a purchase day."""
         return CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=row_id, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=row_id, name="Kroger",
             cash_amount=Decimal(amount), settled_on=settled_on,
             is_settled=settled_on is not None,
             parent_id=900, purchased_on=purchased_on,
@@ -128,7 +128,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
             [_line(1, "-25.00", date(2026, 5, 1))],
             [CandidateRow(
                 version_id=1,
-                kind=RowKind.TRANSACTION, row_id=10, label="Bill",
+                kind=RowKind.TRANSACTION, row_id=10, name="Bill",
                 cash_amount=Decimal("-25.00"), settled_on=None,
                 is_settled=False,
                 period=_period(date(2026, 5, 8), date(2026, 5, 8)),
@@ -160,7 +160,7 @@ class TestAnUndatedPurchaseIsBoundedByTheDayItWasMADE:
         """Return an undated purchase made on *made_on*."""
         return CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=10, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=10, name="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
             parent_id=900, purchased_on=made_on,
         )
@@ -318,13 +318,13 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
         """
         made_early = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=1, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=1, name="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
             parent_id=900, purchased_on=date(2026, 4, 21),
         )
         made_late = CandidateRow(
             version_id=1,
-            kind=RowKind.PURCHASE, row_id=2, label="Kroger",
+            kind=RowKind.PURCHASE, row_id=2, name="Kroger",
             cash_amount=Decimal("-25.00"), settled_on=None, is_settled=False,
             parent_id=900, purchased_on=date(2026, 5, 7),
         )
@@ -378,7 +378,7 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
         ) == []
 
 
-def _ticked(row_id, amount, made_on, asserted_for, label=None):
+def _ticked(row_id, amount, made_on, asserted_for, name=None):
     """Return one PURCHASE ticked on the reconcile panel.
 
     The shape the whole class below is about: ``settled_on`` is the day the
@@ -391,7 +391,7 @@ def _ticked(row_id, amount, made_on, asserted_for, label=None):
     return CandidateRow(
         version_id=1,
         kind=RowKind.PURCHASE, row_id=row_id,
-        label=label or f"Groceries: purchase {row_id}",
+        name=name or f"Groceries: purchase {row_id}",
         cash_amount=Decimal(amount), settled_on=asserted_for, is_settled=True,
         parent_id=900, purchased_on=made_on,
         settle_day_basis=SettledDayBasisEnum.ASSERTED,

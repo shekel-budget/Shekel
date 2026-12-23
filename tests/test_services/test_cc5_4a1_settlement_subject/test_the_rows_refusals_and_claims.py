@@ -13,7 +13,7 @@ from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.services import transfer_service
 from app.services.statement_match import RowKind, accept_match, matched_subjects, release_match
-from app.services.statement_match._candidates import unmatched_rows
+from app.services.statement_match._claims import unmatched_rows
 from app.services.transaction_service import settle_transaction
 from tests._test_helpers import create_account_of_type, create_transfer, on_both_sides
 from tests.test_services.test_statement_match._builders import (

@@ -67,7 +67,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 
-from ._candidates import MatchedSubjects, unmatched_rows
+from ._claims import MatchedSubjects, unmatched_rows
 from ._subjects import CandidateRow, RowKind
 from ._scope import ReviewScope
 from ._submission import MatchSubmission, ReviewedLine, ReviewedRow

@@ -69,6 +69,7 @@ are root's, in two (2.5): everything it runs in `/etc/shekel`, and its dumps in 
 | `/etc/shekel/.env` | Production's settings, the image pin among them |
 | `/etc/shekel/secrets/` | Production's secrets, one file each (`docs/runbook_secrets.md`) |
 | `/var/lib/shekel/checked-versions` | The versions a rollback or a restore may return to (2.1) |
+| `/var/lib/shekel/builds/` | The images this host built from `main`, the newest five (`forge/app-image/README.md`) |
 | `/var/lib/shekel/dumps/` | Production's dumps: the nightly `shekel-<stamp>.dump`, the newest three (Schedule, below), and the deploy's `shekel_prod_*.dump`. The group `shekel-dumps` reads them |
 | `/opt/docker/nginx/nginx.conf` | Runtime shared-Nginx main config; mirrors `deploy/nginx-shared/nginx.conf` |
 | `/opt/docker/nginx/conf.d/shekel.conf` | Runtime shared-Nginx vhost; mirrors `deploy/nginx-shared/conf.d/shekel.conf` |

@@ -3,17 +3,23 @@
 #
 # The kernel mounts the read-only root disk and /dev, then starts this with no
 # PATH.  It mounts the rest, formats the blank scratch disk and puts every path
-# a job writes on it, and starts Docker.  Then a slot's machine runs Gitea's
-# runner for one job: the slot hands it the runner's registration on a
-# read-only drive and names that drive on the kernel command line,
-# shekel.runner=/dev/vdX (slot.sh).  A machine booted without one, by hand or
-# by a test, gives the serial console a shell instead.  The command line also
-# names the server of CI's inputs, shekel.inputs=http://ADDRESS:PORT, through
-# which every download goes, and the plan tracker's CI door,
-# shekel.plan_door=http://ADDRESS:PORT, which the jobs are told (network.sh
-# machine-config).  When the runner or the shell ends, or any step fails, it
-# powers the machine off, and the host deletes the scratch disk, so nothing a
-# job writes outlives its machine (ruling plan#4430).
+# a job writes on it, and starts Docker.  Then it does the one thing its host
+# handed it, named on the kernel command line (slot.sh):
+#   - a slot's machine runs Gitea's runner for one job.  The runner's
+#     registration is on a read-only drive, shekel.runner=/dev/vdX.
+#   - an image build's machine has no runner.  It builds the app image from the
+#     source on a read-only drive and writes it to a blank one
+#     (app-image.sh): shekel.source=/dev/vdX, shekel.archive=/dev/vdY,
+#     shekel.image=NAME:TAG and shekel.builder=URI.
+#   - a machine handed neither, by hand or by a test, gives the serial console
+#     a shell.
+# The command line also names the server of CI's inputs,
+# shekel.inputs=http://ADDRESS:PORT, through which every download goes, and the
+# plan tracker's CI door, shekel.plan_door=http://ADDRESS:PORT, which the jobs
+# are told (network.sh machine-config).  When the runner, the build or the shell
+# ends, or any step fails, it powers the machine off, and the host deletes the
+# scratch disk, so nothing a job writes outlives its machine (ruling plan#4430)
+# but the image a build was asked for.
 #
 # Bash as the first process reaps the orphans the kernel hands it, both while
 # it waits on a child and while one runs in the foreground (measured
@@ -30,7 +36,7 @@ readonly scratch_disk=/dev/vdb
 # which shekel-as-runner reads (as-runner.sh).
 readonly job_env=/run/shekel-ci/job.env
 # The settings an image build's steps take as BuildKit secrets, each file the
-# secret of its name (the Dockerfile's RUN mounts; .github/actions/build-image).
+# secret of its name (the Dockerfile's RUN mounts; scripts/build_app_image.sh).
 readonly build_secrets=/run/shekel-ci/build-secrets
 
 # reboot=k on the kernel command line makes a reboot end Firecracker.  The
@@ -83,12 +89,20 @@ mount --bind /scratch/root /root
 mount --bind /scratch/runner /home/runner
 
 runner_drive=''
+source_drive=''
+archive_drive=''
+image=''
+builder=''
 inputs=''
 plan_door=''
 read -r -a boot_args </proc/cmdline
 for arg in "${boot_args[@]}"; do
     case ${arg} in
         shekel.runner=*) runner_drive=${arg#*=} ;;
+        shekel.source=*) source_drive=${arg#*=} ;;
+        shekel.archive=*) archive_drive=${arg#*=} ;;
+        shekel.image=*) image=${arg#*=} ;;
+        shekel.builder=*) builder=${arg#*=} ;;
         shekel.inputs=*) inputs=${arg#*=} ;;
         shekel.plan_door=*) plan_door=${arg#*=} ;;
         *) ;;
@@ -152,6 +166,18 @@ if [[ -n ${runner_drive} ]]; then
     shekel-as-runner gitea-runner daemon --once --config /etc/gitea-runner/config.yaml \
         || fail "the runner exited with status $?"
     echo 'shekel-init: the runner has exited'
+    power_off
+    exit 0
+fi
+
+if [[ -n ${source_drive} ]]; then
+    for drive in "${source_drive}" "${archive_drive}"; do
+        [[ -b ${drive} ]] || fail "an image build's drive is '${drive}', not a disk"
+    done
+    echo 'shekel-init: Docker is up; the app image is built'
+    shekel-app-image "${source_drive}" "${archive_drive}" "${image}" "${builder}" \
+        || fail "the image build exited with status $?"
+    echo 'shekel-init: the image is on its drive'
     power_off
     exit 0
 fi

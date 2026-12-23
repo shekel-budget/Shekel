@@ -9,7 +9,6 @@ The rate limiter is the one extension built elsewhere, in
 service imports this module (ruling#3147).
 """
 
-from flask import session
 from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
@@ -67,34 +66,8 @@ db = SQLAlchemy()
 # Alembic migration manager
 migrate = Migrate()
 
-
-class _SignedInSessionManager(LoginManager):
-    """Flask-Login's manager, its session protection asked of a signed-in session alone.
-
-    Flask-Login skips an anonymous visitor's session only when it is empty,
-    and a signed-out browser's is not: the sign-in page keeps its form token
-    there, a passkey sign-in its ceremony (step#2538), a password sign-in its
-    wait for the code.  Taken for a session moved to another browser, it was
-    cleaned, and so written, by every request, ``/sw.js`` and the static files
-    included.  The session is one cookie and the last answer to set it wins,
-    so such an answer could undo what the page's own request had just written.
-    """
-
-    def _session_protection_failed(self) -> bool:
-        """Return whether a signed-in session has moved to another browser.
-
-        Returns:
-            Flask-Login's own answer where the session names a signed-in
-            user; False, the session untouched, where it names none, since
-            there is no sign-in to protect.
-        """
-        if "_user_id" not in session:
-            return False
-        return super()._session_protection_failed()
-
-
 # Session-based authentication
-login_manager = _SignedInSessionManager()
+login_manager = LoginManager()
 login_manager.login_view = "auth.login"  # Where the login gate sends anonymous requests
 login_manager.login_message_category = "warning"
 

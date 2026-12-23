@@ -24,13 +24,11 @@ string inside the static JSON is invisible to the versioning hook.
 asks for at these addresses by itself, whatever icons the page names
 (:func:`favicon`, :func:`touch_icon`).
 
-**None of them touches the session.**  The browser asks for each on its
-own schedule, and the session is one cookie, so an answer that set it
-could land just after a page's own request and undo what that wrote (a
-passkey ceremony's state, step#2538).  They are public
-(:data:`app.login_gate.PUBLIC_ENDPOINTS`), so none is redirected to the
-sign-in page, whose message is kept in the session, and the activity stamp
-skips this blueprint (``app._register_session_activity_refresh``).
+**None of them has a session**, as no static file has
+(:mod:`app.session_interface`): each is the same for everyone, and the
+browser asks for it by itself.  So a view added here is named in that
+module's ``FILE_ENDPOINTS``, which is also what lets a signed-out browser
+have it.
 
 Each is exempt from Flask-Limiter for the same reason
 ``/health`` is: the browser may request ``/sw.js`` on every page

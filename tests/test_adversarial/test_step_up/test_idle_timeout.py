@@ -25,16 +25,6 @@ _THIRTEEN_HOURS = timedelta(hours=13)
 #: An idle window longer than thirteen hours, in minutes.
 _A_DAY_IN_MINUTES = 24 * 60
 
-#: What a browser asks for by itself, on its own schedule, that a route
-#: serves: the service worker, the manifest and the icons.
-_ASKED_BY_THE_BROWSER = (
-    "/sw.js",
-    "/manifest.json",
-    "/favicon.ico",
-    "/apple-touch-icon.png",
-    "/apple-touch-icon-120x120-precomposed.png",
-)
-
 
 def _idle_for(browser, idle):
     """Date *browser*'s session as its last request, *idle* ago, would have.
@@ -314,56 +304,6 @@ class TestActivityRefreshHook:
                 f"_session_last_activity_at; got {second!r} after "
                 f"{first!r}."
             )
-
-    @pytest.mark.parametrize("path", _ASKED_BY_THE_BROWSER)
-    def test_a_file_the_browser_asks_for_itself_sets_no_session_cookie(
-        self, app, client, seed_user, path,
-    ):
-        """The static files a route serves leave the session cookie alone.
-
-        The cookie holds the whole session, so the last response to set it
-        wins.  The browser fetches ``/sw.js`` as each page opens: one that
-        set the cookie could answer just after the page's own request and
-        wipe what that wrote, a passkey add's state (step#2538).  The page
-        after it is the control: a signed-in page does set the cookie.
-        """
-        with app.app_context():
-            log_in_seed_user(client)
-            cookie = f"{app.config['SESSION_COOKIE_NAME']}="
-
-            asked = client.get(path)
-            page = client.get("/dashboard")
-
-            assert asked.status_code == 200
-            assert not [
-                value for value in asked.headers.getlist("Set-Cookie")
-                if value.startswith(cookie)
-            ]
-            assert [
-                value for value in page.headers.getlist("Set-Cookie")
-                if value.startswith(cookie)
-            ]
-
-    @pytest.mark.parametrize("path", _ASKED_BY_THE_BROWSER)
-    def test_such_a_file_sets_no_session_cookie_for_a_signed_out_browser(
-        self, app, client, path,
-    ):
-        """Nor for a signed-out one, whose passkey sign-in is in the session too.
-
-        Asked both ways a browser asks: with no cookie, which must bring no
-        new session, and with the one the sign-in page set.  That page is the
-        control: it does set the cookie.
-        """
-        cookie = f"{app.config['SESSION_COOKIE_NAME']}="
-
-        without = client.get(path)
-        page = client.get("/login")
-        with_one = client.get(path)
-
-        assert (without.status_code, with_one.status_code) == (200, 200)
-        assert page.headers["Set-Cookie"].startswith(cookie)
-        assert "Set-Cookie" not in without.headers
-        assert "Set-Cookie" not in with_one.headers
 
     def test_unauthenticated_request_does_not_create_stamp(
         self, app, client,

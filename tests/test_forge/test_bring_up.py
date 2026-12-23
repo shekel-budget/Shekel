@@ -153,6 +153,56 @@ def test_a_moved_pin_is_never_brought_up(forge, service):
     _refused(forge, "upgrade it", now, moved)
 
 
+def test_a_service_of_a_new_image_is_an_upgrade_s_to_make(forge):
+    """A set that adds a service, of an image nothing here runs, is refused as a moved pin is. It
+    never says to put a copy back: the forge is whole, and would lose what was written since."""
+    forge.comes_up()
+    forge.serve("cache:1@sha256:" + "0" * 64)
+    _refused(forge, "upgrade it", "installed: cache:1@sha256:")
+    assert "put a copy back" not in forge.run("bring-up.sh").stderr
+
+
+def test_a_service_comes_and_goes_with_the_set(forge):
+    """A set that adds a service of an image the forge runs already is brought up, its container
+    made; and one that has it no longer is too, its container removed. The database's stays."""
+    forge.comes_up()
+    database = forge.one("gitea-db")
+
+    forge.serve(database["image"])
+    forge.comes_up()
+    assert forge.one("gitea-cache-1")["state"] == "healthy"
+
+    forge.serve(None)
+    forge.comes_up()
+    assert sorted(one["name"] for one in forge.containers().values()) == ["gitea", "gitea-db"]
+    assert forge.one("gitea-db") == database
+
+
+def test_a_dropped_service_of_an_image_of_its_own_is_no_upgrade(forge):
+    """When a service the set no longer has ran an image nothing else here runs, no pin has moved:
+    the set is brought up, and that service's container is removed."""
+    containers = forge.containers()
+    forge.stand({**containers, "cache": {
+        **containers["db"], "service": "cache", "name": "gitea-cache-1", "image": "cache:1"}})
+
+    forge.comes_up()
+
+    assert sorted(one["name"] for one in forge.containers().values()) == ["gitea", "gitea-db"]
+
+
+def test_a_gitea_under_the_name_compose_gave_it_is_brought_up(forge):
+    """A bring-up killed after compose removed Gitea's container, and before it gave the new one
+    that name, leaves the new one never started, under another (measured 2026-12-23). The next run
+    brings the forge up."""
+    containers = forge.containers()
+    containers["gitea"].update(name="1c131275f80a_gitea", state="created")
+    forge.stand(containers)
+
+    assert forge.comes_up() == forge.current()
+
+    assert sorted(one["name"] for one in forge.containers().values()) == ["gitea", "gitea-db"]
+
+
 def test_a_moved_pin_starts_a_forge_that_was_left_stopped(forge):
     """An upgrade killed while Gitea was stopped for it leaves the containers standing, stopped,
     and Docker starts neither at a boot. The bring-up starts both as they stand, of the images they

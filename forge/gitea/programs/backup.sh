@@ -15,8 +15,8 @@
 #   refs        the list
 #   set/        the frozen set Gitea ran by (common.sh): its images' pins, its settings and its
 #               secret check
-# It is made as .partial-STAMP and named STAMP only once whole and on the disk. The newest three are
-# kept, and the night's snapshots, from 02:00, save them.
+# It is made as .partial-STAMP and named STAMP only once whole and on the disk. It and the newest two
+# others are kept (common.sh), and the night's snapshots, from 02:00, save them.
 #
 #   backup.sh                  the nightly copy: Gitea is started again once its files are copied
 #   backup.sh --leave-stopped  the copy before an upgrade: Gitea is left stopped once the copy is
@@ -45,23 +45,16 @@ fi
 self=$(readlink -f "$0")
 here=${self%/*}
 source "$here/common.sh"
-kept=3
 if $leave_stopped; then
     exec 3>&1 >&2
 fi
 
 take_turns
-for name in gitea gitea-db; do
-    made=$(container "$name")
-    [[ -n $made ]] \
-        || fail "no container is made for $name, so the forge is not copied: put a copy back first."
-done
-# Each inspect says `container`: the forge's network is named gitea too, and with no container of
-# that name a bare `docker inspect` answers about the network (measured 2026-12-23).
-running=$(docker container inspect --format '{{.State.Running}}' gitea)
-[[ $running == true ]] || fail "Gitea is not running, so no copy is made and it is left stopped."
-running=$(docker container inspect --format '{{.State.Running}}' gitea-db)
-[[ $running == true ]] || fail "Gitea's database is not running, so no copy is made."
+forge_stands
+running=$(containers gitea)
+[[ -n $running ]] || fail "Gitea is not running, so no copy is made and it is left stopped."
+running=$(containers db)
+[[ -n $running ]] || fail "Gitea's database is not running, so no copy is made."
 set=$(runs_by)
 
 # A run that died part-way leaves its partial folder, which nothing reads.
@@ -75,6 +68,8 @@ trap 'start_gitea "$set"' EXIT
 stopped=$(date +%s%N)
 docker stop gitea >/dev/null
 # 0 is a clean shutdown; 137 is the kill after its grace (the compose file's), mid-write.
+# Each inspect says `container`: the forge's network is named gitea too, and with no container of
+# that name a bare `docker inspect` answers about the network (measured 2026-12-23).
 code=$(docker container inspect --format '{{.State.ExitCode}}' gitea)
 [[ $code == 0 ]] || fail "Gitea did not stop cleanly (exit code $code), so its copy may be torn."
 docker exec gitea-db pg_dump -U gitea -Fc -Z0 gitea >"$partial/gitea.dump"
@@ -95,7 +90,9 @@ if $leave_stopped; then
     echo "backup: Gitea is left stopped, as asked"
     echo "$copies/$stamp" >&3
 fi
-old=$(find "$copies" -mindepth 1 -maxdepth 1 -name '20*Z' | LC_ALL=C sort | head -n -"$kept")
+# Never the one just made: after a clock was set back, its name can sort before the others'.
+old=$(find "$copies" -mindepth 1 -maxdepth 1 -name '20*Z' ! -name "$stamp" \
+    | LC_ALL=C sort | head -n -"$((kept - 1))")
 if [[ -n $old ]]; then
     mapfile -t old <<<"$old"
     rm -rf -- "${old[@]}"

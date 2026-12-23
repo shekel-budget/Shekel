@@ -19,6 +19,8 @@ Requires=docker.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/homelab-forge/bring-up.sh
-# It may wait for the nightly copy (20 minutes at most, by its unit's limits), then twice for the
-# containers to be healthy (3 minutes each); the limit bounds a docker that never answers.
-TimeoutStartSec=30min
+# It may wait for whatever holds the forge's lock: the weekly restore check longest (its unit's 30
+# minutes, and a minute and a half to stop), the nightly copy (20 minutes, by its unit's limits), or
+# an upgrade or a put-back, which no unit bounds and which take a minute or two. Then it waits twice
+# for the containers to be healthy (3 minutes each). The limit bounds a docker that never answers.
+TimeoutStartSec=45min

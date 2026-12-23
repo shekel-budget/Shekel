@@ -161,20 +161,38 @@ def test_a_stopped_forge_is_left_as_it_is(forge, name):
     assert not list(forge.copies.iterdir())
 
 
-@pytest.mark.parametrize("name", ["gitea", "gitea-db"])
-def test_a_forge_with_no_container_says_to_put_a_copy_back(forge, name):
+@pytest.mark.parametrize("gone", [("gitea",), ("db",), ("db", "gitea")])
+def test_a_forge_with_no_container_says_to_put_a_copy_back(forge, gone):
     """With no container for Gitea or its database, as while a copy is part-way back, no copy is
     made, and what it says, which the alert sends, is that alone: which has none and what to do."""
-    containers = {key: one for key, one in forge.containers().items() if one["name"] != name}
+    containers = {key: one for key, one in forge.containers().items()
+                  if one["service"] not in gone}
     forge.stand(containers)
 
     done = forge.run("backup.sh")
 
     assert done.returncode == 1
-    assert done.stderr == (f"backup: no container is made for {name}, so the forge is not copied:"
-                           " put a copy back first.\n")
+    assert done.stderr == (f"backup: no container is made for {', '.join(gone)}, so the forge is"
+                           " left as it is: put a copy back first.\n")
     assert forge.containers() == containers
     assert not list(forge.copies.iterdir())
+
+
+def test_a_gitea_under_the_name_compose_gave_it_is_not_missing(forge):
+    """A bring-up killed after compose removed Gitea's container, and before it gave the new one
+    that name, leaves the new one never started, under another. No copy is made, and it says Gitea
+    is not running, never to put a copy back: the forge has lost nothing."""
+    containers = forge.containers()
+    next(one for one in containers.values() if one["service"] == "gitea").update(
+        name="1c131275f80a_gitea", state="created")
+    forge.stand(containers)
+
+    done = forge.run("backup.sh")
+
+    assert done.returncode == 1
+    assert done.stderr == (
+        "backup: Gitea is not running, so no copy is made and it is left stopped.\n")
+    assert forge.containers() == containers
 
 
 def test_a_docker_that_does_not_answer_is_not_a_missing_container(forge):
@@ -291,6 +309,21 @@ def test_the_newest_three_are_kept(forge):
     assert names[:2] == ["2026-12-21T064000Z", "2026-12-22T064000Z"]
     assert len(names) == 3
     _whole(forge, forge.copies / names[2], forge.current())
+
+
+def test_a_copy_made_after_the_clock_was_set_back_is_kept(forge):
+    """Copies named for a time still to come, as ones made while the clock was ahead, sort after
+    this run's. This run's is kept all the same, with the newest two of the others."""
+    for day in ("20", "21", "22"):
+        (forge.copies / f"2099-12-{day}T064000Z").mkdir()
+
+    done = forge.run("backup.sh")
+
+    assert done.returncode == 0, done.stderr
+    made, *others = _named(forge)
+    assert [path.name for path in others] == ["2099-12-21T064000Z", "2099-12-22T064000Z"]
+    assert f"backup: {made} made;" in done.stdout
+    _whole(forge, made, forge.current())
 
 
 def test_it_waits_for_its_turn(forge):

@@ -7,8 +7,9 @@
 # restores from, and runs check-copy.sh on them, by the set the copy holds: a throwaway Gitea, with
 # no network, that must start, pass its checks and refuse a planted secret in every repository.
 # Before that it requires the copy to be under 48 hours old, so a nightly backup that stopped
-# running fails here too, and the restored secrets to equal the live ones: SECRET_KEY alone decrypts
-# each account's second factor, which no check of the throwaway reads.
+# running fails here too, and not to be named for a time still to come, which would hide that. It
+# requires the restored secrets to equal the live ones as well: SECRET_KEY alone decrypts each
+# account's second factor, which no check of the throwaway reads.
 #
 # Run as root by gitea-restore-check.service (gitea-restore-check.timer, Sundays 05:30), for the
 # off-site repository's settings (EnvironmentFile=/etc/restic/offsite.env) and Gitea's uid-1100
@@ -41,6 +42,9 @@ stamp=$(find "$work/copies" -mindepth 1 -maxdepth 1 -name '20*Z' -printf '%f\n' 
 # STAMP is 2026-12-15T064012Z: date reads it once the time has its colons back.
 made=$(date -u -d "${stamp:0:13}:${stamp:13:2}:${stamp:15:2}Z" +%s)
 now=$(date +%s)
+# One made while the clock was ahead stays the newest, and under 48 hours old, until its time comes.
+((made <= now)) || fail "the newest copy, $stamp, is named for a time still to come, so the clock was wrong when it was made, or is now." \
+    "Once the clock is right, remove that copy from $copies: until then no newer one is checked."
 age=$(((now - made) / 3600))
 ((age < 48)) || fail "the newest copy, $stamp, is $age hours old: is gitea-backup.timer running?"
 echo "restore-check: snapshot $snapshot, copy $stamp ($age hours old)"

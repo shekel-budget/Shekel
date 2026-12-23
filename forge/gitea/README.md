@@ -463,12 +463,14 @@ through `notify-failure@`:
   them, with `secrets/` beside them.
 - **Weekly on Sundays at 05:30** (`gitea-restore-check.timer`): `restore-check.sh` restores the
   newest copy and the secrets from the off-site repository, and requires the copy to be under 48
-  hours old and the secrets to equal the live ones. Then `check-copy.sh` stands a throwaway Gitea
-  and PostgreSQL up on it with no network, by the copy's own set, and requires `git fsck` to pass in
-  every repository, the refs to equal the copy's list, the dump to load, Gitea to be healthy and
-  pass four named `gitea doctor check` checks, and, in every repository, as `shekel-session` with a
-  token made in the throwaway (ruling#4605), a clean commit to push, a tag on it to be refused by
-  the tag rule and a made-up key to be refused by the secret check.
+  hours old and the secrets to equal the live ones. It fails too on a copy named for a time still to
+  come, one made while the clock was ahead, and says to remove it: until then it is the newest. Then
+  `check-copy.sh` stands a throwaway Gitea and PostgreSQL up on it with no network, by the copy's
+  own set, and requires `git fsck` to pass in every repository, the refs to equal the copy's list,
+  the dump to load, Gitea to be healthy and pass four named `gitea doctor check` checks, and, in
+  every repository, as `shekel-session` with a token made in the throwaway (ruling#4605), a clean
+  commit to push, a tag on it to be refused by the tag rule and a made-up key to be refused by the
+  secret check.
 
 Whatever starts, stops or copies the forge waits for its turn, so an apply in the middle of a copy
 lets the copy finish. A copy that fails or is stopped starts Gitea again. One that is killed
@@ -550,8 +552,9 @@ reads the release notes from the running version on:
    sudo homelab-forge-upgrade
    ```
 
-   It ends with `the forge is upgraded` and the command that goes back, naming the copy. Keep that
-   line. With no pin to move, it says there is nothing to upgrade and changes nothing.
+   It ends with `the forge is upgraded`, how long the copy it made stays, and the command that goes
+   back, naming the copy. Keep those lines. With no pin to move, it says there is nothing to upgrade
+   and changes nothing.
 
 3. A session checks the live Gitea, as the sessions' account, in the scratch repository: its health
    check, the four named `gitea doctor check` checks (a bare `gitea doctor check` runs none), and a
@@ -575,7 +578,9 @@ reads the release notes from the running version on:
   command it prints, which goes back to the old version. Nothing else does: until then each boot,
   and each restart of the service, tries the new version again, on all the forge held. So where what
   stopped it has passed, such as another program on Gitea's port,
-  `sudo systemctl restart homelab-forge` finishes the upgrade instead.
+  `sudo systemctl restart homelab-forge` finishes the upgrade instead. Where the upgrade had already
+  set the data folder aside, that folder's path is above that line. It holds what the copy does, and
+  only a person removes it ("Put a copy back").
 
 Killed outright, it says nothing. `sudo systemctl restart homelab-forge` then either starts the
 forge as it was, saying to upgrade it, or says to put a copy back: the newest one, which the upgrade
@@ -611,8 +616,9 @@ sudo homelab-forge-put-back COPY
   A second word names another set to run it by, for a copy that holds none (below).
 
 - **What was written to Gitea since the copy is lost from it.** The data folder it replaces is kept
-  beside the new one, and its path is the last line printed. The git objects pushed since are in it.
-  Remove it once nothing in it is wanted: no snapshot holds it, and nothing else removes it.
+  beside the new one, and its path is printed. The git objects pushed since are in it. Remove it
+  once nothing in it is wanted: no snapshot holds it, and nothing else removes it. Each time this
+  runs, passed or failed, it names every such folder that still stands.
 
   ```bash
   sudo rm -rf /var/lib/homelab-forge/data.replaced-STAMP

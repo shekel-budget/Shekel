@@ -29,9 +29,11 @@ BROKEN = "; this Gitea will not start\n"
 _DUMP = re.compile(r"the dump( of [a-z ]+\.)?")
 _LOAD = ["pg_restore", "-U", "gitea", "-d", "gitea", "--exit-on-error", "--single-transaction"]
 _READ = ["--exit-on-error", "--file=/dev/null"]
-_UP = ["up", "--detach", "--wait", "--wait-timeout", "180", "--pull", "never"]
+_UP = ["up", "--detach", "--wait", "--wait-timeout", "180", "--pull", "never", "--remove-orphans"]
 _LABEL = '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'
-_CREATED = ["--filter", "label=com.docker.compose.project=gitea", "--filter", "status=created"]
+_OURS = ["--filter", "label=com.docker.compose.project=gitea"]
+_CREATED = [*_OURS, "--filter", "status=created"]
+_SERVICE = "label=com.docker.compose.service="
 
 
 def _named(held: dict[str, dict], name: str) -> dict:
@@ -90,11 +92,10 @@ class Docker:
         ours = {key: one for key, one in self.containers().items()
                 if one["project"] == layer["name"]}
         answers = {
-            ("config", "--services"): list(services),
             ("config", "--images"): [service["image"] for service in services.values()],
             ("config", "--format", "json"): [json.dumps(base)],
-            ("ps", "--all", "--services"): sorted({one["service"] for one in ours.values()}),
-            ("ps", "--all", "--quiet"): list(ours),
+            ("ps", "--all", "--quiet", "--orphans=false"): [
+                key for key, one in ours.items() if one["service"] in services],
             ("ps", "--format", "{{.Name}}", "gitea"): [one["name"] for one in ours.values()
                                                        if one["service"] == "gitea"],
         }
@@ -167,8 +168,10 @@ class Docker:
         Gitea's and not the database's, or pins another image; one that is stopped is started, and
         one that is still stopping is left as it is. One never started stops it beside the one it
         was to replace, and not alone. While another program holds the port one publishes, that one
-        is made and not started."""
-        held = self.containers()
+        is made and not started. A container of a service the set has not is removed, and one of a
+        service ``words`` does not name stays."""
+        held = {key: one for key, one in self.containers().items()
+                if one["project"] != layer["name"] or one["service"] in services}
         anew = not words and "gitea" not in [one["name"] for one in held.values()]
         if "fails" in (self._fault("up"), self._fault(" ".join(["up", layer["name"], *words])),
                        anew and self._fault("make gitea")):
@@ -182,7 +185,7 @@ class Docker:
             its = layer["services"].get(name, {})
             now = next((key for key, one in held.items()
                         if (one["project"], one["service"]) == (layer["name"], name)), None)
-            mounts = any(volume.startswith("./") for volume in services[name]["volumes"])
+            mounts = any(volume.startswith("./") for volume in services[name].get("volumes", []))
             if (now is None or (mounts and held[now]["set"] != str(folder))
                     or held[now]["image"] != services[name]["image"]):
                 held.pop(now, None)
@@ -220,8 +223,22 @@ class Docker:
             print("\n".join(held[key]["image"] for key in names))
             return
         one = _named(held, names[0])
-        print({"{{.State.Running}}": str(one["state"] != "exited").lower(),
-               "{{.State.ExitCode}}": one.get("exit", 0), _LABEL: one["set"]}[asked])
+        print({"{{.State.ExitCode}}": one.get("exit", 0), _LABEL: one["set"]}[asked])
+
+    def _ps(self, asked: list[str]) -> None:
+        """``docker ps``: the live forge's containers never started, or those of one service, the
+        running ones or with ``--all`` each."""
+        ours = {key: one for key, one in self.containers().items() if one["project"] == "gitea"}
+        if asked == ["--all", "--quiet", *_CREATED]:
+            found = [key for key, one in ours.items() if one["state"] == "created"]
+        else:
+            *words, label = asked
+            every = "--all" in words
+            assert words == ["--quiet", "--no-trunc", *["--all"] * every, *_OURS, "--filter"], asked
+            assert label.startswith(_SERVICE), asked
+            found = [key for key, one in ours.items() if one["service"] == label[len(_SERVICE):]
+                     and (every or one["state"] not in ("exited", "created"))]
+        print("\n".join(found))
 
     def _run(self, words: list[str]) -> None:
         """``docker run``, in a container that can write nothing and has no network, of
@@ -262,9 +279,8 @@ class Docker:
             self._start(asked[1:])
         elif asked[0] == "volume":
             self._volume(asked[1:])
-        elif asked[:-1] == ["ps", "--all", "--quiet", "--no-trunc", "--filter"]:
-            print("\n".join(key for key, one in self.containers().items()
-                            if asked[-1] == f"name=^{one['name']}$"))
+        elif asked[0] == "ps":
+            self._ps(asked[1:])
         elif asked[:3] == ["exec", "gitea-db", "pg_dump"]:
             assert _named(self.containers(), "gitea")["state"] == "exited", "Gitea is running"
             if self._fault("dump") == "fails":
@@ -272,9 +288,6 @@ class Docker:
             print((self.world / "volume").read_text(encoding="utf-8"), end="")
         elif asked[0] == "run":
             self._run(asked[1:])
-        elif asked == ["ps", "--all", "--quiet", *_CREATED]:
-            print("\n".join(key for key, one in self.containers().items()
-                            if one["state"] == "created"))
         elif asked[0] == "rm":
             self._keep({key: one for key, one in self.containers().items()
                         if key not in asked[1:]})

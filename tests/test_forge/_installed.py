@@ -155,6 +155,18 @@ class Forge:
         self.install()
         return moved
 
+    def serve(self, image: str | None) -> None:
+        """Have the installed set hold one more service, ``cache``, of ``image``, or, given None, no
+        longer hold it."""
+        compose = self.set / COMPOSE[0]
+        described = yaml.safe_load(compose.read_text(encoding="utf-8"))
+        if image is None:
+            del described["services"]["cache"]
+        else:
+            described["services"]["cache"] = {"image": image}
+        compose.write_text(yaml.safe_dump(described, sort_keys=False), encoding="utf-8")
+        self.install()
+
     def furnish(self) -> None:
         """Give the forge the empty repository josh/one.git and Gitea's secrets, and have
         ``check-gitea.sh``, which needs a running Gitea, be a stand-in that notes its arguments

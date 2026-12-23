@@ -140,7 +140,7 @@ def test_a_copy_is_checked_by_the_set_it_is_given(forge, restored):
     assert {call[2] for call in composed} == {str(restored / "set" / COMPOSE[0])}
     does = [call[5] for call in composed if call[4] == str(restored / "set" / COMPOSE[2])]
     down = "down --volumes --remove-orphans --timeout 0"
-    up = "up --detach --wait --wait-timeout 180 --pull never"
+    up = "up --detach --wait --wait-timeout 180 --pull never --remove-orphans"
     assert (does[:3], does[-1]) == ([down, "pull --quiet --policy missing", f"{up} db"], down)
     assert [call.split(" ")[0] for call in forge.asked() if not call.startswith("compose ")] == [
         "run", "run"]
@@ -296,15 +296,17 @@ def test_the_weekly_test_checks_the_newest_copy_by_its_own_set(forge, offsite):
 
 @pytest.mark.parametrize(("wrong", "says"), [
     ("old", "hours old: is gitea-backup.timer running?"),
+    ("to-come", "is named for a time still to come, so the clock was wrong"),
     ("secret", "the restored jwt_secret differs from the live one"),
     ("no-copy", "holds no copy in"),
     ("no-snapshot", "named no docker-stack snapshot of this host"),
 ])
 def test_the_weekly_test_fails_before_the_check(forge, offsite, wrong, says):
-    """A newest copy of 48 hours or more, a restored secret that is not the live one, a snapshot
-    with no copy, and no snapshot each fail the test, saying so, and no copy is checked."""
-    if wrong == "old":
-        offsite.copy(hours=48)
+    """A newest copy of 48 hours or more, one named for a time still to come, which would be the
+    newest until then, a restored secret that is not the live one, a snapshot with no copy, and no
+    snapshot each fail the test, saying so, and no copy is checked."""
+    if wrong in ("old", "to-come"):
+        offsite.copy(hours={"old": 48, "to-come": -1}[wrong])
     elif wrong == "secret":
         (offsite.state / "secrets/jwt_secret").write_text("another", encoding="utf-8")
     elif wrong == "no-copy":

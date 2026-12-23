@@ -20,9 +20,9 @@
 # Gitea is down from step 2 to step 4. If a step up to the check fails, or this is told to stop
 # before the move, Gitea is started as it was, on its old version. Once the move has begun it is not:
 # the old version cannot run on what the new one has changed. It then says how to put the copy back,
-# as it does at the end: what a new version breaks may be found days later, and the copy is the only
-# way back. Killed outright before the move, it leaves the forge stopped, and the next run of this,
-# or of the unit, starts it.
+# as it does at the end, and how long the copy stays: what a new version breaks may be found days
+# later, and the copy is the only way back. Killed outright before the move, it leaves the forge
+# stopped, and the next run of this, or of the unit, starts it.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -38,7 +38,7 @@ rehearsal=$state/rehearsal
 take_turns
 installed=$(frozen_set "$here/set")
 compose_for live "$installed"
-all_made
+forge_stands
 images
 if [[ $pinned == "$running" ]]; then
     say "the forge already runs the images the installed set pins, so there is nothing to upgrade: $running"
@@ -61,7 +61,7 @@ compose_for live "$installed"
 as_it_was() {
     local now
     trap '' INT TERM HUP
-    now=$(container gitea)
+    now=$(containers gitea --all)
     if [[ $now == "$before" ]]; then
         start_gitea "$ran_by"
     fi
@@ -74,7 +74,7 @@ as_it_was() {
             "homelab-forge-put-back $copy" >&2
     fi
 }
-before=$(container gitea)
+before=$(containers gitea --all)
 # With a trap of its own, a signal waits until the program running now has ended, so Gitea is never
 # started while a copy of it is still being made.
 trap 'exit 1' INT TERM HUP
@@ -97,5 +97,7 @@ say "removed $replaced: the copy holds the same"
 end_turn
 systemctl start homelab-forge.service || fail \
     "the forge is upgraded and up, but homelab-forge.service failed: journalctl -u homelab-forge says why."
-say "the forge is upgraded: $pinned" "to go back to $running, losing what is written from now on:" \
+say "the forge is upgraded: $pinned" \
+    "to go back to $running, losing what is written from now on, run the last line here." \
+    "The copy it names is removed once $kept newer ones are made, one a night. From then on only the nightly snapshots hold it, and the runbook says how to take it out: forge/gitea/README.md, \"Put a copy back\"." \
     "homelab-forge-put-back $copy"

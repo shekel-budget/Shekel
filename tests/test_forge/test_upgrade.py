@@ -11,6 +11,8 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
+import re
+import shutil
 import signal
 import subprocess
 import time
@@ -126,6 +128,42 @@ def test_the_copy_it_names_puts_the_old_version_back(forge):
     assert forge.volume.read_text(encoding="utf-8") == "the dump"
 
 
+def test_the_copy_it_names_is_there_for_as_long_as_it_says(forge):
+    """It says how many newer copies are made before the one it names is removed. That one is there
+    until the last of them, and gone with it."""
+    said = forge.run("upgrade.sh").stdout
+    [count] = re.findall(r"The copy it names is removed once (\d+) newer ones are made", said)
+    [copy] = forge.copies.iterdir()
+    copy = copy.rename(forge.copies / "2026-01-01T064000Z")
+
+    for night in range(2, int(count) + 2):
+        assert copy.exists(), night
+        before = set(forge.copies.iterdir())
+        assert forge.run("backup.sh").returncode == 0
+        [made] = set(forge.copies.iterdir()) - before
+        made.rename(forge.copies / f"2026-01-0{night}T064000Z")
+
+    assert not copy.exists()
+
+
+def test_an_upgrade_that_adds_a_service_can_be_gone_back_from(forge):
+    """A set that adds a service of a new image is upgraded to, its container made. The copy the
+    upgrade names then brings the forge back without it, and the set without it comes up on that."""
+    forge.serve("cache:1@sha256:" + "0" * 64)
+
+    done = forge.run("upgrade.sh")
+
+    assert done.returncode == 0, done.stderr
+    assert forge.one("gitea-cache-1")["state"] == "healthy"
+    assert forge.run("put-back.sh", done.stdout.split()[-1]).returncode == 0
+    assert sorted(_images(forge)) == sorted(one["image"] for one in forge.before.values())
+    assert len(forge.containers()) == 2
+    shutil.rmtree(forge.set)
+    shutil.copytree(forge.current(), forge.set)
+    forge.install()
+    assert forge.comes_up() == forge.current()
+
+
 def test_with_no_pin_to_move_it_does_nothing(forge):
     """When the forge runs the installed set's images, it says so and ends well: Gitea is not
     stopped, no copy is made, and the unit is left alone."""
@@ -194,8 +232,8 @@ def test_an_upgrade_that_fails_before_its_move_leaves_the_forge_as_it_was(forge,
 
 
 def test_an_upgrade_that_fails_in_its_move_never_starts_the_old_version(forge):
-    """When the new version passed its check and does not come up live, the run fails and says how
-    to put the copy back. No container of the old images is made on what the new one may have
+    """When the new version passed its check and does not come up live, the run fails, names the
+    data folder it set aside, and says how to put the copy back. No container of the old images is made on what the new one may have
     changed, and that command brings the forge back."""
     forge.go_wrong(make_gitea="fails")
 
@@ -205,6 +243,8 @@ def test_an_upgrade_that_fails_in_its_move_never_starts_the_old_version(forge):
     [copy] = forge.copies.iterdir()
     assert "upgrade: the upgrade stopped after its move began" in done.stderr
     assert done.stderr.endswith(f"upgrade: homelab-forge-put-back {copy}\n")
+    [replaced] = forge.state.glob("data.replaced-*")
+    assert f"\nput-back: {replaced}\n" in done.stderr
     old = {one["image"] for one in forge.before.values()}
     assert not old & {one["image"] for one in forge.containers().values()}
     assert not forge.started.exists()

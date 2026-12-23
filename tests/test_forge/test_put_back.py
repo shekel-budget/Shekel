@@ -102,6 +102,35 @@ def test_a_copy_is_put_back_by_the_set_it_holds(forge):
     assert held(forge.copy) == copy
 
 
+def test_every_folder_set_aside_is_named_until_it_is_removed(forge):
+    """One that fails once the data is in place names the folder it set aside. The next names that
+    one too, beside its own, which is on standard output alone; and one that is refused names both.
+    A folder that is gone is named no more."""
+    forge.go_wrong(port="held")
+    failed = forge.run("put-back.sh", forge.copy)
+    [first] = _replaced(forge)
+    assert (failed.returncode, failed.stdout) == (1, "")
+    aside = "put-back: data folders set aside, each to be removed once nothing in it is wanted:\n"
+    assert failed.stderr.endswith(f"{aside}put-back: {first}\n")
+    forge.go_wrong()
+
+    passed = forge.run("put-back.sh", forge.copy)
+    assert passed.returncode == 0, passed.stderr
+    [second] = set(_replaced(forge)) - {first}
+    assert passed.stdout == f"{second}\n"
+    assert passed.stderr.endswith(f"{aside}put-back: {first}\n")
+    assert str(second) not in passed.stderr
+
+    forge.go_wrong(read="fails")
+    refused = forge.run("put-back.sh", forge.copy)
+    assert refused.returncode == 1
+    assert refused.stderr.endswith(f"{aside}put-back: {first}\nput-back: {second}\n")
+
+    shutil.rmtree(first)
+    shutil.rmtree(second)
+    assert "set aside" not in forge.run("put-back.sh", forge.copy).stderr
+
+
 def test_a_copy_is_put_back_by_another_set(forge):
     """Given a set, it comes up from that one, frozen, on the images it pins, which are got before
     anything is changed."""

@@ -9,15 +9,16 @@
 #   1. It freezes the installed set (freeze-set.sh), which refuses a package pacman does not find
 #      whole.
 #   2. It refuses, making no container again, when the forge is not here to bring up:
-#      Gitea's data folder is empty, or a service of the set has no container. Then a copy is to be
-#      put back first. Bringing it up would start Gitea on no repositories beside a full database,
-#      or PostgreSQL on an empty volume. It refuses too when the set pins another image than a
-#      container runs: a new version is an upgrade (upgrade.sh), which copies and rehearses first,
-#      and nothing can bring the old version back up on data the new one has changed. Then it starts
-#      the two containers as they stand, since an upgrade that was killed can leave them stopped,
-#      which Docker does not start at a boot.
+#      Gitea's data folder is empty, or Gitea or its database has no container. Then a copy is to
+#      be put back first. Bringing it up would start Gitea on no repositories beside a full
+#      database, or PostgreSQL on an empty volume. It refuses too when the set pins an image that no
+#      container runs: a new version, and a service of a new image, is an upgrade (upgrade.sh),
+#      which copies and rehearses first, and nothing can bring the old version back up on data the
+#      new one has changed. Then it starts the two containers as they stand, since an upgrade that
+#      was killed can leave them stopped, which Docker does not start at a boot.
 #   3. `docker compose up` from the frozen set, which makes again only a container whose settings
-#      changed, and waits until each is healthy. Then every other set is removed.
+#      changed, removes one whose service the set no longer has, and waits until each is healthy.
+#      Then every other set is removed.
 #   4. If that fails, it brings the set before it up again (sets/current), so the forge keeps
 #      running, and exits 1 all the same, which alerts: what is installed is not what runs. There is
 #      none at a first start, nor when the installed set is that one already, as after an upgrade
@@ -43,7 +44,7 @@ compose_for live "$installed"
 held=$(find "$data" -mindepth 1 -maxdepth 1 -print -quit)
 [[ -n $held ]] || fail "$data is empty, so the forge is not brought up: put a copy back first."
 
-all_made
+forge_stands
 images
 if [[ $pinned != "$running" ]]; then
     docker start gitea-db gitea >/dev/null || say "the forge could not be started as it was." >&2

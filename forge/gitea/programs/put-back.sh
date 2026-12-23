@@ -13,7 +13,9 @@
 #
 # What was written to Gitea since the copy is lost from it. The data folder it replaces is kept, as
 # data.replaced-STAMP: the git objects pushed since are in it. Its path, alone, is on standard
-# output; what this says is on standard error.
+# output once the forge is up; what this says is on standard error. However it ends once it has its
+# turn, but killed outright, it names there every other such folder that stands, its own too where it
+# failed: nothing else removes one, and no snapshot holds one.
 #
 # Nothing is changed until the whole copy is known to go in: the dump is read to its end by the
 # set's own pg_restore, and the data is copied beside the live folder, where its refs must equal the
@@ -44,6 +46,24 @@ partial=$data.partial
 
 whole "$copy" "$set"
 take_turns
+
+down=false
+named=
+ended() {
+    local aside
+    rm -rf "$partial"
+    if $down; then
+        say "the copy is part-way back, and Gitea is down until one is put back: run this again."
+    fi
+    aside=$(find "$state" -mindepth 1 -maxdepth 1 -name "${data##*/}.replaced-*" ! -path "$named" \
+        | LC_ALL=C sort)
+    if [[ -n $aside ]]; then
+        mapfile -t aside <<<"$aside"
+        say "data folders set aside, each to be removed once nothing in it is wanted:" "${aside[@]}"
+    fi
+}
+trap ended EXIT
+
 frozen=$(frozen_set "$set")
 compose_for live "$frozen"
 "${compose[@]}" "${pull[@]}"
@@ -53,14 +73,6 @@ postgres=$(image db "$frozen")
 docker "${sealed[@]}" --interactive --user postgres --entrypoint pg_restore "$postgres" \
     --exit-on-error --file=/dev/null <"$copy/gitea.dump" \
     || fail "the dump in $copy does not read to its end, so nothing was changed."
-down=false
-ended() {
-    rm -rf "$partial"
-    if $down; then
-        say "the copy is part-way back, and Gitea is down until one is put back: run this again."
-    fi
-}
-trap ended EXIT
 rm -rf "$partial"
 cp -a --reflink=auto "$copy/data" "$partial"
 same_refs "$frozen" "$partial" "$copy/refs" >/dev/null
@@ -98,4 +110,5 @@ say "the forge is up from $frozen, as $copy holds it"
 if [[ -n $replaced ]]; then
     say "the data folder it replaced is kept, to be removed once nothing in it is wanted:"
     echo "$replaced" >&3
+    named=$replaced
 fi

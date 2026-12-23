@@ -35,12 +35,16 @@ sets=$state/sets
     data=$state/data
     secrets=$state/secrets
     copies=$state/copies
+    # How many copies are kept: the one just made, and the newest of the others.
+    kept=3
     # compose's words to start a set's containers, or some of them, and wait until each is healthy.
     # A container gives its verdict within about two minutes of starting (the compose file's health
     # checks); the limit is for one that never does. No image is pulled.
     # A container called unhealthy ends the wait at once (measured 2026-12-23), so how long a version
     # may take to start is for its set's health check to say.
-    up=(up --detach --wait --wait-timeout 180 --pull never)
+    # A container whose service the set has not is removed: compose else leaves it standing (measured
+    # 2026-12-23), as after an upgrade that added a service is undone.
+    up=(up --detach --wait --wait-timeout 180 --pull never --remove-orphans)
     # compose's words to get each image of a set that this machine lacks, by the set's pins.
     pull=(pull --quiet --policy missing)
 }
@@ -94,32 +98,38 @@ image() {
     jq -er --arg service "$1" '.services[$service].image' <<<"$settings"
 }
 
-# all_made: refuse unless each service of the set in `compose` has a container. One has none while a
-# copy is part-way back, or before one ever was.
-all_made() {
-    local services made missing
-    services=$("${compose[@]}" config --services)
-    services=$(sort <<<"$services")
-    made=$("${compose[@]}" ps --all --services)
-    made=$(sort <<<"$made")
-    missing=$(comm -23 <(echo "$services") <(echo "$made"))
+# containers SERVICE [--all]: print the id of each running container of the live forge's SERVICE, or
+# with --all of each there is; nothing when there is none. It fails only when docker cannot be asked;
+# an inspect fails both ways, and so tells neither from the other.
+#
+# It asks by compose's labels, not by name: compose removes a container before it gives the new one
+# its name, so a bring-up killed in between leaves Gitea's under another (measured 2026-12-23).
+containers() {
+    docker ps --quiet --no-trunc "${@:2}" --filter label=com.docker.compose.project=gitea \
+        --filter label=com.docker.compose.service="$1"
+}
+
+# forge_stands: refuse unless there is a forge here: a container for Gitea and one for its database.
+# One is missing while a copy is part-way back, or before one ever was. A service the set adds to
+# them does not count: it is an upgrade's to make, where its image is a new one (images), and a
+# bring-up's where it is not.
+forge_stands() {
+    local service found missing=
+    for service in db gitea; do
+        found=$(containers "$service" --all)
+        [[ -n $found ]] || missing+=${missing:+, }$service
+    done
     [[ -z $missing ]] || fail \
-        "no container is made for ${missing//$'\n'/, }, so the forge is left as it is: put a copy back first."
+        "no container is made for $missing, so the forge is left as it is: put a copy back first."
 }
 
-# container NAME: print the id of the forge's container NAME, or nothing when there is none. It fails
-# only when docker cannot be asked; an inspect fails both ways, and so tells neither from the other.
-container() {
-    docker ps --all --quiet --no-trunc --filter name="^$1\$"
-}
-
-# images: have `pinned` be the images the set in `compose` pins, and `running` those the forge's
-# containers were made from, each sorted, on one line. They differ until the forge is upgraded.
+# images: have `pinned` be the images the set in `compose` pins, and `running` those the containers of
+# its services were made from, each sorted, on one line. They differ until the forge is upgraded.
 images() {
     local containers
     pinned=$("${compose[@]}" config --images)
     pinned=$(sort -u <<<"$pinned")
-    containers=$("${compose[@]}" ps --all --quiet)
+    containers=$("${compose[@]}" ps --all --quiet --orphans=false)
     mapfile -t containers <<<"$containers"
     running=$(docker container inspect --format '{{.Config.Image}}' "${containers[@]}")
     running=$(sort -u <<<"$running")

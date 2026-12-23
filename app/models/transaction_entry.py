@@ -680,5 +680,24 @@ class TransactionEntry(
     )
     user = db.relationship("User", lazy="joined")
 
+    @classmethod
+    def listed_order(cls) -> tuple:
+        """Return the ``ORDER BY`` columns a row's purchases are listed in.
+
+        By the day each was MADE, not the day the bank took it: the list is
+        read back as "what I spent on this envelope", a budget-clock question.
+        Then by id, the order they were entered.  The day alone leaves one
+        day's purchases in whatever order the database reads them, which can
+        change with no change to the data (step#2289); no two rows share an id.
+
+        **ONE spelling, because two readers list purchases by it**: the row's
+        own list (``Transaction.entries``) and the reconcile panel's purchases
+        (``reconcile_service._purchases``).
+
+        Returns:
+            ``(TransactionEntry.purchased_on, TransactionEntry.id)``.
+        """
+        return (cls.purchased_on, cls.id)
+
     def __repr__(self):
         return f"<TransactionEntry '{self.description}' ${self.amount} ({self.id})>"

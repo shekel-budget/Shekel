@@ -10,17 +10,14 @@ way back that left a copy behind, is seen there.
 
 from __future__ import annotations
 
-import os
 import pathlib
-import signal
 import subprocess
-import time
 
 import pytest
 
 from ._helpers import (
     _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS, _OLD, _as_read, _commit, _said,
-    _STEP_3_ROLLED_BACK,
+    _STEP_3_ROLLED_BACK, _stopped_while_it_stalls,
 )
 from ._stub_database import DATABASE, ROWS, STARTS, VOLUME
 from .test_the_emergency_command import _alerts, _titles
@@ -139,43 +136,6 @@ def _is_as_it_was(stack, result: subprocess.CompletedProcess, alerts: pathlib.Pa
     _nothing_of_the_copy(stack, said)
     assert "are back, and nothing is lost." in result.stdout, said
     assert _titles(alerts) == ["Shekel deploy FAILED, nothing lost"], said
-
-
-def _stopped_while_it_stalls(stack, **kwargs) -> subprocess.CompletedProcess:
-    """A run stopped at the call its answers make stall, with every program it started, as
-    stopping its unit stops it.
-
-    Args:
-        stack: The stack.
-        **kwargs: The run's, as ``stack.run`` takes them.
-
-    Returns:
-        The run, ended.
-    """
-    def start(command, environment):
-        """Start the run in a group of its own, stop it once stalled, and return it ended."""
-        # Pylint: ``consider-using-with`` -- the run is signalled while it goes on.
-        # pylint: disable-next=consider-using-with
-        run = subprocess.Popen(command, env={**os.environ, **environment}, text=True,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               start_new_session=True)
-        until = time.monotonic() + 30
-        while "stalled\n" not in stack.log.read_text(encoding="utf-8"):
-            assert time.monotonic() < until and run.poll() is None, stack.invocations
-            time.sleep(0.05)
-        os.killpg(run.pid, signal.SIGTERM)
-        out, err = run.communicate(timeout=30)
-        return subprocess.CompletedProcess(command, run.returncode, out, err)
-
-    # Pylint: ``protected-access`` -- how the stack starts a run is what this replaces.
-    # pylint: disable-next=protected-access
-    usual, stack._start = stack._start, start
-    try:
-        return stack.run(**kwargs)
-    finally:
-        # Pylint: ``protected-access`` -- as above.
-        # pylint: disable-next=protected-access
-        stack._start = usual
 
 
 class TestTheDeployMovesTheDatabase:

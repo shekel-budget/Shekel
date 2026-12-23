@@ -102,7 +102,7 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
    it is healthy, and alerts by ntfy either way.
 8. **On failure**, stops the migrate container if it is still running the deploy, and the new app
    container, re-reads the stamp, and either re-pins the previous image, the copy the machine holds,
-   or refuses (2.3).
+   or refuses (2.3). A run that is stopped during 6 or 7 is a failure too.
 
 **A registry that stops answering** never holds a run for good, which would refuse every other
 deploy, restore and install (task#6095). Every image a run starts, it fetches before step 5, and
@@ -145,20 +145,21 @@ signature; `deploy/README.md`'s `cosign verify` command does.
 **In production, `shekel-deploy`'s re-read stamp decides.**
 
 When the new image fails (compose rejects it, as it does when the deploy fails in the migrate
-service; its containers run another image; its app container reports unhealthy; or it is not healthy
-within 4 minutes), `shekel-deploy` first stops the migrate container if it is still running the
-deploy, so step 3 can commit nothing more, and stops the new app container, so a failed release is
-not left serving. Then it re-reads the database's Alembic stamp. That stamp, not the release,
-decides what happens:
+service; its containers run another image; its app container reports unhealthy; it is not healthy
+within 4 minutes; or the run itself is stopped before it is), `shekel-deploy` first stops the
+migrate container if it is still running the deploy, so step 3 can commit nothing more, and stops
+the new app container, so a failed release is not left serving. Then it re-reads the database's
+Alembic stamp, starting the database first where the failed start left it down. That stamp, not the
+release, decides what happens:
 
 - **The previous image can resolve the stamp.** The release migrated nothing, or the deploy's step 3
   failed and rolled back: since plan step `X-cv` the migrations, the reference seed and the
   audit-trigger check are ONE transaction, so a failure there leaves the stamp unmoved even for a
   migration-bearing release. The script saves the failed containers' logs beside the dump, the
   migrate container's then the app's, in one file (the dump's name with `.failed-container.log` for
-  `.dump`), and re-pins the previous image. After a health failure it then waits for that image to
-  be healthy; after a compose failure it does not wait. Nothing is restored. When the previous image
-  does not come up either, see below.
+  `.dump`), re-pins the previous image and waits for it to be healthy. The alert says
+  `FAILED, rolled back`. Nothing is restored. When the previous image does not come up either, see
+  below.
 - **The previous image cannot resolve the stamp.** Step 3 COMMITTED and something later failed (the
   deploy's step 4, the first user's seed; or the app's start, its static copy, or the app never
   became healthy). Re-pinning would give a second failed deploy -- reproduced as
@@ -166,15 +167,16 @@ decides what happens:
   **refuses**, leaves the pin at the new image, saves the logs, and names the ways out:
   1. **Start the new pin again**, offered when the new image resolves the stamp (it wrote it):
      `cd /etc/shekel && sudo docker compose up -d app`, which runs the deploy again first and then
-     starts the app. Nothing is restored and nothing is lost. The right first move when the log
-     shows a transient failure, such as a release that was only slower than the health window. Once
-     it runs healthy nothing else is to do: the next deploy checks it and adds it to root's record.
+     starts the app. Nothing is restored and nothing is lost. The right first move when the run was
+     only stopped, or when the log shows a transient failure, such as a release that was only slower
+     than the health window. Once it runs healthy nothing else is to do: the next deploy checks it
+     and adds it to root's record.
   2. **Restore the pre-deploy dump and return to the previous image**, one command (below). This
      discards everything written since the dump.
-- **The stamp could not be re-read** (the database container did not answer). The script claims
-  nothing about a commit and leaves the pin. Once the database answers, roll back by hand (below)
-  with the command the refusal printed: its pre-flight reads the stamp and refuses up front, naming
-  the restore, if the previous image cannot resolve it.
+- **The stamp could not be re-read** (the database container did not answer, or start). The script
+  claims nothing about a commit and leaves the pin. Once the database answers, roll back by hand
+  (below) with the command the refusal printed: its pre-flight reads the stamp and refuses up front,
+  naming the restore, if the previous image cannot resolve it.
 - **The migrate container could not be stopped.** It may still be inside step 3, so no stamp read is
   final: the script refuses and leaves the pin. `docker stop shekel-prod-migrate`, then the rollback
   by hand the refusal printed. An app container that will not stop is a warning only (ruling#3539):
@@ -193,6 +195,13 @@ decides what happens:
   Where the previous image can resolve the stamp, it is
   `sudo shekel-deploy-unchecked --rollback <previous full reference>`; where it cannot,
   `sudo shekel-restore-unchecked` with that reference and the dump.
+
+**A run stopped** by `sudo systemctl stop shekel-deploy`, or ended by an error no step expects, does
+the same when it comes after the pin's rewrite (2.1's step 6) and before the app is healthy. It
+gives `this run stopped (exit <n>) before <version> was seen healthy.` as the reason, in its output
+and its alert, and is done within ten minutes. A stop ends the run with exit 143, whatever came of
+it, so read which. Stopped before that rewrite, a run has changed nothing, unless it moves the
+database (2.7).
 
 **After two failed releases, the way back is the first one's.** A release that failed and was not
 rolled back stays at the pin, stopped, so the release after it takes it for the previous version,
@@ -230,21 +239,21 @@ cd /etc/shekel && sudo docker compose up -d --force-recreate --wait; echo "exit=
 log comes first and names the deploy step that failed; the app's follows. Together they say whether
 a restart can clear it.
 
-**When the re-pinned previous image does not come up either.** After a health failure the script
-then ends `rollback container also unhealthy; manual intervention required`. It prints the same line
-when the re-pin's own `compose up` failed and usually nothing started (finding BAL-540); after a
-compose failure it prints `WARN: the revert's compose up failed, or its containers do not run`
-instead, and the version. The re-pin's `up` runs the previous image's deploy in the migrate service
-first, so a fault both images meet in the deploy fails that `up` as well, with the app created and
-not started: `docker ps -a` shows `shekel-prod-migrate` exited with a nonzero code, and
-`docker logs shekel-prod-migrate` names the step. The previous image knows the stamp's revision, so
-the migration level is not the cause; something both images meet is: schema drift the stamp does not
-record, the data, or the environment. Whether the dump can help turns on step 3: if the saved log
-has no `Database initialised: ONE transaction, committed.`, the failed release committed nothing
-past the deploy's steps 1 and 2 (idempotent: the schemas and the web login's grants, which every
-deploy re-runs), so the fault predates the deploy and the dump holds it too: restoring cannot help,
-and the fault is repaired in place. If step 3 did commit, what it wrote may be the fault, and
-restoring the dump (below) is a candidate.
+**When the re-pinned previous image does not come up either.** The script then ends
+`rollback container also unhealthy; manual intervention required`, and the alert says
+`FAILED, rollback UNHEALTHY`. It prints the same when the re-pin's own `compose up` failed and
+usually nothing started (finding BAL-540), and when the pin could not be written back, which
+`failed to rewrite SHEKEL_IMAGE` above it says. The re-pin's `up` runs the previous image's deploy
+in the migrate service first, so a fault both images meet in the deploy fails that `up` as well,
+with the app created and not started: `docker ps -a` shows `shekel-prod-migrate` exited with a
+nonzero code, and `docker logs shekel-prod-migrate` names the step. The previous image knows the
+stamp's revision, so the migration level is not the cause; something both images meet is: schema
+drift the stamp does not record, the data, or the environment. Whether the dump can help turns on
+step 3: if the saved log has no `Database initialised: ONE transaction, committed.`, the failed
+release committed nothing past the deploy's steps 1 and 2 (idempotent: the schemas and the web
+login's grants, which every deploy re-runs), so the fault predates the deploy and the dump holds it
+too: restoring cannot help, and the fault is repaired in place. If step 3 did commit, what it wrote
+may be the fault, and restoring the dump (below) is a candidate.
 
 An app whose deploy passed but whose own start fails crash-loops under `restart: unless-stopped`,
 each pass restarting gunicorn alone: since card step#2166 the app's start runs no deploy. Docker
@@ -659,9 +668,11 @@ cause is put right, run the deploy again, which starts the move over, or run the
 `sudo shekel-install` the output names, which puts the running version's files back. Until one of
 those, run no `docker compose up`, and a restore is refused.
 
-**A run cut off.** One stopped by `sudo systemctl stop shekel-deploy` first brings everything back,
-as above, within ten minutes. A power cut leaves it no time to, so Shekel stays down until it is
-started by hand. What is in the database's volume says how, whatever moment the power went:
+**A run cut off.** One stopped by `sudo systemctl stop shekel-deploy` first brings Shekel back,
+within ten minutes. Stopped before 19 is in place, it goes back to 18, as above. Stopped after, it
+stays on 19: the previous version runs there, or is refused where the release had migrated the
+database, as below. A power cut leaves it no time to, so Shekel stays down until it is started by
+hand. What is in the database's volume says how, whatever moment the power went:
 
 ```bash
 sudo ls /var/lib/docker/volumes/shekel-prod-pgdata/_data

@@ -57,19 +57,18 @@ read_env_pin() {
 write_env_pin() {
     # In-place rewrite preserving file perms (.env is root's, mode 600).
     # Handed a reference that has passed REFERENCE_SHAPE, so it holds no `|`,
-    # `&` or backslash: sed's replacement puts it in place verbatim.
-    local new="$1"
-    local tmp
-    tmp=$(mktemp "${ENV_FILE}.XXXXXX")
-    trap 'rm -f "$tmp"' RETURN
-    sed "s|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=${new}|" "$ENV_FILE" >"$tmp"
-    if ! grep -qxF "SHEKEL_IMAGE=${new}" "$tmp"; then
-        rm -f "$tmp"
-        die "failed to rewrite SHEKEL_IMAGE in $ENV_FILE (line missing?)"
+    # `&` or backslash: sed's replacement puts it in place verbatim.  1, saying
+    # so and with the pin as it was, when it cannot.
+    local new="$1" tmp
+    if tmp=$(mktemp "${ENV_FILE}.XXXXXX") \
+        && sed "s|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=${new}|" "$ENV_FILE" >"$tmp" \
+        && grep -qxF "SHEKEL_IMAGE=${new}" "$tmp" \
+        && chmod --reference="$ENV_FILE" "$tmp" && mv "$tmp" "$ENV_FILE"; then
+        return 0
     fi
-    chmod --reference="$ENV_FILE" "$tmp"
-    mv "$tmp" "$ENV_FILE"
-    trap - RETURN
+    rm -f "$tmp"
+    log "ERROR: failed to rewrite SHEKEL_IMAGE in $ENV_FILE (line missing?)" >&2
+    return 1
 }
 
 # shellcheck disable=SC2154 ## _self is the script's: the file running,
@@ -721,7 +720,7 @@ stop_failed_container() {
     fi
     previous=$(docker image inspect --format '{{.Id}}' "$old_ref" 2>/dev/null || true)
     if [ -n "$previous" ] && [ "$running" = "$previous" ]; then
-        log "${CONTAINER_NAME} runs ${old_short}, the release before; left running."
+        log "${CONTAINER_NAME} runs ${old_short}, the release before; left as it is."
         return 0
     fi
     log "stopping ${CONTAINER_NAME} (running ${new_short} or another image than ${old_short}, or ${old_short}'s ID could not be read) so the failed release is not left serving ..."
@@ -935,8 +934,8 @@ wait_healthy() {
 
 compose_up() {
     # Start what the pin names, fetching nothing: every image it starts is held
-    # before the pin is written (`hold_stack_images`), and an `up` that waited
-    # on a registry could be stopped at no safe point.
+    # before the pin is written (`hold_stack_images`), and to stop an `up` that
+    # waited on a registry would be to fail the release.
     stack_compose up -d --pull never "$COMPOSE_SERVICE"
 }
 

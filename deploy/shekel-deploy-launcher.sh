@@ -56,12 +56,18 @@
 #                         journal's time, host and process on each, and
 #                         without systemd-run's own summary.
 #
-# And one property, TimeoutStopSec=10min: a run stopped while it moves the
-# database to another PostgreSQL major first brings back what ran before it
-# (deploy/_shekel_deploy_major.sh, `undo_move`), and is killed once this runs
-# out.  Its longest is a minute each for the database and the app to stop, two
-# for the database to answer and four for the app to report healthy; systemd's
-# own limit is 90 seconds.
+# And one property, TimeoutStopSec=10min: a run stopped once it has stopped the
+# app or written the pin first brings production back, and is killed once this
+# runs out; systemd's own limit is 90 seconds.  From a move to another
+# PostgreSQL major (deploy/_shekel_deploy_major.sh, `undo_move`) the longest is
+# a minute each for the database and the app to stop, two for the database to
+# answer and four for the app to report healthy.  From a release
+# (deploy/_shekel_deploy_run.sh, `meet_failure`) it is ten seconds each for its
+# two containers to stop, two minutes for the database to answer, one for their
+# logs, what the previous version's own deploy takes, some seconds, and
+# four for the app.  Each is about eight.  One wait has no limit, the stamp's
+# read, which a statement of the release's migration still running in the server
+# holds up (`db_stamped_revisions`).
 #
 # What runs is that entry beside this file, found through `readlink -f` of it,
 # so a command linking to this file runs the deploy of the tree it is in:

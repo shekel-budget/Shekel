@@ -9,7 +9,9 @@ import os
 import pathlib
 import shlex
 import shutil
+import signal
 import subprocess
+import time
 
 from tests._repo_root import REPO_ROOT
 # The script, the functions it sources and the address it pulls from, from the one module that
@@ -519,6 +521,10 @@ class _Stack:
             "FAKE_LOAD_STALLS": "",
             "FAKE_STOP_STALLS": "",
             "FAKE_VOLUME_STALLS": "",
+            "FAKE_UP_STALLS": "",
+            "FAKE_HEALTH_STALLS": "",
+            "FAKE_PAUSES": "",
+            "FAKE_PAUSES_ON": "1",
             "FAKE_ENDS_BY_ITSELF": "",
             "FAKE_DISK_FILLED": "",
             "FAKE_ROOM": ROOM,
@@ -622,6 +628,47 @@ class _Stack:
             command, env={**os.environ, **environment},
             capture_output=True, text=True, timeout=120, check=False,
         )
+
+
+def _stopped_while_it_stalls(stack, *, at: tuple[str, ...] = ("stalled",),
+                             **kwargs) -> subprocess.CompletedProcess:
+    """A run stopped at the call its answers make stall, with every program it started, as
+    stopping its unit stops it.
+
+    Args:
+        stack: The stack.
+        at: The stub's lines to stop it at, in order, a signal each: ``stalled``, a call that
+            goes on until it is stopped, and ``paused``, one that takes a second.
+        **kwargs: The run's, as ``stack.run`` takes them.
+
+    Returns:
+        The run, ended.
+    """
+    def start(command, environment):
+        """Start the run in a group of its own, stop it at each line, and return it ended."""
+        # Pylint: ``consider-using-with`` -- the run is signalled while it goes on.
+        # pylint: disable-next=consider-using-with
+        run = subprocess.Popen(command, env={**os.environ, **environment}, text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               start_new_session=True)
+        until = time.monotonic() + 30
+        for line in at:
+            while f"{line}\n" not in stack.log.read_text(encoding="utf-8"):
+                assert time.monotonic() < until and run.poll() is None, stack.invocations
+                time.sleep(0.05)
+            os.killpg(run.pid, signal.SIGTERM)
+        out, err = run.communicate(timeout=30)
+        return subprocess.CompletedProcess(command, run.returncode, out, err)
+
+    # Pylint: ``protected-access`` -- how the stack starts a run is what this replaces.
+    # pylint: disable-next=protected-access
+    usual, stack._start = stack._start, start
+    try:
+        return stack.run(**kwargs)
+    finally:
+        # Pylint: ``protected-access`` -- as above.
+        # pylint: disable-next=protected-access
+        stack._start = usual
 
 
 def _flat(text: str) -> str:

@@ -208,6 +208,15 @@
 # moved the database, a rollback of it leaves the installed files alone and
 # says so (`say_files_stay`): the previous version's own pin the old major.
 #
+# ── A run that is stopped ──────────────────────────────────────────
+# Stopped before it writes the pin, a run has changed nothing, or brings back
+# what a move had stopped.  From the pin's write until the app is seen healthy,
+# whatever ends the run, a stop of its unit or an error no step expects, is one
+# more way the release failed: the exit trap (`end_run`) calls what a failed
+# `up` and an unhealthy app are met by (`meet_failure`), so the previous version
+# is re-pinned or the refusal names the way back, and either is alerted.  The
+# run still ends with its own status, 143 for a stop.
+#
 # ── What it asks the network ───────────────────────────────────────
 # A run holds the lock every other deploy, restore and install takes, and only
 # root can stop it, so it never waits on another machine without a limit
@@ -217,7 +226,7 @@
 # (`pull_image`), stopped after NETWORK_TIMEOUT_S, as the signature check is, and
 # a pull stopped ends the run with nothing changed.  Every other docker command
 # is told `--pull never`, `compose up` among them, so none waits on a registry
-# once the pin is written, where there is no safe point to stop it.  What is
+# once the pin is written, where to stop it is to fail the release.  What is
 # left is the alert, which curl gives 10 seconds (`ntfy_notify`).
 #
 # ── The pin ────────────────────────────────────────────────────────
@@ -799,6 +808,9 @@ MOVE_STAGE=""
 APP_WAS_RUNNING=false
 # shellcheck disable=SC2034 ## as above.
 OLD_CONTENTS=""
+# Whether the release is undecided: true from just before its pin is written
+# until the app is seen healthy or a failure is being met (`meet_failure`).
+RELEASE_UNDECIDED=false
 
 # shellcheck disable=SC2329 ## invoked by `end_run`, which a trap invokes.
 sweep_part_file() {
@@ -820,12 +832,22 @@ exec {RUN_STDOUT}>&1 {RUN_STDERR}>&2
 # immediately below; shellcheck does not follow trap handlers.
 end_run() {
     # What every end of a run does, whatever ended it: sweep a dump cut short,
-    # and bring the database and the app back from a move that did not finish.
-    # A second signal is ignored, so nothing cuts that off.
+    # and meet a release that was started and left undecided as any that failed
+    # (`meet_failure`), or bring the database and the app back from a move that
+    # did not finish.  Which of the two, the pin says: with the target there the
+    # release was started, and with the previous version there nothing of it
+    # was.  A second signal is ignored, so nothing cuts that off, and the run
+    # ends with the status it had.
+    local status=$?
     trap '' TERM INT HUP
     exec 1>&"$RUN_STDOUT" 2>&"$RUN_STDERR"
     sweep_part_file
-    if [ -n "$MOVE_STAGE" ]; then
+    # shellcheck disable=SC2154 ## new_ref and new_short are the run's
+    # (_shekel_deploy_run.sh), set before RELEASE_UNDECIDED is.
+    # shellcheck disable=SC2310,SC2311,SC2312 ## one awk; no answer is not the target's.
+    if $RELEASE_UNDECIDED && [ "$(read_env_pin)" = "$new_ref" ]; then
+        meet_failure "this run stopped (exit ${status}) before ${new_short} was seen healthy."
+    elif [ -n "$MOVE_STAGE" ]; then
         undo_move
     fi
     return 0

@@ -130,6 +130,8 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         # Whether anything has been started since the run began: until then
         # the containers are as the run found them.
         started() {{ grep -qE '^compose (.* )?up ' "$FAKE_LOG"; }}
+        # Whether the deploy's own `up` is the last one of the app so far.
+        first_up() {{ [ "$(grep -c '^compose up .* app$' "$FAKE_LOG")" -le 1 ]; }}
         # The image a container runs: what the last `up` after the deploy's
         # own started, once one has, written beside this stub; before then
         # what the deploy's own `up` left, FAKE_CONTAINER_IMAGE_ID for the app
@@ -274,6 +276,9 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                     exit 0
                     ;;
                 *State.Health*)
+                    # A stop that comes while the release's health is waited
+                    # for, and never a re-pin's.
+                    if [ -n "$FAKE_HEALTH_STALLS" ] && started && first_up; then stall; fi
                     if started; then
                         printf '%s\\n' "$FAKE_HEALTH"
                     else
@@ -419,15 +424,29 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             else
                 printf 'compose-saw-NO-dump\\n' >>"$FAKE_LOG"
             fi
+            # The database's service alone, which the app's state is nothing to.
+            if [ "$last" = db ]; then
+                boot_database
+                exit
+            fi
+            # A stop that comes while the deploy's own `up` makes the database's
+            # container again (FAKE_UP_STALLS): there is no server until
+            # something starts one.
+            if [ "$FAKE_UP_STALLS" = database ] && first_up; then
+                database_down
+                stall
+            fi
             # The database first, which every `up` starts before the rest.
             database_up || exit 1
+            # Or one that comes while its migrate container runs.
+            if [ "$FAKE_UP_STALLS" = migrating ] && first_up; then stall; fi
             # The deploy's own `up`, `compose up` in the stack's folder, exits
             # FAKE_COMPOSE_RC and leaves what `running` answers first.  A
             # later one, the re-pin's, and restore.sh's start, an `up` of the
             # project the app's labels name, exit FAKE_REPIN_COMPOSE_RC and,
             # when it succeeds, start the image .env pins, or
             # FAKE_REPIN_IMAGE_ID's when that is set, in both containers.
-            if [ "$2" = up ] && [ "$(grep -c '^compose up' "$FAKE_LOG")" -le 1 ]; then
+            if [ "$2" = up ] && first_up; then
                 exit "$FAKE_COMPOSE_RC"
             fi
             [ "$FAKE_REPIN_COMPOSE_RC" != "0" ] && exit "$FAKE_REPIN_COMPOSE_RC"

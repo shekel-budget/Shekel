@@ -102,11 +102,18 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             printf '%s %s %s\\n' "$1" "$2" "$reached" >>"{root}/{STARTS}"
         }}
 
-        # The `up`'s own work on the database: its container made again on the
+        # An `up`'s own work on the database: its container made again on the
         # image the files pin, on the volume as it stands.
+        boot_database() {{ boot {DATABASE} "$FAKE_PINNED_MAJOR" "$volumes/{VOLUME}"; }}
+        # And the app's `up`, which starts every other container too.
         database_up() {{
-            boot {DATABASE} "$FAKE_PINNED_MAJOR" "$volumes/{VOLUME}" || return 1
+            boot_database || return 1
             find "${{stopped:?}}" -type f -delete
+        }}
+        # The container taken down to be made again, and not made yet.
+        database_down() {{
+            database {DATABASE}
+            put_database {DATABASE} "$major" exited "$cluster"
         }}
 
         # Whether this call is one the test fails: FAKE_FAILS is a part of its
@@ -117,6 +124,14 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
                 && [ "$(grep -cF -- "$FAKE_FAILS" "$FAKE_LOG")" -eq "$FAKE_FAILS_ON" ]; }}; then
             printf 'stub docker: this call fails: %s\\n' "$*" >&2
             exit 1
+        fi
+        # Whether it is one that takes a while, so a test can stop the run during
+        # it, which it says it can by a line of the log: FAKE_PAUSES is a part of
+        # its arguments, and FAKE_PAUSES_ON which such call.
+        if [ -n "$FAKE_PAUSES" ] && [[ "$*" == *"$FAKE_PAUSES"* ]] \\
+            && [ "$(grep -cF -- "$FAKE_PAUSES" "$FAKE_LOG")" -eq "$FAKE_PAUSES_ON" ]; then
+            printf 'paused\\n' >>"$FAKE_LOG"
+            sleep 1
         fi
 
         case "$1 $2" in

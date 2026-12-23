@@ -1,9 +1,13 @@
-"""A purchase charged to a card costs a cent more.
+"""A dollar is spent on a card out of an envelope of another account.
 
-It is spent in its category in its paycheck, its month and its year; the envelope it was planned
-in would close a cent higher; the card's own list, where it offers the purchase, asks a cent more
-for it; and a card with no terms owes a cent more.  What a card WITH terms says follows from them
-(its statement, its path), so ``card`` is left to ``card_limit`` there.
+It is spent in its category in its envelope's paycheck, its month and its year; the card's list
+offers it; and a card with no terms owes a dollar more.  What a card WITH terms says follows from
+them (its statement, its path), so ``card`` is left to ``card_limit`` there.
+
+The purchase is made here rather than found: one the bank has not taken yet is there one day and
+gone the next, and the run would rest on it.  It is dated the day of the last balance the owner
+typed for the card, since its list offers nothing made after that.  Its envelope is the soonest
+whose paycheck has not begun, which a schedule always holds, so no list offers to close it yet.
 """
 
 from datetime import date
@@ -11,72 +15,74 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from tests.figures.names import plan_name
-from tests.figures.readings import of_families, put_amount, raise_by, take_amount
+from tests.figures.readings import last_day_read, of_families, put_amount, raise_by
 
-_CENT = Decimal("0.01")
+_DOLLAR = Decimal(1)
 
-#: Every purchase the bank has not taken, charged to a card and planned in an open envelope of
-#: another account: its id, its card, its envelope and that one's account, its category, the day
-#: it was made and its payday, the newest first.
-_CHARGES = """
-SELECT e.id, e.account_id, e.amount, e.purchased_on, t.id, t.account_id, t.category_id,
-    p.start_date
-FROM budget.transaction_entries e
-JOIN budget.accounts a ON a.id = e.account_id
+#: Every card, with every open envelope of its owner's other accounts whose paycheck starts after
+#: a day: the card, its owner, the day of the last balance he typed for it (one a bank file states
+#: is not his), the envelope, its category and its payday, the soonest first.
+_ENVELOPES = """
+SELECT a.id, a.user_id, b.typed_on, t.id, t.category_id, p.start_date
+FROM budget.accounts a
+JOIN (
+    SELECT account_id, max(observed_on) AS typed_on FROM budget.account_anchor_history
+    WHERE statement_import_id IS NULL GROUP BY account_id
+) b ON b.account_id = a.id
 JOIN ref.account_types k ON k.id = a.account_type_id AND k.name = 'Credit Card'
-JOIN budget.transactions t ON t.id = e.transaction_id AND t.account_id <> e.account_id
+JOIN budget.transactions t ON t.user_id = a.user_id AND t.account_id <> a.id
+JOIN budget.transaction_templates d ON d.id = t.template_id AND d.is_envelope
 JOIN ref.statuses s ON s.id = t.status_id AND s.name = 'Projected'
-JOIN budget.pay_periods p ON p.id = t.pay_period_id
-WHERE NOT e.covers_settlement AND e.settled_on IS NULL AND e.amount > 0 AND NOT t.is_deleted
-ORDER BY e.purchased_on DESC, e.id DESC
+JOIN budget.pay_periods p ON p.id = t.pay_period_id AND p.start_date > %s
+WHERE NOT t.is_deleted
+ORDER BY p.start_date, t.id, a.id
 """
-_COSTS = "UPDATE budget.transaction_entries SET amount = amount + %s WHERE id = %s"
+_SPENT = """
+INSERT INTO budget.transaction_entries
+    (transaction_id, user_id, owner_id, account_id, amount, description, purchased_on,
+     figure_source_id)
+SELECT %(envelope)s, %(owner)s, %(owner)s, %(card)s, %(amount)s, 'Planted', %(day)s, id
+FROM ref.movement_figure_sources WHERE name = 'typed'
+"""
 
 
 class _Charge(NamedTuple):
-    """What :data:`_CHARGES` says of one."""
+    """What :data:`_ENVELOPES` says of one."""
 
-    id: int
     card: int
-    amount: Decimal
+    owner: int
     day: date
     envelope: int
-    account: int
     category: int
     payday: date
 
-    @property
-    def closes_at(self) -> str:
-        """The figure of what its envelope would close at."""
-        return f"outstanding/{self.account}/{plan_name(self.envelope)}/settle/amount"
-
 
 def planted(figures, records):
-    """Raise the newest such purchase whose envelope is offered by a cent."""
-    for charge in map(_Charge._make, records.execute(_CHARGES)):
-        if charge.closes_at in figures:
-            records.execute(_COSTS, (_CENT, charge.id))
+    """Spend a dollar of the soonest such envelope on a card that has a list to offer it on."""
+    for charge in map(_Charge._make, records.execute(_ENVELOPES, (last_day_read(figures),))):
+        if f"outstanding/{charge.card}/purchase_count" in figures:
+            records.execute(_SPENT, {**charge._asdict(), "amount": _DOLLAR})
             return _becomes(figures, charge)
     return None
 
 
 def _becomes(figures, charge):
-    """Return the reading once *charge* costs a cent more."""
+    """Return the reading once a dollar is spent as *charge* says."""
     becomes = of_families(figures, "income", "outstanding")
-    raise_by(becomes, _CENT, charge.closes_at, f"outstanding/{charge.account}/payment_total")
-    offered = f"outstanding/{charge.card}/{plan_name(charge.envelope)}/bought/{charge.day}"
-    if offered in becomes:
-        take_amount(becomes, offered, charge.amount)
-        put_amount(becomes, offered, charge.amount + _CENT)
-        raise_by(becomes, _CENT, f"outstanding/{charge.card}/purchase_total")
+    offered = f"outstanding/{charge.card}"
+    put_amount(becomes, f"{offered}/{plan_name(charge.envelope)}/bought/{charge.day}", _DOLLAR)
+    becomes[f"{offered}/purchase_count"] = str(int(figures[f"{offered}/purchase_count"]) + 1)
+    raise_by(becomes, _DOLLAR, f"{offered}/purchase_total")
     for window in (
         f"paycheck-{charge.payday}", f"month-{charge.day:%Y-%m}", f"year-{charge.day:%Y}",
     ):
-        spent = f"income/{window}/expense"
-        raise_by(becomes, _CENT, f"{spent}/category-Expense-{charge.category}", f"{spent}/total")
-        raise_by(becomes, -_CENT, f"income/{window}/net_income",
+        category = f"income/{window}/expense/category-Expense-{charge.category}"
+        # A window nothing of the category was spent in has no line of it yet.
+        becomes.setdefault(category, "0.00")
+        raise_by(becomes, _DOLLAR, category, f"income/{window}/expense/total")
+        raise_by(becomes, -_DOLLAR, f"income/{window}/net_income",
                  f"income/{window}/comprehensive_income")
     if figures.get(f"card/{charge.card}/statement") == "None":
         becomes |= of_families(figures, "card")
-        raise_by(becomes, _CENT, f"card/{charge.card}/owed")
+        raise_by(becomes, _DOLLAR, f"card/{charge.card}/owed")
     return becomes

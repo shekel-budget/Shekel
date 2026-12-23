@@ -8,7 +8,7 @@ module says, and what it says is what is worked by hand here.
 import json
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal
 
 import psycopg
@@ -23,14 +23,13 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
-from app.utils.dates import days_in_range
-from tests._cards import add_card
+from app.utils.dates import days_in_range, display_today
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     add_entry,
     add_test_pay_stub,
-    append_balance_assertion,
     build_pay_stub_world,
+    create_account_of_type,
     create_account_via_service,
     create_settled_cash_transaction,
     generate_row_of,
@@ -248,75 +247,116 @@ def test_a_planned_bill_a_dollar_more(plant_and_read, world):
     assert planted.after == planted.must
 
 
-class TestACard:
-    """A card, and 100.00 on it out of an envelope of 150.00 on checking, bought on payday.
+def _read_today():
+    """The figure a reading says its own day by, for a case that reads no balance sheet."""
+    return {f"sheet/{display_today()}/assets/total": "0.00"}
 
-    Checking's balance was typed that day, so its list offers what the bank had not taken by then.
+
+def _an_envelope(db, seed_user, period, category, account=None):
+    """Plan 150.00 of an envelope in *period*, on checking where no *account* is given."""
+    return generate_row_of(make_expense_template(
+        db.session, seed_user, amount="150.00", name=f"{category} from {period.start_date}",
+        category_key=category, is_envelope=True, account=account,
+    ), period)
+
+
+class TestACard:
+    """A card typed as owing nothing on the fourth payday, two weeks or more before today.
+
+    100.00 was spent on it that day out of an open envelope on checking.
     """
 
     @pytest.fixture(name="charged")
     def _charged(self, db, seed_user, periods):
-        """The card, the envelope and the day."""
-        card, day = add_card(seed_user), periods[4].start_date
-        envelope = generate_row_of(make_expense_template(
-            db.session, seed_user, amount="150.00", name="Dining", category_key="Rent",
-            is_envelope=True,
-        ), periods[4])
+        """The card."""
+        day = periods[3].start_date
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Visa", anchor_balance=Decimal("0.00"),
+            observed_on=day,
+        )
         add_entry(
-            db.session, seed_user, envelope, Decimal("100.00"), day, account_id=card.id)
-        append_balance_assertion(
-            db.session, seed_user["account"], Decimal("1000.00"),
-            datetime(day.year, day.month, day.day, 18, tzinfo=timezone.utc),
+            db.session, seed_user, _an_envelope(db, seed_user, periods[3], "Rent"),
+            Decimal("100.00"), day, account_id=card.id,
         )
         db.session.commit()
-        return card, envelope, day
+        return card
 
-    def test_a_charge_a_cent_more(self, plant_and_read, charged, seed_user):
-        """Nothing else is spent, so each window says it alone; the card owes it, and lists it."""
-        card, envelope, day = charged
-        planted = plant_and_read("card_charge", "income", "outstanding", "card")
-        offered = f"outstanding/{envelope.account_id}"
-        spent = f"category-Expense-{seed_user['categories']['Rent'].id}"
+    @pytest.mark.parametrize("category, in_all", [
+        ("Rent", ("100.00", "101.00")), ("Groceries", (None, "1.00")),
+    ], ids=["spent in already", "first spent in"])
+    def test_a_dollar_spent(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, plant_and_read, charged, db, seed_user, periods, category, in_all,
+    ):
+        """1.00 of the sixth paycheck's envelope, beside 100.00: the card owes and lists 101.00.
+
+        It is spent the day the card's balance was typed, not the later one a bank file states.
+        That day's month and year held the 100.00 and spend 101.00; the sixth paycheck held
+        nothing and spends 1.00.  The seventh's envelope, and one of the card's own, are left.
+
+        Pylint: ``too-many-arguments`` / ``too-many-positional-arguments`` -- two are the case
+        and five the fixtures it is made of.
+        """
+        day = periods[3].start_date
+        soonest = _an_envelope(db, seed_user, periods[5], category)
+        _an_envelope(db, seed_user, periods[6], category)
+        _an_envelope(db, seed_user, periods[5], category, account=charged)
+        _seed_import(
+            db, charged, stated="-100.00", effective_on=day + 3 * _DAY, lines=[],
+            period=(day - _DAY, day + 3 * _DAY),
+        )
+        db.session.commit()
+        planted = plant_and_read(
+            "card_charge", "income", "outstanding", "card", beside=_read_today())
+        listed = f"outstanding/{charged.id}"
+        spent = f"category-Expense-{seed_user['categories'][category].id}"
         assert planted.moves == {
-            f"card/{card.id}/owed": ("100.00", "100.01"),
-            f"{offered}/row-{envelope.id}/settle/amount": ("100.00", "100.01"),
-            f"{offered}/payment_total": ("100.00", "100.01"),
-            f"outstanding/{card.id}/row-{envelope.id}/bought/{day}": ("100.00", "100.01"),
-            f"outstanding/{card.id}/purchase_total": ("100.00", "100.01"),
+            f"card/{charged.id}/owed": ("100.00", "101.00"),
+            f"{listed}/purchase_count": ("1", "2"),
+            f"{listed}/purchase_total": ("100.00", "101.00"),
+            f"{listed}/row-{soonest.id}/bought/{day}": (None, "1.00"),
             **{
                 f"income/{window}/{figure}": moved
-                for window in (f"paycheck-{day}", f"month-{day:%Y-%m}", f"year-{day:%Y}")
+                for window in (f"month-{day:%Y-%m}", f"year-{day:%Y}")
                 for figure, moved in {
-                    f"expense/{spent}": ("100.00", "100.01"),
-                    "expense/total": ("100.00", "100.01"),
-                    "net_income": ("-100.00", "-100.01"),
-                    "comprehensive_income": ("-100.00", "-100.01"),
+                    f"expense/{spent}": in_all,
+                    "expense/total": ("100.00", "101.00"),
+                    "net_income": ("-100.00", "-101.00"),
+                    "comprehensive_income": ("-100.00", "-101.00"),
+                }.items()
+            },
+            **{
+                f"income/paycheck-{periods[5].start_date}/{figure}": moved
+                for figure, moved in {
+                    f"expense/{spent}": (None, "1.00"),
+                    "expense/total": ("0.00", "1.00"),
+                    "net_income": ("0.00", "-1.00"),
+                    "comprehensive_income": ("0.00", "-1.00"),
                 }.items()
             },
         }
         assert planted.after == planted.must
 
-    def test_a_charge_on_a_card_with_terms_leaves_its_page_out(
-        self, plant_and_read, charged, db, seed_user,
+    def test_a_dollar_spent_on_a_card_with_terms_leaves_its_page_out(
+        self, plant_and_read, charged, db, seed_user, periods,
     ):
         """Its statement and its path follow from the terms: the limit speaks for them."""
-        card, _, _ = charged
-        set_terms(card.id, seed_user["user"].id, _TERMS_FROM, _terms(close_day=5, due_day=27))
+        _an_envelope(db, seed_user, periods[5], "Rent")
+        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(close_day=5, due_day=27))
         db.session.commit()
-        planted = plant_and_read("card_charge", "income", "outstanding", "card")
+        planted = plant_and_read(
+            "card_charge", "income", "outstanding", "card", beside=_read_today())
         assert {name.partition("/")[0] for name in planted.must} == {
             "owner", "income", "outstanding"}
         assert planted.after == planted.must
 
     def test_a_limit_a_dollar_more(self, plant_and_read, charged, db, seed_user):
         """100.00 of 500.00 is 20.00%; of 501.00 it is 19.96%, with 401.00 left."""
-        card, _, _ = charged
-        set_terms(card.id, seed_user["user"].id, _TERMS_FROM, {
+        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, {
             **_terms(close_day=5, due_day=27), "credit_limit": Decimal("500.00"),
         })
         db.session.commit()
         planted = plant_and_read("card_limit", "card")
-        used = f"card/{card.id}/credit_used"
+        used = f"card/{charged.id}/credit_used"
         assert planted.moves == {
             f"{used}/limit": ("500.00", "501.00"), f"{used}/left": ("400.00", "401.00"),
             f"{used}/percent": ("20.00", "19.96"),
@@ -327,11 +367,10 @@ class TestACard:
         self, plant_and_read, charged, db, seed_user,
     ):
         """100.00 of the 1,000.00 is 10.00%, with 900.00 left."""
-        card, _, _ = charged
-        set_terms(card.id, seed_user["user"].id, _TERMS_FROM, _terms(close_day=5, due_day=27))
+        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(close_day=5, due_day=27))
         db.session.commit()
         planted = plant_and_read("card_limit", "card")
-        used = f"card/{card.id}/credit_used"
+        used = f"card/{charged.id}/credit_used"
         assert planted.moves == {
             used: ("None", None), f"{used}/limit": (None, "1000.00"),
             f"{used}/owed": (None, "100.00"), f"{used}/left": (None, "900.00"),

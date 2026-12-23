@@ -61,8 +61,8 @@
   <input type="date" id="effective_from" name="effective_from" class="form-control"
          aria-describedby="effective-from-help">
   <div id="effective-from-help" class="form-text">
-    The date this amount takes effect. It is kept in the amount history below,
-    and upcoming entries from that date are rebuilt. Leave blank for today.
+    The date this amount takes effect. Upcoming entries from that date are
+    rebuilt. Leave blank for today.
   </div>
 </div>
 {% endif %}
@@ -98,7 +98,9 @@
   <div class="form-text">
     The starting price holds until the first change. To change the amount, enter
     the new one in the Amount box above, with the day it starts. To take a change
-    back, enter the amount from before it, with the day that change started.
+    back, enter the amount from before it, with the day that change started. An
+    entry that repeats the amount before it is not kept, so a later one can go
+    with it.
   </div>
 </div>
 {% endif %}

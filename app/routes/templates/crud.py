@@ -53,6 +53,7 @@ from app.routes._commit_helpers import (
 from app.routes._edit_form_amount import (
     edit_form_amount,
     refuse_a_typed_worked_out_amount,
+    say_which_later_entry_went,
 )
 from app.routes._recurrence_preview import recurrence_preview_fragment
 from app.services.recurrence import RowsComeOn, cadences_without_a_card
@@ -543,6 +544,7 @@ def update_template(template_id):
     # produce.  The transfer twin keeps its arm; the sweep it names is graded
     # there.
     flash(f"Recurring transaction '{template.name}' updated.", "success")
+    say_which_later_entry_went(template, before.series, effective_from)
     return redirect(url_for("templates.list_templates"))
 
 

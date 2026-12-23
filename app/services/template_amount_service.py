@@ -53,7 +53,8 @@ change; moved LATER, by stating the old amount from the wrong day, which takes
 the change back, and then the new one from the right day.  Taking back a change
 that a later one ENDED takes the end too: $100.00, $120.00 from June, $100.00
 from September, with June's taken back, is $100.00 throughout, so moving that
-rise to July means stating September's $100.00 again.
+rise to July means stating September's $100.00 again.  The edit forms name the
+entry that went (``routes/_edit_form_amount.say_which_later_entry_went``).
 
 **Back-dating is allowed, and deliberately** (developer, 2026-08-11).  Stating
 that a premium rose last April moves no money that has already moved: a settled

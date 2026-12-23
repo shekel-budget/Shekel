@@ -9,6 +9,7 @@ Each case drives the edit form as a browser posts it, for a bill and for a trans
 reads what the amount model prices the rows at.  Today is Feb 14, the owner is paid every
 14 days from 2026-01-02, and checking holds $1,000.00.
 """
+import html
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
@@ -28,9 +29,12 @@ from app.services.one_time_transfer import (
 from app.services.template_amount_service import series_image
 from tests._test_helpers import derived_span
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _followed, _row_of, _saved
 from tests.test_routes.test_card_repeating_row_moved import _bill, _reads, _standing
 from tests.test_routes.test_card_row_with_no_date import _held_at
+# Pylint: ``shekel-private-module-import`` -- the one builder of a placed one-off as the
+# grid's doors leave it.
+# pylint: disable=shekel-private-module-import
 from tests.test_routes.test_one_off_row_doors._helpers import _placed
 
 _FEB_5 = date(2026, 2, 5)
@@ -106,6 +110,15 @@ def _first_three(template):
     """What the three earliest rows of *template* are priced at, in date order."""
     worth = _worth(template)
     return [worth[day] for day in sorted(worth)[:3]]
+
+
+def _entry_went(page, template, price, since):
+    """Whether *page* says the save dropped the entry of *price* from *since*, and what to do."""
+    return (
+        f"'{template.name}' no longer lists {price} from {since}, because it is already "
+        f"{price} by then. If you change the earlier amount and still want this one, enter "
+        "it again."
+    ) in html.unescape(page)
 
 
 def _checking_pays_only(seed_user, figure):
@@ -250,23 +263,26 @@ class TestAScheduledRise:
         """$110.00 from today holds until April, and April's row still reads $130.00."""
         template = self._with_a_rise(auth_client, seed_user, kind)
 
-        _saved(auth_client, template, amount="110.00")
+        page = _saved(auth_client, template, amount="110.00")
 
         assert _first_three(template) == [
             Decimal("110.00"), Decimal("130.00"), Decimal("130.00"),
         ]
+        assert "no longer lists" not in page
 
     def test_cancelled_it_leaves_nothing_on_its_day(self, auth_client, seed_user, kind):
         """$100.00 stated from Apr 1 takes the rise back, and $110.00 from Mar 1 then holds.
 
-        A $100.00 left standing on Apr 1 would take April's row back to it.
+        A $100.00 left standing on Apr 1 would take April's row back to it.  The save
+        says nothing of the rise: taking it back is what was asked.
         """
         template = self._with_a_rise(auth_client, seed_user, kind)
 
-        _saved(
+        page = _saved(
             auth_client, template, amount="100.00", effective_from=_APR_1.isoformat(),
         )
         assert series_image(template) == ((None, Decimal("100.00")),)
+        assert "no longer lists" not in page
 
         _saved(
             auth_client, template, amount="110.00", effective_from=_MAR_1.isoformat(),
@@ -274,12 +290,13 @@ class TestAScheduledRise:
         assert _first_three(template) == [Decimal("110.00")] * 3
 
     def test_brought_forward_it_is_one_rise(self, auth_client, seed_user, kind):
-        """$130.00 stated from Mar 1 replaces the rise standing on Apr 1."""
+        """$130.00 stated from Mar 1 replaces the rise standing on Apr 1, and says so."""
         template = self._with_a_rise(auth_client, seed_user, kind)
 
-        _saved(
+        page = _saved(
             auth_client, template, amount="130.00", effective_from=_MAR_1.isoformat(),
         )
+        assert _entry_went(page, template, "$130.00", "Apr 1, 2026")
 
         assert series_image(template) == (
             (None, Decimal("100.00")), (_MAR_1, Decimal("130.00")),
@@ -307,3 +324,86 @@ class TestAScheduledRise:
         assert _first_three(template) == [
             Decimal("100.00"), Decimal("100.00"), Decimal("130.00"),
         ]
+
+
+@_EACH_KIND
+@pytest.mark.usefixtures("seed_periods")
+class TestATemporaryPrice:
+    """Due Mar 3, Apr 3 and May 3 at $100.00, but $80.00 from Mar 1 until May 1.
+
+    Two entries: $80.00 from Mar 1, and $100.00 again from May 1.  Taking March's back
+    leaves May's repeating the price before it, so May's goes with it.
+    """
+
+    @staticmethod
+    def _with_a_dip(auth_client, seed_user, kind):
+        """The definition, both entries stated through the form."""
+        template = _monthly(seed_user, kind, _MAR_3, "100.00")
+        for amount, since in (("80.00", _MAR_1), ("100.00", _MAY_1)):
+            page = _saved(
+                auth_client, template, amount=amount, effective_from=since.isoformat(),
+            )
+            assert "no longer lists" not in page
+        assert _first_three(template) == [
+            Decimal("80.00"), Decimal("80.00"), Decimal("100.00"),
+        ]
+        return template
+
+    def test_moved_to_april_the_save_names_the_end_it_dropped(
+        self, auth_client, seed_user, kind,
+    ):
+        """It really starts Apr 1: March's is taken back, and the save names May's $100.00.
+
+        Doing what the message says, May's entry typed again after April's, puts all three
+        rows right: $100.00, $80.00, $100.00.
+        """
+        template = self._with_a_dip(auth_client, seed_user, kind)
+
+        page = _saved(
+            auth_client, template, amount="100.00", effective_from=_MAR_1.isoformat(),
+        )
+        assert series_image(template) == ((None, Decimal("100.00")),)
+        assert _entry_went(page, template, "$100.00", "May 1, 2026")
+
+        for amount, since in (("80.00", _APR_1), ("100.00", _MAY_1)):
+            _saved(
+                auth_client, template, amount=amount, effective_from=since.isoformat(),
+            )
+        assert _first_three(template) == [
+            Decimal("100.00"), Decimal("80.00"), Decimal("100.00"),
+        ]
+
+    def test_called_off_no_end_is_left_to_undo_a_later_price(
+        self, auth_client, seed_user, kind,
+    ):
+        """It never happens: March's is taken back, and $110.00 typed today holds past May."""
+        template = self._with_a_dip(auth_client, seed_user, kind)
+
+        _saved(
+            auth_client, template, amount="100.00", effective_from=_MAR_1.isoformat(),
+        )
+        _saved(auth_client, template, amount="110.00")
+
+        assert _first_three(template) == [Decimal("110.00")] * 3
+
+    def test_a_save_that_stops_to_ask_says_nothing_yet(
+        self, auth_client, seed_user, kind,
+    ):
+        """Mar 3's row was changed by hand, so the save asks about it before it is made.
+
+        The page it stops on has saved nothing, so May's entry still stands; the answer
+        makes the save, and the page after it names the entry.
+        """
+        template = self._with_a_dip(auth_client, seed_user, kind)
+        row = _row_of(template, _MAR_3)
+        row.is_override = True
+        db.session.commit()
+        typed = {"amount": "100.00", "effective_from": _MAR_1.isoformat()}
+
+        asked = _edit(auth_client, template, **typed).data.decode()
+        assert "conflict_apply" in asked and "no longer lists" not in asked
+
+        _followed(auth_client, template, row, **typed)
+        page = auth_client.get("/templates").data.decode()
+        assert page.count("no longer lists") == 1
+        assert _entry_went(page, template, "$100.00", "May 1, 2026")

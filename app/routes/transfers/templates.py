@@ -56,6 +56,7 @@ from app.routes._commit_helpers import (
 from app.routes._edit_form_amount import (
     edit_form_amount,
     refuse_a_typed_worked_out_amount,
+    say_which_later_entry_went,
 )
 from app.services.balance_at import BalanceContext
 from app.routes._recurrence_regenerate import PreEditTemplateState
@@ -911,4 +912,5 @@ def _regenerate_and_commit_template(
         )
     else:
         flash(f"Recurring transfer '{template.name}' updated.", "success")
+    say_which_later_entry_went(template, before.series, effective_from)
     return redirect(url_for("transfers.list_transfer_templates"))

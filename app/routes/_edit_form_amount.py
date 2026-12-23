@@ -3,10 +3,11 @@ Shekel Budget App -- The amount on a recurring definition's edit form, for both 
 
 The recurring-transaction edit page and the recurring-transfer edit page each
 show what the definition costs today, or say what works it out
-(:func:`edit_form_amount`), and each refuses a figure typed for an amount that
-is worked out (:func:`refuse_a_typed_worked_out_amount`).  The two pages differ
-only in which model they look the definition up on, so both answers and their
-words live here rather than twice.
+(:func:`edit_form_amount`), each refuses a figure typed for an amount that is
+worked out (:func:`refuse_a_typed_worked_out_amount`), and each says when a save
+dropped a later entry of the amount history (:func:`say_which_later_entry_went`).
+The two pages differ only in which model they look the definition up on, so the
+three answers and their words live here rather than twice.
 
 Route-layer module (leading underscore = route-internal) rather than a service
 because it consumes Flask ``flash``; ``CLAUDE.md::Architecture`` keeps services
@@ -199,8 +200,47 @@ def refuse_a_typed_worked_out_amount(
     return back.to_response()
 
 
+def say_which_later_entry_went(
+    template, before: tuple[tuple[date | None, Decimal], ...], effective_from: date,
+) -> None:
+    """Flash the entry a saved edit dropped from the history AFTER the day it names.
+
+    An entry that states the price already in effect before it is dropped as the
+    write that made it so is saved
+    (``template_amount_service._keep_only_changes``), and that can be one the
+    owner typed on another day.  Worked: $100.00, $80.00 from Apr 1, $100.00
+    from Jun 1.  $100.00 typed from Apr 1 takes April's entry back, which was
+    asked, and June's goes with it, which was not.  An owner MOVING the $80.00
+    to May then has to type June's again, and one CALLING IT OFF does not; the
+    save is the same for both, so it says what went and leaves that to them.
+    It is short because a flash leaves the page after five seconds; the rule
+    itself stays in the help under the history (``_amount_macros.html``).
+
+    A save drops at most one such entry: no entry repeated the price before it
+    when the save began, so the one after a dropped entry still states a change.
+
+    Args:
+        template: The definition, its edit committed.
+        before: Its price history before the edit
+            (``template_amount_service.series_image``).
+        effective_from: The day the edit stated its amount from.  An entry on
+            that day is the one the owner typed over, so it is not named.
+    """
+    kept = {day for day, _ in template_amount_service.series_image(template)}
+    for day, amount in before:
+        if day is not None and day > effective_from and day not in kept:
+            price, since = f"${amount:,.2f}", day.strftime("%b %-d, %Y")
+            flash(
+                f"'{template.name}' no longer lists {price} from {since}, "
+                f"because it is already {price} by then. If you change the "
+                "earlier amount and still want this one, enter it again.",
+                "info",
+            )
+
+
 __all__ = [
     "EditFormAmount",
     "edit_form_amount",
     "refuse_a_typed_worked_out_amount",
+    "say_which_later_entry_went",
 ]

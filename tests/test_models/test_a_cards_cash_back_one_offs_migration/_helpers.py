@@ -19,6 +19,7 @@ from app.services.statement_match import (
     IncomeCreation,
     LinePipeline,
 )
+from app.services.statement_match._vocabulary import FiledMerchants
 from tests._test_helpers import load_migration_module
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -84,9 +85,11 @@ def _as_before_the_ruling(seed_user, account, line):
 
     The old routing for this one call (the module docstring says why it is
     production's): no line redeems cash back, and money nobody answered for
-    is income, so the income door mints a one-off of its own.
+    is income, so the income door mints a one-off of its own.  The rule is
+    switched off where it is stated, because the match writer reads it there
+    too and refuses this shape since task#6256.
     """
-    with patch.object(CreationBars, "redeems_cash_back", return_value=False), \
+    with patch.object(FiledMerchants, "redeems_cash_back", return_value=False), \
             patch.object(CreationBars, "unclaimed_money_in", LinePipeline.INCOME):
         recorded = add_income(
             seed_user, IncomeCreation(line_id=line.id), account=account,

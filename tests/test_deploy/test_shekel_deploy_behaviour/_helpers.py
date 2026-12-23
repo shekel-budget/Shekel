@@ -19,6 +19,7 @@ from tests.test_deploy._repository import (
 )
 from tests.test_deploy.installed_tree import TREE_FILES, TREE_LINKS
 
+from ._stub_database import ROWS, make_clusters
 from ._stub_programs import _FAKE_ANSWERS, _write_fake_docker, _write_fake_pacman
 
 
@@ -342,6 +343,7 @@ class _Stack:
             new_layout_rc: str = "0",
             services: str = "db\nvalkey\nmigrate\napp\n",
             config_rc: str = "0",
+            answers: dict[str, str] | None = None,
             script: pathlib.Path | None = None,
             args: list[str] | None = None,
             settings: dict[str, str | None] | None = None,
@@ -444,6 +446,9 @@ class _Stack:
                 compose files in place, one service a line.
             config_rc: Exit status for that read (non-zero: files compose
                 cannot read).
+            answers: The stub's answers by name, joining or replacing the ones
+                this method gives: the database's (``_stub_database``) have no
+                argument of their own.
             script: The script to run, by its path, so its first line's
                 interpreter runs it as production's does; defaults to the
                 stack's tree's.  A link runs the tree it resolves to.
@@ -501,7 +506,23 @@ class _Stack:
             found_image_id = container if at_target else _image_id(pin or "")
         if found_health is None:
             found_health = health if at_target else "healthy"
-        answers = {
+        given = {
+            "FAKE_APP_CONTAINER": "probe-app",
+            "FAKE_APP_RUNNING": "true",
+            "FAKE_SERVER_MAJOR": "18",
+            "FAKE_SERVER_VERSION": "",
+            "FAKE_PINNED_MAJOR": "18",
+            "FAKE_READY_RC": "0",
+            "FAKE_LOADED": ROWS,
+            "FAKE_ROLES": "role shekel_app\n",
+            "FAKE_WRITTEN_DURING_THE_LOAD": "",
+            "FAKE_LOAD_STALLS": "",
+            "FAKE_STOP_STALLS": "",
+            "FAKE_NEXT_DIES": "",
+            "FAKE_READS_NOTHING": "",
+            "FAKE_FAILS": "",
+            "FAKE_FAILS_ON": "1",
+            "FAKE_ALWAYS_FAILS": "",
             "FAKE_LOG": str(self.log),
             "FAKE_ENV_FILE": str(self.env_file),
             "FAKE_BACKUP_DIR": str(self.backup_dir),
@@ -561,9 +582,12 @@ class _Stack:
             "FAKE_CONFIG_RC": config_rc,
             "FAKE_CONFIG_ERR": "required variable OWNER_ROLE_PASSWORD is missing a value",
             "FAKE_STAMP_REREAD_RC": stamp_reread_rc,
+            **(answers or {}),
         }
+        given.setdefault("FAKE_PINNED_ENV", f"PG_MAJOR={given['FAKE_PINNED_MAJOR']}")
+        make_clusters(self.root, major=given["FAKE_SERVER_MAJOR"], stamped=stamped)
         (self.bin_dir / _FAKE_ANSWERS).write_text(
-            "".join(f"export {key}={shlex.quote(value)}\n" for key, value in answers.items()),
+            "".join(f"export {key}={shlex.quote(value)}\n" for key, value in given.items()),
             encoding="utf-8",
         )
         script = script or self.script

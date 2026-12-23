@@ -1,0 +1,463 @@
+"""The deploy moves the database to another PostgreSQL major by itself, when the compose files in
+place pin one (ruling#5624, step#5603's Decision of 2026-12-22,
+``deploy/_shekel_deploy_major.sh``).
+
+What is graded is what a run leaves: which cluster is in the volume, which server runs, whether
+the app runs, the pin, and what was said and alerted.  The stub's volumes are real folders and its
+database starts by the image's own rule (``_stub_database``), so a move that skipped a step, or a
+way back that left a copy behind, is seen there.
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import signal
+import subprocess
+import time
+
+import pytest
+
+from ._helpers import (
+    _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS, _OLD, _as_read, _commit, _said,
+    _STEP_3_ROLLED_BACK,
+)
+from ._stub_database import DATABASE, ROWS, VOLUME
+from .test_the_emergency_command import _alerts, _titles
+from .test_the_restore import _changed_nothing, _dump, _restore
+
+#: The files pin 19 and the server runs 18.
+_TO_19 = {"FAKE_PINNED_MAJOR": "19"}
+
+#: The new major's container and volume.
+_NEXT = f"{DATABASE}-next"
+
+
+def _clusters(stack) -> list[str]:
+    """Every entry of the database's volume, sorted: each a cluster's folder.
+
+    Args:
+        stack: The stack.
+
+    Returns:
+        The names.
+    """
+    return sorted(path.name for path in (stack.root / "volumes" / VOLUME).iterdir())
+
+
+def _contents(stack, major: str) -> str:
+    """What the volume's cluster of *major* holds.
+
+    Args:
+        stack: The stack.
+        major: Its folder's name.
+
+    Returns:
+        Its ``contents``.
+    """
+    return (stack.root / "volumes" / VOLUME / major / "docker" / "contents").read_text(
+        encoding="utf-8")
+
+
+def _server(stack) -> list[str]:
+    """The database container's major and whether it runs.
+
+    Args:
+        stack: The stack.
+
+    Returns:
+        ``[major, "running" or "exited"]``.
+    """
+    return (stack.root / "databases" / DATABASE).read_text(encoding="utf-8").split()[:2]
+
+
+def _app_stopped(stack) -> bool:
+    """Whether the app's container was left stopped.
+
+    Args:
+        stack: The stack.
+
+    Returns:
+        True when a stop of it was the last thing asked of it.
+    """
+    return (stack.root / "stopped" / "probe-app").exists()
+
+
+def _nothing_of_the_copy(stack, said: str) -> None:
+    """The new major's container and its volume are gone.
+
+    Args:
+        stack: The stack.
+        said: The run, rendered on failure.
+    """
+    assert not (stack.root / "databases" / _NEXT).exists(), said
+    assert not (stack.root / "volumes" / _NEXT).exists(), said
+
+
+def _first(calls: list[str], part: str, said: str, after: int = -1) -> int:
+    """Where the first call holding *part* past *after* sits.
+
+    Args:
+        calls: The stub's calls, in order.
+        part: A part of the call's arguments.
+        said: The run, rendered on failure.
+        after: The index it must follow.
+
+    Returns:
+        Its index.
+    """
+    for index, call in enumerate(calls):
+        if index > after and part in call:
+            return index
+    raise AssertionError(f"no call holding {part!r} after {after}.  {said}")
+
+
+def _is_as_it_was(stack, result: subprocess.CompletedProcess, alerts: pathlib.Path,
+                  status: int = 1) -> None:
+    """A move that stopped has left production as the run found it, and said so.
+
+    18's own container runs on 18's own files, holding every row, with nothing beside them in the
+    volume; the app runs; the pin is the old version's; nothing was started by compose's ``up``.
+
+    Args:
+        stack: The stack.
+        result: The completed run.
+        alerts: The log of its alerts.
+        status: The exit status it ends with.
+    """
+    said = _said(result, stack.invocations)
+    assert result.returncode == status, said
+    assert _clusters(stack) == ["18"], said
+    assert ROWS in _contents(stack, "18"), said
+    assert _server(stack) == ["18", "running"], said
+    assert not _app_stopped(stack), said
+    assert stack.pin == _OLD, said
+    assert not [call for call in stack.invocations if call.startswith("compose up")], said
+    _nothing_of_the_copy(stack, said)
+    assert "are back, and nothing is lost." in result.stdout, said
+    assert _titles(alerts) == ["Shekel deploy FAILED, nothing lost"], said
+
+
+class TestTheDeployMovesTheDatabase:
+    """The files pin 19 and the server runs 18."""
+
+    def test_it_moves_the_data_and_then_deploys(self, stack):
+        """19 alone is in the volume, holding what 18 held, and the release runs on it."""
+        settings, alerts = _alerts(stack)
+        result = stack.run(health="healthy", answers=_TO_19, settings=settings,
+                           **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert _clusters(stack) == ["19"], said
+        assert _contents(stack, "19") == f"table public.alembic_version 1 rows 0002\n{ROWS}", said
+        assert _server(stack) == ["19", "running"], said
+        assert stack.pin == _NEW, said
+        assert len(stack.dumps) == 1, said
+        _nothing_of_the_copy(stack, said)
+        assert _titles(alerts) == ["Shekel deployed"], said
+
+    def test_each_act_follows_the_one_that_makes_it_safe(self, stack):
+        """The app is stopped before the dump, 18 only once 19 has been loaded and compared, and
+        18's files are deleted only once 19 has been started from the volume it stays in."""
+        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _said(result, calls)
+        at = -1
+        for part in (
+            "stop -t 60 probe-app", " pg_dump ", f"volume create {_NEXT}",
+            f"--volume {_NEXT}:/var/lib/postgresql db", "--single-transaction",
+            f"exec --env POSTGRES_DB=shekel {_NEXT} /docker-entrypoint-initdb.d/",
+            f"exec -i {_NEXT} psql", f"exec -i {DATABASE} psql", f"exec -i {_NEXT} psql",
+            f"stop -t 60 {_NEXT}", f"stop -t 60 {DATABASE}",
+            "cp -a /next/19 /var/lib/postgresql/incoming",
+            "PGDATA=/var/lib/postgresql/incoming/docker db", f"exec -i {_NEXT} psql",
+            "mv /var/lib/postgresql/incoming /var/lib/postgresql/19",
+            "rm -rf /var/lib/postgresql/18", "compose up -d",
+        ):
+            at = _first(calls, part, said, at)
+
+    def test_an_app_already_down_does_not_stop_the_move(self, stack):
+        """It is not stopped, the data moves, and the release starts it."""
+        result = stack.run(health="healthy", found_health="unhealthy",
+                           answers={**_TO_19, "FAKE_APP_RUNNING": "false"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert not [call for call in stack.invocations if call == "stop -t 60 probe-app"], said
+        assert _clusters(stack) == ["19"], said
+
+    def test_a_migrate_container_still_running_is_stopped_before_the_dump(self, stack):
+        """The dump would miss what it went on to write."""
+        result = stack.run(health="healthy", answers=_TO_19, migrate_running="true",
+                           **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _said(result, calls)
+        assert _first(calls, "stop -t 60 probe-migrate", said) < _first(
+            calls, " pg_dump ", said), said
+
+    def test_a_rollback_under_older_files_moves_it_back(self, stack):
+        """19 runs and the files pin 18: the same act, the other way."""
+        result = stack.run(rollback=_NEW, health="healthy", answers={
+            "FAKE_SERVER_MAJOR": "19", "FAKE_PINNED_MAJOR": "18"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert _clusters(stack) == ["18"], said
+        assert ROWS in _contents(stack, "18"), said
+        assert _server(stack) == ["18", "running"], said
+
+    def test_what_a_run_cut_off_left_is_cleared_first(self, stack):
+        """A container, its volume, a half-made copy and a stale 19 in the volume, each holding
+        other rows: none of it reaches the database that runs."""
+        stack.run(dry_run=True, answers=_TO_19, **_NO_MIGRATIONS)
+        for folder in (f"{_NEXT}/19", f"{VOLUME}/incoming", f"{VOLUME}/19"):
+            stale = stack.root / "volumes" / folder / "docker"
+            stale.mkdir(parents=True)
+            (stale / "PG_VERSION").write_text("19\n", encoding="utf-8")
+            (stale / "contents").write_text("table budget.stale 1 rows ffff\n", encoding="utf-8")
+        (stack.root / "databases" / _NEXT).write_text(
+            f"19 exited {stack.root}/volumes/{_NEXT}/19/docker\n", encoding="utf-8")
+        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert _clusters(stack) == ["19"], said
+        assert "stale" not in _contents(stack, "19"), said
+        assert ROWS in _contents(stack, "19"), said
+
+    def test_old_files_that_cannot_be_deleted_stop_nothing(self, stack):
+        """The release goes on, and the command that deletes them is printed."""
+        result = stack.run(health="healthy", answers={
+            **_TO_19, "FAKE_FAILS": "rm -rf /var/lib/postgresql/18"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert _server(stack) == ["19", "running"], said
+        assert f"docker exec {DATABASE} rm -rf /var/lib/postgresql/18" in result.stdout, said
+
+
+class TestAFailureBringsTheOldDatabaseBack:
+    """Every step up to the new major taking its place, failed in turn."""
+
+    @pytest.mark.parametrize("answers", [
+        {"FAKE_FAILS": "stop -t 60 probe-app"},
+        {"FAKE_FAILS": " pg_dump "},
+        {"FAKE_FAILS": "volume create"},
+        {"FAKE_FAILS": "compose run --detach"},
+        {"FAKE_NEXT_DIES": "1"},
+        {"FAKE_READY_RC": "2"},
+        {"FAKE_FAILS": "--single-transaction"},
+        {"FAKE_FAILS": "exec --env POSTGRES_DB"},
+        {"FAKE_FAILS": f"exec -i {DATABASE} psql"},
+        {"FAKE_READS_NOTHING": "1"},
+        {"FAKE_LOADED": ROWS.replace("aaaa", "bbbb")},
+        {"FAKE_LOADED": ROWS.replace("_seq 3", "_seq 2")},
+        {"FAKE_LOADED": ""},
+        {"FAKE_ROLES": "role made_by_hand\nrole shekel_app\n"},
+        {"FAKE_WRITTEN_DURING_THE_LOAD": "table budget.accounts 1 rows cccc"},
+        {"FAKE_FAILS": f"stop -t 60 {DATABASE}", "FAKE_FAILS_ON": "2"},
+        {"FAKE_FAILS": "cp -a"},
+        {"FAKE_FAILS": "compose run --detach", "FAKE_FAILS_ON": "2"},
+        {"FAKE_FAILS": f"exec -i {_NEXT} psql", "FAKE_FAILS_ON": "6"},
+        {"FAKE_FAILS": "mv /var/lib"},
+    ], ids=[
+        "the-app-does-not-stop", "no-dump", "no-volume", "19-does-not-start",
+        "19-stops-as-it-starts", "19-never-answers", "the-load", "the-logins",
+        "18-cannot-be-read", "two-reads-that-found-nothing", "a-row-differs", "a-sequence-differs",
+        "a-table-is-missing", "a-role-is-missing", "written-during-the-load",
+        "18-does-not-stop", "the-copy", "19-does-not-start-in-the-volume",
+        "19-cannot-be-read-in-the-volume", "the-rename",
+    ])
+    def test_18_and_the_app_run_as_they_did(self, stack, answers):
+        """Nothing is lost, whichever step it was, and a second deploy then moves it."""
+        settings, alerts = _alerts(stack)
+        settings["SHEKEL_DB_START_TIMEOUT_S"] = "1"
+        result = stack.run(health="healthy", answers={**_TO_19, **answers}, settings=settings,
+                           **_NO_MIGRATIONS)
+        _is_as_it_was(stack, result, alerts)
+
+        stack.log.write_text("", encoding="utf-8")
+        again = stack.run(health="healthy", settings=settings, answers={
+            **_TO_19, "FAKE_LOADED": _contents(stack, "18").split("\n", 1)[1]},
+            **_NO_MIGRATIONS)
+        said = _said(again, stack.invocations)
+        assert again.returncode == 0, said
+        assert _clusters(stack) == ["19"], said
+
+    def test_a_difference_is_named(self, stack):
+        """The refusal prints the line of each side that differs, and no line that agrees."""
+        result = stack.run(answers={**_TO_19, "FAKE_LOADED": ROWS.replace("aaaa", "bbbb")},
+                           **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert "-shekel: table budget.transactions 3 rows aaaa" in result.stderr, said
+        assert "+shekel: table budget.transactions 3 rows bbbb" in result.stderr, said
+        assert "shekel: sequence" not in result.stderr, said
+
+    def test_a_server_that_stops_is_not_waited_for(self, stack):
+        """The run ends on the stop, with two minutes of its wait left, and shows the log."""
+        result = stack.run(answers={**_TO_19, "FAKE_NEXT_DIES": "1"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert f"{_NEXT} is not running." in result.stdout, said
+        assert "PostgreSQL 19 did not start (above)." in result.stderr, said
+        assert f"logs --tail 20 {_NEXT}" in stack.invocations, said
+
+    def test_it_says_how_to_put_the_files_back(self, stack):
+        """18 runs under files that pin 19, so the install of the old version's is named."""
+        result = stack.run(answers={**_TO_19, "FAKE_FAILS": "cp -a"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert "start nothing here with docker compose" in _as_read(result.stdout), said
+        assert f"sudo shekel-install {_commit(_OLD)}" in result.stdout, said
+
+    def test_an_app_that_was_down_is_left_down(self, stack):
+        """The way back starts what the run stopped and nothing else."""
+        result = stack.run(found_health="unhealthy", answers={
+            **_TO_19, "FAKE_APP_RUNNING": "false", "FAKE_FAILS": "cp -a"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 1, said
+        assert _server(stack) == ["18", "running"], said
+        assert not [call for call in stack.invocations
+                    if call.startswith(("start", "restart")) and "probe-app" in call], said
+
+    def test_a_way_back_that_fails_says_shekel_is_down_and_how_to_start_it(self, stack):
+        """18's container does not start again: its files are whole, and the command is given."""
+        settings, alerts = _alerts(stack)
+        result = stack.run(settings=settings, answers={
+            **_TO_19, "FAKE_FAILS": "cp -a", "FAKE_ALWAYS_FAILS": f"restart -t 60 {DATABASE}"},
+            **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 1, said
+        assert _clusters(stack) == ["18"], said
+        assert ROWS in _contents(stack, "18"), said
+        assert "are back, and nothing is lost" not in result.stdout, said
+        assert f"sudo docker start {DATABASE} probe-app" in _as_read(
+            result.stdout.split("NOT everything came back", 1)[1]), said
+        assert str(stack.dumps[0]) in result.stdout, said
+        assert _titles(alerts) == ["Shekel deploy FAILED, Shekel is DOWN"], said
+
+    @pytest.mark.parametrize(("stalls", "at"), [
+        ({"FAKE_LOAD_STALLS": "1"}, "--single-transaction\n"),
+        ({"FAKE_STOP_STALLS": DATABASE}, f"stop -t 60 {DATABASE}\n"),
+    ], ids=["while-the-dump-loads", "while-18-is-stopping"])
+    def test_a_signal_brings_it_back(self, stack, stalls, at):
+        """The run is stopped there, with every program it started, as stopping its unit stops
+        it.  The daemon goes on stopping 18 when it was, so the way back waits for that."""
+        settings, alerts = _alerts(stack)
+
+        def start(command, environment):
+            """Start the run in a group of its own, stop it at that call, and return it ended."""
+            # Pylint: ``consider-using-with`` -- the run is signalled while it goes on.
+            # pylint: disable-next=consider-using-with
+            run = subprocess.Popen(command, env={**os.environ, **environment}, text=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   start_new_session=True)
+            until = time.monotonic() + 30
+            while at not in stack.log.read_text(encoding="utf-8"):
+                assert time.monotonic() < until and run.poll() is None, stack.invocations
+                time.sleep(0.05)
+            os.killpg(run.pid, signal.SIGTERM)
+            out, err = run.communicate(timeout=30)
+            return subprocess.CompletedProcess(command, run.returncode, out, err)
+
+        # Pylint: ``protected-access`` -- how the stack starts a run is what this test replaces.
+        # pylint: disable-next=protected-access
+        stack._start = start
+        result = stack.run(answers={**_TO_19, **stalls}, settings=settings, **_NO_MIGRATIONS)
+        _is_as_it_was(stack, result, alerts, status=143)
+
+
+class TestAFailureAfterTheMoveReturnsTheAppAlone:
+    """The database is moved and checked, so it stays on 19 with the same rows."""
+
+    @pytest.mark.parametrize("failure", [{"health": "unhealthy"}, {"compose_rc": "1"}],
+                             ids=["unhealthy", "compose"])
+    def test_the_previous_version_runs_on_19(self, stack, failure):
+        """The ordinary rollback: the pin is the old version's and the database 19's."""
+        result = stack.run(answers=_TO_19, **failure, **_STEP_3_ROLLED_BACK)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 1, said
+        assert stack.pin == _OLD, said
+        assert _clusters(stack) == ["19"], said
+        assert _server(stack) == ["19", "running"], said
+        assert "bringing PostgreSQL" not in result.stdout, said
+
+    def test_a_pin_that_cannot_be_written_starts_the_app_on_19(self, stack):
+        """The run stops between the move and its ``up``: the old version is started, on 19."""
+        settings, alerts = _alerts(stack)
+        folder = stack.root / "read-only"
+        folder.mkdir()
+        env_file = folder / ".env"
+        env_file.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
+        folder.chmod(0o555)
+        try:
+            result = stack.run(answers=_TO_19, health="healthy", settings={
+                **settings, "SHEKEL_ENV_FILE": str(env_file)}, **_NO_MIGRATIONS)
+        finally:
+            folder.chmod(0o755)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 1, said
+        assert _clusters(stack) == ["19"], said
+        assert _server(stack) == ["19", "running"], said
+        assert not _app_stopped(stack), said
+        assert "are back, and nothing is lost." in result.stdout, said
+        assert _titles(alerts) == ["Shekel deploy FAILED, nothing lost"], said
+
+    def test_a_refused_rollback_names_the_restore_as_before(self, stack):
+        """Migrations committed on 19 and then a failure: the restore, onto 19."""
+        result = stack.run(health="unhealthy", answers=_TO_19, **_MIGRATION_BEARING)
+        said = _said(result, stack.invocations)
+        assert "REFUSING to roll back." in result.stdout, said
+        assert f"sudo shekel-restore {_OLD} '{stack.dumps[0]}'" in result.stdout, said
+        assert _clusters(stack) == ["19"], said
+
+
+class TestNothingMovesOtherwise:
+    """Equal majors, a dry run, and an answer that is no major."""
+
+    def test_equal_majors_move_nothing(self, stack):
+        """The app is not stopped, and no container or volume is made."""
+        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _said(result, calls)
+        assert result.returncode == 0, said
+        assert not [call for call in calls if call.startswith(
+            ("stop", "volume", "compose run", "start", "rm"))], said
+        assert "the database runs PostgreSQL 18, the major the compose files pin." in (
+            result.stdout), said
+
+    def test_a_dry_run_says_it_would_move_and_moves_nothing(self, stack):
+        """Said in the pre-flight and in the plan."""
+        result = stack.run(dry_run=True, answers=_TO_19, **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _said(result, calls)
+        assert result.returncode == 0, said
+        assert "deploy MOVES the database." in _as_read(result.stdout), said
+        assert ("dry-run: would stop probe-app and move the database from PostgreSQL 18 to 19."
+                in result.stdout), said
+        assert not [call for call in calls if call.startswith(
+            ("stop", "volume", "compose", "start", "rm"))], said
+        assert stack.dumps == [], said
+        assert _clusters(stack) == ["18"], said
+
+    @pytest.mark.parametrize("answers", [
+        {"FAKE_PINNED_ENV": "LANG=en_US.utf8"}, {"FAKE_PINNED_ENV": "PG_MAJOR="},
+        {"FAKE_SERVER_VERSION": "19beta1"}, {"FAKE_FAILS": "SHOW server_version_num"},
+        {"FAKE_FAILS": "range .Config.Env"},
+    ], ids=["no-major-named", "an-empty-major", "no-number", "no-server", "no-image"])
+    def test_a_major_that_cannot_be_read_refuses_the_deploy(self, stack, answers):
+        """Never guessed: nothing is dumped, stopped or pinned."""
+        result = stack.run(health="healthy", answers=answers, **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _said(result, calls)
+        assert result.returncode == 1, said
+        assert "could not tell the PostgreSQL major" in result.stderr, said
+        assert "Nothing has been changed." in result.stderr, said
+        assert stack.pin == _OLD and stack.dumps == [], said
+        assert not [call for call in calls if call.startswith(("stop", "compose"))], said
+
+
+class TestARestoreIsRefusedWhileTheMajorsDiffer:
+    """18 runs under files that pin 19, as a move that did not finish leaves them."""
+
+    def test_the_restore_changes_nothing(self, stack):
+        """Refused before the app is stopped: its start would bring no database up."""
+        result = _restore(stack, _dump(stack), answers=_TO_19)
+        _changed_nothing(stack, result)
+        said = _as_read(result.stderr)
+        assert "pin PostgreSQL 19, and probe-db runs 18" in said, said
+        assert "sudo shekel-install <commit>" in said, said

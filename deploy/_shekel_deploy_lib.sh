@@ -10,11 +10,12 @@
 # `usage`, the run up to the dump-only run, and the functions it runs before
 # this file is loaded or beside what each serves: `_cannot_load`, `_untrusted`,
 # `trusted` and `trusted_tree`, which check this file before it is loaded;
-# `docker`, beside the path it runs; and `sweep_part_file`, with the `trap ...
-# EXIT` that runs it.  The refusals a failed deploy ends with, when it will not
-# re-pin the previous image, are _shekel_deploy_refusals.sh's, and the deploy's
-# run from its target to its end is _shekel_deploy_run.sh's, both beside this
-# file.  The functions read the settings and the run's state from the script's
+# `docker`, beside the path it runs; and `sweep_part_file` and `end_run`, with
+# the traps that run them.  The refusals a failed deploy ends with, when it will
+# not re-pin the previous image, are _shekel_deploy_refusals.sh's, the deploy's
+# run from its target to its end is _shekel_deploy_run.sh's, and the database's
+# move to another PostgreSQL major is _shekel_deploy_major.sh's, each beside
+# this file.  The functions read the settings and the run's state from the script's
 # globals, so they mean nothing sourced anywhere else.
 # shellcheck shell=bash
 
@@ -311,6 +312,12 @@ pull_image() {
     fi
 }
 
+stack_compose() {
+    # stack_compose <argument>...: `docker compose` of the stack's files, read
+    # as compose finds them in the stack's folder.
+    (cd "$SHEKEL_DIR" && docker compose "$@")
+}
+
 hold_image() {
     # hold_image <reference>: return once this machine's docker holds the
     # image, pulling it when it does not (`pull_image`).
@@ -335,7 +342,7 @@ hold_stack_images() {
     local -a images
     # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
     # status is the program's own: errexit being off inside it masks nothing.
-    if ! listed=$(cd "$SHEKEL_DIR" && docker compose config --images "$COMPOSE_SERVICE"); then
+    if ! listed=$(stack_compose config --images "$COMPOSE_SERVICE"); then
         die "docker compose could not list the images the compose files in
    ${SHEKEL_DIR} start (its error is above).  Nothing has been changed."
     fi
@@ -623,7 +630,8 @@ preflight_layout() {
     # which its entrypoint refuses, so its `up` would replace the app serving
     # now with one that never starts.  `config` renders the files as `up`
     # would and starts nothing; its own error, on stderr, reaches the terminal.
-    if ! services=$(cd "$SHEKEL_DIR" && docker compose config --services); then
+    # shellcheck disable=SC2310,SC2311 ## one program, whose status is the branch.
+    if ! services=$(stack_compose config --services); then
         die "docker compose could not read the compose files in ${SHEKEL_DIR}
    (its error is above).  Nothing has been changed."
     fi
@@ -929,7 +937,7 @@ compose_up() {
     # Start what the pin names, fetching nothing: every image it starts is held
     # before the pin is written (`hold_stack_images`), and an `up` that waited
     # on a registry could be stopped at no safe point.
-    (cd "$SHEKEL_DIR" && docker compose up -d --pull never "$COMPOSE_SERVICE")
+    stack_compose up -d --pull never "$COMPOSE_SERVICE"
 }
 
 runs_release() {

@@ -7,10 +7,11 @@
 # _shekel_deploy_lib.sh, and refuses to start without it.  `run_deploy` is the
 # run of the deploy, of the emergency command and of --rollback, in its order:
 # the target (`resolve_target`), the signature check, the installed files, the
-# pre-flight, the images its start needs, the dump, the rewrite of the pin, the
-# start, the health wait and the automatic rollback of a failure.  Moved whole from the script so no file of the deploy
-# passes the 1,000-line rule (ruling#3544).  The script's header says why the
-# run is as it is ("F-8, and what this script does about it", "The pin"), and
+# pre-flight, the images its start needs, the dump, the database's move when the
+# compose files pin another PostgreSQL major, the rewrite of the pin, the start,
+# the health wait and the automatic rollback of a failure.  Moved whole from the
+# script so no file of the deploy passes the 1,000-line rule (ruling#3544).  The
+# script's header says why the run is as it is ("F-8, and what this script does about it", "The pin"), and
 # "the header" below is the script's.  It reads the settings, the arguments and
 # the pin from the script's globals, and calls the library's helpers and the
 # refusals, so it means nothing sourced anywhere else.
@@ -195,6 +196,16 @@ run_deploy() {
     preflight_layout "$new_ref"
     # The last of what a run fetches: from here it asks no registry.
     hold_stack_images
+    # Whether the database moves to another PostgreSQL major, of the image
+    # just held and the server running (_shekel_deploy_major.sh).
+    ask_majors
+    if $MOVES_MAJOR; then
+        log "the compose files pin PostgreSQL ${PINNED_PG_MAJOR}, and the database runs ${RUNNING_PG_MAJOR}: this"
+        log "  deploy MOVES the database.  The app is stopped, and the dump loaded into"
+        log "  ${PINNED_PG_MAJOR} and compared with ${RUNNING_PG_MAJOR} before ${RUNNING_PG_MAJOR}'s files are deleted."
+    else
+        log "the database runs PostgreSQL ${RUNNING_PG_MAJOR}, the major the compose files pin."
+    fi
     # Whether a re-pin of the previous image could bring anything up under the
     # compose files in place: asked here, before anything is written, so the
     # dry run reports it and a failure is never met by a doomed re-pin.
@@ -235,6 +246,9 @@ run_deploy() {
 
     # ── Dry-run exit ───────────────────────────────────────────────────
     if $dryrun; then
+        if $MOVES_MAJOR; then
+            log "dry-run: would stop ${CONTAINER_NAME} and move the database from PostgreSQL ${RUNNING_PG_MAJOR} to ${PINNED_PG_MAJOR}."
+        fi
         log "dry-run: would dump the database, rewrite .env, and recreate $CONTAINER_NAME."
         log "         $old_ref"
         log "      -> $new_ref"
@@ -245,12 +259,20 @@ run_deploy() {
     # Unconditional, and BEFORE the pin is rewritten: no dump, no deploy.  It is
     # taken for every release, not only migration-bearing ones, because "this
     # release could not have moved the schema" is a claim about the image, and
-    # the dump costs about half a megabyte.
-    take_dump "predeploy_${new_short}"
+    # the dump costs about half a megabyte.  A move to another PostgreSQL
+    # major takes it itself, once the app is stopped, and carries it across.
+    if $MOVES_MAJOR; then
+        move_database
+    else
+        take_dump "predeploy_${new_short}"
+    fi
 
     # ── Deploy ─────────────────────────────────────────────────────────
     log "rewriting SHEKEL_IMAGE in $ENV_FILE ..."
     write_env_pin "$new_ref"
+    # From here a failure is the deploy's own, met below, a move's as any.
+    # shellcheck disable=SC2034 ## read by the script's exit trap.
+    MOVE_STAGE=""
 
     log "docker compose up -d $COMPOSE_SERVICE ..."
     # shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its

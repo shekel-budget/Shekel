@@ -89,8 +89,8 @@ services:
       # major's files sit in the volume (measured 2026-12-21: 19.0 on 18's
       # volume exits 1, "there appears to be PostgreSQL data in:
       # /var/lib/postgresql/18/docker").  So a major move carries the data
-      # across: the old major's dump, the volume emptied, the new major's
-      # first boot, and the dump loaded into it.  docker-compose.dev.yml
+      # across, by the old major's dump: production's deploy does it by
+      # itself (deploy/_shekel_deploy_major.sh).  docker-compose.dev.yml
       # mounts dev's database the same way.
       - shekel-prod-pgdata:/var/lib/postgresql
       # The logins' provisioning script, as the image's first-boot hook: the

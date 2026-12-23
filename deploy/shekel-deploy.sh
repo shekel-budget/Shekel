@@ -90,14 +90,16 @@
 # ── Where it runs, and what it reads ───────────────────────────────
 # Production runs the copy root installed, in a tree only root writes: this
 # file, deploy/_shekel_deploy_lib.sh beside it, which holds the run's helpers
-# but three (where it is loaded says which; ruling#3544),
+# but four (where it is loaded says which; ruling#3544),
 # deploy/_shekel_deploy_refusals.sh, which holds the refusals a failed deploy
 # ends with, deploy/_shekel_deploy_run.sh, which holds the deploy's run from
-# its target to its end, and deploy/_shekel_deploy_restore.sh, which holds the
-# restore's; scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254); and
-# its settings file, deploy/shekel-deploy.conf beside it (the Settings block
-# below).  A tree without any of the six refuses to start, naming itself and
-# the file it lacks, before it touches anything.  The restore runs the tree's
+# its target to its end, deploy/_shekel_deploy_major.sh, which holds the
+# database's move to another PostgreSQL major, and
+# deploy/_shekel_deploy_restore.sh, which holds the restore's;
+# scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254); and its settings
+# file, deploy/shekel-deploy.conf beside it (the Settings block below).  A tree
+# without any of the seven refuses to start, naming itself and the file it
+# lacks, before it touches anything.  The restore runs the tree's
 # scripts/restore.sh and the library it loads, scripts/_backup_lib.sh, and
 # checks both before it runs them.  The tree is found through `readlink -f`
 # of this file, so a link to it runs it in place.  Production starts it as a
@@ -189,6 +191,17 @@
 # from before that card have none, so no deploy would run and the target's web
 # server would refuse to start, and the run is refused up front
 # (`preflight_layout`).
+#
+# ── Another PostgreSQL major ───────────────────────────────────────
+# The compose files pin the database's image, and a new major cannot open the
+# old one's files, so files that pin another major than the one running would
+# take the database down at the `up`.  The deploy moves the data across first,
+# by itself: it stops the app, loads its own dump into the new major, checks
+# that it holds what the old one holds, and only then deletes the old major's
+# files (ruling#5624, deploy/_shekel_deploy_major.sh, whose header gives the
+# order).  Whatever stops it before that, a signal among them, the old
+# database and the app are started again as they were.  The dry run says when
+# a deploy would move it.
 #
 # ── What it asks the network ───────────────────────────────────────
 # A run holds the lock every other deploy, restore and install takes, and only
@@ -388,7 +401,7 @@ trusted_tree() {
     done
 }
 
-# The path this file was started by, which `_self` resolves; then the six
+# The path this file was started by, which `_self` resolves; then the seven
 # files it loads, each before it is loaded, so a tree without one refuses
 # before it touches anything (ruling R-BAL254's words).
 trusted "$_invoked"
@@ -406,9 +419,9 @@ source "$_container_lib" \
 
 # The helpers the run below calls, beside this file in deploy/: moved out
 # whole so neither file passes the 1,000-line rule (ruling#3544).  The ones
-# that stay here are those this load needs first, above, and three beside what
+# that stay here are those this load needs first, above, and four beside what
 # each serves: `docker`, with the path it runs; `usage`, with the arguments;
-# and `sweep_part_file`, with the `trap ... EXIT` that runs it.
+# and `sweep_part_file` and `end_run`, with the traps that run them.
 _deploy_lib="${_self%/*}/_shekel_deploy_lib.sh"
 trusted "$_deploy_lib"
 # shellcheck source=_shekel_deploy_lib.sh
@@ -431,6 +444,14 @@ trusted "$_deploy_run"
 source "$_deploy_run" \
     || _cannot_load "$_deploy_run" "the deploy's run, from its target to its end" \
         "_shekel_deploy_run.sh beside it, in deploy/"
+# And the database's move to another PostgreSQL major, beside it, kept out of
+# this file for the same rule.
+_deploy_major="${_self%/*}/_shekel_deploy_major.sh"
+trusted "$_deploy_major"
+# shellcheck source=_shekel_deploy_major.sh
+source "$_deploy_major" \
+    || _cannot_load "$_deploy_major" "the database's move to another PostgreSQL major" \
+        "_shekel_deploy_major.sh beside it, in deploy/"
 # And the restore's run, beside it, kept out of this file for the same rule.
 _deploy_restore="${_self%/*}/_shekel_deploy_restore.sh"
 trusted "$_deploy_restore"
@@ -515,9 +536,17 @@ COMMIT_SHAPE='^[0-9a-f]{40}$'
 # label, as shekel_prod_dump_<current pin>_<ts>.dump, so it is never mistaken
 # for the restore point a deploy took.
 DB_CONTAINER="${SHEKEL_DB_CONTAINER:-shekel-prod-db}"
+DB_SERVICE="${SHEKEL_DB_SERVICE:-db}"
 DB_USER="${SHEKEL_DB_USER:-shekel_user}"
 DB_NAME="${SHEKEL_DB_NAME:-shekel}"
 BACKUP_DIR="${SHEKEL_BACKUP_DIR:-/var/lib/shekel/dumps}"
+
+# The container and the volume, of one name, a move to another PostgreSQL major
+# loads the new one in, and how long a server it starts may take to answer.
+# shellcheck disable=SC2034 ## both are read by _shekel_deploy_major.sh.
+NEXT_DATABASE="${DB_CONTAINER}-next"
+# shellcheck disable=SC2034 ## as above.
+DB_START_TIMEOUT_S="${SHEKEL_DB_START_TIMEOUT_S:-120}"
 
 # Path to the migrations directory INSIDE the image, used by the pre-flight.
 IMAGE_MIGRATIONS_DIR="${SHEKEL_IMAGE_MIGRATIONS_DIR:-migrations/versions}"
@@ -574,7 +603,7 @@ COSIGN="${SHEKEL_COSIGN:-/usr/bin/cosign}"
 CURL="${SHEKEL_CURL:-/usr/bin/curl}"
 PACMAN="${SHEKEL_PACMAN:-/usr/bin/pacman}"
 
-# Each `docker` this script and the five files it loaded run, scripts/
+# Each `docker` this script and the six files it loaded run, scripts/
 # _container_lib.sh among them, which the backup scripts share and which runs
 # `docker` by name: a function is found before any program, so every call
 # reaches DOCKER.  A program that runs another by name finds it on PATH and
@@ -751,9 +780,19 @@ FILES_ANSWER=refuse
 if $rollback; then
     FILES_ANSWER=warn
 fi
+# The database's move to another PostgreSQL major (_shekel_deploy_major.sh):
+# whether this run makes one (`ask_majors`), how far it has gone, which the
+# exit trap undoes from, empty when there is nothing to undo, whether it
+# stopped a running app, and what the old major held (`cluster_contents`).
+# shellcheck disable=SC2034 ## read by the files this script loads.
+MOVES_MAJOR=false
+MOVE_STAGE=""
+# shellcheck disable=SC2034 ## as above.
+APP_WAS_RUNNING=false
+# shellcheck disable=SC2034 ## as above.
+OLD_CONTENTS=""
 
-# shellcheck disable=SC2329 ## invoked indirectly, by the `trap ... EXIT`
-# immediately below; shellcheck does not follow trap handlers.
+# shellcheck disable=SC2329 ## invoked by `end_run`, which a trap invokes.
 sweep_part_file() {
     # OPS/SH-04's third part: a Ctrl-C mid-dump must not leave a straggler.
     # if-form, not `[ ] &&` -- errexit is ACTIVE inside an EXIT trap, so a
@@ -763,7 +802,34 @@ sweep_part_file() {
     fi
     return 0
 }
-trap sweep_part_file EXIT
+
+# The run's own output, for `end_run`: a signal that lands in a call of
+# `docker`, a function here, runs the exit trap with that call's redirection
+# still made, so what the trap said would go to its /dev/null.
+exec {RUN_STDOUT}>&1 {RUN_STDERR}>&2
+
+# shellcheck disable=SC2329 ## invoked indirectly, by the `trap ... EXIT`
+# immediately below; shellcheck does not follow trap handlers.
+end_run() {
+    # What every end of a run does, whatever ended it: sweep a dump cut short,
+    # and bring the database and the app back from a move that did not finish.
+    # A second signal is ignored, so nothing cuts that off.
+    trap '' TERM INT HUP
+    exec 1>&"$RUN_STDOUT" 2>&"$RUN_STDERR"
+    sweep_part_file
+    if [ -n "$MOVE_STAGE" ]; then
+        undo_move
+    fi
+    return 0
+}
+trap end_run EXIT
+# A signal ends the run as `exit` does, so the trap above runs.  Without these
+# it does not when the program the run was waiting on dies of the signal first,
+# as one stopped with the unit can: measured 2026-12-22, bash 5.3, 2 runs in 60
+# against 60 in 60.
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 
 # Captured once rather than substituted inside each message: a command
 # substitution inside a string masks the inner command's status (SC2312), and

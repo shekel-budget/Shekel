@@ -198,6 +198,19 @@ run_restore() {
     # Its start may fetch nothing (scripts/restore.sh), so an image it lacks is
     # fetched or refused here, while the database is still as it was.
     hold_stack_images
+    # Nor may it start another PostgreSQL major on this one's files, which its
+    # image refuses: scripts/restore.sh asks the same, but only once the app is
+    # stopped and the pin written.
+    ask_majors
+    # shellcheck disable=SC2154 ## the two majors are compare_pg_majors's
+    # (scripts/_container_lib.sh).
+    if $MOVES_MAJOR; then
+        die "the compose files in ${SHEKEL_DIR} pin PostgreSQL ${PINNED_PG_MAJOR}, and ${DB_CONTAINER}
+   runs ${RUNNING_PG_MAJOR}, as a deploy whose move to ${PINNED_PG_MAJOR} did not finish leaves them.  A
+   restore moves no database, and its start would bring none up.  Install the
+   files ${DB_CONTAINER} was started from first (sudo shekel-install <commit>).
+   Nothing has been changed."
+    fi
 
     # ── Stop, pin, restore ─────────────────────────────────────────────
     log "stopping ${CONTAINER_NAME}, so nothing is written between the restore's"

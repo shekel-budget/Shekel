@@ -56,6 +56,13 @@
 #                         journal's time, host and process on each, and
 #                         without systemd-run's own summary.
 #
+# And one property, TimeoutStopSec=10min: a run stopped while it moves the
+# database to another PostgreSQL major first brings back what ran before it
+# (deploy/_shekel_deploy_major.sh, `undo_move`), and is killed once this runs
+# out.  Its longest is a minute each for the database and the app to stop, two
+# for the database to answer and four for the app to report healthy; systemd's
+# own limit is 90 seconds.
+#
 # What runs is that entry beside this file, found through `readlink -f` of it,
 # so a command linking to this file runs the deploy of the tree it is in:
 # production's, /etc/shekel/deploy, which its package installs
@@ -84,4 +91,5 @@ case "${BASH_SOURCE[0]##*/}" in
 esac
 exec /usr/bin/env -i /usr/bin/systemd-run --unit=shekel-deploy --collect \
     --expand-environment=no --wait --verbose --quiet --output=cat \
+    --property=TimeoutStopSec=10min \
     -- /usr/bin/homelab-apply-hold "${_self%/*}/${_entry}" "$@"

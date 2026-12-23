@@ -1,12 +1,15 @@
 """The stub programs a stack puts where its settings name them, moved whole from ``_helpers.py``
 so neither module passes the 1,000-line rule (ruling#3544): ``docker`` and ``pacman``, each
-scripted per run by the answers file beside it.
+scripted per run by the answers file beside it.  The database's containers and volumes are
+``_stub_database``'s, which this ``docker`` asks first.
 """
 
 from __future__ import annotations
 
 import pathlib
 import textwrap
+
+from ._stub_database import FAKE_DATABASE, write_fake_database
 
 
 #: What a readable ``pg_dump -Fc`` archive starts with.  The stub writes it and
@@ -33,6 +36,7 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
     Args:
         bin_dir: Directory placed first on ``PATH`` for the run.
     """
+    write_fake_database(bin_dir)
     stub = bin_dir / "docker"
     stub.write_text(textwrap.dedent(f"""\
         #!/usr/bin/env bash
@@ -52,7 +56,8 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         # The deploy asks `compose config --services` and `--images app` in the
         # stack's folder, the second answered as compose does: the images of
         # the app and of every service it waits on, the pin's once for the app
-        # and once for the migrate service.  restore.sh asks `compose --project-name ... config --quiet` of the
+        # and once for the migrate service.  Asked `--images db`, it answers the
+        # database's alone, the first of those.  restore.sh asks `compose --project-name ... config --quiet` of the
         # project the app's labels name.
         if [ "$1" = compose ] && [[ " $* " == *" config "* ]]; then
             printf 'files-read: %s\\n' "$*" >>"$FAKE_LOG"
@@ -64,7 +69,9 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             if [[ " $* " == *" --services "* ]]; then
                 printf '%s' "$FAKE_SERVICES"
             fi
-            if [[ " $* " == *" --images "* ]]; then
+            if [[ " $* " == *" --images db "* ]]; then
+                printf '%s\\n' "${{FAKE_STACK_IMAGES%%$'\\n'*}}"
+            elif [[ " $* " == *" --images "* ]]; then
                 pinned=$(sed -n 's/^SHEKEL_IMAGE=//p' "$FAKE_ENV_FILE")
                 printf '%s%s\\n%s\\n' "$FAKE_STACK_IMAGES" "$pinned" "$pinned"
             fi
@@ -77,13 +84,15 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         # deploy pulls in one place, under a limit (`pull_image`), so one that
         # could pull here is refused.
         case "$1 $*" in
-        "run "* | "compose "*" up "*)
+        "run "* | "compose "*" up "* | "compose compose run "*)
             if [[ " $* " != *" --pull never "* ]]; then
                 printf 'stub docker: this could wait on a registry: %s\\n' "$*" >&2
                 exit 125
             fi
             ;;
         esac
+
+        . "${{BASH_SOURCE[0]%/*}}/{FAKE_DATABASE}"
 
         # An image is named by its full reference, and the daemon tells the
         # images it HOLDS (FAKE_HELD_FILE, one reference a line) from those a
@@ -120,7 +129,7 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         }}
         # Whether anything has been started since the run began: until then
         # the containers are as the run found them.
-        started() {{ grep -q '^compose' "$FAKE_LOG"; }}
+        started() {{ grep -qE '^compose (.* )?up ' "$FAKE_LOG"; }}
         # The image a container runs: what the last `up` after the deploy's
         # own started, once one has, written beside this stub; before then
         # what the deploy's own `up` left, FAKE_CONTAINER_IMAGE_ID for the app
@@ -280,6 +289,11 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                         "$FAKE_STACK_DIR" "$FAKE_STACK_DIR"
                     exit 0
                     ;;
+                *com.docker.compose.service*)
+                    # And of the service that made the database's, alone.
+                    is_database "$last" && printf 'db\\n'
+                    exit 0
+                    ;;
                 '{{{{.Image}}}}')
                     image=$(running "${{@: -1}}")
                     [ -z "$image" ] && exit 1
@@ -295,7 +309,8 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             # (plan step balance:X-cv).  FAKE_STOP_RC models a daemon that
             # refuses, and FAKE_MIGRATE_STOP_RC one that refuses the migrate
             # container.
-            [ "$2" = "$FAKE_MIGRATE_CONTAINER" ] && exit "$FAKE_MIGRATE_STOP_RC"
+            [ "$last" = "$FAKE_MIGRATE_CONTAINER" ] && exit "$FAKE_MIGRATE_STOP_RC"
+            [ "$FAKE_STOP_RC" = "0" ] && : >"$stopped/$last"
             exit "$FAKE_STOP_RC"
             ;;
         exec)
@@ -404,6 +419,8 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             else
                 printf 'compose-saw-NO-dump\\n' >>"$FAKE_LOG"
             fi
+            # The database first, which every `up` starts before the rest.
+            database_up || exit 1
             # The deploy's own `up`, `compose up` in the stack's folder, exits
             # FAKE_COMPOSE_RC and leaves what `running` answers first.  A
             # later one, the re-pin's, and restore.sh's start, an `up` of the

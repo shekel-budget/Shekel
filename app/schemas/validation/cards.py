@@ -219,11 +219,13 @@ class StatementPaymentSchema(BaseSchema):
 
 
 class CashBackRedemptionSchema(BaseSchema):
-    """Validates a redemption of a card's cash back by hand: how much, and on which day.
+    """Validates a redemption of a card's cash back by hand: how much, which day, which form.
 
     The Cash back card's Redeem form (step#1038, task#5577): the day the owner
     redeemed it and the amount, both required, the amount a figure of cents
-    under the stored ceiling.  **Its sign is the door's to refuse**, in its own
+    under the stored ceiling; and the one-time key the form was drawn with
+    (task#6169), required too, since a press that names no form cannot be told
+    from the same press sent again.  **Its sign is the door's to refuse**, in its own
     sentence (``card_cash_back.redeem_by_hand``), as
     :class:`StatementPaymentSchema`'s is: a stock range message is not one
     this form says out loud (``routes._form_errors``), and the service is the
@@ -235,6 +237,7 @@ class CashBackRedemptionSchema(BaseSchema):
         """Drop empty inputs, so a blank box is a missing one."""
         return _normalize_empty_inputs(self, data)
 
+    form_key = fields.UUID(required=True)
     redeems_on = fields.Date(required=True)
     amount = fields.Decimal(
         required=True, places=2, as_string=True,

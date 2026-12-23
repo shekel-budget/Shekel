@@ -688,8 +688,14 @@ could a door hold the two together, since a purchase deleted, an opening restate
 imported moves the cash back under a redemption already recorded. So the walk says the first day a
 redemption leaves it below zero, whichever door wrote it: on the Cash back card with what can cause
 it, for as long as it is so, and in the answer to Redeem and to an edit or a delete in the
-redemption list. A mistyped amount, or one redemption recorded twice, shows there only where it
-comes to more than the cash back covers.
+redemption list. A mistyped amount, or one redemption recorded from two forms, shows there only
+where it comes to more than the cash back covers.
+
+**One Redeem form records one redemption** (task#6169, decided on step#1038). The form carries a key
+made when the page is drawn, and the entry it records keeps it (`transaction_entries.form_key`,
+unique for the owner). `$18.00` held and one `$5.00` form sent twice, by a double click or a page
+reloaded after it timed out: `$13.00` is left, and the second press says the `$5.00` was already
+recorded. Two forms of `$5.00` on one day are two redemptions, and leave `$8.00`.
 
 **Cash back the card takes back is that entry above zero** (task#5679, decided on step#1038). A line
 the statement calls cash back that takes money out of the card undoes a redemption: `$25.00` taken

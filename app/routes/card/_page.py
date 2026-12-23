@@ -25,6 +25,7 @@ ceiling.
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 from app.enums import CardPaymentModeEnum
 from app.models.account import Account
@@ -346,8 +347,9 @@ def card_page_context(
         ``card_apr_today`` and ``card_payment``;
         :func:`statements_due_context`'s two keys: no warning for a dormant
         card, which has no statements; and, for a card with terms,
-        :func:`cash_back_context`'s three and ``card_redeem_today`` (the owner's
-        today, for its Redeem form).
+        :func:`cash_back_context`'s three and its Redeem form's two:
+        ``card_redeem_today`` (the owner's today) and ``card_redeem_form_key``
+        (a one-time key, new each time the page is drawn).
     """
     payment = _payment_on_page(account)
     if not versions:
@@ -364,6 +366,8 @@ def card_page_context(
         "card_payment": payment,
         # The Redeem form's day: the clock its door refuses a later one on.
         "card_redeem_today": display_today(),
+        # Its one-time key, by which the door knows this form sent again.
+        "card_redeem_form_key": uuid4(),
         **cash_back_context(account, ctx),
         **statements_due_context(account, ctx),
     }

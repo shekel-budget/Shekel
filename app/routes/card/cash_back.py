@@ -10,7 +10,8 @@ Two doors, each a POST from the Cash back card on the card's own page
   amount and the day it was redeemed.  The write and every refusal are
   :func:`app.services.card_cash_back.redeem_by_hand`'s: an entry under the
   card's Cash back item, dated that day.  Where the walk of the card's cash
-  back does not cover it, it is recorded and the page says so (task#6168).
+  back does not cover it, it is recorded and the page says so (task#6168).  A
+  form sent again records nothing more (task#6169).
 * **A reading** (task#5578, ruling#5570: "a rewards balance read off the
   issuer's site is stored as a check beside the walk's figure, never a
   reset"): the figure the card company's site showed and its day.  The write
@@ -46,6 +47,7 @@ from app.routes.card._page import cash_back_context
 from app.schemas.validation import CashBackReadingSchema, CashBackRedemptionSchema
 from app.services import card_cash_back, card_cash_back_reading
 from app.services.balance_at import BalanceContext
+from app.services.card_cash_back import RedeemedByHand
 from app.services.card_statement_payment import DAY_IN_WORDS
 from app.utils.auth_helpers import require_owner
 from app.utils.money import money_text
@@ -76,6 +78,34 @@ def cash_back(account_id):
     )
 
 
+def _redeemed_in_words(card_name: str, redeemed: RedeemedByHand) -> str:
+    """Say what a press of Redeem on the card *card_name* recorded, or had already.
+
+    Both name the entry's own figure and day, so a form changed and sent again
+    is answered with what stands and not with what it now says.
+
+    Args:
+        card_name: The card's name.
+        redeemed: What the press came to.
+
+    Returns:
+        The sentence to flash.
+    """
+    paid_out = money_text(-redeemed.entry.amount)
+    day = redeemed.entry.purchased_on.strftime(DAY_IN_WORDS)
+    if redeemed.already_recorded:
+        return (
+            f"The {paid_out} cash back redemption on {card_name} for {day} was "
+            f"already recorded from this form, so nothing more was recorded.  "
+            f"To record another, press Redeem and fill in the form again."
+        )
+    return (
+        f"Recorded a {paid_out} cash back redemption on {card_name} for {day}.  "
+        f"It lowers what the card owes from that day.  When you import the "
+        f"statement that shows it, its line is offered as the match."
+    )
+
+
 @card_bp.route(
     "/accounts/<int:account_id>/card/cash-back/redeem", methods=["POST"],
 )
@@ -94,6 +124,11 @@ def redeem_cash_back(account_id):
     of the owner's data (``app.db_transaction``, plan step ``balance:X-bn``),
     so the second is answered with the first's entry counted: where the two
     together are more than the card's cash back covers, its message says so.
+
+    **The same form sent twice records one** (task#6169): it carries the
+    one-time key it was drawn with, which its entry keeps.  The second press is
+    answered in full, the shortfall included, because a browser shows a double
+    click the last answer alone.
     """
     account = load_configured_card_or_404(account_id)
     back = back_to_card(account.id)
@@ -102,26 +137,22 @@ def redeem_cash_back(account_id):
         return data
 
     try:
-        card_cash_back.redeem_by_hand(
+        redeemed = card_cash_back.redeem_by_hand(
             account, BalanceContext.build(account.user_id),
             on=data["redeems_on"], amount=data["amount"],
+            form_key=data["form_key"],
         )
     except ValidationError as exc:
         return refused(back, exc)
-    # Asked before the commit gives up the owner's write lock, so it answers for
-    # this press and never for one waiting behind it.
+    # Both asked before the commit gives up the owner's write lock, so they
+    # answer for this press and never for one waiting behind it.
+    said = _redeemed_in_words(account.name, redeemed)
     short = card_cash_back.short_after_the_press(
         account, BalanceContext.build(account.user_id),
     )
     # The service logged the act (``cash_back_redeemed``), naming the entry.
     db.session.commit()
-    flash(
-        f"Recorded a ${data['amount']:,.2f} cash back redemption on "
-        f"{account.name} for {data['redeems_on'].strftime(DAY_IN_WORDS)}.  "
-        f"It lowers what the card owes from that day.  When you import the "
-        f"statement that shows it, its line is offered as the match.",
-        "success",
-    )
+    flash(said, "info" if redeemed.already_recorded else "success")
     if short is not None:
         flash(short, "warning")
     return back.to_response()

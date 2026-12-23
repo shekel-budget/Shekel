@@ -13,6 +13,7 @@ own (``display_today``), so the case holds on any day it runs.
 import html
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 
@@ -181,7 +182,7 @@ class TestOneTheCardMadeByItselfIsSaid:
 
         redeem_by_hand(
             card, BalanceContext.build(card.user_id),
-            on=made_on, amount=Decimal("25.00"),
+            on=made_on, amount=Decimal("25.00"), form_key=uuid4(),
         )
         db.session.commit()
 

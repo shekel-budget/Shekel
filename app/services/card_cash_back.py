@@ -61,7 +61,14 @@ not in production):
 
 **A redemption by hand is the card page's Redeem door's**
 (:func:`redeem_by_hand`, task#5577): the same entry, dated the day the owner
-redeemed it.  **Never refused for being more than the cash back covers**
+redeemed it.
+
+**One form records one redemption however often it is sent** (task#6169): the
+form carries a one-time key, the entry keeps it, and a press whose key is
+already on an entry records nothing more.  Two of one amount on one day are two
+forms, so both are recorded.
+
+**It is never refused for being more than the cash back covers**
 (task#6168): the card company is the authority on what it paid out, and the
 walk of the card's cash back (:func:`app.services.balance_at.card_rewards`)
 knows only what this app has been told.  Nor could a door hold the two to each
@@ -82,6 +89,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from uuid import UUID
 
 import logging
 
@@ -313,6 +321,7 @@ def place_redemption(
     redemption: Redemption,
     *,
     scenario_id: int,
+    form_key: "UUID | None" = None,
 ) -> PlacedRedemption:
     """Record *redemption* on *card*: an entry under its Cash back item.
 
@@ -335,6 +344,8 @@ def place_redemption(
             it.
         redemption: What was redeemed, and when.
         scenario_id: The scenario the item's row is in.
+        form_key: The one-time key of the form that records it, or ``None``
+            for one no form does: a statement line's.
 
     Returns:
         The :class:`PlacedRedemption`.
@@ -365,6 +376,7 @@ def place_redemption(
             purchased_on=redemption.on,
             settle_day=redemption.posted,
         ),
+        form_key=form_key,
     )
     if row_placed:
         transaction_service.settle_from_entries(
@@ -404,9 +416,49 @@ def _row_in(
     )
 
 
+@dataclass(frozen=True)
+class RedeemedByHand:
+    """What a press of Redeem comes to: the redemption its form records.
+
+    Attributes:
+        entry: The redemption: the entry this press wrote, or the one an
+            earlier press of the same form did.
+        already_recorded: Whether an earlier press of the form wrote it, so
+            this one wrote nothing.
+    """
+
+    entry: TransactionEntry
+    already_recorded: bool
+
+
+def _recorded_from(owner_id: int, form_key: UUID) -> "TransactionEntry | None":
+    """Return the entry the form keyed *form_key* recorded, or ``None`` before it has.
+
+    One indexed read (``uq_transaction_entries_owner_form_key``).  Asked after
+    the request's owner lock (:mod:`app.db_transaction`), so of two presses at
+    once the second reads the entry the first committed.
+
+    Args:
+        owner_id: The owner whose forms are asked about.
+        form_key: The form's key.
+
+    Returns:
+        The entry, at most one.
+    """
+    return (
+        db.session.query(TransactionEntry)
+        .filter(
+            TransactionEntry.owner_id == owner_id,
+            TransactionEntry.form_key == form_key,
+        )
+        .one_or_none()
+    )
+
+
 def redeem_by_hand(
-    card: Account, ctx: BalanceContext, *, on: date, amount: Decimal,
-) -> TransactionEntry:
+    card: Account, ctx: BalanceContext, *,
+    on: date, amount: Decimal, form_key: UUID,
+) -> RedeemedByHand:
     """Record that the owner redeemed *amount* of *card*'s cash back on *on*.
 
     The card page's Redeem door (step#1038, task#5577, ruling#5568: "a Redeem
@@ -421,10 +473,14 @@ def redeem_by_hand(
     owner's note on ruling#5569): the automatic redemptions are worked out
     over it.
 
+    **A form already recorded records nothing more** (task#6169), whatever it
+    now says: asked first, so it is answered with what stands and never with a
+    refusal, which would read as though nothing had been recorded.
+
     **Every refusal fires before anything is written, each in a sentence the
     owner can act on**, in this order:
 
-    * an amount at or below $0.00 (asked first, before any read);
+    * an amount at or below $0.00;
     * a day after the owner's today: a redemption is recorded, like every
       entry, once it has happened (ruling **R-M**), and what the card will
       redeem by itself is worked out, never typed (ruling#5569);
@@ -444,15 +500,20 @@ def redeem_by_hand(
             the redemption and its baseline scenario holds it.
         on: The day the owner redeemed it.
         amount: What it redeems, as the owner typed it.
+        form_key: The one-time key the form was drawn with.
 
     Returns:
-        The redemption: the entry written, flushed.
+        The :class:`RedeemedByHand`: the entry written, flushed, or the one
+        this form had already recorded.
 
     Raises:
         ValidationError: On any refusal above, and for an account that holds
             no cash back (no card, or a card with no terms), which the door's
             gate answers first.  Nothing is written.
     """
+    recorded = _recorded_from(card.user_id, form_key)
+    if recorded is not None:
+        return RedeemedByHand(entry=recorded, already_recorded=True)
     if amount <= ZERO:
         raise ValidationError(
             f"A redemption is cash back the card pays out, so its amount must "
@@ -488,6 +549,7 @@ def redeem_by_hand(
             description=REDEEMED_BY_HAND,
         ),
         scenario_id=ctx.scenario_id,
+        form_key=form_key,
     )
     log_event(
         _logger, logging.INFO, EVT_CASH_BACK_REDEEMED, BUSINESS,
@@ -500,7 +562,7 @@ def redeem_by_hand(
         redeemed_on=on.isoformat(),
         pay_period_id=period.period_id,
     )
-    return placed.entry
+    return RedeemedByHand(entry=placed.entry, already_recorded=False)
 
 
 def _reject_before_the_books(card: Account, opened_on: date, on: date) -> None:
@@ -555,8 +617,8 @@ def short_after_the_press(card: Account, ctx: BalanceContext) -> "str | None":
 
     task#6168: Redeem and the edit of a redemption take what the owner says the
     card paid out, and say so where this app's figure does not cover it.  So a
-    mistyped amount, or one redemption recorded twice, shows here only where it
-    comes to more than the cash back covers.
+    mistyped amount, or one redemption recorded from two forms, shows here only
+    where it comes to more than the cash back covers.
 
     Args:
         card: The card, owner-checked by the caller.
@@ -582,6 +644,7 @@ __all__ = [
     "NO_PRICE",
     "REDEEMED_BY_HAND",
     "PlacedRedemption",
+    "RedeemedByHand",
     "RedeemedUnder",
     "Redemption",
     "cash_back_item_for",

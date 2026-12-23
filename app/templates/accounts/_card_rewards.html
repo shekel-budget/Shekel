@@ -16,16 +16,19 @@
    starting at the owner's today and no later (a redemption is recorded once
    made, the clock and the bound of a purchase's own date), posted to
    card.redeem_cash_back, which records an entry under the card's Cash back
-   item on that day and says in a flash what it did or why it would not.  The
-   browser never refills the amount (autocomplete="off"): a page reached by
-   Back is drawn fresh, its figures moved by the redemption just recorded.
+   item on that day and says in a flash what it did or why it would not.  It
+   carries a one-time key, new each time the page is drawn, so the same form
+   sent twice records one redemption (task#6169).  The browser never refills
+   the form (autocomplete="off" on the whole of it): a page reached by Back is
+   drawn fresh, its figures moved by the redemption just recorded and its key
+   a new one.
 
    "Record a reading" opens the reading's form (task#5578), posted to
    card.record_cash_back_reading, which stores what the card company's site
    showed on a day.
 
-   Context: accounts/_card_rewards_figures.html's, and card_redeem_today (the
-   owner's today, a date). #}
+   Context: accounts/_card_rewards_figures.html's, card_redeem_today (the
+   owner's today, a date) and card_redeem_form_key (the Redeem form's key). #}
 <div class="card" id="card-rewards">
   <div class="card-header d-flex justify-content-between align-items-center gap-2">
     <h6 class="mb-0"><i class="bi bi-piggy-bank" aria-hidden="true"></i> Cash back</h6>
@@ -37,9 +40,10 @@
   </div>
   <div class="card-body">
     <div class="collapse" id="card-rewards-redeem-panel">
-      <form method="POST" class="mb-3 pb-3 border-bottom" id="card-rewards-redeem"
+      <form method="POST" class="mb-3 pb-3 border-bottom" id="card-rewards-redeem" autocomplete="off"
             action="{{ url_for('card.redeem_cash_back', account_id=account.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="form_key" value="{{ card_redeem_form_key }}">
         <fieldset>
           <legend class="form-label fs-6 mb-2">Redeem by hand</legend>
           <div class="row g-2">
@@ -48,7 +52,7 @@
               <div class="input-group input-group-sm">
                 <span class="input-group-text">$</span>
                 <input type="number" class="form-control" id="card-rewards-amount" name="amount"
-                       step="0.01" min="0.01" autocomplete="off" required>
+                       step="0.01" min="0.01" required>
               </div>
             </div>
             <div class="col-6">

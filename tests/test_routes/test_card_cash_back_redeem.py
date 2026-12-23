@@ -7,7 +7,8 @@ card's own page posts an amount and the day the owner redeemed it to
 Cash back item (``card_cash_back.redeem_by_hand``, ruling#5812): a credit on
 the card, on no bank day until the statement's cash-back line is matched to
 it.  Every refusal is a sentence, flashed before anything is written.  One the
-cash back does not cover is recorded, and the door says so (task#6168).
+cash back does not cover is recorded, and the door says so (task#6168).  One
+form records one redemption however often it is sent (task#6169).
 
 **The one card**: a Visa with terms from 60 days back at 1.50%, its books
 opened holding $3.00 of cash back, and $1,000 made and posted 3 days ago,
@@ -34,7 +35,7 @@ from app.enums import (
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import balance_at
+from app.services import balance_at, entry_service
 from app.services.balance_at import BalanceContext, card_rewards
 from app.services.card_cash_back import held_cash_back_item
 from app.services.cash_ledger import account_opening_fact
@@ -42,6 +43,7 @@ from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.statement_match import RowKind, file_new_swipes, review_set
 from app.utils.dates import display_today
 from tests._request_race import race_two_requests, signed_in_clients
+from tests._seed_owner_fixtures import build_periods_today
 from tests._test_helpers import add_entry, create_account_of_type
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_payment_doors import _flashes
@@ -83,14 +85,20 @@ def _visa(seed_user, periods, *, threshold=None, opening="3.00", today=None):
     return card
 
 
+def _form(client, card, amount):
+    """*card*'s Redeem form as its page draws it now, every control, *amount* typed."""
+    fields = MultiDict(form_fields(_page(client, card), _door(card.id)))
+    fields["amount"] = amount
+    return fields
+
+
 def _redeem(client, card, amount, on=None):
-    """Press Redeem on *card*'s page: every control as drawn, *amount* typed, *on* if given.
+    """Press Redeem on *card*'s page: a form drawn afresh, *amount* typed, *on* if given.
 
     Returns:
         The response, its redirect not followed.
     """
-    fields = MultiDict(form_fields(_page(client, card), _door(card.id)))
-    fields["amount"] = amount
+    fields = _form(client, card, amount)
     if on is not None:
         fields["redeems_on"] = on.isoformat()
     return client.post(_door(card.id), data=fields)
@@ -124,6 +132,15 @@ def _recorded(amount, day):
     )
 
 
+def _already(amount, day):
+    """What a form sent again answers: *amount* for *day* stands recorded, and nothing more."""
+    return (
+        f"The {amount} cash back redemption on Visa for {_words(day)} was already "
+        f"recorded from this form, so nothing more was recorded.  To record "
+        f"another, press Redeem and fill in the form again."
+    )
+
+
 def _short(day, by):
     """What a press answers where the cash back ends *day* $*by* below zero."""
     return (
@@ -131,6 +148,16 @@ def _short(day, by):
         f"works it out.  The Cash back card on Visa's page lists what can cause "
         f"that."
     )
+
+
+def _said(client, card):
+    """What the last press said, and then the page it goes back to is drawn, as a browser does.
+
+    Drawing it takes the messages off the session, so the next press's are its own.
+    """
+    said = _flashes(client)
+    _page(client, card)
+    return said
 
 
 def _refused(client, card, response, sentence):
@@ -194,7 +221,7 @@ class TestARedemptionIsRecorded:
         _redeem(auth_client, card, "10.00")
 
         assert [name for name, _value in drawn] == [
-            "csrf_token", "amount", "redeems_on",
+            "csrf_token", "form_key", "amount", "redeems_on",
         ]
         assert dict(drawn)["redeems_on"] == display_today().isoformat()
         assert dict(drawn)["amount"] == ""
@@ -450,8 +477,214 @@ class TestTheGate:
         assert held_cash_back_item(card.id) is None
 
 
+class TestOneFormRecordsOneRedemption:
+    """task#6169: a form sent again records nothing more, and says what it recorded."""
+
+    def test_the_same_form_sent_twice(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$5.00 of $18.00, one form posted twice: one entry, 18.00 - 5.00 = $13.00."""
+        today = display_today()
+        card = _visa(seed_user, seed_periods_today)
+        form = _form(auth_client, card, "5.00")
+
+        auth_client.post(_door(card.id), data=form)
+        assert _said(auth_client, card) == [_recorded("5.00", today)]
+        again = auth_client.post(_door(card.id), data=form)
+
+        assert again.status_code == 302
+        assert again.headers["Location"].endswith(f"/accounts/{card.id}/card")
+        assert _said(auth_client, card) == [_already("$5.00", today)]
+        (entry,) = _redemptions(card)
+        assert entry.amount == Decimal("-5.00")
+        assert _cash_back(card) == Decimal("13.00")
+
+    def test_two_forms_drawn_before_either_is_sent(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """Two tabs, $5.00 in each: two redemptions, 18.00 - 5.00 - 5.00 = $8.00."""
+        card = _visa(seed_user, seed_periods_today)
+        forms = [_form(auth_client, card, "5.00") for _tab in range(2)]
+
+        for form in forms:
+            auth_client.post(_door(card.id), data=form)
+
+        assert forms[0]["form_key"] != forms[1]["form_key"]
+        assert [entry.amount for entry in _redemptions(card)] == [
+            Decimal("-5.00"), Decimal("-5.00"),
+        ]
+        assert _cash_back(card) == Decimal("8.00")
+
+    def test_sent_again_with_another_amount_it_names_what_stands(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$5.00 recorded, then the same form with $7.00 and yesterday: $5.00 today stands."""
+        today = display_today()
+        card = _visa(seed_user, seed_periods_today)
+        form = _form(auth_client, card, "5.00")
+        auth_client.post(_door(card.id), data=form)
+        _said(auth_client, card)
+        form["amount"] = "7.00"
+        form["redeems_on"] = (today - timedelta(days=1)).isoformat()
+
+        auth_client.post(_door(card.id), data=form)
+
+        assert _said(auth_client, card) == [_already("$5.00", today)]
+        (entry,) = _redemptions(card)
+        assert (entry.amount, entry.purchased_on) == (Decimal("-5.00"), today)
+        assert _cash_back(card) == Decimal("13.00")
+
+    def test_sent_again_it_says_what_is_short(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$20.00 of $18.00: a browser shows the second answer alone, so it says -$2.00 too."""
+        today = display_today()
+        card = _visa(seed_user, seed_periods_today)
+        form = _form(auth_client, card, "20.00")
+
+        auth_client.post(_door(card.id), data=form)
+        assert _said(auth_client, card) == [_recorded("20.00", today), _short(today, "2.00")]
+        auth_client.post(_door(card.id), data=form)
+
+        assert _said(auth_client, card) == [_already("$20.00", today), _short(today, "2.00")]
+        assert _cash_back(card) == Decimal("-2.00")
+
+    def test_a_refused_press_uses_no_key_up(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$0.00 is refused; the same form with $5.00 then records it: $13.00."""
+        today = display_today()
+        card = _visa(seed_user, seed_periods_today)
+        form = _form(auth_client, card, "0.00")
+        _refused(
+            auth_client, card, auth_client.post(_door(card.id), data=form),
+            f"A redemption is cash back the card pays out, so its amount must be "
+            f"more than $0.00, and 0.00 is not.{_UNCHANGED}",
+        )
+        _said(auth_client, card)
+        form["amount"] = "5.00"
+
+        auth_client.post(_door(card.id), data=form)
+
+        assert _said(auth_client, card) == [_recorded("5.00", today)]
+        assert _cash_back(card) == Decimal("13.00")
+
+    def test_a_deleted_redemptions_form_records_it_again(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """The key goes with the entry: $5.00, deleted, its form sent again: one, $13.00."""
+        today = display_today()
+        card = _visa(seed_user, seed_periods_today)
+        # Another redemption keeps the item and its row: 18.00 - 1.00 = $17.00.
+        _redeem(auth_client, card, "1.00")
+        form = _form(auth_client, card, "5.00")
+        auth_client.post(_door(card.id), data=form)
+        _kept, deleted = _redemptions(card)
+        entry_service.delete_entry(deleted.id, seed_user["user"].id)
+        db.session.commit()
+        assert _cash_back(card) == Decimal("17.00")
+        _said(auth_client, card)
+
+        auth_client.post(_door(card.id), data=form)
+
+        assert _said(auth_client, card) == [_recorded("5.00", today)]
+        assert [entry.amount for entry in _redemptions(card)] == [
+            Decimal("-1.00"), Decimal("-5.00"),
+        ]
+        assert _cash_back(card) == Decimal("12.00")
+
+    def test_another_owners_key_answers_nothing(
+        self, auth_client, second_auth_client, seed_user, seed_periods_today,
+        seed_second_user,
+    ):
+        """The first owner's used key on the second's card: their own $2.00 is recorded.
+
+        It names nothing of the first owner's $5.00, and moves neither card's
+        cash back but its own: 18.00 - 5.00 = $13.00, and 3.00 - 2.00 = $1.00.
+        """
+        today = display_today()
+        card = _visa(seed_user, seed_periods_today)
+        used = _form(auth_client, card, "5.00")
+        auth_client.post(_door(card.id), data=used)
+        build_periods_today(db, seed_second_user)
+        other = _card(seed_second_user, threshold=None, opening="3.00")
+        form = _form(second_auth_client, other, "2.00")
+        form["form_key"] = used["form_key"]
+
+        second_auth_client.post(_door(other.id), data=form)
+
+        assert _said(second_auth_client, other) == [_recorded("2.00", today)]
+        assert _cash_back(other) == Decimal("1.00")
+        assert _cash_back(card) == Decimal("13.00")
+
+    @pytest.mark.parametrize("key", [None, "", "not-a-key"])
+    def test_a_form_with_no_key_is_refused(
+        self, auth_client, seed_user, seed_periods_today, key,
+    ):
+        """No key, a blank one or one that is no key: refused, and nothing written."""
+        card = _visa(seed_user, seed_periods_today)
+        form = _form(auth_client, card, "5.00")
+        del form["form_key"]
+        if key is not None:
+            form["form_key"] = key
+
+        resp = auth_client.post(_door(card.id), data=form)
+
+        _refused(
+            auth_client, card, resp,
+            "Please correct the highlighted errors and try again.",
+        )
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_form_is_drawn_fresh_on_back(self, auth_client, seed_user):
+        """The browser refills nothing in the form, or Back would put a used key back."""
+        card = _card(seed_user, threshold=None, opening="3.00")
+
+        page = _page(auth_client, card)
+
+        start = page.index('id="card-rewards-redeem"')
+        tag = page[page.rindex("<form", 0, start):page.index(">", start)]
+        assert 'autocomplete="off"' in tag
+
+
 class TestTwoPressesAtOnce:
     """Two presses at once are one after the other on the owner's write lock."""
+
+    def test_one_form_pressed_twice_at_once(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """A double click: two requests of one $10.00 form record one, 18.00 - 10.00 = $8.00.
+
+        The second waits for the first's commit and then finds its key recorded.
+        """
+        with app.app_context():
+            card = _visa(seed_user, seed_periods_today)
+            card_id, owner_id = card.id, seed_user["user"].id
+            one, two = signed_in_clients(app)
+            form = _form(auth_client, card, "10.00")
+            # Each client's own token: it is the session's, not the press's.
+            forms = [
+                MultiDict({
+                    **form.to_dict(),
+                    "csrf_token": _form(client, card, "")["csrf_token"],
+                })
+                for client in (one, two)
+            ]
+
+            first, second = race_two_requests(
+                app, owner_id,
+                lambda: one.post(_door(card_id), data=forms[0]),
+                lambda: two.post(_door(card_id), data=forms[1]),
+            )
+
+            assert second.waited
+            assert first.response.status_code == 302
+            assert second.response.status_code == 302
+            today = display_today()
+            assert _flashes(one) == [_recorded("10.00", today)]
+            assert _flashes(two) == [_already("$10.00", today)]
+            assert [entry.amount for entry in _redemptions(card)] == [Decimal("-10.00")]
+            assert _cash_back(card) == Decimal("8.00")
 
     def test_the_second_waits_and_counts_the_first(
         self, app, auth_client, seed_user, seed_periods_today,

@@ -237,11 +237,13 @@ _NON_INTEGER_FIELD_FACTORIES = frozenset({
 #: :meth:`TestNoIdFieldWasMissed
 #: ::test_the_balance_answer_field_is_strict_about_the_id_it_carries` asserts the
 #: strictness on the id directly.
+#: **``UUID`` holds a form's one-time KEY, never an id** (step#1038, task#6169):
+#: no row of this app is keyed by one, and the field refuses what is not a UUID.
 _NON_INTEGER_FIELD_SPELLINGS = frozenset({
     "BalanceAnswerField", "Boolean", "Date", "Decimal", "Dict", "LoanMonthField",
     "Nested", "RuleAnswerField", "PurchaseDestination", "RepeatsOnField",
     "ReviewedDifferenceField", "ReviewedLineField", "ReviewedRowField",
-    "ShownIds", "String",
+    "ShownIds", "String", "UUID",
 })
 
 

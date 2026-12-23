@@ -44,9 +44,9 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    full option space, and the most correct design chosen, never the quickest. A card's fix is a
    proposal, and the root cause decides. What Josh cannot see yet, an unreleased screen or an edge
    case, is decided the same way, and any text he reads is in clear plain language (R-BAL207). A
-   coordinator or planner session never decides design (R-BAL335). Each decision is a comment on its
-   card headed "Decision" (the problem, the options, the choice, why), posted before the work that
-   rests on it, and the card's adversarial review grades it. Only four kinds of question reach Josh
+   coordinator or planner session never decides design (R-BAL335). Each decision is recorded on its
+   card by `quill decide` (the problem, the options, the choice, why) before the work that rests on
+   it, and the card's adversarial review grades it. Only four kinds of question reach Josh
    (ruling#5774): (1) facts only he has: his bank, accounts and documents, what his money means, and
    where his real balances or payments would come out differently than they do today; (2) a change
    to a screen he uses today; (3) risk and cost: release timing, production data and config, a
@@ -167,6 +167,9 @@ quill next                 # the next step to build
 quill claim step#N         # claim card N: branch card/N, checked out
 quill show ruling#N        # a card of any kind, its comments and its git history
 quill file step|finding|ruling|question|task ...
+quill goals                # Josh's goals: a top-level step is filed --goal G, or --backlog
+quill decide step#N --body-file B         # a decision, on the card it was made for (rule 8)
+quill raise step#N --test T --why W       # Urgent, on the grounds in docs/plans/priority.md
 quill start task#T         # begin task T
 quill task-file task#T     # task T's file, committed with its last piece
 quill pr step#N --title T --body-file B   # N's pull request into dev

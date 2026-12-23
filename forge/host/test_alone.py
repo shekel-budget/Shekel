@@ -25,7 +25,7 @@ from machine import Machine
 from mirror import Mirror, installed
 from refusal import Refusal
 from sources import Source
-from throwaway import BOTH, Repository, host
+from throwaway import NAMED, Repository, host
 
 HERE = Path(__file__).resolve().parent
 
@@ -33,7 +33,8 @@ _HELD = ("an install, or a deploy or restore of production's, is running, holdin
          "was changed; run it again once that ends")
 
 # Alpha's files alone.
-_ALPHA = {path: text for path, text in BOTH.items() if path.startswith("packages/alpha/")}
+_ALPHA = {path: text for path, text in NAMED.items()
+          if path.startswith("packages/homelab-alpha/")}
 
 
 def _terminal(tmp_path: Path) -> Path:
@@ -85,8 +86,9 @@ def _shared(shekel: Repository, write_sources: Callable[[str], Path], machine: M
         (machine.root / folder).mkdir(parents=True)
     return host(tmp_path, write_sources(
         f'[shekel]\nurl = "{shekel.path}"\n[shekel.branches.dev]\n'
-        f'rule = "reachable from branch"\npackages = ["alpha"]\n[shekel.branches.main]\n'
-        f'rule = "reachable from branch"\npackages = ["beta"]\n'), machine, _terminal(tmp_path))
+        f'rule = "reachable from branch"\npackages = ["homelab-alpha"]\n[shekel.branches.main]\n'
+        f'rule = "reachable from branch"\npackages = ["homelab-beta"]\n'),
+        machine, _terminal(tmp_path))
 
 
 def test_a_release_is_installed_while_a_prompt_waits(
@@ -94,17 +96,17 @@ def test_a_release_is_installed_while_a_prompt_waits(
     """Josh is asked about alpha and does not answer: the lock is free, so a deploy would run, and
     shekel-install installs beta.  He then approves alpha, whose diff that left as it was, and it
     is installed too."""
-    released = shekel.commit("packages", BOTH)
+    released = shekel.commit("packages", NAMED)
     shekel.git("branch", "main")
-    commit = shekel.commit("alpha", {"packages/alpha/run": "echo two\n"})
+    commit = shekel.commit("alpha", {"packages/homelab-alpha/run": "echo two\n"})
 
     def release() -> None:
         """The lock is free; then a session's release."""
         assert not shared.lock.exists() or _free(shared.lock)
         install_production(released, shared)
-        assert shared.machine.installed() == {"beta"}
+        assert shared.machine.installed() == {"homelab-beta"}
     reading(commit, shared, release)
-    assert shared.machine.installed() == {"alpha", "beta"}
+    assert shared.machine.installed() == {"homelab-alpha", "homelab-beta"}
     assert (_recorded(tmp_path, "shekel", "dev"), _recorded(tmp_path, "shekel", "main")) == (
         commit, released)
 
@@ -115,7 +117,7 @@ def test_an_approval_of_a_diff_that_is_no_longer_true_installs_nothing(
     put the older alpha back, which he was not shown, so it is refused and the newer stays."""
     shekel.git("branch", "main")
     older = shekel.commit("packages", _ALPHA)
-    newer = shekel.commit("alpha", {"packages/alpha/run": "echo two\n"})
+    newer = shekel.commit("alpha", {"packages/homelab-alpha/run": "echo two\n"})
     with pytest.raises(Refusal, match=(
             f"^since {older}'s diff was shown, the machine is not as it was, so the install would "
             f"not do what it shows: nothing is installed; run it again to see what it does now$")):
@@ -132,7 +134,7 @@ def test_a_branch_that_no_longer_takes_the_commit_installs_nothing(
     not descend from it, so approving it would undo it, and is refused."""
     where = host(tmp_path, write_sources(
         f'[homelab]\nurl = "{homelab.path}"\n[homelab.branches.main]\n'
-        f'rule = "descends from installed"\npackages = ["alpha", "gamma"]\n'),
+        f'rule = "descends from installed"\npackages = ["homelab-alpha", "homelab-gamma"]\n'),
         machine, _terminal(tmp_path))
     for folder in ("etc", "usr/lib"):
         (machine.root / folder).mkdir(parents=True)
@@ -141,14 +143,15 @@ def test_a_branch_that_no_longer_takes_the_commit_installs_nothing(
     homelab.switch("main")
     homelab.switch("second", create=True)
     second = homelab.commit("packages", {
-        "packages/gamma/PKGBUILD": BOTH["packages/beta/PKGBUILD"].replace("beta", "gamma"),
-        "packages/gamma/gamma.conf": "gamma = 1\n"})
+        "packages/homelab-gamma/PKGBUILD": NAMED["packages/homelab-beta/PKGBUILD"].replace(
+            "beta", "gamma"),
+        "packages/homelab-gamma/gamma.conf": "gamma = 1\n"})
     with pytest.raises(Refusal, match=(
             f"^since {first}'s diff was shown, main no longer takes it: it does not descend from "
             f"{second}, the one installed from main: installing it would undo what that one "
             f"installed: nothing is installed;")):
         reading(first, where, lambda: apply(second, where))
-    assert machine.installed() == {"gamma"}
+    assert machine.installed() == {"homelab-gamma"}
     assert _recorded(tmp_path, "homelab", "main") == second
     assert homelab.git("rev-parse", "main").strip() == second
 
@@ -162,7 +165,7 @@ def test_a_sources_file_changed_since_installs_nothing(
     def changed() -> None:
         """Another homelab-apply is installed, whose sources file gives alpha to no branch."""
         shared.sources.write_text(shared.sources.read_text(encoding="utf-8").replace(
-            '"alpha"', ""), encoding="utf-8")
+            '"homelab-alpha"', ""), encoding="utf-8")
     with pytest.raises(Refusal, match=(
             f"^since {commit}'s diff was shown, the sources file no longer names shekel as it "
             f"did: nothing is installed;")):
@@ -176,7 +179,7 @@ def test_an_install_while_the_lock_is_held_is_refused(
         door: str) -> None:
     """Another install, or production's deploy, holds the lock: by either name, nothing is
     installed or recorded, and the refusal says to run it again."""
-    commit = shekel.commit("packages", BOTH)
+    commit = shekel.commit("packages", NAMED)
     shekel.git("branch", "main")
     with shared.lock.open("w", encoding="utf-8") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
@@ -194,7 +197,7 @@ def test_nothing_is_printed_while_the_lock_is_held(
         shekel: Repository, shared: Host, monkeypatch: pytest.MonkeyPatch) -> None:
     """A terminal whose output is stopped keeps whoever writes to it, so each line, pacman's own
     among them, is written with the lock free."""
-    commit = shekel.commit("packages", BOTH)
+    commit = shekel.commit("packages", NAMED)
     shekel.git("branch", "main")
     held = []
 
@@ -208,7 +211,7 @@ def test_nothing_is_printed_while_the_lock_is_held(
             return super().write(text)
     monkeypatch.setattr(sys, "stdout", watched := Watched())
     install_production(commit, shared)
-    assert "installing beta" in watched.getvalue()
+    assert "installing homelab-beta" in watched.getvalue()
     assert not held
 
 
@@ -216,7 +219,7 @@ def test_an_interrupt_waits_until_the_install_is_recorded(
         shekel: Repository, shared: Host, tmp_path: Path) -> None:
     """Ctrl-C reaches homelab-apply and pacman in the middle of the install: both go on, the
     commit is recorded, and only then does it act."""
-    commit = shekel.commit("packages", BOTH)
+    commit = shekel.commit("packages", NAMED)
     shekel.git("branch", "main")
     interrupted = tmp_path / "interrupted-pacman"
     pacman = shlex.join(shared.machine.commands.pacman)
@@ -242,7 +245,7 @@ def test_an_interrupt_waits_until_the_install_is_recorded(
         finally:
             os._exit(ended)
     assert os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 130
-    assert shared.machine.installed() == {"beta"}
+    assert shared.machine.installed() == {"homelab-beta"}
     assert _recorded(tmp_path, "shekel", "main") == commit
     assert _free(shared.lock)
 

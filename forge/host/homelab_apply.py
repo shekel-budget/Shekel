@@ -1,8 +1,9 @@
 #!/usr/bin/python3 -EsB
 """homelab-apply COMMIT: the one way a change reaches what root runs on this host (ruling#5335).
 
-Josh runs it as root, with the full id of a commit a session pushed.  It fetches the commit into
-root's own mirror of the source holding it, refusing one that breaks the source's rule
+Josh runs it as root, with the full id of a commit a session pushed.  It refuses while an upgrade
+would not leave the homelab's packages alone (``convention.unprotected``).  It fetches the commit
+into root's own mirror of the source holding it, refusing one that breaks the source's rule
 (``fetch.py``, ``sources.py``).  Of the packages the commit holds, it builds those a branch taking
 the commit names (``convention.py``), as a throwaway account, and re-packs each itself
 (``build.py``).  It shows him each package it leaves out and why, then every change the install
@@ -45,7 +46,7 @@ from pathlib import Path
 from alone import LOCK, alone
 from approval import TERMINAL, confirm, open_terminal
 from build import Built, Sandbox, build, systemd_run
-from convention import Selection, select
+from convention import Selection, select, unprotected
 from diff import Diff, diff
 from fetch import Fetched, declines, fetch
 from install import follow, install
@@ -120,9 +121,11 @@ def apply(commit: str, host: Host) -> None:
     approves.
 
     Raises Refusal when it will not go on, as when he does not approve, when what he was shown has
-    changed or when a deploy is running, and Unfinished when the install is done but a step after
-    it fails.
+    changed, when a deploy is running or when an upgrade would replace what it installs, and
+    Unfinished when the install is done but a step after it fails.
     """
+    if wrong := unprotected(host.machine):
+        raise Refusal(f"{wrong}. Add the line, then apply again")
     # The terminal is opened first, so an apply that cannot be approved fetches and builds nothing.
     with open_terminal(host.terminal) as terminal:
         fetched = fetch(read_sources(host.sources), commit, host.mirrors)

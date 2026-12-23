@@ -22,7 +22,7 @@ from machine import Machine
 from mirror import Mirror, installed
 from refusal import Refusal
 from sources import Source
-from throwaway import BOTH, Repository, host, told
+from throwaway import NAMED, Repository, host, told
 
 HERE = Path(__file__).resolve().parent
 
@@ -30,16 +30,17 @@ HERE = Path(__file__).resolve().parent
 _CHECKED = "root-inputs-check finds no file root acts on that another account can write\n"
 
 # Each of alpha's files alone: a commit holding no package main installs.
-_ALPHA_ONLY = {path: text for path, text in BOTH.items() if path.startswith("packages/alpha/")}
+_ALPHA_ONLY = {path: text for path, text in NAMED.items()
+               if path.startswith("packages/homelab-alpha/")}
 
 
 def _sources(shekel: Repository, main: bool = True) -> str:
     """A sources file's text naming Shekel at ``shekel``: dev installs alpha, and, when ``main``,
     main installs beta."""
     text = (f'[shekel]\nurl = "{shekel.path}"\n[shekel.branches.dev]\n'
-            f'rule = "reachable from branch"\npackages = ["alpha"]\n')
-    return text + ('[shekel.branches.main]\nrule = "reachable from branch"\npackages = ["beta"]\n'
-                   if main else "")
+            f'rule = "reachable from branch"\npackages = ["homelab-alpha"]\n')
+    return text + ('[shekel.branches.main]\nrule = "reachable from branch"\n'
+                   'packages = ["homelab-beta"]\n' if main else "")
 
 
 def _released(shekel: Repository, files: dict[str, str]) -> str:
@@ -68,9 +69,9 @@ def test_it_installs_and_records_only_what_main_names_with_no_terminal(
     """A commit main holds, and dev with it: beta, main's, is built and installed, and alpha,
     dev's, is left out and said so; the commit is recorded as main's alone; nothing is typed.
     Josh sees where it was fetched, why alpha is left out and every file beta adds."""
-    commit = _released(shekel, BOTH)
+    commit = _released(shekel, NAMED)
     _installed_production(commit, tmp_path, write_sources(_sources(shekel)), machine)
-    assert machine.installed() == {"beta"}
+    assert machine.installed() == {"homelab-beta"}
     assert (machine.root / "etc/beta.conf").read_text(encoding="utf-8") == "beta = 1\n"
     assert (_recorded(tmp_path, "main"), _recorded(tmp_path, "dev")) == (commit, "")
     assert told(machine) == ["daemon-reload"]
@@ -78,8 +79,9 @@ def test_it_installs_and_records_only_what_main_names_with_no_terminal(
     out = capsys.readouterr().out
     assert out.startswith(
         f"{commit} is shekel's, fetched into {tmp_path / 'mirrors' / 'shekel.git'}\n"
-        f"alpha: left out: only dev installs it, and {SHEKEL_INSTALL} installs from main alone\n"
-        "beta:\n  /etc: a new folder, mode 0755\n  /etc/beta.conf: a new file, mode 0644\n"
+        f"homelab-alpha: left out: only dev installs it, and {SHEKEL_INSTALL} installs from main "
+        "alone\n"
+        "homelab-beta:\n  /etc: a new folder, mode 0755\n  /etc/beta.conf: a new file, mode 0644\n"
         "    @@ -0,0 +1 @@\n    +beta = 1\npacman adds no other package\n"), out
     assert out.endswith(f"{commit} is recorded as installed from main\n"
                         f"systemd reloaded its units; restarted if running: no unit\n"
@@ -105,7 +107,7 @@ def test_a_commit_main_does_not_take_is_refused(
     """A commit only dev holds, or one Shekel's sources name no main to take: refused."""
     main, why = case
     shekel.git("branch", "main")
-    _refused(shekel.commit("packages", BOTH),
+    _refused(shekel.commit("packages", NAMED),
              f"{SHEKEL_INSTALL} installs only from shekel's main, and {why}$", tmp_path,
              write_sources(_sources(shekel, main)), machine)
 
@@ -123,7 +125,7 @@ def test_another_sources_commit_is_refused(
     asked, does not hold it."""
     shekel.git("branch", "main")
     homelab.switch("change", create=True)
-    commit = homelab.commit("packages", BOTH)
+    commit = homelab.commit("packages", NAMED)
     _refused(commit, f"no source holds the commit {commit}:\nshekel: ", tmp_path,
              write_sources(_with_homelab(shekel, homelab.path)), machine)
 
@@ -133,10 +135,10 @@ def test_another_source_out_of_reach_stops_nothing(
         tmp_path: Path) -> None:
     """A second source whose repository cannot be fetched: beta is installed all the same, and
     the other source is never asked, so root makes no mirror of it."""
-    commit = _released(shekel, BOTH)
+    commit = _released(shekel, NAMED)
     _installed_production(commit, tmp_path, write_sources(
         _with_homelab(shekel, tmp_path / "no repository")), machine)
-    assert machine.installed() == {"beta"}
+    assert machine.installed() == {"homelab-beta"}
     assert [mirror.name for mirror in (tmp_path / "mirrors").iterdir()] == ["shekel.git"]
 
 
@@ -147,7 +149,7 @@ def test_a_commit_holding_none_of_mains_packages_is_refused(
     rather than installing nothing and recording the commit as main's."""
     commit = _released(shekel, _ALPHA_ONLY)
     with pytest.raises(Refusal, match=f"^{commit} holds none of the packages main installs, "
-                                      f"beta: nothing is installed$"):
+                                      f"homelab-beta: nothing is installed$"):
         _installed_production(commit, tmp_path, write_sources(_sources(shekel)), machine)
     assert not (tmp_path / "builds").exists()
     assert not machine.installed()
@@ -159,7 +161,7 @@ def test_started_as_shekel_install_it_is_shekel_install(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The program run as root by the name shekel-install, with no terminal: it installs beta,
     main's, and exits 0."""
-    commit = _released(shekel, BOTH)
+    commit = _released(shekel, NAMED)
     monkeypatch.setattr(homelab_apply, "HOST", host(tmp_path, write_sources(_sources(shekel)),
                                                     machine, tmp_path / "no terminal"))
     monkeypatch.setattr(os, "geteuid", lambda: 0)
@@ -170,7 +172,7 @@ def test_started_as_shekel_install_it_is_shekel_install(
         assert homelab_apply.main(SHEKEL_INSTALL, [commit]) == 0
     finally:
         os.umask(umask)
-    assert machine.installed() == {"beta"}
+    assert machine.installed() == {"homelab-beta"}
 
 
 def test_started_as_shekel_install_it_names_itself(tmp_path: Path) -> None:

@@ -18,8 +18,9 @@ waiting.
    at the source, with root's key, so the repository holds what the machine runs (ruling#5336).
    The fetch took the commit only if it descends from the branch (``fetch.py``), so the move is a
    fast-forward, and git refuses it if another push moved the branch since.
-6. **The check.**  root-inputs-check runs (``root_inputs_check.py``): each file root acts on that
-   another account can write is a failure, and so is a check that cannot run.
+6. **The check.**  root-inputs-check runs (``root_inputs_check.py``): each thing it finds, as a
+   file root acts on that another account can write, is a failure, and so is a check that cannot
+   run.
 
 Once the install is done, each step after it runs, though one before it failed, and their failures
 are reported together (``Unfinished``).  The restart alone waits on what comes before it, the

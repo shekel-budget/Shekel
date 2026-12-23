@@ -416,11 +416,12 @@ check_installed_files() {
     # installed files are those of the commit the image was built from
     # (`installed_files_differ`), so a dry run reports it.  When they are not,
     # `warn` says how and goes on, and anything else refuses, with nothing
-    # changed: either way naming the install of that commit's files when the
-    # image names one.  A deploy refuses, since it runs the target under the
-    # files of the target's own commit; a rollback, by hand or automatic,
-    # warns, since it returns to an image that ran under its own commit's
-    # files (ruling#5295, ruling#5433).
+    # changed, naming the install of that commit's files when the image names
+    # one.  A deploy refuses, since it runs the target under the files of the
+    # target's own commit; a rollback, by hand or automatic, warns, since it
+    # returns to an image that ran under its own commit's files (ruling#5295,
+    # ruling#5433).  Whether to install those turns on the major they pin, so a
+    # warning's install is named by `say_install`, once the majors are known.
     local reference="$1" said line
     # shellcheck disable=SC2310 ## a predicate: its answer is the branch.
     if ! installed_files_differ "$reference"; then
@@ -429,11 +430,11 @@ check_installed_files() {
         return 0
     fi
     said="$FILES_DIFFER"
-    if [ -n "$INSTALL_COMMIT" ]; then
-        said+=$'\n'"The install that puts that commit's files in place:"
-        said+=$'\n'"  sudo shekel-install ${INSTALL_COMMIT}"
-    fi
     if [ "$2" != warn ]; then
+        if [ -n "$INSTALL_COMMIT" ]; then
+            said+=$'\n'"The install that puts that commit's files in place:"
+            said+=$'\n'"  sudo shekel-install ${INSTALL_COMMIT}"
+        fi
         die "production's installed files are not those of the commit
    ${reference} was built from: ${said//$'\n'/$'\n'   }
    A deploy runs its target under the files of the target's own commit

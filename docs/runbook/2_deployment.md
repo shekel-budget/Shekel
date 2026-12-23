@@ -66,9 +66,10 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
    explicit `sha256:...` at that address; `--rollback`'s is its argument, held on the machine). A
    target the pin already names and the app runs healthy is nothing to deploy: it asks step 3 of it,
    adds it to the record if it is not there and passes step 2, and stops, unless the files in place
-   pin another PostgreSQL major than the one running, which it then moves to (2.7). A target the pin
-   names that the app does not run healthy, as after a refused rollback (2.3), is exit 1 with an
-   alert: a deploy starts nothing there.
+   pin another PostgreSQL major than the one running, which it then moves to (2.7). Before it stops
+   it deletes what a move that was cut off left (2.7). A target the pin names that the app does not
+   run healthy, as after a refused rollback (2.3), is exit 1 with an alert: a deploy starts nothing
+   there.
 2. `cosign verify` against the keyless OIDC identity of `.github/workflows/docker-publish.yml`.
    Aborts if `cosign` is missing. No argument skips it. Not for `--rollback`.
 3. **The installed files.** Refuses unless production's package was built from the image's own
@@ -221,17 +222,27 @@ compose files in place (the compose files it ran under go back with it), the dum
 health wait, and the automatic rollback of its own failure to the pin it found.
 
 **A rollback changes the image alone**, so the previous version runs under the failed release's
-files until its own are installed. Each kind of rollback, the restore too, warns of that and prints
-the install that ends it.
+files until its own are installed. Each kind of rollback, the restore too, warns of that and names
+the install that ends it, which is not always to be run.
 
-**After a release that moved the database to another PostgreSQL major, do not run it** (that
-release's run says `Leave the installed files in place`): the previous version's files pin the old
-major, and the second command below would take the database down (2.7). Otherwise run it, then make
-the stack's containers again under those files, since compose does not see that a mounted file's
-text changed:
+**First read which PostgreSQL major the previous version's files pin.** A release that moved the
+database to another major leaves it there, though the release itself was rolled back (2.7), and
+files that pin the major it left bring no database up. The run that moved it says
+`Leave the installed files in place`: do that. No later run can tell that it was moved, so each says
+`after this run the database is on PostgreSQL <n>` above the install it names. With that install's
+commit:
 
 ```bash
-sudo shekel-install <the previous version's commit, as the warning printed it>
+git -C ~/projects/Shekel show <commit>:docker-compose.yml | grep 'image: postgres'
+```
+
+It prints `image: postgres:<n>-alpine@sha256:...`.
+**Where that is another major than the run gave, leave the installed files in place**; the way back
+to it is 2.7's. Where it is the same one, run the install, then make the stack's containers again
+under those files, since compose does not see that a mounted file's text changed:
+
+```bash
+sudo shekel-install <commit>
 cd /etc/shekel && sudo docker compose up -d --force-recreate --wait; echo "exit=$?"
 ```
 
@@ -665,8 +676,8 @@ the alert says the same:
 Where the error is `PostgreSQL 19 does not hold what 18 does`, it lists each line that differs and
 says what such a line means. Either way the release's files are still installed and pin 19. Once the
 cause is put right, run the deploy again, which starts the move over, or run the
-`sudo shekel-install` the output names, which puts the running version's files back. Until one of
-those, run no `docker compose up`, and a restore is refused.
+`sudo shekel-install` the output names, which puts the running version's files back, once 2.3's read
+of them says they pin 18. Until one of those, run no `docker compose up`, and a restore is refused.
 
 **A run cut off.** One stopped by `sudo systemctl stop shekel-deploy` first brings Shekel back,
 within ten minutes. Stopped before 19 is in place, it goes back to 18, as above. Stopped after, it
@@ -687,17 +698,20 @@ Do not go by the journal's last line, which a power cut can lose. The run prints
 commands before it stops 18, so `journalctl -u shekel-deploy` has them too.
 
 Then run the deploy again. It starts the move over, or, with 19 in place, deletes what the last step
-had left once it has its dump: 18's files, and `shekel-prod-db-next`, a full copy of the database.
-Until a deploy has, both stay. Its dry run says so:
+had left: 18's files, and `shekel-prod-db-next`, a full copy of the database. A run that starts a
+release does that once it has its dump. One that says `already at target; nothing to do.` does it
+too, and takes none. Until a deploy has, both stay. Its dry run says so:
 `A move that was cut off left a copy of it, shekel-prod-db-next`.
 
 **A failure after 19 is in place** leaves the database on 19, holding the same rows, and the
 previous version runs on it (ruling#6302). The deploy rolls back or refuses as 2.3 says, with one
 difference: where it would name the install of the previous version's files, it says
 `Leave the installed files in place: they pin PostgreSQL 19, which the database runs now.` Do that.
-Those files pin 18, and 2.3's install and `up -d --force-recreate` would take the database down. A
-later `--rollback` or restore does not know of the move, so it names that install again: do not run
-it. The restore 2.3 names works as it says there, onto 19.
+Those files pin 18, and 2.3's install and `up -d --force-recreate` would take the database down. No
+later run knows of the move: a `--rollback`, a restore, or another release that fails and is rolled
+back. Each names that install under `after this run the database is on PostgreSQL 19`, to be run
+only if those files pin 19, as 2.3 reads it. They pin 18, so do not run it. The restore 2.3 names
+works as it says there, onto 19.
 
 **The way back to 18** is a move like the first, made by the previous version's own files. It needs
 that version's package to hold the move, as each from step#5603's release on does. Run the two one

@@ -342,6 +342,18 @@ cut_off_move_left() {
     docker volume inspect "$NEXT_DATABASE" >/dev/null 2>&1
 }
 
+say_nothing_moves() {
+    # Say, of a run that found the majors equal, that the database stays where
+    # it is, and what a move that was cut off left there, which this run deletes
+    # (`finish_cut_off_move`).
+    log "the database runs PostgreSQL ${RUNNING_PG_MAJOR}, the major the compose files pin."
+    # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+    if cut_off_move_left; then
+        log "  A move that was cut off left a copy of it, ${NEXT_DATABASE}: this deploy"
+        log "  deletes that, and any other major's files."
+    fi
+}
+
 finish_cut_off_move() {
     # Delete what a move that was cut off left, for a caller that found the
     # majors equal: in the database's volume the files of every major but the
@@ -516,17 +528,39 @@ say_files_stay() {
     log "  is docs/runbook/2_deployment.md 2.7."
 }
 
+say_install() {
+    # say_install <major>: name the install a warning of the installed files
+    # (`check_installed_files`, just before this) leaves to do, of the files of
+    # the commit the version was built from, and what decides whether to run it.
+    # <major> is the one this run leaves the database on.  Files that pin
+    # another would bring no database up, and the run cannot tell which that
+    # commit's pin: a release before this one may have moved the database, and
+    # the version runs on under that release's files (step#5603's Decisions of
+    # 2026-12-23).  Nothing, when the files are the version's own or its image
+    # names no commit.
+    if [ -z "$FILES_DIFFER" ] || [ -z "$INSTALL_COMMIT" ]; then
+        return 0
+    fi
+    log "The files warned of above: after this run the database is on PostgreSQL ${1}, and files"
+    log "  that pin another major bring no database up.  Before you install the version's own,"
+    log "  read which one they pin: docs/runbook/2_deployment.md 2.3 has the command.  If it is"
+    log "  another, leave the installed files in place: 2.7 there is the way back to it."
+    log "  If it is ${1}, the install that puts them in place:"
+    log "    sudo shekel-install ${INSTALL_COMMIT}"
+}
+
 # shellcheck disable=SC2154 ## old_ref is the run's, set by
 # deploy/shekel-deploy.sh before any run calls this.
 say_whose_files() {
     # Say, as a failed release goes back to the previous version, whose files
-    # that version runs under: a warning naming the install of its own
-    # (`check_installed_files`), unless this run moved the database.  A run
-    # that was to move it reaches here only once it has.
+    # that version runs under: a warning (`check_installed_files`) and the
+    # install of its own (`say_install`), unless this run moved the database.  A
+    # run that was to move it reaches here only once it has.
     if $MOVES_MAJOR; then
         say_files_stay
     else
         check_installed_files "$old_ref" warn
+        say_install "$RUNNING_PG_MAJOR"
     fi
 }
 
@@ -579,5 +613,6 @@ undo_move() {
         log "  or files that pin ${RUNNING_PG_MAJOR} are back, start nothing here with docker compose."
         # shellcheck disable=SC2310 ## it prints, and refuses nothing on `warn`.
         check_installed_files "$old_ref" warn || true
+        say_install "$RUNNING_PG_MAJOR"
     fi
 }

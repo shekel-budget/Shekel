@@ -206,7 +206,9 @@
 # The data follows the files in place, whichever major they pin and whichever
 # version the run is of, the one at the pin among them.  So once a release has
 # moved the database, a rollback of it leaves the installed files alone and
-# says so (`say_files_stay`): the previous version's own pin the old major.
+# says so (`say_files_stay`): the previous version's own pin the old major.  A
+# later run cannot tell that they do, so where it names their install it says
+# which major they must pin for it to be run (`say_install`).
 #
 # ── A run that is stopped ──────────────────────────────────────────
 # Stopped before it writes the pin, a run has changed nothing, or brings back

@@ -662,11 +662,16 @@ carries, runs here first, as step 5 runs one before the merge, its output into
 `$R/host_<card>_<step>.txt`; a read that does not hold is a STOP, and nothing deploys.
 
 **The install**, of the merge: the deploy and its dry run each refuse an image whose commit is not
-the installed files' (ruling#5433). It restarts no container, so production goes on as it was.
+the installed files' (ruling#5433). It restarts no container, so production goes on as it was. The
+commit of the files it replaces is kept first, as `FILES`: production's database runs under those,
+so they are the ones steps 10 and 11 put back.
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}" "${M:?}"
+FILES=${FILES:-$(pacman -Q homelab-shekel | sed -n 's/^homelab-shekel r[0-9]*\.\([0-9a-f]*\)-[0-9]*$/\1/p')}
+[ -n "$FILES" ] || { echo "pacman names no commit"; exit 1; }
+echo "FILES=\"$FILES\"" >> ~/projects/shekel-handoffs/releases/current.sh
 sudo shekel-install "$M" > "$R/install.txt" 2>&1; echo "exit=$?"
 ```
 
@@ -707,10 +712,13 @@ deploys exactly the image it checked, and a rebuild newer than it waits for the 
 Header "Deploy". "The release is merged and its image is built. Log out of Shekel in every tab,
 then pick 'Logged out, deploy now'; I will tell you when to log back in." Options: "Logged out,
 deploy now" or "Not now". On "Not now" nothing deploys and `main` is ahead of production. Put
-production's files back to the version that is running, `sudo shekel-install "$BASE"` in a block
-like step 9's, into `$R/install_back.txt` and read the same way: until then a restart from
-`/etc/shekel` would start that version under this release's files. The record says so, and the next
-`/release` stops at step 1 until this one resumes here at step 9, whose install runs again.
+production's files back to the ones it runs under, `sudo shekel-install "$FILES"` in a block that
+opens as step 9's does and guards `"${FILES:?}"`, into `$R/install_back.txt` and read the same way:
+until then a restart from `/etc/shekel` would start that version under this release's files. Never
+`$BASE`'s in their place: after an earlier release that moved the database to another PostgreSQL
+major and was rolled back, those pin the old one (`docs/runbook/2_deployment.md` 2.7). The record
+says so, and the next `/release` stops at step 1 until this one resumes here at step 9, whose
+install runs again.
 
 ## 11. Deploy, verify, read main's CI
 
@@ -734,13 +742,15 @@ docker inspect "$C" --format '{{.Config.Image}} {{.State.Health.Status}} {{.Rest
 ```
 
 - A non-zero deploy rolled back or refused and named its dump: read `deploy.txt` whole, do not
-  re-run, and tell Josh. After a rollback the previous version runs under this release's files, and
-  the output names the install that puts its own back (`docs/runbook/2_deployment.md` 2.3): run it on
-  Josh's word. Where the output says `Leave the installed files in place` instead, the release moved
-  the database to another PostgreSQL major: run no install of older files, whatever a later command
-  prints, since they would take the database down (2.7 there). A block that died or was cut off did
-  not stop the deploy, which is a unit of root's: `journalctl -u shekel-deploy` holds its whole
-  output.
+  re-run, and tell Josh. After a rollback the previous version runs under this release's files: on
+  Josh's word put back the ones it ran under, `sudo shekel-install "$FILES"` as step 10 does, then
+  the `up` that follows it in `docs/runbook/2_deployment.md` 2.3. The install the output names is of
+  that version's own files. Those are the same ones unless an earlier release moved the database to
+  another PostgreSQL major, and then they would take it down (2.7 there), so run `$FILES`'s alone.
+  Where the output says `Leave the installed files in place` instead, this release moved it: run no
+  install of older files, `$FILES`'s among them, whatever a later command prints. A block that died
+  or was cut off did not stop the deploy, which is a unit of root's: `journalctl -u shekel-deploy`
+  holds its whole output.
 - Verify exits 0 with `VERIFY OK`; its first line names the container, `$C`. After an in-place
   RESTART (not a fresh deploy) it reads VERIFY FAILED on gunicorn's `Control server error: [Errno
   13]` line (BAL-628): read the ERROR line before treating a failure as real.

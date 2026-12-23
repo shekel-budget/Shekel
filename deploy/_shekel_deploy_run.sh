@@ -242,6 +242,13 @@ run_deploy() {
             hold_stack_images
             ask_majors
             if ! $MOVES_MAJOR; then
+                say_nothing_moves
+                say_install "$RUNNING_PG_MAJOR"
+                # With no dump first: the app was just seen healthy on the major
+                # that stays, and the pre-move dump holds what the other had.
+                if ! $dryrun; then
+                    finish_cut_off_move
+                fi
                 log "already at target; nothing to do."
                 exit 0
             fi
@@ -317,13 +324,11 @@ run_deploy() {
         log "  ${PINNED_PG_MAJOR} and compared with ${RUNNING_PG_MAJOR} before ${RUNNING_PG_MAJOR}'s files are deleted."
         refuse_without_room
     else
-        log "the database runs PostgreSQL ${RUNNING_PG_MAJOR}, the major the compose files pin."
-        # shellcheck disable=SC2310 ## a predicate; failure is the branch.
-        if cut_off_move_left; then
-            log "  A move that was cut off left a copy of it, ${NEXT_DATABASE}: this deploy"
-            log "  deletes that, and any other major's files."
-        fi
+        say_nothing_moves
     fi
+    # A rollback's, warned of above.  By the major the files in place pin, which
+    # the database runs already or this run moves it to.
+    say_install "$PINNED_PG_MAJOR"
     # Whether a re-pin of the previous image could bring anything up under the
     # compose files in place: asked here, before anything is written, so the
     # dry run reports it and a failure is never met by a doomed re-pin.

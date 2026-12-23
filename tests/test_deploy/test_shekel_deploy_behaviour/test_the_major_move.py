@@ -17,7 +17,7 @@ import pytest
 
 from ._helpers import (
     _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS, _OLD, _as_read, _commit, _said,
-    _STEP_3_ROLLED_BACK, _stopped_while_it_stalls,
+    _STEP_3_ROLLED_BACK, _stopped_while_it_stalls, _version,
 )
 from ._stub_database import DATABASE, ROWS, STARTS, VOLUME
 from .test_the_emergency_command import _alerts, _titles
@@ -442,6 +442,133 @@ class TestAFailureAfterTheMoveReturnsTheAppAlone:
         _says_the_files_stay(result, said)
 
 
+def _names_the_install_for(result, major: str, said: str) -> None:
+    """The run names the install of the old version's files once, after saying that the database
+    is on *major* once it ends and that files pinning another are to be left out.
+
+    Args:
+        result: The run.
+        major: The major the run leaves the database on.
+        said: What it said, for a failure's message.
+    """
+    told = _as_read(result.stdout)
+    before, install, after = told.partition(f"sudo shekel-install {_commit(_OLD)}")
+    assert install and "shekel-install" not in before + after, said
+    assert before.endswith(
+        f"The files warned of above: after this run the database is on PostgreSQL {major}, and "
+        "files that pin another major bring no database up. Before you install the version's "
+        "own, read which one they pin: docs/runbook/2_deployment.md 2.3 has the command. If it "
+        "is another, leave the installed files in place: 2.7 there is the way back to it. If it "
+        f"is {major}, the install that puts them in place: "), said
+    assert f"WARN: production's installed files are not those of the commit {_OLD} was" in (
+        before), said
+
+
+class TestALaterRunSaysWhichMajorTheFilesMustPin:
+    """A release has moved the database to 19, and its files are in place.  The old version's own
+    pin 18, which no run after that one can tell, so each that names their install says first what
+    decides whether to run it."""
+
+    #: The files pin 19 and the server runs it.
+    _ON_19 = {"FAKE_PINNED_MAJOR": "19", "FAKE_SERVER_MAJOR": "19"}
+
+    #: The files in place: the release's.
+    _ITS_FILES = _version(_commit(_NEW))
+
+    def _moved(self, stack, **how) -> None:
+        """Make the release that moves it, and clear the log.
+
+        Args:
+            stack: The stack.
+            **how: How it ends, as ``stack.run`` takes it.
+        """
+        result = stack.run(answers=_TO_19, **how)
+        assert _server(stack) == ["19", "running"], _said(result, stack.invocations)
+        stack.log.write_text("", encoding="utf-8")
+
+    def test_the_restore_after_a_refused_rollback(self, stack):
+        """The restore that refusal names, back to the old version, on 19."""
+        self._moved(stack, health="unhealthy", **_MIGRATION_BEARING)
+        result = _restore(stack, stack.dumps[0], installed=self._ITS_FILES, answers=self._ON_19)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0 and stack.pin == _OLD, said
+        assert _server(stack) == ["19", "running"], said
+        _names_the_install_for(result, "19", said)
+
+    @pytest.mark.parametrize("dry_run", [False, True], ids=["rollback", "dry-run"])
+    def test_a_rollback_by_hand(self, stack, dry_run):
+        """The release ran healthy and is left later, by hand."""
+        self._moved(stack, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(rollback=_OLD, health="healthy", dry_run=dry_run,
+                           installed=self._ITS_FILES, answers=self._ON_19, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0 and stack.pin == (_NEW if dry_run else _OLD), said
+        _names_the_install_for(result, "19", said)
+
+    def test_a_rollback_by_hand_with_nothing_to_do(self, stack):
+        """The release failed and was rolled back, and the rollback is then asked for again."""
+        self._moved(stack, health="unhealthy", **_NO_MIGRATIONS)
+        result = stack.run(rollback=_OLD, health="healthy", installed=self._ITS_FILES,
+                           answers=self._ON_19, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert "already at target; nothing to do." in result.stdout, said
+        _names_the_install_for(result, "19", said)
+
+    @pytest.mark.parametrize("failure", [{"health": "unhealthy"}, {"compose_rc": "1"}],
+                             ids=["unhealthy", "compose"])
+    def test_a_second_release_that_fails(self, stack, failure):
+        """The first was rolled back, on 19, and the second moves nothing: the old version is
+        returned to again, by a run that knows of no move."""
+        self._moved(stack, health="unhealthy", **_NO_MIGRATIONS)
+        result = stack.run(target="sha256:" + "f" * 64, answers=self._ON_19, **failure,
+                           **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 1 and stack.pin == _OLD, said
+        assert "Leave the installed files in place" not in result.stdout, said
+        _names_the_install_for(result, "19", said)
+
+    def test_a_rollback_by_hand_that_moves_it_names_the_major_it_moves_to(self, stack):
+        """The release failed before its move, so 18 runs, under files that pin 19: this run moves
+        the database, and the old version's files would bring none up after it."""
+        result = stack.run(rollback=_OLD, health="healthy", installed=self._ITS_FILES,
+                           answers=_TO_19, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0 and _server(stack) == ["19", "running"], said
+        assert "sudo shekel-install" in result.stdout, said
+        assert "is on PostgreSQL 18" not in _as_read(result.stdout), said
+        assert "after this run the database is on PostgreSQL 19" in _as_read(
+            result.stdout), said
+
+    def test_a_move_that_did_not_finish_names_the_major_brought_back(self, stack):
+        """18 runs again, so files that pin 18 are the ones to install."""
+        result = stack.run(answers={**_TO_19, "FAKE_FAILS": "cp -a"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert _server(stack) == ["18", "running"], said
+        _names_the_install_for(result, "18", said)
+
+    def test_a_rollback_under_the_version_s_own_files_names_none(self, stack):
+        """Nothing is warned of, so there is nothing to install."""
+        self._moved(stack, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(rollback=_OLD, health="healthy", answers=self._ON_19,
+                           **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert "shekel-install" not in result.stdout, said
+        assert "warned of above" not in result.stdout, said
+
+    def test_a_version_naming_no_commit_is_warned_of_and_names_none(self, stack):
+        """Its image says no commit, so there is no install to name."""
+        self._moved(stack, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(rollback=_OLD, health="healthy", target_commit="",
+                           answers=self._ON_19, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert "WARN: production's installed files are not those of the commit" in (
+            result.stdout), said
+        assert "shekel-install" not in result.stdout, said
+        assert "warned of above" not in result.stdout, said
+
+
 class TestTheDataFollowsTheFilesAtTheSameVersion:
     """19 runs, the version at the pin runs healthy, and its own files, back in place, pin 18."""
 
@@ -518,6 +645,34 @@ class TestTheNextDeployDeletesWhatACutOffMoveLeft:
         result = stack.run(health="healthy", dry_run=True, answers=_TO_19, **_NO_MIGRATIONS)
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
+        assert f"A move that was cut off left a copy of it, {_NEXT}: this deploy deletes that" in (
+            _as_read(result.stdout)), said
+        assert _clusters(stack) == ["18", "19"], said
+        assert (stack.root / "volumes" / _NEXT).exists(), said
+
+    def test_a_run_with_nothing_to_do_deletes_it_too(self, stack):
+        """The version at the pin runs healthy on 19: both are gone, with no dump taken and the
+        app not stopped."""
+        self._cut_off(stack)
+        held = _contents(stack, "19")
+        dumps = stack.dumps
+        result = stack.run(rollback=_OLD, health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0 and stack.pin == _OLD, said
+        assert "already at target; nothing to do." in result.stdout, said
+        assert _clusters(stack) == ["19"] and _contents(stack, "19") == held, said
+        assert _server(stack) == ["19", "running"] and not _app_stopped(stack), said
+        _nothing_of_the_copy(stack, said)
+        assert stack.dumps == dumps, said
+
+    def test_the_dry_run_of_one_says_so_and_deletes_nothing(self, stack):
+        """Both are there after it."""
+        self._cut_off(stack)
+        result = stack.run(rollback=_OLD, health="healthy", dry_run=True, answers=_TO_19,
+                           **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert "already at target; nothing to do." in result.stdout, said
         assert f"A move that was cut off left a copy of it, {_NEXT}: this deploy deletes that" in (
             _as_read(result.stdout)), said
         assert _clusters(stack) == ["18", "19"], said
@@ -633,3 +788,13 @@ class TestARestoreIsRefusedWhileTheMajorsDiffer:
         said = _as_read(result.stderr)
         assert "pin PostgreSQL 19, and probe-db runs 18" in said, said
         assert "sudo shekel-install <commit>" in said, said
+
+    def test_it_names_no_install_before_that_refusal_s(self, stack):
+        """The files are another commit's than the version's, which is said, and what to install
+        is the refusal's alone to say."""
+        result = _restore(stack, _dump(stack), answers=_TO_19, installed=_version(_commit(_NEW)))
+        _changed_nothing(stack, result)
+        said = _said(result, stack.invocations)
+        assert "WARN: production's installed files are not those of the commit" in (
+            result.stdout), said
+        assert "shekel-install" not in result.stdout, said

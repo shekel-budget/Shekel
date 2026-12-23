@@ -175,7 +175,8 @@ run_restore() {
     # What a rollback's pre-flight asks its target (`run_deploy`), asked of
     # the stamp the database will be at: the dump's, not the one it is at now,
     # which is the failed release's, the very one this version cannot
-    # resolve.  The installed files are a rollback's warning.
+    # resolve.  The installed files are a rollback's warning, whose install is
+    # named once the majors are known to agree, below.
     check_installed_files "$version" warn
     listing=$(image_listing_or_die "$version" "TARGET")
     # shellcheck disable=SC2310 ## one pg_restore and an awk; failure is the
@@ -211,6 +212,7 @@ run_restore() {
    files ${DB_CONTAINER} was started from first (sudo shekel-install <commit>).
    Nothing has been changed."
     fi
+    say_install "$RUNNING_PG_MAJOR"
 
     # ── Stop, pin, restore ─────────────────────────────────────────────
     log "stopping ${CONTAINER_NAME}, so nothing is written between the restore's"

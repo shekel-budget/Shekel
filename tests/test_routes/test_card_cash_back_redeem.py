@@ -54,6 +54,8 @@ from tests.test_services.test_statement_match._builders import (
 #: How every refusal ends.
 _UNCHANGED = "  Nothing was changed."
 
+_ZERO = Decimal("0.00")
+
 
 def _words(day):
     """*day* as the door's sentences name it: ``Mar 20, 2026``."""
@@ -233,6 +235,34 @@ class TestTheDoorRefuses:
             f"held when its books opened on {opened} is not stated, so this "
             f"counts from $0.00: state it on the account's edit page.{_UNCHANGED}",
         )
+
+    def test_one_the_card_made_by_itself_is_not_counted_and_the_sentence_says_so(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$18.00 and $500 more 3 days ago at 1.50%: $25.50, $25.00 of it redeemed the day after.
+
+        The page says $0.50 is left, and the $25.00 no record shows may be the one
+        being recorded: $25.51 today is a cent more than the recorded redemptions
+        leave, and $25.50 is not refused (task#6167).
+        """
+        card = _visa(seed_user, seed_periods_today, threshold=Decimal("25.00"))
+        _posted(
+            seed_user, seed_periods_today, card, "500.00",
+            display_today() - timedelta(days=3),
+        )
+        assert _cash_back(card) == Decimal("0.50")
+
+        resp = _redeem(auth_client, card, "25.51")
+
+        _refused(
+            auth_client, card, resp,
+            f"Redeeming $25.51 on {_words(display_today())} is $0.01 more cash "
+            f"back than Visa holds at the end of that day, as this app works it "
+            f"out from the card's purchases and the redemptions recorded "
+            f"here.{_UNCHANGED}",
+        )
+        _redeem(auth_client, card, "25.50")
+        assert _cash_back(card) == _ZERO
 
     @pytest.mark.parametrize("amount", ["0.00", "-5.00"])
     def test_an_amount_not_above_zero(

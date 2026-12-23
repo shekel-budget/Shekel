@@ -13,7 +13,7 @@ that assertion already contained.
 **It was INFERRED on every read until this step, and each of the four defects
 that caused has the same root.**  The balance fold re-derived it as
 "the earliest assertion minus the movements dated at or before it"
-(``balance_at._cash_fold._actual_steps``' seed, ruling **R-I**), which meant:
+(``balance_at._cash_steps._actual_steps``' seed, ruling **R-I**), which meant:
 
 1. **It moved when an assertion was BACK-DATED.**  Which assertion was "the
    opening" was decided by SORT POSITION -- ``is_opening = index == 0`` over

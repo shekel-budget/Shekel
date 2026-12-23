@@ -28,16 +28,16 @@ if TYPE_CHECKING:
 
 
 def card_rewards(account: Account, ctx: "BalanceContext") -> CardRewards | None:
-    """Return *account*'s cash back on the pass's day, and its automatic redemptions after.
+    """Return *account*'s cash back on the pass's day, and its automatic redemptions.
 
-    The automatic redemptions are worked out to the saved horizon
-    (:meth:`~app.services.pay_calendar.PayCalendar.horizon`), as far as the plan
-    a page shows goes, and the card's statements still to fall due are listed
-    to (:meth:`~._card_payment.CardPayments.statements_to_fall_due`); to the
-    pass's day for an owner with no saved paycheck, which works out none.
-    They are the very redemptions the card's balance reads in the plan
-    (:meth:`~._card_rewards.RewardsWalk.in_the_plan`), from one walk held on
-    the card's fold.
+    The automatic redemptions are worked out as far as the card's books hold
+    them (:attr:`~._card_rewards.RewardsWalk.books_end`): to the saved horizon,
+    as far as the plan a page shows goes, and the card's statements still to fall
+    due are listed to
+    (:meth:`~._card_payment.CardPayments.statements_to_fall_due`), or to the
+    pass's day where that is later.  They are the very redemptions the card's
+    balance reads (:meth:`~._card_rewards.RewardsWalk.in_the_books`), from one
+    walk held on the card's fold.
 
     **Only a configured card has cash back** (:class:`~._card_rewards.RewardsWalk`):
     a revolving account with a terms version, which states the rate; any
@@ -60,8 +60,7 @@ def card_rewards(account: Account, ctx: "BalanceContext") -> CardRewards | None:
     folded = assembled_fold(account, ctx)
     if not folded.rewards.versions:
         return None
-    horizon = folded.calendar.horizon()
-    return folded.rewards.walked(ctx.as_of if horizon is None else horizon)
+    return folded.rewards.walked(folded.rewards.books_end)
 
 
 def payments_lowered_on(

@@ -228,28 +228,24 @@ class TestARecordedRedemption:
     """The statement's line, once recorded, stands where the worked-out one stood."""
 
     def test_it_takes_the_worked_out_ones_place(self, seed_user, seed_periods):
-        """$1,250 posted Feb 3, read Feb 10: $28.00 of cash back, $25.00 worked out Feb 11.
+        """$1,250 posted Feb 3, read Feb 10: $28.00 of cash back, $25.00 worked out Feb 4.
 
-        The card owes 1,250.00 on Feb 10 and 1,225.00 on Feb 11, and Feb 13 pays
-        $1,225.00.  Recorded as credited Feb 4, it is off the card from that day,
-        $3.00 is left, none is worked out, and Feb 13 pays the same $1,225.00:
-        counted twice, it would pay $1,200.00.
+        The card owes 1,250.00 on Feb 3 and 1,225.00 from Feb 4, and Feb 13 pays
+        $1,225.00.  Recorded as credited Feb 4, none is worked out, and every
+        figure stands: counted twice, Feb 13 would pay $1,200.00.
         """
         card = _visa(seed_user)
         template = _works_out(seed_user, card, _CARD)
         _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
-        feb_10, feb_11 = _day(2, 10), _day(2, 11)
+        feb_3, feb_10 = _day(2, 3), _day(2, 10)
+        owed = [Decimal("-1250.00"), Decimal("-1225.00"), Decimal("-1225.00")]
 
-        assert _held(card, feb_10, feb_11, as_of=feb_10) == [
-            Decimal("-1250.00"), Decimal("-1225.00"),
-        ]
+        assert _held(card, feb_3, _day(2, 4), feb_10, as_of=feb_10) == owed
         assert _price(template, _FEB_13, feb_10) == Decimal("1225.00")
 
         _redemption(seed_user, card, "25.00", _day(2, 4), shown=True)
 
-        assert _held(card, feb_10, feb_11, as_of=feb_10) == [
-            Decimal("-1225.00"), Decimal("-1225.00"),
-        ]
+        assert _held(card, feb_3, _day(2, 4), feb_10, as_of=feb_10) == owed
         assert _price(template, _FEB_13, feb_10) == Decimal("1225.00")
 
 
@@ -346,13 +342,15 @@ class TestPastTheLastSavedPaycheck:
 class TestTheDaysFacts:
     """Each day's tiers still sum to its movement, the redemption among them."""
 
-    def test_it_is_planned_in_the_plan_and_estimated_past_it(
+    def test_it_is_recorded_in_the_books_and_estimated_past_them(
         self, seed_user, seed_periods,
     ):
         """$1,100 Feb 10, then $1,100 each payday past May 21: $25.00 Feb 11 and Jun 6.
 
         Feb 11 empties the cash back; May 22 and Jun 5 bring 22.00 each, 44.00,
-        so the next is Jun 6.  Nothing else moves the card on either day.
+        so the next is Jun 6.  Nothing else moves the card on either day.  Through
+        the last saved paycheck it is a line of the books, as a bill counted from
+        its date is (task#6167).
         """
         card = _visa(seed_user)
         _bill(seed_user, seed_periods, card, _CROSSES, _day(2, 10))
@@ -364,10 +362,14 @@ class TestTheDaysFacts:
         days = [_day(2, 10), _day(2, 11), _day(6, 5), _day(6, 6)]
 
         facts = day_facts(assembled_fold(card, _pass(card)), days).facts
-        planned, estimated = facts[days[1]], facts[days[3]]
+        booked, estimated = facts[days[1]], facts[days[3]]
 
-        assert (planned.planned, planned.estimated) == (Decimal("25.00"), _ZERO)
-        assert (estimated.planned, estimated.estimated) == (_ZERO, Decimal("25.00"))
+        assert (booked.recorded, booked.planned, booked.estimated) == (
+            Decimal("25.00"), _ZERO, _ZERO,
+        )
+        assert (estimated.recorded, estimated.planned, estimated.estimated) == (
+            _ZERO, _ZERO, Decimal("25.00"),
+        )
         for before, day in ((days[0], days[1]), (days[2], days[3])):
             of_the_day = facts[day]
             assert of_the_day.balance - facts[before].balance == (

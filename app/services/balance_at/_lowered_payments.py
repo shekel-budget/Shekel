@@ -6,13 +6,13 @@ with nothing on the grid to say so.  This names each such payment: how much less
 it asks, and the redemptions that lower it.
 
 **By how much is the card's own payments priced twice.**  Once as they are, and
-once as if the card redeemed nothing by itself
-(:attr:`~._card_payment.CardPayments.redeemed` empty), by the one rule, compared
-row by row.  So the figure is exact in every amount: $25.00 off a payment of
-everything owed, and $0.50 off a 2% minimum of a statement $25.00 lower.  A payment
-the redemptions leave as it was is not named, and nor is one they raise.  They
-raise one where a payment each payday counts a redemption later in its paycheck and
-a row kept past an earlier paycheck
+once over the same books holding no automatic redemption, the card's true-ups
+measured again without one (:func:`~._cash_fold._payments_unredeemed`), by the
+one rule, compared row by row.  So the figure is exact in every amount: $25.00
+off a payment of everything owed, and $0.50 off a 2% minimum of a statement $25.00
+lower.  A payment the redemptions leave as it was is not named, and nor is one
+they raise.  They raise one where a payment each payday counts a redemption later
+in its paycheck and a row kept past an earlier paycheck
 (:func:`~._card_payment_rule._payment_of`) is dated between the two: that row
 counts none, and pays what the first left.
 
@@ -29,6 +29,18 @@ $20.00 owed: Jan 16 asks $20.00 less and names both, and Jan 30, with $100.00
 owed, $30.00 less, the $5.00 left of the first and the second.  A minimum comes
 down by cents at a time, so its payments name one redemption for many months.
 
+**A true-up settles both** (task#6167).  The balance typed off the card's site is
+net of every redemption the card had made by its day, whoever recorded it, so a
+payment priced from that balance is lowered by none of them: only a redemption
+after the last true-up its price read
+(:attr:`~._card_payment_rule._PricedPayment.restated_on`) is named, and only what
+payments landing after it have come down by is counted against those.  $25.00
+redeemed Feb 4 and $1,225.00 typed Feb 10: a payment of everything owed asks
+$1,225.00 whether or not the card redeems by itself, and says nothing.  A payment
+of the statement that closed Feb 5, with $500.00 more bought since and $1,725.00
+typed, asks that statement's $1,225.00 and not $1,250.00: its price read the
+balance of Feb 4, before the true-up, so it names the redemption.
+
 A payment that comes down with no such redemption counted is not named: what
 lowers it is a payment before it that was raised, and no redemption of its own.
 
@@ -41,7 +53,7 @@ the door that reads it is :mod:`._card_rewards_door`.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -69,37 +81,41 @@ class LoweredPayment:
 
 
 def payments_lowered_by(
-    redemptions: "Sequence[AutomaticRedemption]", payments: CardPayments,
+    payments: CardPayments, unredeemed: CardPayments,
 ) -> "dict[int, LoweredPayment]":
-    """Return the card's planned payments *redemptions* lower, by transfer id.
+    """Return the card's planned payments its automatic redemptions lower, by transfer id.
 
     ``less = price with no automatic redemption - price``, row by row (the module
-    docstring).  A card holding none in its plan, and a card redeemed by hand, are
-    priced no second time.
+    docstring).
 
     Args:
-        redemptions: The card's automatic redemptions in the plan, in date
-            order: the ones *payments* reads as its credits.
-        payments: The card's worked-out payments.
+        payments: The card's worked-out payments, at least one automatic
+            redemption in its books (the fold asks for no other card).
+        unredeemed: The same payments over the books holding none
+            (:func:`~._cash_fold._payments_unredeemed`).
 
     Returns:
         One :class:`LoweredPayment` per payment lowered; ``{}`` for none.
     """
-    if not redemptions:
-        return {}
     lowered: "dict[int, LoweredPayment]" = {}
-    come_down = ZERO
-    for row, unredeemed in zip(
-        payments.priced_rows, replace(payments, redeemed=()).priced_rows,
-        strict=True,
+    come_down: "list[tuple[date, Decimal]]" = []
+    for row, without in zip(
+        payments.priced_rows, unredeemed.priced_rows, strict=True,
     ):
-        less = unredeemed.credit.amount - row.credit.amount
-        named = _still_to_come_off(redemptions, row.credits_through, come_down)
+        less = without.credit.amount - row.credit.amount
+        named = _still_to_come_off(
+            [each for each in payments.redemptions if each.on > row.restated_on],
+            row.credits_through,
+            sum(
+                (by for lands_on, by in come_down if lands_on > row.restated_on),
+                ZERO,
+            ),
+        )
         if less > ZERO and named:
             lowered[row.credit.transfer_id] = LoweredPayment(
                 dated_on=row.credit.dated_on, less=less, redemptions=named,
             )
-        come_down += less
+        come_down.append((row.credit.held_from, less))
     return lowered
 
 
@@ -109,10 +125,12 @@ def _still_to_come_off(
     """Return the redemptions through *through* the payments have not come down by all of.
 
     Args:
-        redemptions: The card's automatic redemptions, in date order.
+        redemptions: The card's automatic redemptions after the last true-up the
+            payment asked about was priced from, in date order.
         through: The last day one can be made and lower the payment asked about.
-        come_down: What the payments before it have come down by together.  A
-            payment the redemptions raise gives back what it is raised by.
+        come_down: What the payments before it, landing after that true-up, have
+            come down by together.  A payment the redemptions raise gives back
+            what it is raised by.
 
     Returns:
         The redemptions, in date order, the oldest coming off first.

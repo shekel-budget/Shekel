@@ -72,7 +72,7 @@ class CashPeriodFigures:
     row, and the owner ruled that the grid shows it in the card's balance and on
     no line of its own.  So on a card's column the left side is the right side
     plus every automatic redemption dated in the period
-    (:meth:`~._card_rewards.RewardsWalk.in_the_plan`): $1,100.00 bought and
+    (:attr:`~._cash_fold.AssembledCashFold.redemptions`): $1,100.00 bought and
     $25.00 redeemed read a :attr:`net` of -$1,100.00, a :attr:`period_timing` of
     $0.00 and a balance $1,075.00 lower.  Every other account, and a card
     redeemed by hand, has none, and the identity is exact.
@@ -427,9 +427,9 @@ def _cash_sums(
     date (ruling#2926), and a planned row on the day ruling R-G lands it.
     Assertions are NOT here -- they are :func:`_assertion_sums`, because an
     assertion is not a row.  Nor are a card's automatic redemptions, which are
-    no row either (ruling#5802): the fold steps them onto the running total and
-    never among its day nets (:func:`~._cash_fold._fold_walk`), so none reads
-    as money budgeted to another paycheck.
+    no row either (ruling#5802): the books hold them and
+    :attr:`~._cash_fold.AssembledCashFold.row_steps` leaves them out, so none
+    reads as money budgeted to another paycheck.
 
     Args:
         folded: The account's assembled fold.
@@ -439,7 +439,7 @@ def _cash_sums(
         ``{period_id: net}`` -- signed, UNROUNDED, total over the window.
     """
     moved = _zeroed(window)
-    for day, net in [*folded.recorded_steps, *folded.day_nets.items()]:
+    for day, net in [*folded.row_steps, *folded.day_nets.items()]:
         period_id = _column_for(window, day)
         if period_id is not None:
             moved[period_id] += net

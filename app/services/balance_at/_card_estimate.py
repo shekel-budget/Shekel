@@ -25,7 +25,7 @@ and money into the card there (a fixed payment, a recurring credit) is held
 from the day it lands and counted by its date, as the plan's is
 (:func:`~._card_credits._planned_credits`).  Each redemption the card makes
 by itself there is a credit too, one no definition brings
-(:meth:`~._card_rewards.RewardsWalk.past_the_plan`, task#5579).  The tier
+(:meth:`~._card_rewards.RewardsWalk.past_the_books`, task#5579).  The tier
 holds neither those nor the card's own payments
 (:meth:`~._cash_estimate.EstimatedCashTier.card_payment_definitions`), so the
 card's fold adds both (:meth:`~._cash_fold.AssembledCashFold.through`).
@@ -147,7 +147,7 @@ class CardEstimate:
         rewards: The card's cash back walk, whose automatic redemptions past
             the last saved paycheck the payments read as credits that are no
             payment (task#5579), as the plan's rows read those in the plan
-            (:attr:`~._card_payment.CardPayments.redeemed`).
+            (:attr:`~._card_payment.CardPayments.redemptions`).
     """
 
     def __init__(
@@ -403,7 +403,7 @@ class CardEstimate:
         beside, debits = _the_rest(self.tier.flows_through(reach), ctx.as_of)
         beside.extend(
             redemption.as_credit()
-            for redemption in self.rewards.past_the_plan(reach)
+            for redemption in self.rewards.past_the_books(reach)
         )
         payments = [
             _payment_of(

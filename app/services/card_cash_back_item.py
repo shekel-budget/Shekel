@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- Is this a card's Cash back item?  The question alone.
+Shekel Budget App -- Is this a card's Cash back item, and where does it count?  Reads alone.
 
 step#1038, ruling#5812: a card's Cash back item is an ordinary spending
 envelope but for what its entries are, the cash back the card has redeemed.
@@ -22,8 +22,10 @@ from collections.abc import Iterable
 from sqlalchemy.sql import ColumnElement
 
 from app.extensions import db
+from app.models.account import Account
 from app.models.card_cash_back_item import CardCashBackItem
 from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 
 
 def is_a_cash_back_item(template_id: int) -> bool:
@@ -97,6 +99,34 @@ def holds_cash_back(row: Transaction) -> bool:
     return bool(rows_of_cash_back([row]))
 
 
+def cash_back_category_id(card: Account) -> "int | None":
+    """Return the category *card*'s cash back counts under, or ``None`` for Uncategorized.
+
+    Its Cash back item's, which every recorded redemption follows (ruling#5812), so
+    one the card makes by itself is booked where its record will be (task#6167).
+    One read, joined on ``uq_card_cash_back_items_card_account_id``.
+
+    Args:
+        card: The card, owner-checked by the caller.
+
+    Returns:
+        The ``budget.categories`` id, or ``None`` where the owner has picked none
+        for the item, and before the card has one.
+    """
+    return (
+        db.session.query(TransactionTemplate.category_id)
+        .join(
+            CardCashBackItem,
+            CardCashBackItem.transaction_template_id == TransactionTemplate.id,
+        )
+        .filter(
+            CardCashBackItem.card_account_id == card.id,
+            CardCashBackItem.user_id == card.user_id,
+        )
+        .scalar()
+    )
+
+
 def not_a_cash_back_item(template_id: ColumnElement) -> ColumnElement:
     """Return the clause keeping the rows whose *template_id* no card's Cash back item is.
 
@@ -118,6 +148,7 @@ def not_a_cash_back_item(template_id: ColumnElement) -> ColumnElement:
 
 
 __all__ = [
+    "cash_back_category_id",
     "holds_cash_back",
     "is_a_cash_back_item",
     "not_a_cash_back_item",

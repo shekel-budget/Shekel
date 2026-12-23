@@ -449,8 +449,8 @@ def books_lines_on(
     reader listing a day lists all of it and marks what waits: the lines not
     waiting sum to the day's ``recorded``, the rest to its ``waiting``
     (ruling#5371).  The account's settled movements, and on a card its rows
-    counted from their dates (ruling#2926) and its purchases in flight, each
-    under its movement.
+    counted from their dates (ruling#2926), its purchases in flight, each
+    under its movement, and the redemptions it makes by itself (task#6167).
 
     Args:
         account: The account to read.  Must be session-attached.
@@ -467,7 +467,7 @@ def books_lines_on(
     _require_scenario(ctx)
     _require_civil_date("books_lines_on", day=day)
     folded = _cash_fold.assembled_fold(account, ctx)
-    return lines_on(folded.walk, folded.plan.card_items, day)
+    return lines_on(folded.walk, folded.card_lines, day)
 
 
 def cash_last_record_on(

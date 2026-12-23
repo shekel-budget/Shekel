@@ -20,12 +20,13 @@ the last saved one May 8**, so the saved schedule ends May 21.
   back, whether a statement has shown it or not, and one the card took back
   puts it back (task#5679); other money into the card moves nothing.
 * :class:`TestAutomaticRedemptions` -- exactly the threshold, the day after the
-  cash back reaches it, repeating; none by hand; none before the pass's day.
+  cash back reaches it, repeating; none by hand; each on its own day, passed or
+  not, and a recorded one outranks it (task#6167).
 * :class:`TestTheOpening` and :class:`TestPastTheSavedSchedule`.
 * :class:`TestRedeemingByHand` -- where a redemption by hand would leave the
   cash back short (task#5577): its own day, a later redemption's, never a
   later refund's or a day cash back is taken back; the automatic redemptions
-  worked out again over it.
+  not asked, since each gives way to a recorded one (task#6167).
 """
 
 from datetime import date
@@ -371,20 +372,96 @@ class TestAutomaticRedemptions:
         assert rewards.threshold is None
         assert rewards.automatic == (_auto(2, 2),)
 
-    def test_none_is_worked_out_before_the_day_it_is_read(self, seed_user, seed_periods):
-        """$1,250 posted Feb 3 at 2.00% earns 25.00: $28.00, read Feb 10.
+    def test_one_nobody_recorded_is_worked_out_on_its_own_day(
+        self, seed_user, seed_periods,
+    ):
+        """$1,250 posted Feb 3 at 2.00% earns 25.00: $28.00, so $25.00 on Feb 4, read Feb 10.
 
-        The card would have redeemed on Feb 4, but no line says so yet: the
-        cash back still reads $28.00 today, and the redemption worked out for it
-        is the pass's tomorrow, Feb 11.
+        No line says so yet, and the card redeemed all the same: 28.00 - 25.00 =
+        $3.00 is left, and nothing more is due to be redeemed.
         """
         card = _visa(seed_user)
         _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
 
         rewards = _read(seed_user, card, _day(2, 10))
 
-        assert rewards.balance == Decimal("28.00")
-        assert rewards.next_automatic == _auto(2, 11)
+        assert rewards.balance_on(_day(2, 3)) == Decimal("28.00")
+        assert rewards.balance == Decimal("3.00")
+        assert rewards.automatic == rewards.unrecorded == (_auto(2, 4),)
+        assert rewards.unrecorded_total == _THRESHOLD
+        assert rewards.next_automatic is None
+
+    def test_a_recorded_one_on_its_day_is_that_days_own(self, seed_user, seed_periods):
+        """$3,750 posted Feb 3 earns 75.00: $78.00; the first of three $25.00 recorded Feb 4.
+
+        Feb 4's is the record's, so Feb 5's and Feb 6's are worked out, and
+        78.00 - 75.00 = $3.00 is left.  Both on Feb 4, with the record covered
+        (78.00 - 50.00 = $28.00), would leave Feb 5's the last.
+        """
+        card = _visa(seed_user)
+        _bought(seed_user, seed_periods, card, ("3750.00", _day(2, 3), _day(2, 3)))
+        _redemption(seed_user, card, "25.00", _day(2, 4), shown=True)
+
+        rewards = _read(seed_user, card, _day(2, 10))
+
+        assert rewards.automatic == (_auto(2, 5), _auto(2, 6))
+        assert rewards.balance == Decimal("3.00")
+
+    def test_one_recorded_days_later_takes_its_place(self, seed_user, seed_periods):
+        """$28.00 on Feb 3 and $25.00 recorded Feb 6: none worked out, $3.00 left.
+
+        Feb 4's would leave Feb 6 at 28.00 - 25.00 - 25.00 = -$22.00, so the
+        record is what became of it.
+        """
+        card = _visa(seed_user)
+        _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
+        _redemption(seed_user, card, "25.00", _day(2, 6), shown=True)
+
+        rewards = _read(seed_user, card, _day(2, 10))
+
+        assert rewards.automatic == ()
+        assert rewards.balance_on(_day(2, 5)) == Decimal("28.00")
+        assert rewards.balance == Decimal("3.00")
+
+    def test_one_a_later_record_leaves_room_for_is_worked_out(
+        self, seed_user, seed_periods,
+    ):
+        """$28.00 on Feb 3 and $3.00 by hand Feb 6: Feb 4's $25.00 leaves it 3.00, to the cent.
+
+        28.00 - 25.00 - 3.00 = $0.00 on Feb 6.  $3.01 by hand would leave
+        -$0.01, so none would be worked out and 28.00 - 3.01 = $24.99 is left.
+        """
+        card = _visa(seed_user)
+        _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
+        _redemption(seed_user, card, "3.00", _day(2, 6), shown=True)
+
+        rewards = _read(seed_user, card, _day(2, 10))
+        assert (rewards.automatic, rewards.balance) == ((_auto(2, 4),), _ZERO)
+
+        _redemption(seed_user, card, "0.01", _day(2, 6), shown=True)
+
+        rewards = _read(seed_user, card, _day(2, 10))
+        assert (rewards.automatic, rewards.balance) == ((), Decimal("24.99"))
+
+    def test_none_is_worked_out_again_until_the_record_it_gives_way_to_has_passed(
+        self, seed_user, seed_periods,
+    ):
+        """$28.00 on Feb 3, $25.00 recorded Feb 6, $1,100 posted Feb 8: $25.00 on Feb 9.
+
+        Feb 6 leaves 28.00 - 25.00 = $3.00; Feb 8 earns 22.00, $25.00, at the
+        threshold with no record after it.
+        """
+        card = _visa(seed_user)
+        _bought(
+            seed_user, seed_periods, card,
+            ("1250.00", _day(2, 3), _day(2, 3)), ("1100.00", _day(2, 8), _day(2, 8)),
+        )
+        _redemption(seed_user, card, "25.00", _day(2, 6), shown=True)
+
+        rewards = _read(seed_user, card, _day(2, 10))
+
+        assert rewards.automatic == (_auto(2, 9),)
+        assert rewards.balance == _ZERO
 
 
 class TestTheOpening:
@@ -534,19 +611,14 @@ class TestRedeemingByHand:
         assert rewards.balance == Decimal("23.00")
         assert rewards.short_after(_day(1, 20), Decimal("33.00")) is None
 
-    def test_the_automatic_redemptions_are_worked_out_again_over_it(
-        self, seed_user, seed_periods,
-    ):
+    def test_only_the_recorded_redemptions_are_asked(self, seed_user, seed_periods):
         """$1,250 posted Feb 3 at 2.00% earns 25.00: $28.00 read Feb 10; $18.00 redeemed Feb 15.
 
-        As it stands the card redeems $25.00 on Feb 11 (Feb 10 ended at
-        $28.00), so Feb 15 ends at 28.00 - 25.00 - 18.00 = -$15.00.  $10.00 by
-        hand on Feb 10 ends that day at $18.00, under the threshold, so the
-        card redeems nothing on Feb 11 and Feb 15 ends at 18.00 - 18.00 =
-        $0.00: covered.  Counted against the redemption worked out before it,
-        Feb 15 would read 28.00 - 10.00 - 25.00 - 18.00 = -$25.00.  On Feb 11
-        the card's own $25.00 comes first, leaving $3.00, so $28.00 by hand
-        that day ends it at 3.00 - 28.00 = -$25.00.
+        Feb 4's $25.00 would leave Feb 15 at 28.00 - 25.00 - 18.00 = -$15.00, so
+        the record outranks it and none is worked out: Feb 15 ends at $10.00.
+        $10.00 by hand on Feb 10 leaves it 28.00 - 10.00 - 18.00 = $0.00:
+        covered.  $28.00 by hand on Feb 11 ends that day at $0.00, and leaves Feb
+        15 at 0.00 - 18.00 = -$18.00.
         """
         card = _visa(seed_user)
         _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
@@ -554,9 +626,28 @@ class TestRedeemingByHand:
 
         rewards = _read(seed_user, card, _day(2, 10))
 
-        assert rewards.automatic == (_auto(2, 11),)
-        assert rewards.balance_on(_day(2, 15)) == Decimal("-15.00")
+        assert rewards.automatic == ()
+        assert rewards.balance_on(_day(2, 15)) == Decimal("10.00")
         assert rewards.short_after(_day(2, 10), Decimal("10.00")) is None
         assert rewards.short_after(_day(2, 11), Decimal("28.00")) == CashBackShort(
-            on=_day(2, 11), closes_at=Decimal("-25.00"),
+            on=_day(2, 15), closes_at=Decimal("-18.00"),
+        )
+
+    def test_one_the_card_made_by_itself_is_the_owners_to_record(
+        self, seed_user, seed_periods,
+    ):
+        """$28.00 on Feb 3, $25.00 worked out Feb 4, $3.00 left on Feb 10: $28.00 is covered.
+
+        The $25.00 may be the one being recorded, so it is not taken off first;
+        $28.01 is a cent more than the card was ever left with.
+        """
+        card = _visa(seed_user)
+        _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
+
+        rewards = _read(seed_user, card, _day(2, 10))
+
+        assert rewards.balance == Decimal("3.00")
+        assert rewards.short_after(_day(2, 10), Decimal("28.00")) is None
+        assert rewards.short_after(_day(2, 10), Decimal("28.01")) == CashBackShort(
+            on=_day(2, 10), closes_at=Decimal("-0.01"),
         )

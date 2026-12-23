@@ -679,7 +679,8 @@ statement's cash-back line is recorded at import with no press, under the guards
 rule gets (ruling#5675), and listed as "Filed at import" (ruling#5726); one the books may already
 hold, as when it was entered by hand, waits and is offered as that entry's match. By hand, the card
 page's Redeem form takes an amount and the day it was redeemed, and refuses one the cash back that
-day, or on the day of a redemption already recorded after it, does not cover.
+day, or on the day of a redemption already recorded after it, does not cover, the recorded
+redemptions alone counted: one the card made by itself may be the one being recorded.
 
 **Cash back the card takes back is that entry above zero** (task#5679, decided on step#1038). A line
 the statement calls cash back that takes money out of the card undoes a redemption: `$25.00` taken
@@ -699,8 +700,19 @@ holds one (0 of 17 cash-back lines, 2026-12-21).
 Each is a credit on the card that is no payment (ruling#4258, 3.5). Owing `$1,000.00` and holding
 `$20.00` of cash back, a card that redeems at `$25.00` takes `$400.00` of groceries on Jan 14 and
 earns `$6.00` at 1.5%; it redeems `$25.00` on Jan 15 and holds `$1.00`, and its next payment, Jan
-16's of everything on it, is `$1,375.00`, not `$1,400.00`. None is worked out for today or a day
-before it, where the statement's line is the record.
+16's of everything on it, is `$1,375.00`, not `$1,400.00`.
+
+**Each is on its own day, past or future** (task#6167, decided on step#1038). Nobody records one as
+it happens, and the balance on the issuer's site is net of it from that day. So they are worked out
+from the books' opening on, each a line of the card's books: the first true-up dated on or after its
+day holds it, and the ledger books it where its record will be booked, on the Cash back item's
+category. `$1,250.00` bought, `$25.00` redeemed on Feb 4 and `$1,225.00` typed on Feb 10 is
+`$1,225.00` owed and paid. Dated the reader's tomorrow, as it first was, it came off that figure
+again, and `$1,200.00` was paid. A recorded redemption outranks one worked out: one is worked out
+only where, with it taken, the cash back still covers every redemption recorded on or after its day,
+and a recorded one of exactly the threshold on that day is that day's own. The card page says when
+one has been made that no record shows.
+
 **Both ways of redeeming are the terms' to say**, because "the app needs to accommodate both manual
 and automatic redemptions" (the developer's note on these rulings): a version with no
 `auto_redeem_threshold` is redeemed by hand, a later one that sets it redeems by itself from its
@@ -709,8 +721,9 @@ day, and a redemption by hand is open under either.
 **The grid draws no row for an automatic redemption** (ruling#5802: "I don't need a row for cash
 back at all as long as it's taken out of the amount owed cell"). A payment one lowers carries a
 marker with the exact amount (ruling#5805), the card's payments priced a second time without them:
-"$25.00 less: the card redeems $25.00 of cash back by itself on Jan 15." A payment none lowers
-carries none.
+"$25.00 less: the card redeems $25.00 of cash back by itself on Jan 15." One already made is said in
+the past ("the card redeemed"), and one the balance typed from the issuer's site already holds
+lowers no payment priced from that balance. A payment none lowers carries none.
 
 **The cash back read off the issuer's site is a check** (ruling#5570):
 

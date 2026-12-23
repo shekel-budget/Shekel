@@ -61,6 +61,7 @@ from app.models.ref import Status
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import (
+    AutomaticRedemption,
     BalanceContext,
     LoweredPayment,
     payments_lowered_on,
@@ -738,20 +739,26 @@ def redemption_notes_by_key(
             lowered = payments_lowered_on(item.transfer.to_account, ctx).get(
                 item.transfer.id,
             )
-        notes[cell_key(item)] = None if lowered is None else _redemption_note(lowered)
+        notes[cell_key(item)] = (
+            None if lowered is None else _redemption_note(lowered, ctx.as_of)
+        )
     return notes
 
 
-def _redemption_note(lowered: LoweredPayment) -> str:
+def _redemption_note(lowered: LoweredPayment, as_of: date) -> str:
     """Return the sentence a lowered card payment's marker says.
 
     ruling#5805's words for one redemption: "$25.00 less: the card redeems
-    $25.00 of cash back by itself on Jan 15."  Two or three are each named with
+    $25.00 of cash back by itself on Jan 15."  One the card has already made, whose
+    day is *as_of* or before it, is said in the past: "the card redeemed $25.00 of
+    cash back by itself on Jan 15" (task#6167).  Two or three are each named with
     their day; more, which a minimum on a carried balance comes to, are given
-    as their sum, their number, and their first and last days.
+    as their sum, their number, and their first and last days, those made and
+    those to come each on their own.
 
     Args:
         lowered: The payment.
+        as_of: The read pass's day.
 
     Returns:
         The sentence.
@@ -761,18 +768,29 @@ def _redemption_note(lowered: LoweredPayment) -> str:
         year = "" if day.year == lowered.dated_on.year else f", {day.year}"
         return f"{day:%b} {day.day}{year}"
 
-    first, *others = lowered.redemptions
-    if len(lowered.redemptions) > _MOST_REDEMPTIONS_NAMED:
-        redeemed = sum((each.amount for each in lowered.redemptions), ZERO)
-        why = (
-            f"{money_text(redeemed)} of cash back by itself in "
-            f"{len(lowered.redemptions)} redemptions from {named(first.on)} to "
-            f"{named(others[-1].on)}"
-        )
-    else:
+    def said(redemptions: "list[AutomaticRedemption]", what: str) -> str:
+        """*redemptions*, one or more, with *what* after the first figure: named, or summed."""
+        first, *others = redemptions
+        if others and len(lowered.redemptions) > _MOST_REDEMPTIONS_NAMED:
+            together = sum((each.amount for each in redemptions), ZERO)
+            return (
+                f"{money_text(together)}{what} in {len(redemptions)} redemptions "
+                f"from {named(first.on)} to {named(others[-1].on)}"
+            )
         *middle, last = [
-            f"{money_text(first.amount)} of cash back by itself on {named(first.on)}",
+            f"{money_text(first.amount)}{what} on {named(first.on)}",
             *(f"{money_text(each.amount)} on {named(each.on)}" for each in others),
         ]
-        why = f"{', '.join(middle)} and {last}" if middle else last
-    return f"{money_text(lowered.less)} less: the card redeems {why}."
+        return f"{', '.join(middle)} and {last}" if middle else last
+
+    made = [each for each in lowered.redemptions if each.on <= as_of]
+    to_come = [each for each in lowered.redemptions if each.on > as_of]
+    # What is redeemed is said once, on whichever comes first.
+    clauses = [
+        f"{verb} {said(redemptions, ' of cash back by itself' if opens else '')}"
+        for verb, redemptions, opens in (
+            ("redeemed", made, True), ("redeems", to_come, not made),
+        )
+        if redemptions
+    ]
+    return f"{money_text(lowered.less)} less: the card {' and '.join(clauses)}."

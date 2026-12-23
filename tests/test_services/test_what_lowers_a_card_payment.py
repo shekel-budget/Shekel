@@ -19,6 +19,7 @@ Feb 27 2026 and every 14 days on**, and each pass is held at Feb 5.
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from itertools import zip_longest
 
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
@@ -27,6 +28,7 @@ from app.services.balance_at import (
     AutomaticRedemption,
     BalanceContext,
     LoweredPayment,
+    _cash_fold,
     _lowered_payments,
     payments_lowered_on,
 )
@@ -233,6 +235,62 @@ def test_a_payment_the_redemptions_raise_says_nothing(seed_user, seed_periods):
     }
 
 
+@dataclass(frozen=True)
+class _Priced:
+    """A card's payments priced by hand, as the comparison reads them."""
+
+    redemptions: tuple
+    priced_rows: list
+
+    @classmethod
+    def of(cls, redemptions, rows, *, restated_on=(), lands_on=()):
+        """Each of *rows*, ``(amount, counted through)``, as a priced payment, ids from 1.
+
+        *restated_on* and *lands_on* give each its last true-up and its landing
+        day, in order: no true-up and Mar 1 where they stop.
+        """
+        return cls(tuple(redemptions), [
+            _PricedPayment(
+                credit=_Credit(
+                    dated_on=landing or _day(3, 1), held_from=landing or _day(3, 1),
+                    amount=Decimal(amount), transfer_id=number, is_payment=True,
+                ),
+                credits_through=through, restated_on=restated or date.min,
+            )
+            for number, ((amount, through), restated, landing) in enumerate(
+                zip_longest(rows, restated_on, lands_on), start=1,
+            )
+        ])
+
+
+def test_a_true_up_settles_a_redemption_and_what_it_took_off_a_payment():
+    """$25.00 redeemed Mar 5 and Mar 20, a true-up on Mar 8 between two payments.
+
+    Mar 6's asks $25.00 less for Mar 5's.  Mar 27's is priced from the balance
+    typed Mar 8, which holds both, so its $25.00 less is Mar 20's alone: counted
+    against the $25.00 Mar 6's came down by, Mar 20's would look used up, and with
+    the true-up unread Mar 5's would be named beside it.
+    """
+    through = (_day(3, 6), _day(3, 27))
+    lands_on = (_day(3, 6), _day(3, 27))
+    restated_on = (date.min, _day(3, 8))
+
+    def rows(redemptions, *amounts):
+        """The two payments at *amounts*."""
+        return _Priced.of(
+            redemptions, zip(amounts, through),
+            restated_on=restated_on, lands_on=lands_on,
+        )
+
+    assert {
+        number: each.redemptions
+        for number, each in _lowered_payments.payments_lowered_by(
+            rows([_auto(3, 5), _auto(3, 20)], "475.00", "275.00"),
+            rows([], "500.00", "300.00"),
+        ).items()
+    } == {1: (_auto(3, 5),), 2: (_auto(3, 20),)}
+
+
 def test_only_a_payment_lowered_by_one_it_counted_is_named():
     """$25.00 redeemed Mar 5 and three payments: $20.00 less, $5.00 more, then $4.00 less.
 
@@ -241,36 +299,11 @@ def test_only_a_payment_lowered_by_one_it_counted_is_named():
     redemption lowers it: the second, raised, does.  Priced by hand here, a shape
     a plan reaches only with a minimum, a kept row and a close between them.
     """
-    def priced(*rows):
-        """Each ``(amount, counted through)`` as a priced payment, ids from 1."""
-        return [
-            _PricedPayment(
-                credit=_Credit(
-                    dated_on=_day(3, 1), held_from=_day(3, 1),
-                    amount=Decimal(amount), transfer_id=number, is_payment=True,
-                ),
-                credits_through=through,
-            )
-            for number, (amount, through) in enumerate(rows, start=1)
-        ]
-
-    @dataclass(frozen=True)
-    class _Payments:
-        """The two pricings, by whether the card redeems anything by itself."""
-
-        redeemed: tuple
-
-        @property
-        def priced_rows(self):
-            """The rows as priced with *redeemed*."""
-            amounts = (
-                ("480.00", "30.00", "21.00") if self.redeemed
-                else ("500.00", "25.00", "25.00")
-            )
-            return priced(*zip(amounts, (_day(3, 12), _day(3, 12), _day(3, 2))))
+    through = (_day(3, 12), _day(3, 12), _day(3, 2))
 
     assert _lowered_payments.payments_lowered_by(
-        [_auto(3, 5)], _Payments(redeemed=(_auto(3, 5).as_credit(),)),
+        _Priced.of([_auto(3, 5)], zip(("480.00", "30.00", "21.00"), through)),
+        _Priced.of([], zip(("500.00", "25.00", "25.00"), through)),
     ) == {
         1: LoweredPayment(
             dated_on=_day(3, 1), less=Decimal("20.00"), redemptions=(_auto(3, 5),),
@@ -285,14 +318,15 @@ class TestTheSecondPricing:
     def _repricings(monkeypatch):
         """A list growing by one each time the card's payments are priced as if none were made."""
         asked = []
-        real = _lowered_payments.replace
+        # Pylint: ``protected-access`` -- the second pricing itself, counted.
+        real = _cash_fold._payments_unredeemed  # pylint: disable=protected-access
 
-        def counted(payments, **changes):
-            """The real copy, counted."""
-            asked.append(changes)
-            return real(payments, **changes)
+        def counted(folded):
+            """The real pricing, counted by its account."""
+            asked.append(folded.account_id)
+            return real(folded)
 
-        monkeypatch.setattr(_lowered_payments, "replace", counted)
+        monkeypatch.setattr(_cash_fold, "_payments_unredeemed", counted)
         return asked
 
     def test_once_a_pass_and_with_no_statement(
@@ -315,7 +349,7 @@ class TestTheSecondPricing:
 
         assert len(first) == 1
         assert second is first
-        assert asked == [{"redeemed": ()}]
+        assert asked == [card.id]
         assert not statements
 
     def test_never_below_the_threshold_nor_on_checking(
@@ -401,7 +435,10 @@ class TestTheSentence:
         )
 
     def test_two_and_three_are_each_named_and_another_year_is_said(self):
-        """A payment of Jan 8 2027: Dec 24 and Dec 30 carry their year, Jan 2 does not."""
+        """A payment of Jan 8 2027, read Dec 1 2026: Dec 24 and 30 carry their year.
+
+        Jan 2 is in the payment's own, so it carries none.
+        """
         redemptions = (
             AutomaticRedemption(on=date(2026, 12, 24), amount=_25),
             AutomaticRedemption(on=date(2026, 12, 30), amount=_25),
@@ -417,6 +454,7 @@ class TestTheSentence:
                     dated_on=date(2027, 1, 8), less=Decimal(less),
                     redemptions=redemptions[:count],
                 ),
+                date(2026, 12, 1),
             )
 
         assert said(2, "50.00") == (
@@ -426,4 +464,32 @@ class TestTheSentence:
         assert said(3, "100.00") == (
             "$100.00 less: the card redeems $25.00 of cash back by itself on "
             "Dec 24, 2026, $25.00 on Dec 30, 2026 and $50.00 on Jan 2."
+        )
+
+    def test_those_made_and_those_to_come_are_each_said_in_their_tense(self):
+        """Read on Feb 10: by that day the card redeemed, and after it the card redeems.
+
+        One made: past.  One made and one to come: both, what is redeemed said once.
+        Three made and one to come are four, so the three are summed.
+        """
+        redemptions = tuple(_auto(2, day) for day in (4, 5, 10, 21))
+
+        def said(*chosen):
+            """The sentence naming *chosen* of them."""
+            # Pylint: ``protected-access`` -- the words alone, as above.
+            return grid_view_service._redemption_note(  # pylint: disable=protected-access
+                LoweredPayment(
+                    dated_on=_FEB_13, less=_25,
+                    redemptions=tuple(redemptions[at] for at in chosen),
+                ),
+                _FEB_10,
+            )
+
+        made = "$25.00 less: the card redeemed $25.00 of cash back by itself on "
+        assert said(0) == f"{made}Feb 4."
+        assert said(2) == f"{made}Feb 10."
+        assert said(0, 3) == f"{made}Feb 4 and redeems $25.00 on Feb 21."
+        assert said(0, 1, 2, 3) == (
+            "$25.00 less: the card redeemed $75.00 of cash back by itself in 3 "
+            "redemptions from Feb 4 to Feb 10 and redeems $25.00 on Feb 21."
         )

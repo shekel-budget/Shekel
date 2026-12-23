@@ -17,6 +17,8 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.services.balance_at import BalanceContext
+from app.services.card_cash_back import redeem_by_hand
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
@@ -146,6 +148,70 @@ class TestTheCardDrawsTheSeamsFigures:
         assert "The card's terms set no automatic redemption" in drawn
         assert "is not stated, so this counts from $0.00." in drawn
         assert f'href="/accounts/{card.id}/edit#books-opening"' in drawn
+
+
+class TestOneTheCardMadeByItselfIsSaid:
+    """A redemption whose day has passed with no record of it (task#6167)."""
+
+    def test_one_is_named_with_its_day_and_where_its_line_waits(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$3.00 and $1,500 posted 3 days ago: 3.00 + 22.50 = $25.50, so $25.00 the day after.
+
+        $0.50 is left today, none is next, and the way to record it starts at
+        Reconcile, where a line already imported waits.  Recorded, it is said no
+        more and the figure stands.
+        """
+        today = display_today()
+        card = _card(seed_user, threshold=Decimal("25.00"), opening="3.00")
+        _posted(seed_user, seed_periods_today, card, "1500.00", today - timedelta(days=3))
+        made_on = today - timedelta(days=2)
+
+        said = " ".join(_figures(auth_client, card).split())
+
+        assert 'id="card-rewards-balance">$0.50</dd>' in said
+        assert (
+            f"The card redeemed $25.00 by itself on {made_on:%b} {made_on.day}, "
+            f"{made_on.year}, as this app works it out, and no redemption recorded "
+            f"here shows it. It is already taken off what the card owes. If the "
+            f"statement that shows it is already imported, its line waits on "
+            f'<a href="/accounts/{card.id}/statements/reconcile">Reconcile</a>. '
+            f"If not, import that statement, or record it with Redeem."
+        ) in said
+
+        redeem_by_hand(
+            card, BalanceContext.build(card.user_id),
+            on=made_on, amount=Decimal("25.00"),
+        )
+        db.session.commit()
+
+        said = " ".join(_figures(auth_client, card).split())
+        assert 'id="card-rewards-balance">$0.50</dd>' in said
+        assert 'id="card-rewards-unrecorded"' not in said
+
+    def test_more_than_one_are_summed(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$3.00 and $3,500 posted 3 days ago: 3.00 + 52.50 = $55.50, so $25.00 on each of 2 days.
+
+        $50.00 together, and $5.50 is left.
+        """
+        today = display_today()
+        card = _card(seed_user, threshold=Decimal("25.00"), opening="3.00")
+        _posted(seed_user, seed_periods_today, card, "3500.00", today - timedelta(days=3))
+        first, last = (
+            f"{day:%b} {day.day}, {day.year}"
+            for day in (today - timedelta(days=2), today - timedelta(days=1))
+        )
+
+        said = " ".join(_figures(auth_client, card).split())
+
+        assert 'id="card-rewards-balance">$5.50</dd>' in said
+        assert (
+            f"The card redeemed $50.00 by itself in 2 redemptions from {first} to "
+            f"{last}, as this app works them out, and no redemptions recorded here "
+            f"show them. They are already taken off what the card owes."
+        ) in said
 
 
 class TestTheFiguresAreRedrawn:

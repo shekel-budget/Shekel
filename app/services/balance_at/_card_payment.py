@@ -26,7 +26,7 @@ so checking's leg, the card's leg, the grid cell and the popover read one figure
   payment.  So $800 owed at the close, a $25.00 minimum and a $50 refund
   after it ask $25.00; a refund that clears the card asks nothing.  A
   redemption the card makes by itself is such a credit too, worked out and
-  never stored (ruling#5569, :attr:`CardPayments.redeemed`): $800 owed at the
+  never stored (ruling#5569, :attr:`CardPayments.redemptions`): $800 owed at the
   close and $25.00 redeemed by itself before the due date ask $775.00 of the
   statement balance, and still $25.00 of the minimum.
 * **B - Y is the ceiling, what is left now of what this row pays**
@@ -240,6 +240,7 @@ from ._card_payment_rule import (
     _payment_of,
     _PricedPayment,
 )
+from ._card_rewards import AutomaticRedemption
 from ._cash_plan import (
     _CashPlan,
     _held_by_a_true_up,
@@ -271,19 +272,16 @@ class CardPayments:
 
     **What the card holds before its worked-out rows** is the walk's opening
     equity (the running total's seed, read off :attr:`walk` rather than held
-    twice), :attr:`steps`, and the card's automatic redemptions in the plan
-    (:attr:`redeemed`, task#5579), which the steps leave out: they are credits
-    that are no payment, so the rule reads them as it reads a refund, and the
-    fold steps them onto the running total itself.  Held apart from the steps,
-    so the payments can be priced again as if the card redeemed nothing by
-    itself by this value with no redemptions (:mod:`._lowered_payments`,
-    task#5809).
+    twice) and :attr:`steps`, the card's automatic redemptions among them as every
+    other line of its books is (task#6167).  :attr:`redemptions` names those
+    again, as :attr:`walk` and :attr:`plan` name the other credits the steps
+    hold: the rule counts a credit dated after its day, which the total on that day
+    does not hold yet.
 
     Attributes:
         terms: The card's terms, read only if a mode asks, and shared with its
             cash back (:class:`~._card_payment_rule._CardTerms`).
-        steps: Its running total's steps, before any worked-out row and
-            without its automatic redemptions.
+        steps: Its running total's steps, before any worked-out row.
         walk: Its walk.
         plan: Its plan.
         calendar: The owner's pay calendar.
@@ -292,7 +290,8 @@ class CardPayments:
             them, the running total holding them already; the statements
             still to fall due read them for what a true-up lowered
             (:class:`~._statements_due.TrueUpDrop`).
-        redeemed: The card's automatic redemptions in the plan, each a credit
+        redemptions: The automatic redemptions among :attr:`steps`
+            (:meth:`~._card_rewards.RewardsWalk.in_the_books`), each a credit
             that is no payment, held from and dated by the day the card makes
             it (:meth:`~._card_rewards.AutomaticRedemption.as_credit`); none
             off a card and on a card redeemed by hand.
@@ -304,7 +303,7 @@ class CardPayments:
     plan: _CashPlan
     calendar: PayCalendar
     corrections: "list[CashAnchorCorrection]"
-    redeemed: "tuple[_Credit, ...]"
+    redemptions: "tuple[AutomaticRedemption, ...]"
 
     @cached_property
     def _ordered_rows(self) -> "list[_WorkedOutRow]":
@@ -320,7 +319,7 @@ class CardPayments:
         return (
             _recorded_credits(self.walk, self.calendar)
             + _planned_credits(self.plan, self.calendar)
-            + list(self.redeemed)
+            + [redemption.as_credit() for redemption in self.redemptions]
         )
 
     @cached_property
@@ -423,6 +422,7 @@ class CardPayments:
                     is_payment=True,
                 ),
                 credits_through=answer.credits_through,
+                restated_on=self._last_true_up(answer.balance_on),
             ))
         return priced
 
@@ -477,8 +477,7 @@ class CardPayments:
         """Return what the card owes at the end of *day*, a payment's own money out.
 
         The running total before the worked-out rows (the class docstring),
-        its automatic redemptions held by *day* among it, then the rows
-        already priced and the money the total does not hold.
+        then the rows already priced and the money the total does not hold.
 
         Args:
             own: The payment's :attr:`_Payment.transfer_id`, whose recorded
@@ -496,7 +495,7 @@ class CardPayments:
         )[day]
         held = before_the_rows + sum(
             (
-                credit.amount for credit in (*self.redeemed, *priced)
+                credit.amount for credit in priced
                 if credit.held_from <= day
             ),
             ZERO,
@@ -587,8 +586,8 @@ class CardPayments:
                 (:meth:`priced_after_the_plan`); none for the plan.
 
         Returns:
-            The :class:`_Answer`: the price, and how far the side that set it
-            counted the money that is no payment.
+            The :class:`_Answer`: the price, how far the side that set it
+            counted the money that is no payment, and the day whose balance it read.
 
         Raises:
             AmountUnresolvable: A mode that reads a statement, on a card with
@@ -613,10 +612,11 @@ class CardPayments:
             payment.transfer_id, left_from, priced, debits,
         ) - _money_coming(others, left_from, left_through)
         if left_now < asked:
-            return _Answer(max(_ZERO_MONEY, left_now), left_through)
+            return _Answer(max(_ZERO_MONEY, left_now), left_through, left_from)
         return _Answer(
             max(_ZERO_MONEY, asked),
             valued_on if rule.payments_only else payment.counts_to,
+            valued_on,
         )
 
     def statements_to_fall_due(

@@ -426,12 +426,14 @@ def redeem_by_hand(
     * a day no saved pay period covers, which no budget can hold;
     * a day on or before the books' opening, whose cash back the opening
       figure already holds (``books_hold``, the walk's own test);
-    * a redemption the cash back does not cover: walked again with it counted
-      (:meth:`~app.services.balance_at.CardRewards.short_after`), the cash
-      back would end its day below zero, or the day of a redemption after it,
-      which it would then leave too little for.  So redeeming more than the
-      card holds is refused, and so is recording by hand, dated before it, a
-      redemption the statement has already brought in.
+    * a redemption the cash back does not cover: with it counted among the
+      recorded ones (:meth:`~app.services.balance_at.CardRewards.short_after`),
+      the cash back would end its day below zero, or the day of a redemption
+      after it, which it would then leave too little for.  So redeeming more than
+      the recorded ones leave is refused, and so is recording by hand, dated
+      before it, a redemption the statement has already brought in.  One the card
+      made by itself that no record shows is not taken off first, since it may be
+      the one being recorded (task#6167), and the sentence says so.
 
     Does NOT commit: the door owns the unit of work.  FLUSHES, through
     :func:`place_redemption`.
@@ -532,10 +534,18 @@ def _reject_uncovered(
         f"Redeeming ${amount:,.2f} on {on.strftime(DAY_IN_WORDS)}"
     )
     if short.on == on:
+        # The redemptions the card made by itself that no record shows are not
+        # asked: the owner may be recording one of them.  So where there is one
+        # the figure is above the page's, and the sentence says why.
+        counted = (
+            "purchases and the redemptions recorded here"
+            if any(each.on <= on for each in rewards.automatic)
+            else "purchases and redemptions"
+        )
         refusal = (
             f"{redeeming} is ${-short.closes_at:,.2f} more cash back than "
             f"{card.name} holds at the end of that day, as this app works it "
-            f"out from the card's purchases and redemptions."
+            f"out from the card's {counted}."
         )
     else:
         refusal = (

@@ -26,8 +26,10 @@ is its one producer:
   below zero under an expense row, and told from one by the item its row is
   of, never by a type or a name.  Cash back the card TOOK BACK is an entry
   above zero there (task#5679): it puts that much back, and earns nothing.
-* **Automatic redemptions are worked out, never stored** (ruling#5569):
-  :func:`_automatic`.
+* **Automatic redemptions are worked out, never stored** (ruling#5569), **each on
+  its own day, past or future** (task#6167): :func:`_automatic`.  Nobody records
+  one as it happens; the statement's line does, when it comes in, and a recorded
+  redemption outranks every one worked out.
 
 **Where each figure and its days come from.**  Recorded, a movement on the card's
 walk: earned on the day it posted (``settled_on``) at the rate of the day it was
@@ -55,22 +57,29 @@ order is therefore one way: the card's fold builds this walk
 the card's payments (:func:`~._cash_fold._fold_walk`), and the automatic
 redemptions worked out here are credits that are no payment on the card's
 running total (ruling#4258): its balance, and so every payment worked out
-from it, reads them by construction.  In the plan, through the last saved
-paycheck, the fold steps them onto its running total and its payment rule
-reads them (:attr:`~._card_payment.CardPayments.redeemed`); past it, the
-fold's estimate does (:meth:`~._cash_fold.AssembledCashFold.through`,
-:class:`~._card_estimate.CardEstimate`).  A recorded redemption lowers the
-walk's cash back on its day, so the automatic redemption it answers is not
-worked out again: the two are never matched, the walk simply holds less.
+from it, reads them by construction.  Through the later of the last saved
+paycheck and the pass's day they are **lines of the card's books**
+(:meth:`RewardsWalk.in_the_books`, :func:`~._cash_steps.card_lines`): the
+running total steps on each, the first true-up dated on or after its day holds
+it, and the worked-out ledger books it.  Past that day the fold's estimate holds
+them (:meth:`~._cash_fold.AssembledCashFold.through`,
+:class:`~._card_estimate.CardEstimate`).  *Until task#6167 one not recorded was
+dated the pass's tomorrow on every pass, so it came after every true-up: a card
+trued up after it paid $25.00 too little, once for each one it had made.*
+A recorded redemption lowers the walk's cash back on its day, so the automatic
+redemption it answers is not worked out again: the two are never matched, the
+walk simply holds less.
 None is a row (ruling#5802): the grid's Period timing row reads rows
 (:func:`~._cash_periods._cash_sums`), so a card's column moves by one that no
 row explains.  This module imports nothing of the fold, and the door that
 reads a card's cash back off its fold is :mod:`._card_rewards_door`.
 
-**A redemption by hand is judged by the same walk** (task#5577,
-:meth:`CardRewards.short_after`): walked again with it counted, it is refused
+**A redemption by hand is judged by the recorded ones** (task#5577,
+:meth:`CardRewards.short_after`): with it counted, it is refused
 where the cash back would end its own day below zero, or the day of a
-redemption after it, which it would then leave too little for.  Only a
+recorded redemption after it, which it would then leave too little for.  The
+automatic ones are not asked: one worked out gives way to one recorded
+(:func:`_automatic`).  Only a
 redemption's day is asked after its own: a refund may take back more than is
 left (the issuer then holds a negative balance), so a day the cash back ends
 below zero for a refund is no reason to refuse a redemption before it.
@@ -80,12 +89,12 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections import deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from functools import cached_property
-from itertools import chain
+from itertools import chain, groupby
 from typing import NamedTuple
 
 from app.extensions import db
@@ -94,19 +103,27 @@ from app.models.credit_card_params import CreditCardParams
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_statement import terms_in_effect
-from app.services.cash_ledger import CashLedgerWalk, InFlightMovement
+from app.services.cash_ledger import (
+    CashLedgerWalk,
+    CashOpeningFact,
+    InFlightMovement,
+)
 from app.services.pay_calendar import PayCalendar
 from app.services.transfer_legs import TransferLeg
 from app.utils.books_boundary import books_hold
 from app.utils.money import ZERO, round_money
 from app.utils.plan_landing import landing_day
 
+from ._assertions import CardLine
 from ._card_credits import _Credit
 from ._card_payment_rule import _CardTerms
 from ._cash_estimate import EstimatedCashTier
 from ._cash_plan import _CashPlan, dated_on_a_card
 
 _ONE_DAY = timedelta(days=1)
+
+#: What a list of the books' lines calls a redemption the card makes by itself.
+AUTOMATIC_REDEMPTION_NAME = "Cash back the card redeems by itself"
 
 
 class _Step(NamedTuple):
@@ -173,10 +190,22 @@ class AutomaticRedemption:
             transfer_id=None, is_payment=False,
         )
 
+    def as_line(self) -> CardLine:
+        """Return it as the line of the card's books it is (task#6167).
+
+        On its own day, and held by the first balance typed on or after it, as a
+        bill the card pays by itself is (ruling#2926): the figure on the card's
+        site is net of it, whether or not a statement showing it is recorded.
+        """
+        return CardLine(
+            day=self.on, net=self.amount, counts_on_top=False,
+            after_balance_id=None, movement_id=None, name=AUTOMATIC_REDEMPTION_NAME,
+        )
+
 
 @dataclass(frozen=True)
 class CardRewards:
-    """A card's cash back on a read pass's day, and the automatic redemptions after it.
+    """A card's cash back on a read pass's day, and the redemptions it makes by itself.
 
     Attributes:
         opening: The cash back the card held at the close of its books' opening
@@ -184,16 +213,16 @@ class CardRewards:
             stated one: the walk then starts from $0.00, which a page says.
         opened_on: The books' opening day.
         as_of: The pass's day, which :attr:`balance` is taken at.
-        automatic: Each automatic redemption worked out after the pass's day
-            through :attr:`through`, in date order.
+        automatic: Each automatic redemption worked out from the books' opening
+            through :attr:`through`, in date order: those by the pass's day,
+            which the card has made and no record shows (:attr:`unrecorded`),
+            then those it is still to make.
         through: The last day the walk worked them out to.
         steps: Every step the books hold, ascending by day: what each
             purchase earned or a refund took back, and each redemption
             recorded or in flight.  With :attr:`opening` and :attr:`automatic`,
             the walk's whole path, which :meth:`balance_on` reads.
-        versions: The card's terms versions, which
-            :meth:`short_after` works the automatic redemptions out again
-            from.
+        versions: The card's terms versions, which :attr:`threshold` reads.
     """
 
     opening: "Decimal | None"
@@ -206,8 +235,22 @@ class CardRewards:
 
     @property
     def next_automatic(self) -> "AutomaticRedemption | None":
-        """The first of :attr:`automatic`, or ``None`` with none by :attr:`through`."""
-        return next(iter(self.automatic), None)
+        """The first still to be made after the pass's day; ``None`` by :attr:`through`."""
+        return next((each for each in self.automatic if each.on > self.as_of), None)
+
+    @property
+    def unrecorded(self) -> "tuple[AutomaticRedemption, ...]":
+        """Those the card has made by the pass's day with no redemption recorded for them.
+
+        One recorded is a step and not in :attr:`automatic`, so each of these is one
+        no statement recorded here shows yet, which a page says (task#6167).
+        """
+        return tuple(each for each in self.automatic if each.on <= self.as_of)
+
+    @property
+    def unrecorded_total(self) -> Decimal:
+        """What :attr:`unrecorded` come to together; ``0.00`` with none."""
+        return sum((each.amount for each in self.unrecorded), ZERO)
 
     @property
     def threshold(self) -> "Decimal | None":
@@ -249,13 +292,17 @@ class CardRewards:
     def short_after(self, on: date, amount: Decimal) -> "CashBackShort | None":
         """Return where redeeming *amount* by hand on *on* leaves the cash back short.
 
-        task#5577.  The walk again with the redemption counted, the automatic
-        redemptions worked out again over it (one the card would make that
-        day or later may then not be made), asked about the end of *on* and
-        of each later day a redemption is recorded or in flight, the first that
-        ends below zero answered.  So a redemption the card cannot cover is
-        refused, and so is one recorded by hand before a redemption the
-        statement already brought in, which would count it twice.
+        task#5577.  The recorded redemptions with this one counted, asked about
+        the end of *on* and of each later day a redemption is recorded or in
+        flight, the first that ends below zero answered.  So a redemption the
+        card cannot cover is refused, and so is one recorded by hand before a
+        redemption the statement already brought in, which would count it twice.
+
+        **The automatic redemptions are not asked** (task#6167): one worked out
+        gives way to one recorded (:func:`_automatic`), so the cash back it takes
+        is the owner's to record as redeemed.  $28.00 held on Feb 3 and $25.00
+        redeemed by itself Feb 4 leave $3.00; $28.00 by hand on Feb 10 is
+        covered, and Feb 4's is then not worked out.
 
         Args:
             on: The day the card credits it, one the books hold (after
@@ -268,20 +315,15 @@ class CardRewards:
             The :class:`CashBackShort`, or ``None`` where the cash back covers
             it and every redemption after it.
         """
-        steps = tuple(sorted((*self.steps, _Step(on, -amount, redeems=True))))
-        automatic = _automatic(
-            _closing(self.opening, steps, (), self.as_of),
-            [step for step in steps if step.on > self.as_of],
-            list(self.versions), self.as_of, self.through,
+        steps = sorted((*self.steps, _Step(on, -amount, redeems=True)))
+        return next(
+            (
+                CashBackShort(on=day, closes_at=closes_at)
+                for day, closes_at in _redemption_closes(self.opening, steps)
+                if day >= on and closes_at < ZERO
+            ),
+            None,
         )
-        asked = sorted(
-            {on} | {step.on for step in steps if step.redeems and step.on > on},
-        )
-        for day in asked:
-            closes_at = _closing(self.opening, steps, automatic, day)
-            if closes_at < ZERO:
-                return CashBackShort(on=day, closes_at=closes_at)
-        return None
 
 
 class _Redeemed(NamedTuple):
@@ -311,7 +353,9 @@ class RewardsWalk:
     **A walk is a prefix of any longer one**, which is what lets one walk
     answer every shorter ask: a redemption is worked out from the cash back at
     the close of the day before it, which no step dated after that day moves,
-    and reading the estimated tier further adds only steps attributed after
+    and from the redemptions recorded after it, every one of which each walk
+    reads (:attr:`_known`; none is dated past the saved schedule, where the
+    estimated tier begins), and reading the estimated tier further adds only steps attributed after
     the shorter walk's last day, which land after it too (ruling R-G's floor
     lands none earlier than its day).  So the automatic redemptions are
     worked out at most once a reach, for the farthest day asked, as the card's
@@ -360,8 +404,7 @@ class RewardsWalk:
 
         ``balance(T) = opening + earned through T - redeemed through T``, each
         step counted where the books hold its day (the module docstring), and
-        the automatic redemptions after the pass's day on top
-        (:func:`_automatic`).
+        the automatic redemptions on top (:func:`_automatic`).
 
         Args:
             through: The last day to work automatic redemptions out to, and
@@ -382,40 +425,53 @@ class RewardsWalk:
             versions=tuple(self.versions),
         )
 
-    def in_the_plan(self) -> "tuple[AutomaticRedemption, ...]":
-        """Return the automatic redemptions through the last saved paycheck.
+    @property
+    def books_end(self) -> date:
+        """The last day an automatic redemption is a line of the card's books (task#6167).
 
-        What the card's fold steps onto its running total and its payment
-        rule reads (:attr:`~._card_payment.CardPayments.redeemed`).
-
-        Returns:
-            The redemptions, in date order; none off a card, on a card
-            redeemed by hand, and for an owner with no saved paycheck.
+        The later of the last saved paycheck's end, through which the card's plan
+        is rows, and the pass's day, by which whatever the card has done is done:
+        a true-up can be dated through either.  The pass's day for an owner with
+        no saved paycheck.
         """
         horizon = self._calendar.horizon()
-        return () if horizon is None else self._automatic_through(horizon)
+        return self._as_of if horizon is None else max(horizon, self._as_of)
 
-    def past_the_plan(self, last_day: date) -> "tuple[AutomaticRedemption, ...]":
-        """Return the automatic redemptions after the last saved paycheck, through *last_day*.
+    def in_the_books(self) -> "tuple[AutomaticRedemption, ...]":
+        """Return the automatic redemptions through :attr:`books_end`, past and future.
+
+        The ones that are lines of the card's books
+        (:func:`~._cash_steps.card_lines`), which its payment rule reads as
+        credits too (:attr:`~._card_payment.CardPayments.redemptions`).
+
+        Returns:
+            The redemptions, in date order; none off a card and on a card
+            redeemed by hand.
+        """
+        return self._automatic_through(self.books_end)
+
+    def past_the_books(self, last_day: date) -> "tuple[AutomaticRedemption, ...]":
+        """Return the automatic redemptions after :attr:`books_end`, through *last_day*.
 
         What the card's fold adds to its estimate as far as a reader samples
         (:meth:`~._cash_fold.AssembledCashFold.through`), and its payments
         past the last saved paycheck read
         (:class:`~._card_estimate.CardEstimate`).  With
-        :meth:`in_the_plan`, every automatic redemption, each once.
+        :meth:`in_the_books`, every automatic redemption, each once.
 
         Args:
             last_day: The last day a reader asks about.
 
         Returns:
             The redemptions, in date order; none for a *last_day* inside the
-            saved schedule, which walks nothing.
+            books, which walks nothing, nor for an owner with no saved
+            paycheck, who has no estimate for one to join.
         """
-        horizon = self._calendar.horizon()
-        if horizon is None or last_day <= horizon:
+        books_end = self.books_end
+        if self._calendar.horizon() is None or last_day <= books_end:
             return ()
         return tuple(
-            each for each in self._automatic_through(last_day) if each.on > horizon
+            each for each in self._automatic_through(last_day) if each.on > books_end
         )
 
     @property
@@ -443,13 +499,11 @@ class RewardsWalk:
         if all(version.auto_redeem_threshold is None for version in versions):
             return ()
         if self._held is None or self._held.through < last_day:
-            steps = self._steps_through(last_day)
             self._held = _Redeemed(
                 through=last_day,
                 automatic=_automatic(
-                    _closing(self._walk.opening.opening_rewards, steps, (), self._as_of),
-                    [step for step in steps if step.on > self._as_of],
-                    versions, self._as_of, last_day,
+                    self._walk.opening, self._steps_through(last_day),
+                    versions, last_day,
                 ),
             )
         return tuple(each for each in self._held.automatic if each.on <= last_day)
@@ -499,9 +553,8 @@ def _closing(
 
     ``opening + steps through day - automatic redemptions through day``, the
     opening read as $0.00 where nobody stated it (:attr:`CardRewards.opening`).
-    Every figure the walk gives is this sum: the pass's balance, the one the
-    automatic redemptions are worked out from, and the ones a redemption by
-    hand is judged by.
+    What the walk says it holds on a day is this sum: the pass's balance, and
+    the one a reading of the issuer's site is set beside.
 
     Args:
         opening: The cash back held at the books' opening, or ``None``.
@@ -677,52 +730,101 @@ def _estimated(
         )
 
 
+def _redemption_closes(
+    opening: "Decimal | None", steps: "Iterable[_Step]",
+) -> "list[tuple[date, Decimal]]":
+    """Return what the cash back ends each day a redemption is recorded on, by the records alone.
+
+    ``opening + steps through the day``, no automatic redemption taken: what is
+    left for the redemptions recorded by then.  The one figure the two questions
+    about covering them ask: whether one more by hand leaves enough
+    (:meth:`CardRewards.short_after`), and whether one the card makes by itself
+    would (:func:`_automatic`).
+
+    Args:
+        opening: The cash back held at the books' opening, or ``None``.
+        steps: The walk's steps, ascending by day.
+
+    Returns:
+        ``(day, cash back)`` for each day holding a step that
+        :attr:`~_Step.redeems`, ascending.
+    """
+    closes = []
+    held = ZERO if opening is None else opening
+    for day, of_the_day in groupby(steps, key=lambda step: step.on):
+        taken = list(of_the_day)
+        held += sum((step.amount for step in taken), ZERO)
+        if any(step.redeems for step in taken):
+            closes.append((day, held))
+    return closes
+
+
 def _automatic(
-    balance: Decimal,
-    later: "list[_Step]",
+    opening: CashOpeningFact,
+    steps: "Sequence[_Step]",
     versions: "list[CreditCardParams]",
-    as_of: date,
     through: date,
 ) -> "tuple[AutomaticRedemption, ...]":
-    """Return the redemptions the card makes by itself after *as_of*, through *through*.
+    """Return the redemptions the card makes by itself from its opening through *through*.
 
-    ruling#5569: from the pass's day on, each day whose cash back closes at or
-    above the ``auto_redeem_threshold`` in force that day, a redemption of
-    exactly that threshold the next day, repeating while the cash back stays at
-    or above it; none on a day whose terms set no threshold (redeem by hand).
-    Measured on the owner's statements: exactly the threshold, the calendar day
-    after the posting that reaches it, five of five.  **None before the pass's
-    day**: there the statement's line is the record, and a crossing nobody has
-    recorded yet leaves the cash back at the threshold on the pass's day, so
-    the redemption worked out for its tomorrow stands in for it, as a plan
-    cannot have already happened (ruling R-G).
+    ruling#5569: each day whose cash back closes at or above the
+    ``auto_redeem_threshold`` in force that day, a redemption of exactly that
+    threshold the next day, repeating while the cash back stays at or above it;
+    none on a day whose terms set no threshold (redeem by hand).  Measured on
+    the owner's statements: exactly the threshold, the calendar day after the
+    posting that reaches it, five of five.
+
+    **From the books' opening, past and future alike** (task#6167): the card
+    redeemed on its own day whether or not anybody has recorded it, and that day
+    is what decides which true-up holds it (the module docstring).
+
+    **A recorded redemption outranks one worked out.**  One is worked out only
+    where, with it taken, the cash back still covers every redemption recorded
+    on or after its day (:func:`_redemption_closes`): where it would not, the
+    record is what became of that cash back.  $28.00 on Feb 3 and $25.00 recorded
+    Feb 6, two days after the card would have redeemed it: Feb 4's would leave
+    28.00 - 25.00 - 25.00 = -$22.00, so none is worked out.  And a recorded one of
+    exactly the threshold on the very day is that day's own: with $78.00 held and
+    $25.00 recorded Feb 4, the next worked out is Feb 5's.  No match is stored,
+    and nothing asks how many days apart the two may be.
 
     The cash back moves only on a step's day, an automatic redemption's, or a
     day new terms take force (a threshold set or lowered), so those are the
-    only days whose close is asked about.
+    only days whose close is asked about; and a redemption the records leave too
+    little for on one day is asked about again only after the next of them.
 
     Args:
-        balance: The cash back at the end of *as_of*.
-        later: The walk's steps dated after *as_of*, ascending by day.
+        opening: The card's stored opening: its day, and the cash back held at
+            that day's close.
+        steps: The walk's steps, ascending by day, each after the opening's.
         versions: The card's terms versions, at least one.
-        as_of: The pass's day.
         through: The last day a redemption can be worked out on.
 
     Returns:
         The redemptions, in date order.
     """
-    pending = deque(later)
+    pending = deque(steps)
     changes = sorted(
         version.effective_date for version in versions
-        if version.effective_date > as_of
+        if version.effective_date > opening.opened_on
     )
+    closes = _redemption_closes(opening.opening_rewards, steps)
     redeemed: "list[AutomaticRedemption]" = []
-    day = as_of
+    taken = ZERO
+    balance = ZERO if opening.opening_rewards is None else opening.opening_rewards
+    day = opening.opened_on
     while day < through:
         threshold = terms_in_effect(versions, day).auto_redeem_threshold
-        if threshold is not None and balance >= threshold:
-            day += _ONE_DAY
+        due = day + _ONE_DAY
+        reached = threshold is not None and balance >= threshold
+        if reached and _Step(due, -threshold, redeems=True) in steps:
+            day = due
+        elif reached and all(
+            closes_at - taken >= threshold for on, closes_at in closes if on >= due
+        ):
+            day = due
             redeemed.append(AutomaticRedemption(on=day, amount=threshold))
+            taken += threshold
             balance -= threshold
         else:
             following = _next_change(pending, changes, day)

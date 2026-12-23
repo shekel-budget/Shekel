@@ -132,10 +132,14 @@ class _Answer(NamedTuple):
             redemption after the close is no payment of it), any other
             amount's at the last day money counts against the payment, and the
             ceiling's there or at the day before it lands, the later.
+        balance_on: The day whose balance that side read: the rule's day, or for
+            the ceiling the last true-up before the payment lands where that is
+            later.
     """
 
     price: Decimal
     credits_through: date
+    balance_on: date
 
 
 class _PricedPayment(NamedTuple):
@@ -145,10 +149,15 @@ class _PricedPayment(NamedTuple):
         credit: The money into the card its price makes, which the next
             payment reads.
         credits_through: :attr:`_Answer.credits_through`.
+        restated_on: The last day the card's balance was stated by
+            :attr:`_Answer.balance_on` (``date.min`` with none): the price holds
+            whatever that figure held, so money dated by it lowered the figure
+            typed and not this payment (:mod:`._lowered_payments`).
     """
 
     credit: _Credit
     credits_through: date
+    restated_on: date
 
 
 def _payment_of(

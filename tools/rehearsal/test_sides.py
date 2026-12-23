@@ -1,6 +1,6 @@
 """How a side runs (step X-cx's K1b): its environment built whole from its own tree, its
-clock pinned, and its deploy step and boot each run by a side probe from its worktree.  Every
-case plants a side's tree and interpreter; none starts a cluster.
+clock pinned, and its deploy step, its boot and a script of its own each run by a side probe
+from its worktree.  Every case plants a side's tree and interpreter; none starts a cluster.
 """
 from __future__ import annotations
 
@@ -272,3 +272,68 @@ def test_the_boot_imports_the_side_s_app_and_boots_it_as_gunicorn_does_under_the
         "imported": "2026-10-20T12:00:00", "given": {}, "now": "2026-10-20T12:00:00",
         "path": str(tree), "context": True,
         "query": "text: SELECT count(*) FROM salary.pay_stubs", "in_context": True}
+
+
+_PLANTED_SCRIPT = """import datetime, json, os, sys
+kit = sys.path[0]
+sys.path.insert(0, os.getcwd())
+import app
+from tests import helper
+print("said")
+print("complained", file=sys.stderr)
+with open(sys.argv[1], "w", encoding="utf-8") as seen:
+    json.dump({"now": datetime.datetime.now().isoformat(), "argv": sys.argv, "path": kit,
+               "name": __name__, "url": os.environ["DATABASE_URL"]}, seen)
+"""
+
+
+def _scripted(tree: Path, script: str) -> sides.Copy:
+    """A planted side whose tree holds an ``app``, a ``tests`` package and ``script`` in it."""
+    _side(tree, _DOCKERFILE)
+    for name, source in {"app/__init__.py": "", "tests/__init__.py": "", "tests/helper.py": "",
+                         "tests/script.py": script}.items():
+        (tree / name).parent.mkdir(exist_ok=True)
+        (tree / name).write_text(source, encoding="utf-8")
+    return sides.Copy(_state(tree, Path(sys.executable)), "postgresql:///copy", "k" * 64, _MOMENT)
+
+
+def test_a_side_s_own_script_runs_from_its_tree_and_names_every_file_of_it_that_ran(tmp_path):
+    """As ``python tests/script.py seen.json`` has it, its clock pinned: ``__main__``, its
+    path and arguments, ``sys.path[0]`` its own directory and never the kit's ``side/``, the
+    copy's URL.  The files are the tree's own that ran, the script's among them; what it
+    printed is in the log, and nothing else is left beside it."""
+    tree, seen, log = tmp_path / "tree", tmp_path / "seen.json", tmp_path / "script.log"
+    ran = sides.script(_scripted(tree, _PLANTED_SCRIPT), ["tests/script.py", str(seen)], log)
+    assert ran == {Path("tests/script.py"), Path("tests/__init__.py"), Path("tests/helper.py"),
+                   Path("app/__init__.py")}
+    assert json.loads(seen.read_text(encoding="utf-8")) == {
+        "now": "2026-10-20T12:00:00", "argv": [str(tree / "tests" / "script.py"), str(seen)],
+        "path": str(tree / "tests"), "name": "__main__", "url": "postgresql:///copy"}
+    assert log.read_text(encoding="utf-8") == "said\ncomplained\n"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["script.log", "seen.json", "tree"]
+
+
+def test_a_script_that_read_another_tree_s_app_is_refused_naming_it(tmp_path):
+    """Its own ``tests``, and an ``app`` found elsewhere: what it read is not this side's."""
+    other = tmp_path / "other"
+    (other / "app").mkdir(parents=True)
+    (other / "app" / "__init__.py").write_text("", encoding="utf-8")
+    copy = _scripted(tmp_path / "tree", f"import sys\nsys.path.insert(0, {str(other)!r})\n"
+                                        "import app\n")
+    with pytest.raises(bench.BenchError) as refused:
+        sides.script(copy, ["tests/script.py"], tmp_path / "script.log")
+    assert str(refused.value) == (
+        f"cut's tests/script.py ran {other / 'app' / '__init__.py'}, outside its own tree "
+        f"{tmp_path / 'tree'}")
+
+
+def test_a_script_that_fails_is_refused_naming_its_log_and_quoting_none_of_it(tmp_path):
+    """Its exit status is the script's, and all it said is in the log: what a script of a
+    production copy says can hold production's figures."""
+    copy = _scripted(tmp_path / "tree", "import sys\nprint('first', file=sys.stderr)\n"
+                                        "sys.exit('planted')\n")
+    log = tmp_path / "script.log"
+    with pytest.raises(bench.BenchError) as refused:
+        sides.script(copy, ["tests/script.py"], log)
+    assert str(refused.value) == f"cut's tests/script.py exited 1: {log} says why"
+    assert log.read_text(encoding="utf-8") == "first\nplanted\n"

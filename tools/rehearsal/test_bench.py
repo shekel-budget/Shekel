@@ -405,7 +405,7 @@ def _containers() -> str:
 def _left_nothing(made: Bench) -> None:
     """Nothing the bench made is left: no container, socket directory, worktree or listing."""
     assert _containers() == ""
-    assert made.socket_dir is not None and not made.socket_dir.exists()
+    assert made.cluster is not None and not made.cluster.socket_dir.exists()
     listed = gitcmd.git(arcs.REPO, "worktree", "list", "--porcelain")
     for state in made.made.values():
         assert not state.worktree.parent.exists(), state.worktree.parent
@@ -448,6 +448,31 @@ def test_a_bench_restores_the_dump_clones_it_per_state_and_leaves_nothing(dump):
     assert set(made.timings) == {"image", "start", "restore", "clone base", "worktree base",
                                  "venv base", "clone cut", "worktree cut", "venv cut",
                                  "teardown"}
+
+
+@pytest.mark.cluster
+def test_a_question_is_asked_by_the_cluster_s_psql_which_may_write_nothing(dump, tmp_path):
+    """What it answers is in the file, its own ``\\echo`` among it.  One that would write, or
+    whose later statement fails, is refused by name, the file saying why, and changes nothing."""
+    asks = {"held": "\\echo == rows\nSELECT count(*) FROM ledger;\n",
+            "writes": "DELETE FROM ledger;\n",
+            "misnames": "SELECT 1;\nSELECT * FROM absent;\nSELECT 2;\n"}
+    for name, asked in asks.items():
+        (tmp_path / f"{name}.sql").write_text(asked, encoding="utf-8")
+    with Bench(dump, {"base": "HEAD"}) as made:
+        base = made.made["base"]
+        made.ask(base.database, tmp_path / "held.sql", tmp_path / "held.txt")
+        held = (tmp_path / "held.txt").read_text(encoding="utf-8")
+        assert "== rows\n count \n-------\n     2\n" in held
+        for name, why in (("writes", "cannot execute DELETE in a read-only transaction"),
+                          ("misnames", 'relation "absent" does not exist')):
+            written = tmp_path / f"{name}.txt"
+            with pytest.raises(BenchError, match=rf"^{name}\.sql could not be answered \(psql "
+                                                 rf"exited 3\): \S+/{name}\.txt says why$"):
+                made.ask(base.database, tmp_path / f"{name}.sql", written)
+            assert why in written.read_text(encoding="utf-8")
+        with psycopg.connect(base.url) as connection:
+            assert connection.execute("SELECT count(*) FROM ledger").fetchone() == (2,)
 
 
 @pytest.mark.cluster

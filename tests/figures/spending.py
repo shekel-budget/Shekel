@@ -1,0 +1,67 @@
+"""The spending report of every window: ``spending/<window>/<part>/...``.
+
+Its parts, as ``spending_report_service.SpendingReport`` has them:
+
+* ``hero``: what was spent, against the window before and the average, and how timely the bills
+  were;
+* ``series``: what was spent in each of the windows the chart draws, by how many back it is;
+* ``breakdown``: each category and each group of them;
+* ``changes``: each category beside the window before;
+* ``surprises``: each plan that came out different, and what they come to.
+"""
+
+from collections.abc import Iterator
+
+from app.extensions import db
+from app.models.user import User
+from app.services.balance_at import BalanceContext
+from app.services.spending_report_service import (
+    SpendingReport,
+    SpendingWindow,
+    compute_spending_report,
+)
+from tests.figures.names import fact, fields_of, owners_words, plan_name
+from tests.figures.owners import Owner
+from tests.figures.report_days import windows
+
+
+def read(owner: Owner) -> "Iterator[tuple[tuple[str, ...], object]]":
+    """Yield every figure of every window's report.
+
+    An owner with no account the grid can show has no report, in any window.
+    """
+    ctx = BalanceContext.build(owner.user_id)
+    settings = db.session.get(User, owner.user_id).settings
+    for window, selected in windows(ctx):
+        report = compute_spending_report(ctx, SpendingWindow(**selected), user_settings=settings)
+        if report is not None:
+            for parts, value in _figures(report):
+                yield (window, *parts), value
+
+
+def _figures(report: SpendingReport) -> "Iterator[tuple[tuple[str, ...], object]]":
+    """Yield each figure of one report, by its part and what it is about."""
+    hero = report.hero
+    yield ("hero", "spent_total"), hero.spent_total
+    yield ("hero", "moved_total"), hero.moved_total
+    for against in ("vs_prior", "vs_average"):
+        for figure, value in fields_of(getattr(hero, against)):
+            yield ("hero", against, figure), value
+    for figure, value in (hero.payment_timing or {}).items():
+        yield ("hero", "payment_timing", figure), fact(value)
+    for back, point in enumerate(reversed(report.series)):
+        yield ("series", f"{back}-back"), fact(point.total)
+    for group in report.breakdown:
+        about = f"group-{owners_words(group.group_name)}"
+        for figure, value in fields_of(group, "group_name", "items"):
+            yield ("breakdown", about, figure), value
+        for item in group.items:
+            for figure, value in fields_of(item, "category_id", "item_name"):
+                yield ("breakdown", f"category-{item.category_id}", figure), value
+    for change in report.changes:
+        for figure, value in fields_of(change, "category_id", "group_name", "item_name"):
+            yield ("changes", f"category-{change.category_id}", figure), value
+    for row in report.surprises.rows:
+        for figure, value in fields_of(row, "item_key", "name", "group_name", "item_name"):
+            yield ("surprises", plan_name(row.item_key), figure), value
+    yield ("surprises", "net"), report.surprises.net

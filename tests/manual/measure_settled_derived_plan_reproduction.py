@@ -30,15 +30,12 @@ IS the stored column cannot fail at all.
 
 Usage::
 
-    DATABASE_URL=postgresql://... VALKEY_PASSWORD=unused \\
-        PASSKEY_ORIGIN=https://shekel.test PYTHONPATH=. python \\
+    LC_ALL=C.UTF-8 DATABASE_URL=postgresql://... PYTHONPATH=. python \\
         tests/manual/measure_settled_derived_plan_reproduction.py
 
-``VALKEY_PASSWORD``: ``create_app("production")`` refuses to build without the
-rate-limit store's password from task#2634 on, and a tree before it reads none; this
-harness reaches no store, so any value serves both sides.  ``PASSKEY_ORIGIN`` likewise
-from task#3488 on, which must be an origin as a browser writes one; this harness runs no
-passkey ceremony, so any such origin serves both sides.
+It serves no request, so it builds the deploy's configuration
+(:class:`app.config.DeployConfig`), which writes nothing at boot and asks for
+``DATABASE_URL`` alone.
 
 Prints one line per (rule, type) cell plus every row that does not reproduce.
 
@@ -78,7 +75,7 @@ _DECLARED = "{amount_source_id,estimated_amount}"
 
 def main() -> int:
     """Measure and print the partition.  Returns a process exit code."""
-    app = create_app("production")
+    app = create_app("deploy")
     with app.app_context():
         rows = db.session.execute(db.text(
             "SELECT a.row_id, a.old_data->>'estimated_amount' AS old_plan, "

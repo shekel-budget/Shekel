@@ -24,11 +24,14 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import put_by_hand
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
+from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import (
     NEVER_ENDS,
     Closing,
@@ -86,6 +89,9 @@ class DefinitionLine:
             an owner with no baseline scenario, whose form renders all the same.
         ctx: The caller's read pass.
         today: The owner's day.
+        left_over: The places whose row was first funded by a paycheck that has ended, so
+            an edit keeps it while it is unpaid (**ruling#4960**,
+            :meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`).
     """
 
     template: TransactionTemplate | TransferTemplate
@@ -94,6 +100,7 @@ class DefinitionLine:
     rows: Mapping[int, LinePlace]
     ctx: BalanceContext
     today: date
+    left_over: frozenset[int] = frozenset()
 
     @classmethod
     def of(
@@ -118,16 +125,22 @@ class DefinitionLine:
         resolved = ctx.resolved_recurrence_of(rule)
         if resolved is None:
             return None
+        rows = {} if ctx.scenario is None else _rows_by_place(template, ctx)
+        schedule = GenerationSchedule.for_pass(ctx)
         return cls(
             template=template,
             resolved=replace(resolved, closing=Closing(authored=NEVER_ENDS)),
             authored=resolved.closing.authored,
-            rows=(
-                {} if ctx.scenario is None
-                else _rows_by_place(template, ctx)
-            ),
+            rows={
+                number: _place_held_by(row, template, ctx)
+                for number, row in rows.items()
+            },
             ctx=ctx,
             today=today,
+            left_over=frozenset(
+                number for number, row in rows.items()
+                if schedule.is_left_over(row, today)
+            ),
         )
 
     def places(self) -> Iterator[LinePlace]:
@@ -203,39 +216,55 @@ class DefinitionLine:
 
 def _rows_by_place(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
-) -> dict[int, LinePlace]:
-    """Return the places *template*'s rows hold, each with its row's own date.
-
-    **A deleted row's place is not owed, except on an archived definition**: archiving
-    hides every unpaid row by the same flag, and unarchiving brings them back
-    (:mod:`app.services.definition_unarchive`).
+) -> dict[int, Transaction | Transfer]:
+    """Return the row holding each of *template*'s places.
 
     Args:
         template: The definition, owner-checked by the caller.
         ctx: The caller's read pass, whose scenario's rows are read.
 
     Returns:
-        ``{place: LinePlace}``, a live row's ahead of a deleted one's.
+        ``{place: row}``, a live row ahead of a deleted one.
     """
     rows = row_selector_for(template, ctx.scenario_id)
-    held: dict[int, LinePlace] = {}
-    for row in db.session.query(rows.model).filter(
-        rows.template_fk_col == template.id,
-        rows.model.scenario_id == ctx.scenario_id,
-        rows.model.place_in_line.isnot(None),
-    ).order_by(rows.model.is_deleted.desc(), rows.model.id):
-        held[row.place_in_line] = LinePlace(
-            number=row.place_in_line,
-            day=row.occurs_on,
-            is_unpaid=not row.status.is_immutable and not (
-                row.is_deleted and template.is_active
-            ),
-            is_held=not row.is_deleted,
-            scheduled=None,
-            is_by_hand=put_by_hand(row, ctx.calendar()),
-            pay_period_id=row.pay_period_id,
-        )
-    return held
+    return {
+        row.place_in_line: row for row in db.session.query(rows.model).filter(
+            rows.template_fk_col == template.id,
+            rows.model.scenario_id == ctx.scenario_id,
+            rows.model.place_in_line.isnot(None),
+        ).order_by(rows.model.is_deleted.desc(), rows.model.id)
+    }
+
+
+def _place_held_by(
+    row: Transaction | Transfer, template: TransactionTemplate | TransferTemplate,
+    ctx: BalanceContext,
+) -> LinePlace:
+    """Return the place *row* holds, on the row's own date.
+
+    **A deleted row's place is not owed, except on an archived definition**: archiving
+    hides every unpaid row by the same flag, and unarchiving brings them back
+    (:mod:`app.services.definition_unarchive`).
+
+    Args:
+        row: One of *template*'s rows, with a place.
+        template: The definition.
+        ctx: The caller's read pass.
+
+    Returns:
+        The :class:`LinePlace`.
+    """
+    return LinePlace(
+        number=row.place_in_line,
+        day=row.occurs_on,
+        is_unpaid=not row.status.is_immutable and not (
+            row.is_deleted and template.is_active
+        ),
+        is_held=not row.is_deleted,
+        scheduled=None,
+        is_by_hand=put_by_hand(row, ctx.calendar()),
+        pay_period_id=row.pay_period_id,
+    )
 
 
 def reading_on(resolved: ResolvedRecurrence, day: date) -> MonthReading:

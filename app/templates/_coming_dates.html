@@ -4,7 +4,8 @@
    move is seen before the save.
 
    The dots are the form's own control: the save posts the one marked.  Only a bill the
-   date typed could go to has one, and there are none where no such date was typed.
+   date typed could go to has one, or, where the save changes how often it repeats and no
+   date was typed, one the new schedule could start with.  Any other edit has none.
 
    ``shown`` / ``folded`` / ``after`` are the list, split where a date far ahead would
    push the bill it is for off the screen (app.routes._coming_dates). #}
@@ -43,7 +44,9 @@
 {% set compares = taking is not none or listed.changes_a_date %}
 <fieldset class="coming-dates{{ '' if compares else ' coming-dates--plain' }}">
   <legend class="coming-dates__title">
-    {%- if taking is not none -%}
+    {%- if listed.asks_what_starts_it -%}
+    Which {{ noun }} does the new schedule start with?
+    {%- elif taking is not none -%}
     Which {{ noun }} is due <strong>{{ taking.due_after.strftime('%b %-d, %Y') }}</strong>?
     {%- elif listed.gone_by is not none -%}
     {{ listed.gone_by.strftime('%b %-d, %Y') }} has already passed, so it only sets which day this repeats on.

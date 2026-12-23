@@ -293,7 +293,10 @@ class TestAChargeTheOpeningAlreadyHolds:
     def test_an_edit_reaching_back_adds_the_current_paychecks_row_alone(
         self, the_card, auth_client, seed_user,
     ):
-        """Monthly from Jan 5, made every paycheck on Jan 22 "effective from" Jan 1.
+        """Monthly from Jan 5, made every paycheck from Jan 22, that day, "effective from" Jan 1.
+
+        The date is stated, since left alone the new schedule starts after January
+        (**ruling#5684**).
 
         Jan 2's paycheck ended Jan 15, before the edit, so its charge keeps its repeat's
         day and the opening holds it; Jan 16's is due Jan 22.  Both dated Jan 22 would owe
@@ -305,7 +308,7 @@ class TestAChargeTheOpeningAlreadyHolds:
 
         _edit(
             auth_client, bill, effective_from=date(2026, 1, 1).isoformat(),
-            **_repeating(_EVERY_PAYCHECK),
+            starts_on=_JAN_22.isoformat(), **_repeating(_EVERY_PAYCHECK),
         )
 
         assert [due for due, _ in _dates(bill)[:2]] == [_JAN_22, _JAN_30]
@@ -325,7 +328,7 @@ class TestAChargeTheOpeningAlreadyHolds:
         with _later(auth_client, _JAN_29):
             _edit(
                 auth_client, bill, effective_from=date(2026, 1, 1).isoformat(),
-                **_repeating(_EVERY_PAYCHECK),
+                starts_on=_JAN_29.isoformat(), **_repeating(_EVERY_PAYCHECK),
             )
 
         assert [due for due, _ in _dates(bill)[:2]] == [_JAN_29, _JAN_30]

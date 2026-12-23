@@ -98,6 +98,7 @@ from app.services.card_today import today_on_a_card
 from app.services.one_off import RowToMove, due_date_after_move
 from app.services.pay_calendar import DerivedPeriod
 from app.services.repeating_row_move import repeating_date_after_move
+from app.services.recurrence import FIRST_PLACE_IN_LINE
 
 
 def date_after_move(
@@ -194,8 +195,10 @@ def re_place_the_date(
     return "due_date" in updates and updates["due_date"] != xfer.due_date
 
 
-def take_the_places_away(template: TransferTemplate) -> None:
-    """Take every transfer of *template* out of the line its schedule kept.
+def take_the_places_away(
+    template: TransferTemplate, *, from_place: int = FIRST_PLACE_IN_LINE,
+) -> None:
+    """Take *template*'s transfers out of the line its schedule kept, from one place on.
 
     **A definition with no schedule holds no place** (step#5216, decided on its
     card in "What a row with no place answers, and a cleared schedule's rows"):
@@ -223,15 +226,20 @@ def take_the_places_away(template: TransferTemplate) -> None:
     its line and leaves the other on its date
     (``_recurrence_maintain.MaintainWork.taken_into_line``).
 
+    **A change of how often it repeats ends the line part way**
+    (:func:`app.services.new_rhythm.end_the_old_line`, **ruling#5684**): the transfers
+    from the new rhythm's first place on leave it, and those before keep their places.
+
     Args:
-        template: The transfer template whose schedule is being cleared.  Its
-            transfers are written through the ORM, each its own UPDATE under its
+        template: The transfer template whose schedule is being cleared or replaced.
+            Its transfers are written through the ORM, each its own UPDATE under its
             version counter; nothing is flushed here.
+        from_place: The first place to leave; every one by default.
     """
     for xfer in db.session.query(Transfer).filter(
         Transfer.transfer_template_id == template.id,
         Transfer.user_id == template.user_id,
-        Transfer.place_in_line.isnot(None),
+        Transfer.place_in_line >= from_place,
     ):
         xfer.place_in_line = None
 

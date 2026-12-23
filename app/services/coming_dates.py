@@ -87,12 +87,15 @@ class ComingDates:
         notice: What the save would say beside going ahead, or ``None``.
         gone_by: The date typed where it has passed, which states the day alone, or
             ``None``.
+        asks_what_starts_it: Whether the save changes how often it repeats and names no
+            date, so the one marked is the one the new schedule starts with.
     """
 
     dates: tuple[ComingDate, ...] = ()
     refusal: str | None = None
     notice: str | None = None
     gone_by: date | None = None
+    asks_what_starts_it: bool = False
 
     @property
     def taking(self) -> ComingDate | None:
@@ -145,7 +148,7 @@ def coming_dates(
     listed: list[ComingDate] = []
     for coming in _in_order(
         line, _as_saved(line, settled.submission, definition, dated_by_its_loan),
-        typed_place,
+        settled,
     ):
         listed.append(replace(
             coming,
@@ -159,6 +162,7 @@ def coming_dates(
             break
     return ComingDates(
         dates=tuple(listed), notice=settled.notice, gone_by=settled.gone_by,
+        asks_what_starts_it=settled.names_no_date,
     )
 
 
@@ -195,14 +199,14 @@ def _as_saved(
 
 
 def _in_order(
-    line: DefinitionLine, saved: ResolvedRecurrence, typed_place: int | None,
+    line: DefinitionLine, saved: ResolvedRecurrence, settled: SettledNextDue,
 ) -> Iterator[ComingDate]:
     """Yield the occurrences still to be paid once *saved* is the schedule, in order.
 
     Args:
         line: The line as it stood.
         saved: What the save leaves (:func:`_as_saved`).
-        typed_place: The place the date typed goes to, or ``None``.
+        settled: What the date typed came to.
 
     Yields:
         The unpaid rows from before the saved dates start, each on its own day while the
@@ -210,6 +214,13 @@ def _in_order(
         .leaves_on_its_own_day`); then each date of the schedule, less the paid and
         deleted ones.
     """
+    typed_place = settled.submission.typed_place
+    # The rows a change of rhythm takes out of the line answer their dates from then on
+    # (:func:`~app.services.new_rhythm.end_the_old_line`); every other answers its place.
+    left_on = {
+        row.day: row for number, row in line.rows.items()
+        if number >= saved.starts_at_place
+    } if settled.starts_a_new_rhythm else None
     stood = line.places()
     now = next(stood, None)
     while now is not None and now.number < saved.starts_at_place:
@@ -221,13 +232,49 @@ def _in_order(
     for occurrence in occurrences(saved, line.ctx.calendar(), through=CALENDAR_DATE_MAX):
         while now is not None and now.number < occurrence.place_in_line:
             now = next(stood, None)
-        is_the_same = now is not None and now.number == occurrence.place_in_line
+        same = now if now is not None and now.number == occurrence.place_in_line else None
+        row = (
+            line.rows.get(occurrence.place_in_line) if left_on is None
+            else left_on.get(occurrence.day)
+        )
         coming = _once_saved(
-            line, saved, occurrence, now if is_the_same else None,
+            line, saved, occurrence, _Stood(_due_now(line, same), row),
             is_typed=occurrence.place_in_line == typed_place,
         )
         if coming is not None:
             yield coming
+
+
+@dataclass(frozen=True)
+class _Stood:
+    """What an occurrence was before the save.
+
+    Attributes:
+        due_now: The day its place is due, or ``None`` where nothing is due there.
+        row: The row that will answer it, or ``None`` for one the save writes.
+    """
+
+    due_now: date | None
+    row: LinePlace | None
+
+
+def _due_now(line: DefinitionLine, now: LinePlace | None) -> date | None:
+    """Return the day *now*, a place of *line* or none, is due, or ``None`` for no day.
+
+    Args:
+        line: The line as it stood.
+        now: The place.
+
+    Returns:
+        Its day while it is still to be paid; ``None`` for one paid or deleted, and for one
+        no row holds past the schedule's end.
+    """
+    if now is None:
+        return None
+    if now.number in line.rows:
+        return now.day if now.is_unpaid else None
+    admitted = line.authored.admits(place_in_line=now.number, occurrence=now.day)
+    return now.day if admitted else None
 
 
 def _staying(line: DefinitionLine, row: LinePlace) -> ComingDate:
@@ -240,7 +287,7 @@ def _staying(line: DefinitionLine, row: LinePlace) -> ComingDate:
 
 def _once_saved(
     line: DefinitionLine, saved: ResolvedRecurrence, occurrence: Occurrence,
-    now: LinePlace | None, *, is_typed: bool,
+    stood: _Stood, *, is_typed: bool,
 ) -> ComingDate | None:
     """Return *occurrence* as the save leaves it, or ``None`` where nothing is left to pay.
 
@@ -248,7 +295,7 @@ def _once_saved(
         line: The line as it stood.
         saved: What the save leaves.
         occurrence: One of its dates.
-        now: The same place as the line stood, or ``None`` where it named none.
+        stood: What it was before.
         is_typed: Whether the date typed is this one's.
 
     Returns:
@@ -256,26 +303,21 @@ def _once_saved(
         its date.  ``None`` for a row paid or deleted, and for one no row holds that no
         save writes: its paycheck is over, or the definition's books hold it.
     """
-    calendar = line.ctx.calendar()
+    calendar, row = line.ctx.calendar(), stood.row
     paycheck = paycheck_of(occurrence.day, calendar, saved.placement)
-    due_now = None if now is None else now.day
-    if now is not None and now.number in line.rows:
-        if not now.is_unpaid:
+    if row is not None:
+        if not row.is_unpaid:
             return None
         if not takes_its_new_day(
-            occurrence.day, line.today, by_hand=now.is_by_hand, is_typed=is_typed,
+            occurrence.day, line.today, by_hand=row.is_by_hand, is_typed=is_typed,
         ):
-            return _staying(line, now)
+            return _staying(line, row)
     else:
         last_day = occurrence.day if paycheck is None else paycheck.end_date
         if last_day < line.today or not books_admit(saved, calendar, occurrence.day):
             return None
-        if now is not None and not line.authored.admits(
-            place_in_line=now.number, occurrence=now.day,
-        ):
-            due_now = None
     return ComingDate(
-        place_in_line=occurrence.place_in_line, due_now=due_now,
+        place_in_line=occurrence.place_in_line, due_now=stood.due_now,
         due_after=occurrence.day, paycheck=paycheck,
     )
 

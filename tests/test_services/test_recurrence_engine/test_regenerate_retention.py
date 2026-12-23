@@ -1,9 +1,12 @@
 """Recurrence engine tests: which rows regenerate_for_template() keeps, retires and carries.
 """
 
-import pytest
+from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.ref import AccountType, TransactionType
@@ -12,14 +15,16 @@ from app.exceptions import RecurrenceConflict
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST
+from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests._test_helpers import (
+    cadence_payload,
     make_cadence_rule,
     open_books_before_the_first_assertion,
     resolved_amount,
     state_template_price,
 )
 from tests._test_helpers import clear_the_schedule
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 
 from ._helpers import _TestRegenerateForTemplateMembers
 
@@ -83,100 +88,62 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             assert resolved_amount(txn) == Decimal("200.00")
 
     def test_a_row_the_rule_STOPPED_naming_is_retired_though_the_rule_remains(
-        self, app, db, seed_user, seed_periods
+        self, app, db, auth_client, seed_user, seed_periods
     ):
         """The RETIRE branch fires for a LIVE rule, not only a cleared one.
 
         **The firing control for the sweep's domain** (pay-calendar plan step
         C2-f3c).  A maintain pass decides what to do with each row it can see,
-        and it can only RETIRE a row whose period the rule no longer names --
-        so the set of rows it looks at has to be strictly WIDER than the set of
-        periods the rule names.  Narrowing the row select to the plan's own
-        periods would make the branch unreachable while every other assertion
-        in this class still passed, which is why the domain is the pass's WRITE
-        WINDOW (``_recurrence_maintain.rows_this_pass_may_maintain``) and not the
-        plan.
+        and it can only RETIRE a row the rule no longer names -- so the set of
+        rows it looks at has to be strictly WIDER than the set of periods the
+        rule names.  Narrowing the row select to the plan's own periods would
+        make the branch unreachable while every other assertion in this class
+        still passed, which is why the domain is the pass's WRITE WINDOW
+        (``_recurrence_maintain.rows_this_pass_may_maintain``) and not the plan.
 
         The neighbouring case covers the CLEARED rule, where the plan is
         ``None`` and every row is an orphan.  This one keeps a live rule and
-        narrows what it names -- an every-paycheck definition edited down to
-        the first paycheck of each month -- which is the shape a template edit
-        actually produces and the one a plan-shaped domain would silently stop
-        handling.
+        narrows what it names, through the edit form that does it: on Mar 20
+        (this package's frozen day) an every-paycheck bill is made monthly from
+        Apr 1, on the first paycheck from then.  The old schedule's bills before
+        Apr 1 stay due and its later ones go (**ruling#5684**), so of the ten
+        paychecks the seven through Mar 27 keep their rows, Apr 10 and May 8
+        hold April's and May's, and Apr 24 holds none.
         """
         with app.app_context():
-            scenario_id = seed_user["scenario"].id
             template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
-            schedule = GenerationSchedule.for_pass(
-                BalanceContext.build(template.user_id),
-            )
             created = recurrence_engine.generate_for_template(
-                template, schedule, scenario_id,
+                template,
+                GenerationSchedule.for_pass(BalanceContext.build(template.user_id)),
+                seed_user["scenario"].id,
             )
-            db.session.flush()
+            db.session.commit()
             assert len(created) == 10, "the premise: a row in every paycheck"
-            by_period = {row.pay_period_id: row.id for row in created}
+            payday = {period.id: period.start_date for period in seed_periods}
+            original = {payday[row.pay_period_id]: row.id for row in created}
 
-            # The definition narrows: the first paycheck of each month only.
-            # The old cadence is DELETED before the new one is authored -- a
-            # rule carries its definition's FK since recurrence plan step
-            # **R-F6**, and one partial unique index per kind holds a template
-            # to one rule, so replacing means replacing.
-            db.session.delete(template.recurrence_rule)
-            db.session.flush()
-            make_cadence_rule(template, MONTHLY_FIRST)
-            db.session.refresh(template)
+            _saved(auth_client, template, **cadence_payload(
+                unit=RecurrenceUnitEnum.MONTH,
+                placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
+                starts_on=date(2026, 4, 1),
+            ))
 
-            recurrence_engine.regenerate_for_template(
-                template, schedule, scenario_id,
-            )
-            db.session.flush()
-
-            named = {
-                row.period.period_id
-                for row in recurrence_engine.resolve_generation_plan(
-                    template, schedule, scenario_id, None,
-                    block_message="test",
-                ).placements
+            surviving = {
+                payday[row.pay_period_id]: row for row in db.session.query(
+                    Transaction,
+                ).filter_by(template_id=template.id, is_deleted=False)
             }
-            # The premise, asserted rather than assumed: the edit really did
-            # drop paychecks, so there is something for the branch to retire.
-            assert named, "the narrowed rule must still name some paychecks"
-            assert set(by_period) - named, (
-                "the narrowed rule must stop naming some paycheck, or this "
-                "case grades an empty set"
-            )
-
-            # **Every original row is retired, and that is plan step R17's
-            # semantics rather than a regression.**  The old cadence answered
-            # each paycheck's own PAYDAY (the ``PERIOD`` unit's occurrence);
-            # the narrowed one answers the 1st of each month.  Those are
-            # different occurrences, so no original row is still NAMED and the
-            # pass replaces rather than maintains -- the developer's ruling of
-            # 2026-08-28, which chose replace-and-ask over re-pointing a row at
-            # whatever occurrence happened to be left in its paycheck.
-            for period_id, row_id in by_period.items():
-                assert db.session.get(Transaction, row_id) is None, (
-                    f"period {period_id}'s original row answers an occurrence "
-                    f"the narrowed rule no longer names, so it must retire"
+            stay = [period.start_date for period in seed_periods[:7]]
+            assert stay[-1] == date(2026, 3, 27)
+            assert sorted(surviving) == [*stay, date(2026, 4, 10), date(2026, 5, 8)]
+            assert [surviving[day].id for day in stay] == [
+                original[day] for day in stay
+            ]
+            for day, row_id in original.items():
+                assert day in stay or db.session.get(Transaction, row_id) is None, (
+                    f"{day}'s original row answers a date the monthly schedule "
+                    f"does not name, so it must retire"
                 )
-
-            # **The firing control this case exists for, unchanged**: a row in
-            # a paycheck the rule NO LONGER names is gone.  That is only
-            # reachable because the sweep's domain is the pass's WRITE WINDOW
-            # (``_recurrence_maintain.rows_this_pass_may_maintain``) -- a
-            # plan-shaped domain would never have seen those rows, and every
-            # other assertion in this class would still have passed.
-            surviving = (
-                db.session.query(Transaction)
-                .filter_by(template_id=template.id, is_deleted=False)
-                .all()
-            )
-            assert surviving, "the narrowed rule must still write its own rows"
-            assert {row.pay_period_id for row in surviving} <= named, (
-                "a row survived in a paycheck the rule no longer names -- the "
-                "sweep never saw it"
-            )
 
     def test_a_row_the_rule_no_longer_names_is_retained_when_it_holds_a_purchase(
         self, app, db, seed_user, seed_periods

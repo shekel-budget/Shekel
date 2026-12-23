@@ -105,14 +105,22 @@ class TestTheLineAboveTheList:
         assert not listed.dots
 
     def test_another_change_that_moves_them(self, auth_client, seed_user, kind):
-        """Every second month: March's bill is due Apr 25, and no date was typed."""
+        """Every second month, no date typed: February's is still due, so it starts in March.
+
+        March's bill stays Mar 25 and April's goes to May 25 (**ruling#5684**).  The new
+        schedule can start with February's instead, so both have a dot.
+        """
         listed = listed_by(
             auth_client, _monthly(seed_user, kind, _FEB_25), interval_n="2",
         )
 
-        assert listed.title == "Due next, after you save:"
-        assert (listed.dates[1].due_now, listed.dates[1].due_after) == (_MAR_25, _APR_25)
-        assert not listed.dots
+        assert listed.title == "Which {} does the new schedule start with?".format(
+            "transfer" if kind == "transfer" else "bill",
+        )
+        assert [(one.due_now, one.due_after) for one in listed.dates[:3]] == [
+            (_FEB_25, _FEB_25), (_MAR_25, _MAR_25), (_APR_25, date(2026, 5, 25)),
+        ]
+        assert (listed.dots, listed.marked) == ([1, 2], [2])
 
     def test_a_past_date_with_nothing_after_it(self, auth_client, seed_user, kind):
         """Stopping on Feb 20 with Feb 10 typed: the save says it changed no date."""

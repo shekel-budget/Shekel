@@ -60,7 +60,7 @@ owner typed over is asked about first.
 Boundary discipline: no Flask import; the caller owns the transaction.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
@@ -73,6 +73,8 @@ from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.generation_schedule import GenerationSchedule
+from app.services.line_places import DefinitionLine
+from app.services.new_rhythm import NewRhythm, end_the_old_line
 from app.services.recurrence import (
     RecurrenceSpec,
     author_rule,
@@ -436,7 +438,12 @@ def switch_payment(
     worked-out figure (ruling#2667), so it needs no pass.
 
     The repeat is re-authored in place (``recurrence.reauthor_rule``), so the
-    rule keeps its id and every row its lineage.  *ctx* may be the pass the
+    rule keeps its id and every row its lineage.  **It is a change of how often the
+    payment repeats** (step#5216, ruling#5684): the new dates go on from the first place
+    not paid yet in the current paycheck, and the rows from there on leave the old
+    line, each answering its own date until the pass keeps or retires it or the door
+    asks about it
+    (:func:`~app.services.new_rhythm.end_the_old_line`).  *ctx* may be the pass the
     door goes on to regenerate with: it memoizes a rule's resolution by what
     the rule says, never by its id
     (``balance_at._recurrence_memos.resolved_recurrence_of``), so a pass built
@@ -461,6 +468,15 @@ def switch_payment(
     spec = _repeat_from_this_paycheck(template.user_id, shape.unit, ctx)
     if rule is None:
         rule = author_rule(spec, ctx.calendar(), template)
-    else:
-        reauthor_rule(rule, spec, ctx.calendar())
+        return RepeatChange(before=before, after=recurrence_spec(rule))
+    line = DefinitionLine.of(template, ctx, ctx.as_of)
+    if line is not None:
+        rhythm = NewRhythm(
+            line=line, spec=spec, definition=template, phase_is_stated=False,
+        )
+        place = rhythm.first_open_from(rhythm.resolved.starts_on)
+        spec = replace(spec, starts_at_place=place.number)
+    reauthor_rule(rule, spec, ctx.calendar())
+    if line is not None:
+        end_the_old_line(template, spec.starts_at_place)
     return RepeatChange(before=before, after=recurrence_spec(rule))

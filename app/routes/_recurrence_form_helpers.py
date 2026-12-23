@@ -100,6 +100,7 @@ from app.schemas.validation import (
 )
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext
+from app.services.new_rhythm import end_the_old_line, rhythm_of
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import (
     UNSET,
@@ -108,6 +109,7 @@ from app.services.recurrence import (
     RecurrenceSpec,
     author_rule,
     reauthor_rule,
+    recurrence_spec,
 )
 
 
@@ -377,10 +379,20 @@ def resolve_recurrence_rule_for_update(
         # normalised -- the inverted-window door grades the authored pair,
         # this grades the stored one) and it is worded in the door's own
         # sentence, off the first occurrence the rule would actually have.
+        #
+        # A change of how often it repeats ends the old schedule's line where the new
+        # one starts (ruling#5684), in one act with the rule's write.  A submission
+        # naming no place keeps the stored dates, which its loan's sync replaces, or
+        # belongs to a definition whose old dates cannot be worked out.
+        ends_the_line = submission.starts_at_place is not UNSET and (
+            rhythm_of(recurrence_spec(rule)) != rhythm_of(reauthored)
+        )
         try:
             reauthor_rule(rule, reauthored, pass_ctx.calendar())
         except EmptyAuthoredWindowError as refused:
             return _refuse_empty_window(refused, ctx)
+        if ends_the_line:
+            end_the_old_line(template, reauthored.starts_at_place)
         return None
 
     return _author_a_first_cadence(template, ctx=ctx, calendar=pass_ctx.calendar())

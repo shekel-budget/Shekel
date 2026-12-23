@@ -111,9 +111,15 @@ def _left_over(client, seed_periods, template, occurs_on=_FEB_5):
     return row.id
 
 
-def _every_paycheck():
-    """The recurrence controls of a repeat on every paycheck, as the form posts them."""
+def _every_paycheck_from_today():
+    """The recurrence controls of a repeat on every paycheck, from the one today is in.
+
+    The date is stated: left alone, the new schedule starts after February, the month Feb
+    5's bill is for (**ruling#5684**, ``test_a_change_of_rhythm``), and these cases are
+    about a row whose own paycheck the new schedule falls in.
+    """
     return {
+        "starts_on": _FEB_14.isoformat(),
         "recurrence_unit": str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)),
         "interval_n": "1",
         "recurrence_placement": _placement(_CONTAINING),
@@ -147,7 +153,7 @@ class TestARowOfAnOpenPaycheckIsReplaced:
         paying = _paying(seed_user, kind)
         _funded_from(paying, _ON_OR_AFTER)
 
-        _saved(auth_client, paying, **_every_paycheck())
+        _saved(auth_client, paying, **_every_paycheck_from_today())
 
         assert _live_dates(paying)[:3] == [_FEB_13, _FEB_27, date(2026, 3, 13)]
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
@@ -238,7 +244,7 @@ class TestARowOfAnEndedPaycheckStays:
         db.session.commit()
         row_id = _left_over(auth_client, seed_periods, paying)
 
-        _saved(auth_client, paying, **_every_paycheck())
+        _saved(auth_client, paying, **_every_paycheck_from_today())
 
         kept = _row_of(paying, _FEB_5)
         assert (kept.id, kept.due_date) == (row_id, _FEB_5)

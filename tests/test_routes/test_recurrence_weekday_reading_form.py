@@ -273,17 +273,20 @@ class TestTheFormStoresAndWalksTheReading:
                 RecurrenceUnitEnum.MONTH, "from_start", _THIRD_TUESDAYS,
                 id="monthly",
             ),
-            # One year on is past the saved schedule, so one row.
+            # Jan 20's is still due and covers January, so the new schedule starts
+            # after it (ruling#5684): once a year on February's third Tuesday, and one
+            # year on is past the saved schedule.
             pytest.param(
-                RecurrenceUnitEnum.YEAR, "from_start", [_THIRD_TUESDAY],
+                RecurrenceUnitEnum.YEAR, "from_start",
+                [_THIRD_TUESDAY, date(2026, 2, 17)],
                 id="yearly",
             ),
-            # Every Tuesday from the first date through the schedule's last,
+            # Jan 20's, then every Tuesday after January through the schedule's last,
             # May 19: a weekly rule reads no weekday of a month.
             pytest.param(
                 RecurrenceUnitEnum.WEEK, None,
                 [
-                    date(2026, 1, 20), date(2026, 1, 27), date(2026, 2, 3),
+                    date(2026, 1, 20), date(2026, 2, 3),
                     date(2026, 2, 10), date(2026, 2, 17), date(2026, 2, 24),
                     date(2026, 3, 3), date(2026, 3, 10), date(2026, 3, 17),
                     date(2026, 3, 24), date(2026, 3, 31), date(2026, 4, 7),

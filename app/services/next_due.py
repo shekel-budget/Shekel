@@ -23,6 +23,10 @@ repeat, the one fewest months away, so a bill in the typed month always wins.
 not put out of order (:func:`_could_take`).  The page offers those the save would go ahead
 with, the app's own choice always among them.
 
+**A change of how often it repeats is no re-dating** (**ruling#5684**): the old schedule's
+bills stop and the new one's start after the days the latest paid or still-due one pays
+for (:class:`~app.services.new_rhythm.NewRhythm`), or on the date typed.
+
 **Settled before anything else reads the submission**, by the one function both edit
 doors call: the day added rows come onto a card, the refusals and the rule written all
 read the answer, never the date as it was typed.
@@ -47,6 +51,7 @@ from app.services.line_places import (
     reading_on,
 )
 from app.services.balance_at import BalanceContext
+from app.services.new_rhythm import NewRhythm, rhythm_of
 from app.services.recurrence import (
     FIRST_PLACE_IN_LINE,
     NEVER_ENDS,
@@ -54,7 +59,6 @@ from app.services.recurrence import (
     EndBound,
     MonthReading,
     RecurrenceSubmission,
-    ResolvedRecurrence,
     has_day_of_month_coordinate,
     occurrences,
     stored_cadence,
@@ -69,6 +73,10 @@ _A_DATE_ALREADY_TAKEN = (
 _DUE_AFTER_THE_END = (
     "This stops repeating on {end}, before the next due date you chose, {day}. "
     "Choose an earlier due date or a later end date."
+)
+_STARTS_AFTER_THE_END = (
+    "This stops repeating on {end}, before the new schedule's first date, {day}. "
+    "Choose a later end date."
 )
 _DUE_AFTER_THE_LAST = (
     "This repeats {count} times, and none are left to be due on {day}. "
@@ -118,6 +126,11 @@ class SettledNextDue:
             order: each one the save would go ahead with.  Empty where none was typed.
         gone_by: The date typed where it has passed, which states the day alone, or
             ``None``.
+        starts_a_new_rhythm: Whether the save changes how often it repeats, so the old
+            schedule's dates end at the submission's place and the new one's start there
+            (:func:`~app.services.new_rhythm.end_the_old_line`).
+        names_no_date: Whether the first of a new rhythm's dates is the app's own, the box
+            left as it was.
     """
 
     submission: RecurrenceSubmission
@@ -125,6 +138,8 @@ class SettledNextDue:
     notice: str | None = None
     could_take: tuple[LinePlace, ...] = ()
     gone_by: date | None = None
+    starts_a_new_rhythm: bool = False
+    names_no_date: bool = False
 
 
 def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
@@ -281,9 +296,95 @@ def settle_on_line(
         The :class:`SettledNextDue`.
     """
     rule = line.template.recurrence_rule
-    if submission.starts_on is UNSET or _shows(line, submission):
+    is_left_alone = submission.starts_on is UNSET or _shows(line, submission)
+    spec = submission.applied_to(rule)
+    if rhythm_of(spec) != rhythm_of(line.resolved):
+        return _in_a_new_rhythm(submission, NewRhythm(
+            line=line, spec=spec,
+            definition=UnsavedDefinition(to_account_id=pays_into),
+            phase_is_stated=not is_left_alone and submission.starts_on < line.today,
+        ), is_left_alone=is_left_alone)
+    if is_left_alone:
         return SettledNextDue(_with_the_dates_kept(rule, submission, line))
     return _re_dated(rule, submission, line, pays_into)
+
+
+def _in_a_new_rhythm(
+    submission: RecurrenceSubmission, rhythm: NewRhythm, *, is_left_alone: bool,
+) -> SettledNextDue:
+    """Return the settled answer for a save that changes how often *rhythm*'s line repeats.
+
+    **A date typed of today or later is the new schedule's first**; one gone by states its
+    day alone, and one left as the box showed it states nothing, so the app proposes the
+    first.  The owner may then have the new schedule start with a bill still to be paid
+    instead, on its own day: rent still due Dec 15 can be the first of the new amounts.
+
+    Args:
+        submission: What the form stated, a cadence among it.
+        rhythm: The line and the rhythm that takes it over.
+        is_left_alone: Whether the date box was.
+
+    Returns:
+        The :class:`SettledNextDue`, its submission stating the new schedule's first date
+        and the place it takes.
+    """
+    line = rhythm.line
+    end = submission.end_bound_over(line.authored)
+    is_typed_ahead = not is_left_alone and submission.starts_on >= line.today
+    if is_typed_ahead:
+        day, reading = rhythm.starting_on_the_date_stated()
+        place = rhythm.taking(day)
+        starts = {
+            one.number: (day, reading) for one in _could_take(
+                day, place, rhythm.open_through(day), end, rhythm.not_planned_yet(day),
+            )
+        }
+    else:
+        offered = rhythm.may_start_on()
+        place = offered[-1]
+        starts = {
+            one.number: rhythm.starting_with(one)
+            for one in (offered if is_left_alone else (place,))
+        }
+
+    def refusal_of(one: LinePlace) -> str | None:
+        """Return why the new schedule cannot start at *one*, or ``None``."""
+        day = starts[one.number][0]
+        kept = tuple(
+            place for place in line.places_through(day) if place.number <= one.number
+        )
+        stops_on = end.columns().end_date
+        if not is_typed_ahead and stops_on is not None and stops_on < day:
+            return _STARTS_AFTER_THE_END.format(end=_worded(stops_on), day=_worded(day))
+        return _refusal_of(day, one, kept, end, rhythm.not_planned_yet(day))
+
+    could_take = tuple(
+        one for one in line.places_through(max(day for day, _ in starts.values()))
+        if one.number in starts and refusal_of(one) is None
+    )
+    day, reading = starts[place.number]
+    if submission.taken_by is not UNSET and submission.taken_by != place.number:
+        place = next(
+            (one for one in could_take if one.number == submission.taken_by), None,
+        )
+        if place is None:
+            return SettledNextDue(
+                submission, refusal=_PICK_CANNOT_TAKE_IT.format(day=_worded(day)),
+            )
+        day, reading = starts[place.number]
+    return SettledNextDue(
+        replace(
+            submission, starts_on=day, reading=reading, starts_at_place=place.number,
+            taken_by=place.number if is_left_alone or is_typed_ahead else UNSET,
+        ),
+        refusal=refusal_of(place),
+        could_take=could_take if is_left_alone or is_typed_ahead else (),
+        gone_by=(
+            None if is_left_alone or is_typed_ahead else submission.starts_on
+        ),
+        starts_a_new_rhythm=True,
+        names_no_date=is_left_alone,
+    )
 
 
 def _with_the_dates_kept(
@@ -362,7 +463,7 @@ def _re_dated(
         )
     place = _place_taking(first, places, by_month=by_month, is_ahead=is_ahead)
     end = submission.end_bound_over(line.authored)
-    unplanned = _unplanned(line, places, new)
+    unplanned = _unplanned(line, first)
     could_take = _could_take(first, place, places, end, unplanned) if is_ahead else ()
     if is_ahead and submission.taken_by is not UNSET:
         place = next(
@@ -396,27 +497,20 @@ def _re_dated(
     )
 
 
-def _unplanned(
-    line: DefinitionLine, places: tuple[LinePlace, ...], new: ResolvedRecurrence,
-) -> tuple[LinePlace, ...]:
+def _unplanned(line: DefinitionLine, day: date) -> tuple[LinePlace, ...]:
     """Return the unpaid places that only the stored dates hold, so new dates must keep them.
 
     Args:
         line: The definition's line.
-        places: Its places.
-        new: The repeat the save leaves.
+        day: The settled date.
 
     Returns:
         Those with no row, in order: one past the saved paychecks, which dates starting
         after it would never plan.  An archived definition's have theirs, deleted until it
-        is brought back.  **None for a change of how often it repeats**, which ends the old
-        dates (**ruling#5684**).
+        is brought back.
     """
-    stored = line.resolved
-    if (new.unit, new.interval_n) != (stored.unit, stored.interval_n):
-        return ()
     return tuple(
-        place for place in places
+        place for place in line.places_through(day)
         if place.is_unpaid and place.number not in line.rows
     )
 

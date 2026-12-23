@@ -312,19 +312,23 @@ class TestALaterEditKeepsTheDay:
     def test_a_row_an_edit_adds_comes_on_the_day_of_the_edit(
         self, the_card, auth_client, seed_user,
     ):
-        """Monthly from Jan 18, made weekly on Jan 28: the Jan 25 row it adds is due Jan 28.
+        """Monthly from Jan 18, made weekly from Jan 28, that day: Jan 28's row comes on then.
 
-        Jan 18's row keeps Jan 18, and Feb 1's is ahead and keeps its own day.
+        The date is stated, since left alone the new schedule starts after January
+        (**ruling#5684**).  Jan 18's row keeps Jan 18, and Feb 4's, a week on, is due its
+        own day.
         """
         card, _ = the_card
         bill = _set_up(
             auth_client, seed_user, card, _EVERY_MONTH, starts_on=_JAN_18.isoformat(),
         )
         with _later(auth_client, _JAN_28):
-            _edit(auth_client, bill, **_repeating(_EVERY_WEEK))
+            _edit(
+                auth_client, bill, starts_on=_JAN_28.isoformat(), **_repeating(_EVERY_WEEK),
+            )
 
         assert _dates(bill)[:3] == [
-            (_JAN_18, _JAN_18), (_JAN_28, _JAN_28), (date(2026, 2, 1), _JAN_28),
+            (_JAN_18, _JAN_18), (_JAN_28, _JAN_28), (date(2026, 2, 4), _JAN_28),
         ]
 
     def test_a_past_date_typed_before_the_first_row_states_its_day_alone(

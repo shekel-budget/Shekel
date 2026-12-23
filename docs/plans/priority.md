@@ -6,15 +6,15 @@ a question suggests a Priority for it and gives one sentence of reason
 holds no Priority until the developer sets one, on its row of the board's Plan, which shows the
 suggestion, or on its page (ruling#2800, ruling#3224). The suggestion follows this rubric, which
 step#2797's triage of the open board drafted and the developer's rulings on it left as it stands
-here. Until he sets one, `quill next` takes the card after every one a Priority ranks, whatever was
-suggested.
+here. No Priority says when `quill next` takes a step: his goals, his own places and what each step
+holds up do (step#5781).
 
 **Urgent is never suggested, and a session never sets it as a Priority** (ruling#5774). A session
 raises a step as Urgent on one of the three tests below, or because the developer told it to
 (`quill raise step#N --test date|hole|amount|josh --why SENTENCE`), and his phone is told. The
 developer picks Urgent for any step, for any reason, in the same Priority box on the board as High,
 Medium and Low (ruling#6087, ruling#6178). An Urgent step goes before every other, and he alone
-takes it out, by picking another Priority.
+takes it out, by Not urgent or by picking another Priority.
 
 A step filed at the top level also names one of his goals, which `quill goals` lists, or the Backlog
 (`--goal GOAL`, `--backlog`).

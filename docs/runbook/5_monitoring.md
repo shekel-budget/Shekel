@@ -81,7 +81,8 @@ stable keys; additional structured fields appear when the call site supplies the
   The full registry lives in `app/utils/log_events.py:EVENT_REGISTRY`.
 - `category` -- One of `auth`, `business`, `access`, `audit`, `error`, `performance`.
 - `remote_addr` -- Client IP (forwarded by nginx via `X-Forwarded-For`).
-- `user_id` -- Authenticated user ID, omitted on anonymous requests.
+- `user_id` -- Authenticated user ID, omitted on anonymous requests and on every request for a file
+  that is the same for everyone (`/static/`, `/sw.js`, `/manifest.json`, the icons).
 
 The Alloy `loki.process.shekel` stage promotes `level`, `logger`, and `event` to Loki labels so
 dashboards can filter on them without a `| json` parser stage in every query.

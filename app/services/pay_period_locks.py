@@ -383,13 +383,14 @@ def movements_held_in(periods: "list[int] | Query") -> "list[HeldMovement]":
 
     Returns:
         The movements, ordered by period, then item name, then item, then
-        the order they were recorded in.
+        ``TransactionEntry.listed_order``: a row's purchases as its own list
+        names them.
     """
     held = []
     copies_named = set()
     for model, query in _movement_arms(periods):
         for period_id, item_id, name, covers, description, amount in (
-            query.order_by(TransactionEntry.id)
+            query.order_by(*TransactionEntry.listed_order())
         ):
             item, item_name = item_of(model, item_id, name)
             if model is Transfer and covers:
@@ -399,7 +400,7 @@ def movements_held_in(periods: "list[int] | Query") -> "list[HeldMovement]":
             held.append(HeldMovement(
                 period_id, item, item_name, covers, description, amount,
             ))
-    # Stable, so the recorded order survives inside one item.
+    # Stable, so the listed order survives inside one item.
     return sorted(
         held, key=lambda each: (each.period_id, each.item_name, each.item),
     )

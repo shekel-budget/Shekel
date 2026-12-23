@@ -22,6 +22,7 @@ from app.models.mixins import (
     SoftDeleteOverridableMixin,
     TimestampMixin,
 )
+from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import days_paid_before_due
 
 
@@ -638,10 +639,7 @@ class Transaction(
         lazy="select",
         cascade="save-update, merge, refresh-expire, expunge",
         passive_deletes="all",
-        # Ordered by the day the purchase was MADE, not the day the bank took
-        # it: this list is what the user reads back as "what I spent on this
-        # envelope", which is a budget-clock question.
-        order_by="TransactionEntry.purchased_on",
+        order_by=TransactionEntry.listed_order,
     )
 
     @DerivedFlag
@@ -675,8 +673,8 @@ class Transaction(
         loaded, and ``status_seam.covering_clause()`` is its query-side twin
         for a reader that filters in SQL.  A :class:`DerivedFlag` so the
         class-level name refuses to key a query rather than silently
-        matching nothing.  Order is ``entries``' own: the day the purchase
-        was made.
+        matching nothing.  Order is ``entries``' own
+        (``TransactionEntry.listed_order``).
 
         Returns:
             The purchases as a list, in ``entries`` order; empty when none.

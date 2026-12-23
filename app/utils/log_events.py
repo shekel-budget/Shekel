@@ -177,16 +177,45 @@ EVT_OTHER_SESSIONS_INVALIDATED = _register(
 )
 EVT_REAUTH_FAILED = _register(
     "reauth_failed", AUTH,
-    "A signed-in password or code check refused the person (/reauth "
-    "or /change-password).",
+    "A signed-in password, code or passkey check refused the person (/reauth, "
+    "/reauth/passkey or /change-password); a passkey's refusal says why.",
 )
 EVT_REAUTH_SUCCESS = _register(
     "reauth_success", AUTH,
-    "Step-up re-authentication succeeded; fresh-login window restarted.",
+    "Step-up re-authentication succeeded; fresh-login window restarted.  "
+    "passkey_id names the passkey when one re-confirmed (step#2538).",
 )
 EVT_MFA_LOGIN_SUCCESS = _register(
     "mfa_login_success", AUTH,
     "User completed login including the MFA factor.",
+)
+EVT_PASSKEY_SIGN_IN = _register(
+    "passkey_sign_in", AUTH,
+    "User signed in with a passkey at /login/passkey (step#2538); passkey_id "
+    "names which.",
+)
+EVT_PASSKEY_SIGN_IN_FAILED = _register(
+    "passkey_sign_in_failed", AUTH,
+    "A passkey sign-in was refused; refusal says why (unknown_credential for "
+    "an answer that names no passkey, readable or not), and user_id is the "
+    "account the passkey named, when it named one.",
+)
+EVT_PASSKEY_ADDED = _register(
+    "passkey_added", AUTH,
+    "User added a passkey on their Security page, once it signed in (step#2538, "
+    "ruling#3525); passkey_id names which.",
+)
+EVT_PASSKEY_ADD_REFUSED = _register(
+    "passkey_add_refused", AUTH,
+    "The passkey service refused a step of adding a passkey; step says which "
+    "(options, registration or keeping) and refusal why.  A name it refuses "
+    "is the form's error, and is not logged.",
+)
+EVT_PASSKEY_REMOVED = _register(
+    "passkey_removed", AUTH,
+    "A passkey was removed: on its user's Security page, or a companion's by "
+    "the owner on Settings > Companions. user_id is who pressed Remove, "
+    "passkey_user_id whose passkey it was.",
 )
 EVT_MFA_ENABLED = _register(
     "mfa_enabled", AUTH,
@@ -208,9 +237,9 @@ EVT_TRUSTED_DEVICE_FORGOTTEN = _register(
 )
 EVT_MFA_RESET = _register(
     "mfa_reset", AUTH,
-    "A user's two-factor was reset (mfa_service.reset_two_factor): by "
-    "scripts/reset_mfa.py, or a companion's by the owner on Settings > "
-    "Companions.",
+    "A user's two-factor was reset and every passkey of theirs removed "
+    "(mfa_service.reset_two_factor): by scripts/reset_mfa.py, or a "
+    "companion's by the owner on Settings > Companions.",
 )
 EVT_BACKUP_CODES_REGENERATED = _register(
     "backup_codes_regenerated", AUTH,

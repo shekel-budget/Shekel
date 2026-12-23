@@ -721,7 +721,7 @@ def delete_entry(
 def get_entries_for_transaction(
     transaction_id: int, user_id: int,
 ) -> list[TransactionEntry]:
-    """Return a transaction's PURCHASES, ordered by purchased_on ASC.
+    """Return a transaction's PURCHASES, in ``TransactionEntry.listed_order``.
 
     Validates ownership before returning them.  The purchases and never the
     whole family (:attr:`~app.models.transaction.Transaction.purchases`,
@@ -735,7 +735,7 @@ def get_entries_for_transaction(
         user_id: The requesting user's ID (owner or companion).
 
     Returns:
-        List of TransactionEntry objects ordered by purchased_on ASC.
+        The purchases, oldest day first and one day's in the order entered.
 
     Raises:
         NotFoundError: Transaction not found or not accessible.
@@ -744,7 +744,4 @@ def get_entries_for_transaction(
 
     txn = load_owned_transaction(transaction_id, owner_id)
 
-    # The entries relationship is ordered by ``purchased_on`` via the
-    # ``order_by`` on ``Transaction.entries`` -- the BUDGET clock, which is
-    # the order a user reads their purchases in -- and ``purchases`` keeps it.
     return txn.purchases

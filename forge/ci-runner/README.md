@@ -713,9 +713,11 @@ from the drive itself, never by mounting a filesystem the machine wrote, and che
 against its digest (`forge/app-image/image_archive.py`). The drive's zeros after the archive's end
 are no part of it.
 
-A build took 58 to 80 seconds from boot to power-off, the longer with this host busy. Its archive
-was 108 MB, and its scratch disk grew to 1.3 GB (measured 2026-12-23 without the jailer, the slice
-or systemd's relay).
+As the unit, the whole of a build took 62 and 77 seconds beside a full CI run, all six slots busy:
+the fetch, the machine, root's check and the load (measured 2026-12-23, task#6100). The machine
+alone took 58 to 80 seconds from boot to power-off, the longer with this host busy, its archive was
+108 MB, and its scratch disk grew to 1.3 GB (measured the same day without the jailer, the slice or
+systemd's relay).
 
 ## Rebuilding a host
 
@@ -856,10 +858,14 @@ limits are in "What one machine may take" above.
 **Slots and memory go together.** Six machines of 2560 MiB are 15 GiB, and the app image's build
 runs a seventh beside them: 17.5 GiB of the slice's 18.5, with no swap to go to. That build touched
 2,029 MiB of its memory, and it also worked in 1,024 (measured 2026-12-23, "Building the app
-image"). Another slot, or more memory per machine, needs the slice's memory raised and the sizing
-measured again, the server of CI's inputs with it (`forge/ci-inputs/shekel-ci-inputs.service`). So
-does a change in the shard count (step#4378), in the host, or a guest's memory nearing 2560 MiB as
-the suite grows.
+image"). Two builds then ran as the unit in the first four minutes of a full CI run (the same day,
+task#6100). The slice reached its 18.5 GiB, 16.8 of it the machines' own. Nothing was killed, and
+since the host's boot that morning CI had stalled on memory for 0.05 seconds in all. Production's
+`/health` took 10.2 and 11.4 ms at the 95th percentile during the two; one answer of the 274 took
+398 ms, and the next slowest 15. Another slot, or more memory per machine, needs the slice's memory
+raised and the sizing measured again, the server of CI's inputs with it
+(`forge/ci-inputs/shekel-ci-inputs.service`). So does a change in the shard count (step#4378), in
+the host, or a guest's memory nearing 2560 MiB as the suite grows.
 
 **The writes (ruling#4644).** In that run the six machines wrote 93 GB to their scratch disks,
 11.6-20.1 GB each, and CI's move (step#4378) waited for the suite to write less. step#4640 moved the

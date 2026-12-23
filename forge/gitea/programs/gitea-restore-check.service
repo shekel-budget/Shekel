@@ -1,0 +1,29 @@
+# gitea-restore-check.service -- the weekly restore test of Shekel's forge (task#4445, ruling#4436;
+# runbook: forge/gitea/README.md, "Backups"): restore-check.sh restores the newest nightly copy from
+# the off-site restic repository and runs check-copy.sh on it. The package homelab-forge installs it,
+# and its timer with the link that enables it, so neither has an [Install].
+[Unit]
+Description=Weekly restore check of Shekel's forge (Gitea, from the offsite restic repo)
+OnFailure=notify-failure@%n.service
+Documentation=file:///usr/lib/homelab-forge/restore-check.sh
+After=network-online.target docker.service homelab-forge.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Root: the off-site repository's settings and restic's cache are root's, and the restored copy is
+# Gitea's uid 1100's. The throwaway Gitea and PostgreSQL have no network (check-copy.sh).
+User=root
+Group=root
+EnvironmentFile=/etc/restic/offsite.env
+ExecStart=/usr/lib/homelab-forge/restore-check.sh
+# The folder the copy is restored into: on disk, not in memory as a RuntimeDirectory would be,
+# since the copy grows with the repositories. The script empties it when it starts and when it ends.
+CacheDirectory=gitea-restore-check
+CacheDirectoryMode=0700
+
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=30min

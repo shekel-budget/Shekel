@@ -378,13 +378,18 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "pylint forge/app-image/*.py --fail-under=10 --fail-on=E,F" in run
         assert "pytest forge/app-image -c /dev/null -q" in run
 
-    def test_production_s_package_is_linted_and_tested(self):
-        """``packages/homelab-shekel`` (step#5223), production's files, whose test builds the
-        package through homelab-apply's build and so needs the makepkg this job installs, holds
-        the same floor in the same step (task#5459)."""
+    def test_every_package_with_a_test_of_its_own_is_linted_and_tested(self):
+        """Each folder of ``packages/`` holding Python, a package whose test builds it through
+        homelab-apply's build and so needs the makepkg this job installs (production's,
+        ``packages/homelab-shekel``, task#5459; the forge's, ``packages/homelab-forge``,
+        task#6281), holds the same floor in the same step: one added and not named there would be
+        linted and tested nowhere."""
         run = _steps("tools")[TOOLS_STEP]["run"]
-        assert "pylint packages/homelab-shekel/*.py --fail-under=10 --fail-on=E,F" in run
-        assert "pytest packages/homelab-shekel -c /dev/null -q" in run
+        folders = {path.parent.name for path in (arcs.REPO / "packages").glob("*/*.py")}
+        assert {"homelab-shekel", "homelab-forge"} <= folders
+        for folder in folders:
+            assert f"pylint packages/{folder}/*.py --fail-under=10 --fail-on=E,F" in run, folder
+            assert f"pytest packages/{folder} -c /dev/null -q" in run, folder
 
     def test_the_rehearsal_kit_s_cluster_tests_run_on_one_shard(self):
         """The ``cluster`` tests the tools job deselects run in the test job, on ONE

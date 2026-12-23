@@ -98,6 +98,9 @@ The second line prints the build's `commit`.
   `sudo rm -r /var/cache/shekel-build`.
 - **`branch main cannot be fetched`, with `it has no refs/heads/main`:** Gitea's `main` is gone. A
   branch or a tag of a name like it is never built in its place.
+- **`branch main cannot be fetched`, with `does not appear to be a git repository`:** Gitea's data
+  is not where this builder looks, `/var/lib/homelab-forge/data`. Until step#6275 moves it there, it
+  is in the forge's old folder, and after it only a release that holds the new path can build.
 - **`Unit shekel-ci-network.service not found`,** or another unit of CI's, and exit 5: CI's machines
   are not set up here (`forge/ci-runner/README.md`), and systemd did not start the build.
 - **`shekel-ci-slot prepare`:** `/var/lib/shekel-ci/images` does not hold one kernel and one root

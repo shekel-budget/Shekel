@@ -129,9 +129,29 @@ def test_what_a_dead_run_left_of_a_set_is_never_used(forge):
 
 def test_an_empty_data_folder_is_refused(forge):
     """With nothing in Gitea's data folder it refuses, naming it: Gitea would start on no
-    repositories beside a full database."""
+    repositories beside a full database. It says to put a copy back, but not after a rollback of
+    ``/``, when the forge's own folder is in the old one and that would lose what came later."""
     (forge.state / "data/gitea.txt").unlink()
-    _refused(forge, f"{forge.state}/data is empty", "put a copy back first")
+    _refused(forge, f"{forge.state}/data is empty",
+             "put a copy back first, unless / was rolled back",
+             'forge/gitea/README.md, "After a rollback of /"')
+
+
+def test_a_state_folder_that_cannot_be_written_is_told_as_it_is(forge):
+    """After a rollback of ``/`` the forge's own folder is in the old one, and what stands in its
+    place cannot be written, by root either (measured 2026-12-23). It says so and names the
+    runbook's section, asks Docker nothing, and never says to put a copy back: nothing is lost."""
+    forge.state.rename(forge.root / "old")
+    forge.state.mkdir(mode=0o555)
+    forge.calls.write_text("", encoding="utf-8")
+
+    done = forge.run("bring-up.sh")
+
+    assert done.returncode == 1
+    assert f"bring-up: {forge.state} cannot be written" in done.stderr
+    assert 'forge/gitea/README.md, "After a rollback of /"' in done.stderr
+    assert "put a copy back" not in done.stderr
+    assert forge.asked() == []
 
 
 @pytest.mark.parametrize("gone", [("gitea",), ("db",), ("db", "gitea")])

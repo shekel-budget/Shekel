@@ -361,7 +361,7 @@ since this repository is public.
 2026-12-15 by a command that failed. He looks first:
 
 ```bash
-sudo find /copy -maxdepth 2; sudo du -sh /copy
+sudo find /copy -mindepth 1 -maxdepth 1; sudo du -sh /copy
 ```
 
 It should hold `data`, `gitea.dump` and `refs`, and nothing else. Anything else is a STOP. Once he

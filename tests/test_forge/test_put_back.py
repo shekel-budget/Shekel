@@ -309,6 +309,25 @@ def test_a_forge_that_does_not_come_up_on_the_copy_says_so(forge):
         [forge.current().name, "current"])
 
 
+def test_after_a_rollback_of_the_root_it_changes_nothing(forge):
+    """While the forge's folder is in the old ``/``, and what stands in its place cannot be
+    written, a copy put back from there is refused before anything goes: the database holds what
+    was written since the copy."""
+    containers = forge.containers()
+    old = forge.root / "old"
+    forge.state.rename(old)
+    forge.state.mkdir(mode=0o555)
+
+    done = forge.run("put-back.sh", old / "copies" / forge.copy.name)
+
+    assert done.returncode == 1
+    assert f"put-back: {forge.state} cannot be written" in done.stderr
+    assert forge.asked() == []
+    assert forge.containers() == containers
+    assert forge.volume.read_text(encoding="utf-8") == _LATER
+    assert held(old / "data") == forge.since
+
+
 def test_it_waits_for_its_turn(forge):
     """While the forge's lock is held, it asks Docker nothing and does not give up; once the lock
     is let go, it puts the copy back."""

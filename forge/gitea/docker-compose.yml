@@ -87,6 +87,10 @@ services:
       - gitea_jwt_secret
     # Healthy only while git also lists the secret check among its hooks, in the configuration Gitea
     # hands every git it runs: a git too old to run a hook its settings name would pass every push.
+    # This ends such a Gitea and does not keep it out: it takes pushes, unread, until the bring-up
+    # gives it up, about a minute and a half on (measured 2026-12-23). What keeps one out is the
+    # tests of app.ini (tests/test_forge/test_secret_check.py) and, for a new image, the upgrade's
+    # rehearsal.
     healthcheck:
       test:
         - CMD-SHELL

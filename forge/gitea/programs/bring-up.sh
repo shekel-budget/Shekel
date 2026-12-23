@@ -4,18 +4,19 @@
 #
 # homelab-forge.service runs it at each boot, and homelab-apply restarts that unit when it installs
 # a change to the package, which is how a change to the forge's files reaches Gitea. It takes its
-# turn (common.sh), so an apply during the nightly copy waits for the copy to end. Then:
+# turn (common.sh), so it waits for whatever else is starting, stopping or copying the forge. Then:
 #
 #   1. It freezes the installed set (freeze-set.sh), which refuses a package pacman does not find
 #      whole.
-#   2. It refuses, making no container again, when the forge is not here to bring up:
-#      Gitea's data folder is empty, or Gitea or its database has no container. Then a copy is to
-#      be put back first. Bringing it up would start Gitea on no repositories beside a full
-#      database, or PostgreSQL on an empty volume. It refuses too when the set pins an image that no
-#      container runs: a new version, and a service of a new image, is an upgrade (upgrade.sh),
-#      which copies and rehearses first, and nothing can bring the old version back up on data the
-#      new one has changed. Then it starts the two containers as they stand, since an upgrade that
-#      was killed can leave them stopped, which Docker does not start at a boot.
+#   2. It refuses, making no container again, when the forge is not here to bring up: Gitea's data
+#      folder is empty, or Gitea or its database has no container. Then a copy is to be put back
+#      first, or, after a rollback of /, the forge's own folder moved across. Bringing it up would
+#      start Gitea on no repositories beside a full database, or PostgreSQL on an empty volume. It
+#      refuses too when the set pins an image that no container runs: a new version, and a service
+#      of a new image, is an upgrade (upgrade.sh), which copies and rehearses first, and nothing can
+#      bring the old version back up on data the new one has changed. Then it starts the two
+#      containers as they stand, since an upgrade that was killed can leave them stopped, which
+#      Docker does not start at a boot.
 #   3. `docker compose up` from the frozen set, which makes again only a container whose settings
 #      changed, removes one whose service the set no longer has, and waits until each is healthy.
 #      Then every other set is removed.
@@ -42,7 +43,8 @@ installed=$(frozen_set "$here/set")
 
 compose_for live "$installed"
 held=$(find "$data" -mindepth 1 -maxdepth 1 -print -quit)
-[[ -n $held ]] || fail "$data is empty, so the forge is not brought up: put a copy back first."
+[[ -n $held ]] || fail \
+    "$data is empty, so the forge is not brought up: put a copy back first, unless / was rolled back. $rolled_back"
 
 forge_stands
 images

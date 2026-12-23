@@ -47,6 +47,11 @@ sets=$state/sets
     up=(up --detach --wait --wait-timeout 180 --pull never --remove-orphans)
     # compose's words to get each image of a set that this machine lacks, by the set's pins.
     pull=(pull --quiet --policy missing)
+    # What to say where the state folder is not the forge's own. A rollback of / that puts a snapshot
+    # in its place leaves this folder, a subvolume of its own, in the old one. In the new one is then
+    # a stand-in that not even root can write in, or nothing, where a new and empty state folder is
+    # made at the next apply (each measured 2026-12-23).
+    rolled_back="After a rollback of /, the forge's own folder is in the old one, and nothing is lost: forge/gitea/README.md, \"After a rollback of /\"."
 }
 # docker's words to run a program that has no network, no power and nothing it can write.
 sealed=(run --rm --pull never --network none --read-only --cap-drop ALL
@@ -74,8 +79,11 @@ fail() {
 #
 # The lock is always descriptor 9, so a program one of these starts begins with it open, and is in
 # its caller's turn: the two hold one lock, which flock then grants at once.
+#
+# It refuses when the state folder cannot be written, as after a rollback of / (rolled_back).
 take_turns() {
-    [[ /proc/self/fd/9 -ef $state/lock ]] || exec 9>>"$state/lock"
+    [[ /proc/self/fd/9 -ef $state/lock ]] || exec 9>>"$state/lock" || fail \
+        "$state cannot be written (above), so nothing was done." "$rolled_back"
     flock 9
 }
 

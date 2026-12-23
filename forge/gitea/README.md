@@ -359,8 +359,16 @@ the file API, in a fork and in a wiki's page (the last two let in for the test).
 
 git before 2.54 knows no such setting, and **passes every push without a word** (measured 2026-12-23
 with 2.53). Gitea's image holds 2.54.1. So the container's health check asks git to list the hook,
-and a Gitea whose git cannot is never healthy; and the weekly restore test pushes a planted secret
-into every repository and requires the refusal (ruling#4436).
+and the weekly restore test pushes a planted secret into every repository and requires the refusal
+(ruling#4436).
+
+A Gitea whose git does not list the hook is never healthy, but it takes pushes all the same until
+the service gives it up. With the hook's setting made wrong on purpose, each of ten pushes of a
+made-up key passed, over 90 s, and the next was refused, the forge back on the set before (measured
+2026-12-23). So the health check ends such a change, and two other things keep it out: the tests of
+`app.ini`, in CI, which push a key at the check by the settings themselves
+(`tests/test_forge/test_secret_check.py`); and for a new image, the upgrade's rehearsal, which
+pushes one at a copy before the live Gitea moves.
 
 **The sessions' account and the tag rule**, Josh, in each new repository's settings before its first
 push: under Collaborators, `shekel-session` with Write, and `shekel-ci-filler` with Read where CI
@@ -472,11 +480,12 @@ through `notify-failure@`:
   commit to push, a tag on it to be refused by the tag rule and a made-up key to be refused by the
   secret check.
 
-Whatever starts, stops or copies the forge waits for its turn, so an apply in the middle of a copy
-lets the copy finish. A copy that fails or is stopped starts Gitea again. One that is killed
-outright while Gitea is stopped cannot, and alerts: `sudo systemctl restart homelab-forge` brings
-Gitea up. With `no container is made for`, there is no forge to copy: Gitea is down, and the table
-in "When `homelab-forge.service` fails" says what to do.
+Whatever starts, stops or copies the forge waits for its turn. But an apply that changes this
+package stops a copy that is running: Gitea is started again, and the copy begins afresh. A copy
+that fails starts Gitea again too. One that is killed outright while Gitea is stopped cannot, and
+alerts: `sudo systemctl restart homelab-forge` brings Gitea up. With `no container is made for`,
+there is no forge to copy: Gitea is down, and the table in "When `homelab-forge.service` fails" says
+what to do.
 
 What the checks catch, each measured 2026-12-14 on a copy broken for it: a corrupt object
 (`git fsck`), refs that moved, a truncated dump, and a secret Gitea cannot read (no health check).
@@ -586,7 +595,9 @@ Killed outright, it says nothing. `sudo systemctl restart homelab-forge` then ei
 forge as it was, saying to upgrade it, or says to put a copy back: the newest one, which the upgrade
 made.
 
-**To go back** to the old version, even days later, Josh runs the command the upgrade printed:
+**To go back** to the old version, Josh runs the command the upgrade printed. The copy it names is
+kept for three nights, until three newer ones are made. After that the snapshots hold it: take it
+out first ("Put a copy back", "A copy older than three nights").
 
 ```bash
 sudo homelab-forge-put-back /var/lib/homelab-forge/copies/STAMP
@@ -695,6 +706,7 @@ The runbook of the forge that made it is `git show 0b354510:forge/gitea/README.m
 | `so it runs from the one before it` | Gitea runs on, by the last set that worked. The change just applied does not start: `journalctl` and `docker logs gitea` say why. A session mends or reverts it. |
 | `pacman does not find the package homelab-forge whole` | Gitea runs on. An install was cut short, or a file was changed: the line names it. Apply the commit again. |
 | `nothing was changed`, after a line that another install or a deploy holds the lock | Gitea is as it was. Restart the service once that has ended. |
+| `cannot be written` | Gitea is down, and nothing is lost. After a rollback of `/`, follow the next section. |
 | `data is empty` | Gitea is down. After a rollback of `/`, follow the next section. On a rebuilt machine, "After losing the host". On a new one, "Set it up on a fresh host". |
 | `no container is made for` | Gitea is down: a copy is part-way back, or its container was removed. Put a copy back; after an upgrade that was killed, the newest. |
 | `nor from the set before it`, or `there is no other set` | Gitea is down, and `docker logs gitea` or `docker logs gitea-db` says why. If a restart does not bring it up, put the newest copy back. |
@@ -702,29 +714,30 @@ The runbook of the forge that made it is `git show 0b354510:forge/gitea/README.m
 ## After a rollback of `/`
 
 The forge's files are a btrfs subvolume of their own inside `/`'s, and its database is in Docker's.
-So a snapshot of `/` holds neither, and a rollback parts nothing. But a rollback that puts another
-subvolume in `/`'s place leaves the forge's inside the old one, and an empty folder where it was.
-Gitea is then down, and the service says `data is empty` and to put a copy back.
+So a snapshot of `/` holds neither, and a rollback parts nothing. But a rollback that puts a
+snapshot in `/`'s place leaves the forge's subvolume inside the old one. Gitea is then down: Docker
+starts the database, and refuses to start Gitea without its secrets. What stands where the forge's
+folder was depends on the snapshot (measured 2026-12-23):
 
-**Do not put one back:** that loses what was pushed since it was made, and nothing is lost yet. Move
-the subvolume across instead.
+- **It holds the package:** what looks like an empty folder, in which nobody can write, root
+  included. The service fails, saying `cannot be written`, and alerts.
+- **It is older than the package:** nothing, and there is no service to say so. If the package is
+  then applied before the folder is moved, the service says `data is empty`.
 
-1. Apply the commit installed last again, since the rollback took the package back with the rest of
-   `/`. The service still fails, as it did.
+**Do not put a copy back:** that loses what was pushed since it was made, and nothing is lost yet.
+Do not delete the old `/` either before this is done: the forge is in it. Move the subvolume across,
+then install the package again.
 
-   ```bash
-   sudo homelab-apply COMMIT
-   ```
-
-2. Find the subvolume. This prints its path, such as `path @old/var/lib/homelab-forge`. The one to
+1. Find the subvolume. This prints its path, such as `path @old/var/lib/homelab-forge`. The one to
    take is in the old root's, not in `@`.
 
    ```bash
    sudo btrfs subvolume list / | grep homelab-forge
    ```
 
-3. Set `old` to that path, and run the rest as it stands. It stops before changing anything if `old`
-   is not a forge's folder.
+2. Set `old` to that path, and run the rest as it stands. It stops before changing anything if `old`
+   is not a forge's folder. Where the package was applied before this, the folder that apply made is
+   set aside, as `homelab-forge.empty`.
 
    ```bash
    old=@old/var/lib/homelab-forge
@@ -733,15 +746,34 @@ the subvolume across instead.
     sudo mount -o subvolid=5 "UUID=$(findmnt -no UUID /)" "$top"
     trap 'sudo umount "$top" && rmdir "$top"' EXIT
     sudo test -d "$top/$old/data/git/repositories"
-    sudo mv -T /var/lib/homelab-forge /var/lib/homelab-forge.empty
-    sudo mv -T "$top/$old" "$top$(findmnt -no FSROOT /)/var/lib/homelab-forge"
-    sudo systemctl restart homelab-forge)
+    if sudo test -e /var/lib/homelab-forge/data; then
+        sudo mv -T /var/lib/homelab-forge /var/lib/homelab-forge.empty
+    fi
+    sudo mv -T "$top/$old" "$top$(findmnt -no FSROOT /)/var/lib/homelab-forge"); echo "exit $?"
    ```
 
-4. Once Gitea is up, remove what the boot had made: `sudo rm -rf /var/lib/homelab-forge.empty`.
+   It prints `exit 0`.
 
-Measured 2026-12-23 on a throwaway forge: Docker had started the database at the boot, and refused
-to start Gitea without its secrets, so nothing was written in the empty folder.
+3. The rollback took the package back with the rest of `/`. So a session reads which commit was
+   installed last, from pacman's log, which no rollback of `/` touches:
+
+   ```bash
+   sed -nE 's/.* homelab-forge \(.*r[0-9]+\.([0-9a-f]{40})-1\)$/\1/p' /var/log/pacman.log | tail -n 1
+   ```
+
+   Josh applies that commit again. An apply that finds the package unchanged starts nothing, so he
+   then starts the service himself:
+
+   ```bash
+   sudo homelab-apply COMMIT
+   sudo systemctl restart homelab-forge
+   ```
+
+   If the second says there is no such unit, the `homelab-apply` the rollback brought back did not
+   know this package yet. It has now installed the one that does: run both again.
+
+4. A session runs the checks ("Upgrades", step 3). Then Josh removes what was set aside, if anything
+   was: `sudo rm -rf /var/lib/homelab-forge.empty`. Gitea never ran on it.
 
 ## After losing the host
 
@@ -789,8 +821,13 @@ On throwaway forges on this host, 2026-12-23, on Gitea 28.4.0 and PostgreSQL 18 
 
 - **From this file,** each block run in zsh as it stands, with only the paths and the port changed
   and stand-ins for `sudo` and `systemctl`: the setup's steps 2 to 4, the checks on the live Gitea,
-  a copy from before the package put back, the move after a rollback of `/` (its `mount` a stand-in
-  too), and the check of every branch GitHub holds, which passed.
+  a copy from before the package put back, and the check of every branch GitHub holds, which passed.
+- **A rollback of `/`,** by its section's blocks, on real btrfs: a subvolume stood for `/`, with the
+  forge's folder a subvolume inside it, and was made again from a snapshot. It was done with a
+  snapshot holding the package, with an older one, and with an older one and the package applied
+  before the move. Each time the forge came back with what was written after the snapshot, and
+  passed its checks. A link stood in for the `mount`, and a script for `homelab-apply`. The first
+  block, which only root can run, was not run.
 - **Upgrades:** PostgreSQL's minor, Gitea to 28.5.0, and PostgreSQL to 19, each in 30 s; then one
   that failed its check, one told to stop, one killed, and one to PostgreSQL 19 whose move failed
   because another program had Gitea's port: two restarts left it on 19, and a third, once the port

@@ -23,7 +23,8 @@ RestartMode=direct
 # CI's six machines may hold 600 connections here at once, 100 each (forge/ci-runner/network.sh,
 # MACHINE_CONNECTIONS).  600 that each asked for the most it may, and then read nothing, took at most
 # 322 MB and 623 tasks, and 600 reading a file slowly 1,204 open files (measured 2026-12-19).  With
-# the usual 1,024 files, some were refused a file that is stored.
+# the usual 1,024 files, some were refused a file that is stored.  The app image's build is a seventh
+# machine: 700 connections, by the same measure, are 376 MB, 727 tasks and 1,405 files.
 MemoryMax=1G
 MemorySwapMax=0
 TasksMax=1024

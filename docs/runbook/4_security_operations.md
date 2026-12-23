@@ -305,10 +305,10 @@ sudo /etc/shekel/scripts/generate_pg_cert.sh             # production
 cd /opt/shekel && sudo ./scripts/generate_pg_cert.sh     # another host, from its checkout
 ```
 
-Sudo is required because `server.key` is root's, in group 70 (the `postgres` user's inside
-`postgres:18-alpine`), mode 0640: Postgres reads a root-owned key at 0640 or less through its group,
-and production's deploy refuses any file in its stack's folder owned by an account other than root.
-The script's comment on `POSTGRES_GID` holds the measurement. The script:
+Sudo is required because `server.key` is root's, in group 70 (the `postgres` user's in the image
+`docker-compose.yml` pins), mode 0640: Postgres reads a root-owned key at 0640 or less through its
+group, and production's deploy refuses any file in its stack's folder owned by an account other than
+root. The script's comment on `POSTGRES_GID` holds the measurement. The script:
 
 1. Generates an RSA-2048 keypair via `openssl req -x509 -nodes`.
 2. Embeds a Subject Alternative Name list covering `shekel-prod-db`, `db`, and `localhost` so a
@@ -442,16 +442,18 @@ The pinned `user: postgres` directive on the db service is what lets the contain
 `cap_drop: ALL` (without CAP_CHOWN the entrypoint cannot chown PGDATA on the way in -- see the
 in-line compose comment). Production volumes initialised under the previous root-mode entrypoint
 should already be postgres-owned because that older entrypoint did chown them on first init, but
-verify before recreating:
+verify before recreating, from the directory that holds the compose files (production's
+`/etc/shekel`). Both commands run the image those files pin, and the version file sits in a folder
+named for its PostgreSQL major:
 
 ```bash
 sudo docker run --rm \
     -v shekel-prod-pgdata:/d \
     --entrypoint sh \
-    postgres:18-alpine \
-    -c 'stat -c "%u:%g %n" /d /d/PG_VERSION'
+    "$(sudo docker compose config --images db)" \
+    -c 'stat -c "%u:%g %n" /d /d/*/docker/PG_VERSION'
 # Expected: 70:70 /d
-#           70:70 /d/PG_VERSION
+#           70:70 /d/<major>/docker/PG_VERSION
 ```
 
 If the output reports `0:0` (root-owned), chown the volume in a disposable container before
@@ -461,7 +463,7 @@ recreating:
 sudo docker run --rm \
     -v shekel-prod-pgdata:/d \
     --entrypoint sh \
-    postgres:18-alpine \
+    "$(sudo docker compose config --images db)" \
     -c 'chown -R 70:70 /d'
 ```
 

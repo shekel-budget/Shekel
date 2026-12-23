@@ -188,11 +188,11 @@
 # ``docker compose up`` in shared mode):
 #
 #     # Generate the self-signed cert.  Requires sudo: the key is
-#     # root's, in the postgres group (gid 70 in postgres:18-alpine),
-#     # mode 0640, as postgres reads a root-owned key through its
-#     # group and production's deploy refuses a file in its stack's
-#     # folder owned by any account but root.  Production runs the
-#     # copy its package installs, which root alone can change:
+#     # root's, in the postgres group (gid 70 in the image the base
+#     # file pins), mode 0640, as postgres reads a root-owned key
+#     # through its group and production's deploy refuses a file in
+#     # its stack's folder owned by any account but root.  Production
+#     # runs the copy its package installs, which root alone can change:
 #     sudo /etc/shekel/scripts/generate_pg_cert.sh
 #
 #     # The script writes deploy/postgres/server.crt (root's, 0644)
@@ -311,11 +311,11 @@
 services:
   # ── PostgreSQL with TLS enabled (Commit C-37 / F-154) ───────────
   # Layer ``ssl=on`` plus the cert/key file directives onto the base
-  # ``postgres:18-alpine`` service.  Compose performs additive merges
-  # for ``volumes`` (the named ``shekel-prod-pgdata`` mount declared
-  # in the base file is preserved), and ``command`` is unset on the
-  # base service so the override below is the only command Postgres
-  # sees.  ``environment`` is mapping-merged so the existing
+  # file's service, which pins the image.  Compose performs additive
+  # merges for ``volumes`` (the named ``shekel-prod-pgdata`` mount
+  # declared in the base file is preserved), and ``command`` is unset
+  # on the base service so the override below is the only command
+  # Postgres sees.  ``environment`` is mapping-merged so the existing
   # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB values survive.
   db:
     # Postgres command-line directives.  The image's built-in

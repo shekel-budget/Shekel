@@ -35,9 +35,9 @@ The defaults match the shared-mode topology:
 
 - CN: `shekel-prod-db`
 - Validity: 825 days
-- Key owner and group: `root`, `70` (the `postgres` user's group inside `postgres:18-alpine`), mode
-  `0640`: Postgres reads a root-owned key through its group, and production's deploy refuses a file
-  in its stack's folder owned by any account but root
+- Key owner and group: `root`, `70` (the `postgres` user's group in the image `docker-compose.yml`
+  pins), mode `0640`: Postgres reads a root-owned key through its group, and production's deploy
+  refuses a file in its stack's folder owned by any account but root
 - Output directory: this directory, or production's, `/etc/shekel/deploy/postgres`
 
 See `scripts/generate_pg_cert.sh --help` for the full flag list and rotation guidance.

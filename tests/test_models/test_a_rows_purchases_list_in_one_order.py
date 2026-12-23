@@ -9,10 +9,11 @@ with no change to the data.
 The three purchases are written with the HIGHER id first, so a scan of the
 table and a scan of ``idx_transaction_entries_txn_id`` both meet them in the
 wrong order.  Editing a purchase after the fact would not do it: no index holds
-a purchase's description, amount or days, so the new version stays where an
-index scan met the old one, and such a test passes on the broken order.  Each
-case therefore reads the same rows by the day alone first, and requires the
-wrong list: a change of plan that undid the arrangement fails it by name.
+a purchase's description, amount or days, so while its page has room, as a
+test's does, the new version stays where an index scan met the old one, and
+such a test passes on the broken order.  The fixture then reads the rows by the
+day alone, as each loader finds them, and requires the wrong list: a change of
+plan that undid the arrangement fails every case here by name.
 
 The names and the third purchase rule out the other orders that would look
 right: by name, by id alone, and by the order written.
@@ -28,6 +29,7 @@ from sqlalchemy.orm import selectinload
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.services.pay_period_locks import movements_held_in
 from tests._test_helpers import (
     current_pay_period,
     figure_source_columns,
@@ -89,29 +91,24 @@ def _row_id(app, seed_user, seed_periods_today) -> int:  # pylint: disable=unuse
         _purchase(row, _FIRST_ID, day)
         _purchase(row, _DAY_BEFORE_ID, day - timedelta(days=1))
         db.session.commit()
+        for on_the_row in (
+            TransactionEntry.transaction_id == row.id,
+            TransactionEntry.transaction_id.in_([row.id]),
+        ):
+            by_the_day_alone = [
+                entry_id for (entry_id,) in db.session.query(TransactionEntry.id)
+                .filter(on_the_row)
+                .order_by(TransactionEntry.purchased_on)
+            ]
+            assert by_the_day_alone == _BY_THE_DAY_ALONE, (
+                "the rows no longer arrive out of order: these cases prove nothing"
+            )
         return row.id
-
-
-def _ids_by_the_day_alone(on_the_row) -> list[int]:
-    """Return the purchases' ids under the order the relationship used to state.
-
-    Args:
-        on_the_row: The clause a loader finds a row's purchases by.
-    """
-    return [
-        entry_id for (entry_id,) in db.session.query(TransactionEntry.id)
-        .filter(on_the_row)
-        .order_by(TransactionEntry.purchased_on)
-    ]
 
 
 def test_a_rows_own_read_lists_one_days_purchases_as_entered(app, row_id):
     """The lazy load, which a purchase's save redraws the list through."""
     with app.app_context():
-        assert _ids_by_the_day_alone(
-            TransactionEntry.transaction_id == row_id,
-        ) == _BY_THE_DAY_ALONE, "the rows no longer arrive out of order: this proves nothing"
-
         row = db.session.get(Transaction, row_id)
 
         assert [entry.id for entry in row.purchases] == _IN_ORDER
@@ -120,10 +117,6 @@ def test_a_rows_own_read_lists_one_days_purchases_as_entered(app, row_id):
 def test_the_eager_load_lists_one_days_purchases_as_entered(app, row_id):
     """``selectinload``, which the grid and every page of many rows loads through."""
     with app.app_context():
-        assert _ids_by_the_day_alone(
-            TransactionEntry.transaction_id.in_([row_id]),
-        ) == _BY_THE_DAY_ALONE, "the rows no longer arrive out of order: this proves nothing"
-
         row = (
             db.session.query(Transaction)
             .options(selectinload(Transaction.entries))
@@ -132,6 +125,18 @@ def test_the_eager_load_lists_one_days_purchases_as_entered(app, row_id):
         )
 
         assert [entry.id for entry in row.purchases] == _IN_ORDER
+
+
+def test_the_refusal_to_remove_a_paycheck_names_them_as_the_row_lists_them(app, row_id):
+    """``movements_held_in``, which the refusal's sentence is written from.
+
+    It named a row's purchases by id alone, so Kroger, bought the day before
+    and entered last, came last there and first on the grid.
+    """
+    with app.app_context():
+        held = movements_held_in([db.session.get(Transaction, row_id).pay_period_id])
+
+        assert [movement.description for movement in held] == ["Kroger", "Walmart", "Aldi"]
 
 
 @pytest.mark.parametrize("path", ["/grid", "/transactions/{row_id}/entries"])

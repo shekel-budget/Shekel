@@ -7,6 +7,8 @@ is_envelope=True) accumulate entries that determine the remaining
 budget and the checking balance impact.
 """
 
+from sqlalchemy.orm import InstrumentedAttribute
+
 from app.extensions import db
 from app.models.mixins import (
     OptimisticLockMixin,
@@ -681,7 +683,7 @@ class TransactionEntry(
     user = db.relationship("User", lazy="joined")
 
     @classmethod
-    def listed_order(cls) -> tuple:
+    def listed_order(cls) -> tuple[InstrumentedAttribute, InstrumentedAttribute]:
         """Return the ``ORDER BY`` columns a row's purchases are listed in.
 
         By the day each was MADE, not the day the bank took it: the list is
@@ -690,9 +692,11 @@ class TransactionEntry(
         day's purchases in whatever order the database reads them, which can
         change with no change to the data (step#2289); no two rows share an id.
 
-        **ONE spelling, because two readers list purchases by it**: the row's
-        own list (``Transaction.entries``) and the reconcile panel's purchases
-        (``reconcile_service._purchases``).
+        **ONE spelling, because three readers list purchases by it**: the
+        row's own list (``Transaction.entries``), the reconcile panel's
+        purchases (``reconcile_service._purchases``) and the refusal to remove
+        or rebuild a paycheck holding some
+        (``pay_period_locks.movements_held_in``).
 
         Returns:
             ``(TransactionEntry.purchased_on, TransactionEntry.id)``.

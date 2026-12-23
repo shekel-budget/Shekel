@@ -47,10 +47,14 @@ from tests._passkeys import (
 )
 from tests._form_controls import rendered_form_controls
 from tests._seed_owner_fixtures import log_in_seed_user
+from tests._test_helpers import freeze_today
 from tests._trusted_devices import SAFARI_IPHONE
 
 #: The add's page, which the Security page's "Add a Passkey" opens.
 _ADD_PAGE = "/security/passkeys/add"
+
+#: The module whose clock the add page's day is read from.
+_ADD_ROUTES = "app.routes.auth.security_passkeys"
 
 #: How old a fresh-login stamp is made, to need a re-confirm: past
 #: ``FRESH_LOGIN_MAX_AGE_MINUTES``'s five.
@@ -64,7 +68,8 @@ _TOO_MANY = (
     f"An account can hold up to {MAX_PASSKEYS} passkeys. Remove one to add another."
 )
 _NOT_THE_NEW_ONE = (
-    "That was a different passkey. Please try again and choose the one you just made."
+    "That was a different passkey. Please try again and choose the one you just made: "
+    "it shows its name and today's date."
 )
 _TOO_LONG = "That took too long. Please try again."
 _TRY_AGAIN = "That passkey could not be checked. Please try again."
@@ -80,6 +85,7 @@ class _AddPage(HTMLParser):
             ``None`` if there is none.
         options_url: Its ``data-options-url``.
         registration_url: Its ``data-registration-url``.
+        added_on: Its ``data-added-on``.
         name: The attributes of its ``name`` input.
         actions: The ``data-action`` of each button inside it.
         scripts: The path of each ``<script src>`` the page loads.
@@ -90,6 +96,7 @@ class _AddPage(HTMLParser):
         self.action = None
         self.options_url = None
         self.registration_url = None
+        self.added_on = None
         self.name = None
         self.actions = []
         self.scripts = []
@@ -103,6 +110,7 @@ class _AddPage(HTMLParser):
             self.action = attributes.get("action")
             self.options_url = attributes.get("data-options-url")
             self.registration_url = attributes.get("data-registration-url")
+            self.added_on = attributes.get("data-added-on")
         elif self._inside and tag == "input" and attributes.get("name") == "name":
             self.name = attributes
         elif self._inside and tag == "button":
@@ -266,6 +274,23 @@ class TestThePage:
         _, form = _page(auth_client)
 
         assert form.name["value"] == ""
+
+    def test_it_carries_the_day_as_the_security_page_writes_it(
+        self, auth_client, seed_user, monkeypatch,
+    ):
+        """9:30 PM on March 5 in New York, already March 6 in UTC: both pages say March 5."""
+        evening = datetime(2026, 3, 6, 2, 30, tzinfo=timezone.utc)
+        add(Clock(monkeypatch), seed_user["user"], at=evening)
+        db.session.commit()
+        freeze_today(
+            monkeypatch, evening.date(), modules=(_ADD_ROUTES,), at_time=evening.time(),
+        )
+
+        _, form = _page(auth_client)
+
+        assert form.added_on == "Mar 5, 2026"
+        security = auth_client.get("/security").get_data(as_text=True)
+        assert f"Added {form.added_on};" in security
 
     def test_it_asks_the_re_confirm(self, auth_client):
         """A stale session is sent to re-confirm before the page renders."""

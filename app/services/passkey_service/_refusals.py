@@ -64,7 +64,8 @@ _MESSAGES = {
     PasskeyRefusal.ALREADY_ADDED: "That passkey has already been added.",
     PasskeyRefusal.NOT_THE_NEW_PASSKEY: (
         "That was a different passkey. "
-        "Please try again and choose the one you just made."
+        "Please try again and choose the one you just made: "
+        "it shows its name and today's date."
     ),
     PasskeyRefusal.TOO_MANY: (
         f"An account can hold up to {MAX_PASSKEYS} passkeys. "

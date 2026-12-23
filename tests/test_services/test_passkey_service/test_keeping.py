@@ -204,7 +204,8 @@ class TestTheNewPasskeyMustSign:
         refusal = _refusal(user, older.get(options), state=state)
         assert refusal.refusal is PasskeyRefusal.NOT_THE_NEW_PASSKEY
         assert str(refusal) == (
-            "That was a different passkey. Please try again and choose the one you just made."
+            "That was a different passkey. Please try again and choose the one you just made: "
+            "it shows its name and today's date."
         )
 
     def test_a_key_the_device_cannot_sign_for_is_never_kept(self, user, clock):

@@ -15,7 +15,10 @@ change:
 
 * ``GET /security/passkeys/add`` -- the page: the passkey's name, suggested
   from the browser's system (``iPhone``), and its two steps, which
-  ``passkey.js`` runs.
+  ``passkey.js`` runs.  The page also carries today, which ``passkey.js``
+  puts with the name in what the password manager shows ("iPhone, Dec 23,
+  2026 - email"), so its rows can be told apart and matched to the Security
+  page's.
 * ``POST /security/passkeys/add/options`` -- begins the add
   (:func:`~app.services.passkey_service.registration_options`), which writes
   the account's add in flight, so a command; its state is kept in the
@@ -35,8 +38,8 @@ goes next, the Security page, with the passkey's flash.
 
 **What a refusal answers** (:func:`_refused`): the service's sentence, with
 422, and two things ``passkey.js`` does next.  ``retry``: the sign-in was by
-another of the device's passkeys (``NOT_THE_NEW_PASSKEY`` says "try again and
-choose the one you just made"), so the page asks again with the options it
+another of the device's passkeys (``NOT_THE_NEW_PASSKEY`` says how to tell
+the new one), so the page asks again with the options it
 holds.  After any other refusal of the registration or the keeping the page
 begins a new add, which replaces the refused one on the server.
 ``forget``: the page then tells the device that the passkey it made is kept
@@ -63,6 +66,7 @@ add the page begins replaces both the state and the row.
 """
 
 import logging
+from datetime import datetime, timezone
 
 from flask import (
     Response,
@@ -174,6 +178,8 @@ def passkey_add_form() -> str:
         "auth/passkey_add.html",
         suggested_name=system_label(request.headers.get("User-Agent", "")) or "",
         name_max_length=NAME_MAX_LENGTH,
+        # The day the new passkey's name in the password manager carries.
+        now=datetime.now(timezone.utc),
     )
 
 

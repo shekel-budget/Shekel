@@ -88,7 +88,7 @@
  * or data-passkey-add:
  *
  *   <form data-passkey-add action="..." data-options-url="..."
- *         data-registration-url="...">
+ *         data-registration-url="..." data-added-on="Dec 23, 2026">
  *     <input name="csrf_token">, <input name="credential">, as above
  *     <input name="name">                the passkey's name
  *     <div data-passkey-add-make>        the first step, holding
@@ -225,15 +225,25 @@
   /**
    * Return the options navigator.credentials.create() takes, from the server's JSON.
    *
+   * The new passkey is named to the device by *label* and the account's email,
+   * for display alone: every passkey of an account would otherwise read alike
+   * in a password manager, and the server reads neither name back.
+   *
    * @param {Object} json  The server's options: {publicKey: {...}}.
+   * @param {string} label  The passkey's name and the day it is added.
    * @returns {Object} The publicKey options, their binary members as bytes.
    */
-  function creationOptions(json) {
+  function creationOptions(json, label) {
     var publicKey = Object.assign({}, json.publicKey);
     publicKey.challenge = toBytes(publicKey.challenge);
-    publicKey.user = Object.assign({}, publicKey.user, {
-      id: toBytes(publicKey.user.id)
-    });
+    // The account's email comes last, so a row cut short loses its end.  A
+    // manager shows one of the two names, so both say the same.
+    var shown = label + " - " + publicKey.user.name;
+    publicKey.user = {
+      id: toBytes(publicKey.user.id),
+      name: shown,
+      displayName: shown
+    };
     if (publicKey.excludeCredentials) {
       publicKey.excludeCredentials = descriptors(publicKey.excludeCredentials);
     }
@@ -842,7 +852,9 @@
         return;
       }
       var held = ready;
-      var publicKey = creationOptions(held.options);
+      var publicKey = creationOptions(
+        held.options, name.value.trim() + ", " + form.dataset.addedOn
+      );
       publicKey.timeout = remaining(held);
       asking = true;
       makeButton.disabled = true;

@@ -9,7 +9,9 @@
    when the page opens, posts the new passkey and the name to
    ``data-registration-url``, then posts the sign-in to the form's action,
    which keeps it and answers where the page goes next.  The form is never
-   submitted by the browser itself. #}
+   submitted by the browser itself.  ``data-added-on`` is the day the
+   passkey's name in the password manager carries, written as the Security
+   page writes the day it was added. #}
 {% block content %}
 <h4 class="mb-3"><i class="bi bi-person-lock"></i> Add a Passkey</h4>
 
@@ -24,13 +26,15 @@
     <form method="POST" action="{{ url_for('auth.passkey_add') }}"
           data-passkey-add
           data-options-url="{{ url_for('auth.passkey_add_options') }}"
-          data-registration-url="{{ url_for('auth.passkey_add_registration') }}">
+          data-registration-url="{{ url_for('auth.passkey_add_registration') }}"
+          data-added-on="{{ now | local_datetime }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="credential" value="">
       <div class="mb-3">
         <label for="passkey_name" class="form-label">Name</label>
-        {# A name only labels the passkey on the Security page.  The pattern
-           asks for one character that is not a space, as the service does. #}
+        {# A name only labels the passkey, on the Security page and in the
+           password manager.  The pattern asks for one character that is not a
+           space, as the service does. #}
         <input type="text" class="form-control" id="passkey_name" name="name"
                value="{{ suggested_name }}" required
                maxlength="{{ name_max_length }}" pattern=".*\S.*"

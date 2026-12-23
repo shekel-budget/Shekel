@@ -4,7 +4,17 @@ from collections.abc import Callable, Iterable, Mapping
 
 from flask import Flask
 
-from tests.figures import balances, grid_cells, paychecks
+from tests.figures import (
+    balances,
+    bank,
+    grid_cells,
+    lines,
+    loan_payments,
+    paychecks,
+    plans,
+    spending,
+    statements,
+)
 from tests.figures.names import NothingMeasured, figure_name, figure_text
 from tests.figures.owners import Owner, scenario_holders, signed_in_owner
 
@@ -17,6 +27,13 @@ FAMILIES: "Mapping[str, Family]" = {
     "balance": balances.read,
     "paycheck": paychecks.read,
     "cell": grid_cells.read,
+    "line": lines.read,
+    "income": statements.read_income,
+    "sheet": statements.read_sheets,
+    "loan": loan_payments.read,
+    "plan": plans.read,
+    "bank": bank.read,
+    "spending": spending.read,
 }
 
 

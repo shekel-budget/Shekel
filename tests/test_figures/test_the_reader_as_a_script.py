@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests._repo_root import REPO_ROOT
+from tests.figures.families import FAMILIES
 from tests.manual.exit_status import NOTHING_MEASURED
 from tests.test_scripts._production_child import production_env
 
@@ -39,15 +40,14 @@ def _read(db, written):
     )
 
 
+@pytest.mark.usefixtures("records")
 def test_it_writes_every_family_by_name(db, world, tmp_path):
     """Exit 0, and the file holds each family; checking ends at 610.00, worked in ``World``."""
     written = tmp_path / "figures.json"
     done = _read(db, written)
     assert done.returncode == 0, done.stderr
     figures = json.loads(written.read_text(encoding="utf-8"))
-    assert {name.partition("/")[0] for name in figures} == {
-        "owner", "balance", "paycheck", "cell",
-    }
+    assert {name.partition("/")[0] for name in figures} == {"owner", *FAMILIES}
     last = world.last_day + timedelta(days=366)
     assert figures[f"balance/{world.checking}/{last}"] == "610.00"
 

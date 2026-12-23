@@ -88,6 +88,11 @@ def saved_paychecks(ctx: BalanceContext) -> PeriodWindow:
     return saved
 
 
+def paydays(ctx: BalanceContext) -> "dict[int, date]":
+    """Return the payday of every saved paycheck, by the paycheck's id."""
+    return {period.period_id: period.start_date for period in saved_paychecks(ctx)}
+
+
 def civil_days(ctx: BalanceContext, accounts: "list[Account]") -> "list[date]":
     """Return every civil day a daily figure of *ctx*'s owner is read on.
 

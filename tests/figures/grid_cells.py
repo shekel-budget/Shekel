@@ -17,7 +17,7 @@ from app.extensions import db
 from app.services.account_resolver import list_grid_accounts
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
-from tests.figures.names import NothingMeasured
+from tests.figures.names import NothingMeasured, plan_name
 from tests.figures.owners import Owner, saved_paychecks
 from tests.figures.page import Element, parsed
 
@@ -92,8 +92,7 @@ def _rows(page: Element) -> "Iterator[tuple[Element, list[Element]]]":
 def _plan(opener: Element) -> str:
     """Return the name of the plan a cell opens: a row's id, or a transfer's and its side's."""
     if "data-xfer-id" in opener.attributes:
-        return (
-            f"transfer-{opener.attributes['data-xfer-id']}"
-            f"-on-{opener.attributes['data-leg-account-id']}"
+        return plan_name(
+            (opener.attributes["data-xfer-id"], opener.attributes["data-leg-account-id"]),
         )
-    return f"row-{opener.attributes['data-txn-id']}"
+    return plan_name(opener.attributes["data-txn-id"])

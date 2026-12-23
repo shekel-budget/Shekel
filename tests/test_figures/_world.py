@@ -52,6 +52,14 @@ class World:  # pylint: disable=too-many-instance-attributes
     moves_on: date
 
 
+def family(figures: "dict[str, str]", word: str) -> "dict[str, str]":
+    """Return the figures of one family, by the rest of their names."""
+    return {
+        name.partition("/")[2]: value for name, value in figures.items()
+        if name.partition("/")[0] == word
+    }
+
+
 def build_world(db, seed_user, periods) -> World:
     """Commit the owner :class:`World` describes over ``seed_user`` and ``seed_periods_today``."""
     checking, categories = seed_user["account"], seed_user["categories"]

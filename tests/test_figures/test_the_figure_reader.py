@@ -1,8 +1,8 @@
 """The figure reader (``tests/figures/``) reads every figure of a seeded owner, by name.
 
-Every family runs here on seeded data, so a step that breaks one fails the suite before a run
-on a production copy would (step#6228).  Each expected amount is worked by hand from
-:class:`tests.test_figures._world.World`.
+Every family runs on seeded data, here or in ``test_the_money_families.py``, so a step that
+breaks one fails the suite before a run on a production copy would (step#6228).  Each expected
+amount is worked by hand from :class:`tests.test_figures._world.World`.
 """
 
 from datetime import date, timedelta
@@ -17,7 +17,10 @@ from tests.figures import balances, grid_cells
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.names import NothingMeasured
 from tests.figures.page import parsed
-from tests.test_figures._world import LOAN_OPENED
+from tests.test_figures._world import LOAN_OPENED, family
+
+#: The families this file works by hand; ``test_the_money_families.py`` has the others.
+_DAILY = {word: FAMILIES[word] for word in ("balance", "paycheck", "cell")}
 
 #: The totals of one paycheck's column on the grid.
 _TOTALS = {
@@ -26,18 +29,13 @@ _TOTALS = {
 }
 
 
-def _family(figures, word):
-    """The figures of one family, by the rest of their names."""
-    return {
-        name.partition("/")[2]: value for name, value in figures.items()
-        if name.partition("/")[0] == word
-    }
-
-
 @pytest.fixture(name="figures")
 def _figures(app, world):  # pylint: disable=unused-argument
-    """Every figure of the small owner."""
-    return read_figures(app, FAMILIES)
+    """The small owner's daily balances, paycheck totals and grid cells.
+
+    Pylint: ``unused-argument`` -- ``world`` is asked for so its rows are there to read.
+    """
+    return read_figures(app, _DAILY)
 
 
 class TestDailyBalances:
@@ -52,7 +50,7 @@ class TestDailyBalances:
         days = days_in_range(
             LOAN_OPENED - timedelta(days=1), world.last_day + timedelta(days=366),
         )
-        assert set(_family(figures, "balance")) == {
+        assert set(family(figures, "balance")) == {
             f"{account}/{day}"
             for account in (world.checking, world.savings, world.archived, world.loan)
             for day in days
@@ -63,7 +61,7 @@ class TestDailyBalances:
         paid_on = world.paydays[1] + timedelta(days=2)
         rent_on = world.paydays[5]
         day = timedelta(days=1)
-        balance = _family(figures, "balance")
+        balance = family(figures, "balance")
         assert [
             balance[f"{world.checking}/{on}"] for on in (
                 LOAN_OPENED, paid_on - day, paid_on, rent_on - day, rent_on,
@@ -75,14 +73,14 @@ class TestDailyBalances:
 
     def test_the_transfers_other_side_arrives_that_day(self, figures, world):
         """Savings holds 500.00, and 600.00 from the day the 100.00 moves."""
-        balance = _family(figures, "balance")
+        balance = family(figures, "balance")
         before = world.moves_on - timedelta(days=1)
         assert balance[f"{world.savings}/{before}"] == "500.00"
         assert balance[f"{world.savings}/{world.moves_on}"] == "600.00"
 
     def test_a_loan_is_read_from_before_it_opened(self, figures, world):
         """Nothing is owed the day before; the 12,000.00 is, as a negative, on the day."""
-        balance = _family(figures, "balance")
+        balance = family(figures, "balance")
         assert balance[f"{world.loan}/{LOAN_OPENED - timedelta(days=1)}"] == "0.00"
         assert balance[f"{world.loan}/{LOAN_OPENED}"] == "-12000.00"
 
@@ -92,7 +90,7 @@ class TestPaycheckTotals:
 
     def test_every_total_of_every_paycheck_is_read(self, figures, world):
         """Ten paychecks of the two accounts the grid shows: no archived account, no loan."""
-        assert set(_family(figures, "paycheck")) == {
+        assert set(family(figures, "paycheck")) == {
             f"{account}/{payday}/{total}"
             for account in (world.checking, world.savings)
             for payday in world.paydays for total in _TOTALS
@@ -107,7 +105,7 @@ class TestPaycheckTotals:
     ])
     def test_the_columns_of_checking(self, figures, world, index, expense, balance):
         """Each paycheck's expense is what leaves in it; nothing else explains its change."""
-        paycheck = _family(figures, "paycheck")
+        paycheck = family(figures, "paycheck")
         column = {
             total: paycheck[f"{world.checking}/{world.paydays[index]}/{total}"]
             for total in _TOTALS
@@ -126,7 +124,7 @@ class TestGridCells:
     def test_every_plan_the_grid_draws_is_read_where_it_is_drawn(self, figures, world):
         """Two rows and the transfer from checking's side; on savings' grid, its other side."""
         checking, savings = world.checking, world.savings
-        assert set(_family(figures, "cell")) == {
+        assert set(family(figures, "cell")) == {
             f"{plan}/{part}" for part in ("says", "shows", "filed") for plan in (
                 f"{checking}/{world.paydays[1]}/row-{world.groceries}",
                 f"{checking}/{world.paydays[5]}/row-{world.rent}",
@@ -137,7 +135,7 @@ class TestGridCells:
 
     def test_what_a_cell_says(self, figures, world):
         """The name, the amount to the cent and the status."""
-        cell = _family(figures, "cell")
+        cell = family(figures, "cell")
         checking, savings = world.checking, world.savings
         assert cell[f"{checking}/{world.paydays[1]}/row-{world.groceries}/says"] == (
             "Weekly shop: $40.00 -- Paid"
@@ -155,7 +153,7 @@ class TestGridCells:
 
     def test_what_a_cell_shows_and_where_it_is_filed(self, figures, world):
         """The words in it, its due date among them, and its row's category and name."""
-        cell = _family(figures, "cell")
+        cell = family(figures, "cell")
         rent = f"{world.checking}/{world.paydays[5]}/row-{world.rent}"
         assert cell[f"{rent}/filed"] == "Home: Rent / December rent"
         assert cell[f"{rent}/shows"].startswith("$250 ")
@@ -171,7 +169,7 @@ class TestWhoIsRead:
     def test_a_companion_is_recorded_and_not_read(self, app, seed_user, seed_companion):
         """The companion holds none, so says so; the owner's figures are read as before."""
         figures = read_figures(app, {"balance": balances.read})
-        assert _family(figures, "owner") == {
+        assert family(figures, "owner") == {
             f"{seed_user['user'].id}/scenario": "held",
             f"{seed_companion['user'].id}/scenario": "none",
         }
@@ -192,11 +190,11 @@ class TestWhoIsRead:
         schedule.rolling_enabled, schedule.rolling_target_periods = True, 8
         db.session.commit()
 
-        figures = read_figures(app, FAMILIES)
+        figures = read_figures(app, _DAILY)
 
-        paydays = {name.split("/")[1] for name in _family(figures, "paycheck")}
+        paydays = {name.split("/")[1] for name in family(figures, "paycheck")}
         assert len(paydays) == 12
-        last = max(name.split("/")[1] for name in _family(figures, "balance"))
+        last = max(name.split("/")[1] for name in family(figures, "balance"))
         assert last == (world.last_day + timedelta(days=28 + 366)).isoformat()
 
 

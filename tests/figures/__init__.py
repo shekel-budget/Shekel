@@ -24,7 +24,14 @@ otherwise read as equal.  Nothing here catches an error to record it as a value.
 
 * ``balance``: every account's balance on every civil day (:mod:`.balances`);
 * ``paycheck``: every figure of the grid's totals, by account and payday (:mod:`.paychecks`);
-* ``cell``: what every cell of the grid says, by plan (:mod:`.grid_cells`).
+* ``cell``: what every cell of the grid says, by plan (:mod:`.grid_cells`);
+* ``line``: every line of the worked-out ledger (:mod:`.lines`);
+* ``income`` and ``sheet``: the income statement of every window and the balance sheet of
+  every day (:mod:`.statements`);
+* ``loan``: how each loan payment was split (:mod:`.loan_payments`);
+* ``plan``: what is spent and what is left on each plan (:mod:`.plans`);
+* ``bank``: the books beside the bank's record, day by day (:mod:`.bank`);
+* ``spending``: the spending report of every window (:mod:`.spending`).
 
 ``owner/<user id>/scenario`` says of each user whether they hold a scenario.  One who does not
 has no figures to read: the balance seam refuses them by design.

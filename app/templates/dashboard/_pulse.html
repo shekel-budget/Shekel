@@ -18,15 +18,12 @@
        next_period_start, next_period_end (dates|None)
      pulse.street: {days_total: int, today_offset: int}
      pulse.due_soon: bill dicts (txn_to_bill_dict anatomy, plus
-       day_offset: int|None, undated: bool and other_accounts: the names
-       of the accounts its money is on other than the balance account's)
-       -- consumed ONLY by the street below; the due-soon list itself was
-       removed by developer ruling (per-bill rows live on the grid).
-       Each name is drawn as an account chip, as the grid and the calendar
-       draw them; a bill on a card is not in "still due"
-       (ruling#3524). #}
+       day_offset: int|None and undated: bool) -- consumed ONLY by the
+       street below; the due-soon list itself was removed by developer
+       ruling (per-bill rows live on the grid).
+       No bill names the account its money is on (ruling#6211); a bill on a
+       card is not in "still due" (ruling#3524). #}
 {% from "_money_macros.html" import money %}
-{% from "grid/_grid_row_macros.html" import account_chip %}
 
 <div class="pulse-canvas">
   {# Sky: hero + chips + Open Grid. The due-soon LIST was removed by
@@ -149,7 +146,6 @@
         {% for ev in st.visible_items %}
         <span class="street__station-item{% if ev.entry_over_budget %} street__station-item--over{% endif %}">
           <span class="street__station-name">{{ ev.name }}</span>
-          {%- for other in ev.other_accounts %}{{ account_chip(other) }}{% endfor %}
           <span class="street__station-amt font-mono">
             {%- if ev.is_tracked|default(false) and ev.entry_total is not none -%}
             {{ money(ev.entry_total) }} / {{ money(ev.amount) }}
@@ -181,21 +177,15 @@
       </span>
     </div>
   </div>
+  {# Only an ad-hoc transfer's leg is undated: a transaction always has a due
+     date.  A leg holds no purchase, so its figure is its amount alone. #}
   {% set undated = pulse.due_soon | selectattr("undated") | list %}
   {% if undated %}
   <div class="street__shelf">
     <span class="text-muted">Anytime this period:</span>
     {% for ev in undated %}
     <span>{{ ev.name }}
-      {%- for other in ev.other_accounts %}{{ account_chip(other) }}{% endfor %}
-      <span class="font-mono{% if ev.entry_over_budget %} text-danger fw-semibold{% endif %}">
-        {%- if ev.is_tracked|default(false) and ev.entry_total is not none -%}
-        {{ money(ev.entry_total) }} / {{ money(ev.amount) }}
-        {%- else -%}
-        {{ money(ev.amount) }}
-        {%- endif -%}
-      </span>
-      {%- if ev.amount_base %} <small class="text-muted">{{ ev.amount_base }}</small>{% endif %}
+      <span class="font-mono">{{ money(ev.amount) }}</span>
     </span>
     {% endfor %}
   </div>

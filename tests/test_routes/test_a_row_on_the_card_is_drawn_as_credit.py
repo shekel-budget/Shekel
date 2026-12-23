@@ -4,10 +4,11 @@ Shekel Budget App -- a row whose payment is on the card is drawn as Credit (task
 Since task#2929 a Credit press stores the row as Paid with its one movement on
 the card (ruling#2887, ruling#2888), and the trace on task#2890 decided it
 is DRAWN as Credit: the CC badge, Undo CC and the Status dropdown's Credit, and
-no Paid offered, as on an old Credit row.  ``status_seam.drawn_status_id`` is
-the one answer; the grid draws ``grid_view_service.drawn_status``, the dropdown
-offers ``transaction_service.offerable_status_ids`` and the door reads back
-``transaction_service.requested_status_id``.
+no Paid offered.  ``grid_view_service.drawn_status`` is the one answer, worked
+out from the payment's account, Credit being no status (ruling#5810); the
+dropdown offers the stored statuses (``transaction_service
+.offerable_status_ids``), the row's own labelled as it is drawn, so its Credit
+posts Paid.
 
 **The example**: a $800.00 Groceries row in the paycheck holding today, dated
 today, put on the Visa by the Credit press.  Checking holds the row; the card's
@@ -26,9 +27,9 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
+from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.utils.dates import display_today
-from tests._cards import add_card, add_savings
-from tests._legacy_credit import plant_old_credit
+from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
 from tests._test_helpers import add_txn
 from tests.test_routes._statement_forms import ReconcileFormReader
 
@@ -93,10 +94,12 @@ def _popover(auth_client, row_id):
 
 
 def _status_options(html):
-    """``{option label: (selected, disabled)}`` of the popover's Status dropdown."""
+    """The popover's Status options, ``{posted id: (label, selected, disabled)}``."""
     select = re.search(r'<select name="status_id".*?</select>', html, re.S).group(0)
     return {
-        label.strip(): ("selected" in attrs, "disabled" in attrs)
+        int(re.search(r'value="(\d+)"', attrs).group(1)): (
+            label, "selected" in attrs, "disabled" in attrs,
+        )
         for attrs, label in re.findall(r"<option([^>]*)>\s*([^<]*?)\s*</option>", select, re.S)
     }
 
@@ -115,7 +118,7 @@ def _the_save(html):
 
 
 class TestWhatTheRowIsDrawnAs:
-    """``status_seam.drawn_status_id``: Credit for a row Paid on the card, else its own."""
+    """``grid_view_service.drawn_status``: Credit for a row Paid on the card, else its own."""
 
     def test_a_row_put_on_the_card_is_drawn_as_credit(self, seed_user, seed_periods_today):
         """Stored Paid, its movement on the Visa: drawn Credit."""
@@ -124,14 +127,14 @@ class TestWhatTheRowIsDrawnAs:
 
         assert row.status_id == _status(StatusEnum.DONE)
         assert status_seam.settled_on_a_card(row) is True
-        assert status_seam.drawn_status_id(row) == _status(StatusEnum.CREDIT)
+        assert drawn_status(row) == DRAWN_CREDIT
 
     def test_a_row_paid_from_checking_is_drawn_as_paid(self, seed_user, seed_periods_today):
         """Paid from checking with a card in the app: drawn as stored, Paid."""
         row = _fresh(_paid_on_checking(seed_user, seed_periods_today).id)
 
         assert status_seam.settled_on_a_card(row) is False
-        assert status_seam.drawn_status_id(row) == _status(StatusEnum.DONE)
+        assert drawn_status(row) == DRAWN_PAID
 
     def test_a_refund_received_onto_the_card_is_drawn_as_received(
         self, seed_user, seed_periods_today,
@@ -155,74 +158,31 @@ class TestWhatTheRowIsDrawnAs:
         assert refund.status_id == _status(StatusEnum.RECEIVED)
         assert status_seam.covering_movement_of(refund).account_id == card.id
         assert status_seam.settled_on_a_card(refund) is False
-        assert status_seam.drawn_status_id(refund) == _status(StatusEnum.RECEIVED)
-
-    def test_an_old_credit_row_is_drawn_as_credit(self, seed_user, seed_periods_today):
-        """Stored Credit holding its payback: drawn as stored, Credit."""
-        row = _groceries(seed_user, seed_periods_today)
-        plant_old_credit(row)
-        db.session.commit()
-
-        assert status_seam.drawn_status_id(_fresh(row.id)) == _status(StatusEnum.CREDIT)
+        assert drawn_status(refund) == DrawnStatus(
+            name="Received", is_settled=True, on_card=False,
+        )
 
 
-class TestWhatTheDropdownOffersAndReadsBack:
-    """The dropdown speaks the drawn status; the door reads Credit back as Paid."""
+class TestWhatTheDropdownOffers:
+    """The set is of stored statuses, one for a row on the card and one on checking alike."""
 
-    def test_a_row_on_the_card_offers_credit_and_projected(self, seed_user, seed_periods_today):
-        """Credit in Paid's place, and Projected: no Paid, as an old Credit row offers none."""
-        _card, row = _on_the_card(seed_user, seed_periods_today)
-
-        assert transaction_service.offerable_status_ids(_fresh(row.id)) == {
-            _status(StatusEnum.CREDIT), _status(StatusEnum.PROJECTED),
-        }
-
-    @pytest.mark.parametrize("shape, offered", [
-        ("paid on checking", (StatusEnum.DONE, StatusEnum.PROJECTED)),
-        ("old credit", (StatusEnum.CREDIT, StatusEnum.PROJECTED)),
-    ])
-    def test_every_other_row_offers_the_state_machines_set(
-        self, seed_user, seed_periods_today, shape, offered,
+    @pytest.mark.parametrize("on_the_card", [True, False])
+    def test_a_paid_row_offers_itself_and_projected(
+        self, seed_user, seed_periods_today, on_the_card,
     ):
-        """Paid on checking: Paid and Projected; an old Credit row: Credit and Projected."""
-        if shape == "paid on checking":
-            row = _paid_on_checking(seed_user, seed_periods_today)
+        """Paid on the Visa, or on checking: Paid, staying as it is, and Projected.
+
+        On the Visa the set named Credit in Paid's place until ruling#5810,
+        and the door read a posted Credit back as Paid.
+        """
+        if on_the_card:
+            _card, row = _on_the_card(seed_user, seed_periods_today)
         else:
-            row = _groceries(seed_user, seed_periods_today)
-            plant_old_credit(row)
-            db.session.commit()
+            row = _paid_on_checking(seed_user, seed_periods_today)
 
         assert transaction_service.offerable_status_ids(_fresh(row.id)) == {
-            _status(member) for member in offered
+            _status(StatusEnum.DONE), _status(StatusEnum.PROJECTED),
         }
-
-    @pytest.mark.parametrize("posted, applied", [
-        (StatusEnum.CREDIT, StatusEnum.DONE),
-        (StatusEnum.PROJECTED, StatusEnum.PROJECTED),
-        (StatusEnum.DONE, StatusEnum.DONE),
-    ])
-    def test_a_posted_status_on_a_row_on_the_card(
-        self, seed_user, seed_periods_today, posted, applied,
-    ):
-        """Credit posted back means as it is, Paid; any other status is the move it names."""
-        _card, row = _on_the_card(seed_user, seed_periods_today)
-
-        assert transaction_service.requested_status_id(
-            _fresh(row.id), _status(posted),
-        ) == _status(applied)
-
-    def test_a_posted_status_on_a_row_paid_from_checking_is_itself(
-        self, seed_user, seed_periods_today,
-    ):
-        """Paid on checking: each posted status is itself (the state machine grades Credit)."""
-        row = _fresh(_paid_on_checking(seed_user, seed_periods_today).id)
-
-        assert transaction_service.requested_status_id(
-            row, _status(StatusEnum.DONE),
-        ) == _status(StatusEnum.DONE)
-        assert transaction_service.requested_status_id(
-            row, _status(StatusEnum.CREDIT),
-        ) == _status(StatusEnum.CREDIT)
 
 
 class TestTheCell:
@@ -306,19 +266,18 @@ class TestThePopover:
         assert 'name="tender_account_id"' not in html
         assert "Paid from" not in html
 
-    def test_the_status_dropdown_selects_credit_and_disables_paid(
+    def test_the_status_dropdown_says_credit_and_posts_paid(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Credit selected, Projected open, Paid / Received / Cancelled not reachable."""
+        """Paid's option is selected and says Credit; Projected open, the others not reachable."""
         _card, row = _on_the_card(seed_user, seed_periods_today)
 
         options = _status_options(_popover(auth_client, row.id))
 
-        assert options["Credit"] == (True, False)
-        assert options["Projected"] == (False, False)
-        assert options["Paid"] == (False, True)
-        assert options["Received"] == (False, True)
-        assert options["Cancelled"] == (False, True)
+        assert options[_status(StatusEnum.DONE)] == ("Credit", True, False)
+        assert options[_status(StatusEnum.PROJECTED)] == ("Projected", False, False)
+        assert options[_status(StatusEnum.RECEIVED)] == ("Received", False, True)
+        assert options[_status(StatusEnum.CANCELLED)] == ("Cancelled", False, True)
 
     def test_what_the_card_took_and_when_stay_correctable(
         self, auth_client, seed_user, seed_periods_today,
@@ -348,7 +307,7 @@ class TestThePopover:
 
         html = _popover(auth_client, row.id)
 
-        assert _status_options(html)["Paid"] == (True, False)
+        assert _status_options(html)[_status(StatusEnum.DONE)] == ("Paid", True, False)
         assert 'name="tender_account_id"' in html
         assert "Undo CC" not in html
 
@@ -359,13 +318,13 @@ class TestTheSave:
     def test_an_untouched_save_keeps_the_row_on_the_card(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Credit posted back: 200, still Paid, the same $800.00 movement on the Visa."""
+        """Its own option posts Paid: 200, the same $800.00 movement on the Visa, drawn CC."""
         card, row = _on_the_card(seed_user, seed_periods_today)
         before = _fresh(row.id)
         movement = status_seam.covering_movement_of(before)
         snapshot = (before.version_id, movement.id, movement.amount, before.settled_on)
         payload = _the_save(_popover(auth_client, row.id))
-        assert payload["status_id"] == str(_status(StatusEnum.CREDIT))
+        assert payload["status_id"] == str(_status(StatusEnum.DONE))
 
         response = auth_client.patch(f"/transactions/{row.id}", data=payload)
 

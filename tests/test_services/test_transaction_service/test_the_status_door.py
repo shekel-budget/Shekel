@@ -11,7 +11,8 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
-from app.models.transaction import Transaction
+from app.models.merchant import Merchant
+from app.models.merchant_rule import MerchantRule
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 from tests._ledger_reads import (
@@ -20,8 +21,7 @@ from tests._ledger_reads import (
     owner_worked_out_lines,
 )
 from tests._records_oracle import posted_purchase_effect
-from tests._test_helpers import an_entered_day, generate_row_of, typed
-from app.models.amount_ownership import AmountOwnership
+from tests._test_helpers import an_entered_day, generate_row_of, one_off_row_of, typed
 
 from ._helpers import _make_template
 
@@ -353,43 +353,48 @@ class TestTheDeleteDoorReconcilesItsOwnerArgument:
         Ordering is the half a status code cannot show: a foreign caller must
         be told NOTHING about the row, so the ownership refusal has to come
         before the rules that name WHY a row may not be deleted.  The row here
-        is one ``deletion_refusal`` rejects by name -- a CC payback -- so the
-        two arms give different exceptions and the order is observable: put
-        ownership second and this call comes back as a ``ValidationError``
-        whose sentence tells a stranger the row is a payback.
+        is one ``deletion_refusal`` rejects by name -- a one-off's last row
+        whose definition a standing merchant rule files spending into -- so
+        the two arms give different exceptions and the order is observable:
+        put ownership second and this call comes back as a
+        ``ValidationError`` whose sentence tells a stranger about the owner's
+        merchant rule.  (The refused row was a CC payback until step#1034's
+        task#5693 deleted the paybacks and that arm with them.)
 
         The OWNER's own call is made too, and it must reach that
         ``ValidationError``: without it this case would also pass on a door
         that refused everything.
         """
         with app.app_context():
-            template = _make_template(seed_user)
-            source = generate_row_of(template, seed_periods[0])
-            # Built directly: a payback carries no template, because
-            # ``ck_transactions_one_pricing_link`` allows a row exactly one
-            # pricing parent.
-            payback = Transaction(
+            row = one_off_row_of(
+                seed_periods[0],
+                name="Made-up store run",
+                amount=Decimal("500.00"),
                 user_id=seed_user["user"].id,
-                pay_period_id=seed_periods[1].id,
-                scenario_id=seed_user["scenario"].id,
                 account_id=seed_user["account"].id,
-                status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-                name="Tracked Expense (payback)",
-                category_id=seed_user["categories"]["Groceries"].id,
+                scenario_id=seed_user["scenario"].id,
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                amount_ownership=AmountOwnership.own(Decimal("500.00")),
-                credit_payback_for_id=source.id,
+                category_id=seed_user["categories"]["Groceries"].id,
             )
-            db.session.add(payback)
+            merchant = Merchant(account_id=row.account_id, name="Made-up store")
+            db.session.add(merchant)
+            db.session.flush()
+            db.session.add(MerchantRule(
+                user_id=seed_user["user"].id,
+                account_id=row.account_id,
+                merchant_id=merchant.id,
+                template_id=row.template_id,
+                never_a_purchase=False,
+            ))
             db.session.flush()
 
             with pytest.raises(NotFoundError) as exc:
                 transaction_service.delete_transaction(
-                    payback, second_user["user"].id,
+                    row, second_user["user"].id,
                 )
-            assert "payback" not in str(exc.value).lower()
+            assert "merchant" not in str(exc.value).lower()
 
             with pytest.raises(ValidationError):
                 transaction_service.delete_transaction(
-                    payback, seed_user["user"].id,
+                    row, seed_user["user"].id,
                 )

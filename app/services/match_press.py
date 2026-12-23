@@ -117,9 +117,6 @@ MARK_PAID = Silent("R-CC56")
 class _PressState:
     """What one save has done so far: the lines it freed and the events it owes.
 
-    Shared between a :class:`Press` and the twin :meth:`Press.reworded`
-    returns, so a door that rewords its refusal mid-save still has ONE save.
-
     Attributes:
         opened: Whether the door has entered the press.
         closed: Whether the door has left it.
@@ -203,17 +200,15 @@ class Press:
             -- the reconcile panel's captions under the rows ticked, and
             carry-forward's confirmation for its whole batch -- so the close
             compares a save that reached no match step too.
-        state: The save a :meth:`reworded` twin shares; a door passes none.
     """
 
     def __init__(
         self, shown: "Shown | Silent", *, promised: bool = False,
-        state: "_PressState | None" = None,
     ) -> None:
-        """Hold the declaration; *state* is a reworded twin's, never a door's."""
+        """Hold the declaration, over a save that has done nothing yet."""
         self.shown = shown
         self._promised = promised
-        self._state = _PressState() if state is None else state
+        self._state = _PressState()
 
     def __enter__(self) -> "Press":
         """Open the save, once."""
@@ -247,26 +242,6 @@ class Press:
         compare and no withdrawal to log.  Called just before that return.
         """
         self._state.abandoned = True
-
-    def reworded(self, refusal: str) -> "Press":
-        """Return this companion press refusing with *refusal*, the same save.
-
-        A companion's purchase X carries its door's sentence for the PURCHASE,
-        and the one removal act that takes the purchase also takes its
-        envelope's payback; where the purchase's own matches free nothing, a
-        refusal could only be over the payback's line (ruling **R-CC132**,
-        ``entry_credit_workflow.x_press_for_payback``).
-
-        Args:
-            refusal: The sentence the twin refuses with.
-
-        Returns:
-            A :class:`Press` over :class:`OwnerOnly`, sharing this one's state.
-        """
-        return Press(
-            OwnerOnly(refusal=refusal), promised=self._promised,
-            state=self._state,
-        )
 
     def take(self, planned: MatchWithdrawal) -> None:
         """Grade one call's withdrawal against the page, and record what it frees.

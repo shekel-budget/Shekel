@@ -100,6 +100,38 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
     )
 
 
+def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | None":
+    """Return why the owner may add no purchase to *txn* by hand, or ``None``.
+
+    What the purchase list prints where its Add form would stand and the add
+    route refuses with.  Every row :func:`closed_purchases_refusal` closes,
+    and a card's Cash back row besides (step#1038): its entries are the cash
+    back the card has redeemed, and the one door that records one by hand is
+    Redeem on the card's page, which dates it, files it under the row of its
+    own paycheck and makes that row where there is none.  A
+    redemption already there is corrected or deleted like any purchase, so
+    this is asked of an add alone, and of the owner's own: the writer of a
+    redemption (``card_cash_back.place_redemption``) adds through the same
+    door and is not refused.
+
+    Args:
+        txn: The row a purchase would be added to.
+        is_cash_back: Whether it is a row of its card's Cash back item
+            (``card_cash_back_item``), asked by the caller because a screen
+            asks it of every row it draws at once.
+
+    Returns:
+        The refusal, naming the row, or ``None``.
+    """
+    closed = closed_purchases_refusal(txn)
+    if closed is not None or not is_cash_back:
+        return closed
+    return (
+        f"{txn.name} lists the cash back your card has redeemed.  Record a "
+        f"redemption with Redeem on the card's page."
+    )
+
+
 def _reject_closed_purchases(txn: Transaction) -> None:
     """Raise :func:`closed_purchases_refusal`'s answer, for the three doors that write.
 
@@ -199,7 +231,7 @@ def _reject_future_purchase_date(purchased_on: date) -> None:
     projection holds back
     ``max(estimated - settled_debit - credit, outstanding_debit)`` for a
     still-projected envelope, so an entry dated ahead changes today's balance in
-    EITHER direction depending only on its credit flag -- measured on the live
+    EITHER direction depending only on whether it is on a card -- measured on the live
     Groceries envelope (``$780.00`` budgeted, ``$60.55`` held back): a
     ``$150.00`` future debit takes the reservation to ``$150.00`` through the
     ``max()`` floor (``-$89.45`` on the balance), while the same amount ticked
@@ -333,37 +365,27 @@ def _reject_settled_before_purchase(
         )
 
 
-def _reject_flag_beside_another_account(
-    is_credit: bool, account_id: int, row_account_id: int,
+def _reject_tick_beside_another_account(
+    account_id: int, row_account_id: int,
 ) -> None:
-    """Refuse the CC tick, or the old ``CC`` flag, beside an account other than the row's.
+    """Refuse the add form's CC tick beside a "Paid from" other than the row's account.
 
     Plan step ``credit_card:CC-5-2``, ruling **R-CC15**: a card swipe in a
     checking envelope is a movement ON the card, named by the purchase's own
-    ``account_id``.  The ``is_credit`` flag is the CHEAT's spelling of the
-    same fact -- *this purchase's money is not on this row's account* -- and
-    it survives to ``CC-7`` only because the legacy lines that carry it have
-    no account of their own to say it with.  A purchase carrying BOTH would
-    be one fact in two homes (CLAUDE.md rule 14), and the flag's arm in
-    ``cash_ledger.movement_cash_leg`` would zero a movement the card's fold
-    must read.  Refused at the add door, where the CC tick and "Paid from"
-    are both drawn and would each say where the money went
-    (task#2930); the edit door draws no "Paid from", its tick MOVES the
-    purchase, and no door writes the flag on (task#3142), so the
-    combination is unwritable rather than reconciled.
-    ``cash_ledger.off_statement_sum`` still partitions its terms by both
-    facts, so the sum would hold even for a row that reached the table
-    around the doors.
+    ``account_id``.  The add form draws the CC tick and "Paid from" together
+    (task#2930), and each would say where the money went, so a submission
+    naming both is refused rather than one of them silently ignored.  The
+    edit form draws no "Paid from": its tick MOVES the purchase (task#3142).
 
     Args:
-        is_credit: The flag the write would leave on the purchase.
-        account_id: The account the write would leave the purchase on.
-        row_account_id: Its parent row's account.
+        account_id: The account "Paid from" names, or the row's own where it
+            names none.
+        row_account_id: The purchase's parent row's account.
 
     Raises:
-        ValidationError: When *is_credit* is set and the two accounts differ.
+        ValidationError: When the two accounts differ.
     """
-    if is_credit and account_id != row_account_id:
+    if account_id != row_account_id:
         raise ValidationError(
             "Tick CC or pick another account under \"Paid from\", not both: CC "
             "says a purchase went on a card. If this one did, keep CC and set "

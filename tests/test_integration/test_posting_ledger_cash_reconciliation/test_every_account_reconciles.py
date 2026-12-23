@@ -54,12 +54,11 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
 
     The per-transaction completeness backstop: a settled, non-deleted,
     non-transfer transaction with a NONZERO cash effect must book a worked-out
-    line for each of its dated non-card movements: on the movement's account, in
-    the row's paycheck, on the movement's day, of its signed amount.  Each line is
+    line for each of its dated movements: on the movement's account, in the
+    row's paycheck, on the movement's day, of its signed amount.  Each line is
     matched once, so two rows alike in all four need two.  A zero-effect row (an
-    envelope closed from card purchases alone, so its family holds no dated
-    non-card movement) books nothing and is correctly NOT required to have a
-    line.
+    envelope closed from un-dated purchases alone, so its family holds no dated
+    movement) books nothing and is correctly NOT required to have a line.
     """
     settled = (
         _db.session.query(Transaction)
@@ -78,7 +77,7 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
     )
     for txn in settled:
         if _signed_cash_effect(txn) == 0:
-            # A zero-effect settled row (all-credit envelope) books nothing.
+            # A zero-effect settled row (no dated movement) books nothing.
             continue
         # The row's movements (plan step X-bi-3a): a covered bill's money is
         # its covering movement's, not the row's.
@@ -89,7 +88,7 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
                 entry.amount if txn.is_income else -entry.amount,
             )
             for entry in txn.entries
-            if not entry.is_credit and entry.settled_on is not None
+            if entry.settled_on is not None
         )
         short = booked - unmatched
         assert not short, (
@@ -400,9 +399,9 @@ class TestEverySettledTransactionPosts:
         """Two posted expenses post entries; a zero-effect envelope posts none.
 
         Two settled expenses ($50 Groceries, $40 Rent) each book a line; an
-        all-credit envelope (closed from its one $75 card purchase, so its
-        record is ``purchases`` and its family holds no dated non-card
-        movement -- effect 0) posts nothing and is correctly NOT flagged as
+        envelope closed from its one un-dated $75 purchase (so its record is
+        ``purchases`` and its family holds no dated movement -- effect 0, the
+        $75 in flight) posts nothing and is correctly NOT flagged as
         unposted.  The completeness sweep requires a line for every settled
         nonzero-effect row and excludes the zero-effect one.  Through
         ``X-bi-3e`` the zero-effect row was a typed $75 figure beside a $75
@@ -421,18 +420,19 @@ class TestEverySettledTransactionPosts:
                 seed_user, period, Decimal("40.00"),
                 category=seed_user["categories"]["Rent"],
             )
-            # An all-credit envelope: settled from a card purchase, zero effect.
-            all_credit = create_envelope_txn(
-                seed_user, db.session, period, "All Credit", Decimal("75.00"),
+            # An envelope settled from an un-dated purchase: zero effect.
+            in_flight = create_envelope_txn(
+                seed_user, db.session, period, "In Flight", Decimal("75.00"),
             )
             db.session.add(TransactionEntry(
                 **figure_source_columns(),
-                transaction_id=all_credit.id, account_id=all_credit.account_id, owner_id=all_credit.user_id, user_id=user_id,
-                amount=Decimal("75.00"), description="cc purchase",
-                purchased_on=period.start_date, is_credit=True,
+                transaction_id=in_flight.id, account_id=in_flight.account_id,
+                owner_id=in_flight.user_id, user_id=user_id,
+                amount=Decimal("75.00"), description="purchase",
+                purchased_on=period.start_date,
             ))
             db.session.flush()
-            transaction_service.settle_transaction(all_credit)
+            transaction_service.settle_transaction(in_flight)
             db.session.commit()
 
             _assert_every_settled_transaction_posts(user_id)

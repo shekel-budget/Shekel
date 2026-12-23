@@ -343,7 +343,7 @@ def cash_outstanding_difference(
     # this reads that order rather than restating it (see above).
     governing = folded.walk.anchor_facts[-1]
     on_top = on_top_by(
-        folded.walk, folded.plan.card_items, governing.observed_on,
+        folded.walk, folded.card_lines, governing.observed_on,
     )
     purchases, payments = round_money(on_top.purchases), round_money(on_top.payments)
     return CashOutstandingDifference(
@@ -379,7 +379,10 @@ def _books_balance_at(
     and what it is projected to hold is a different question this figure must
     not answer.  **A card's unmarked row counted from its date is in the books**
     (ruling#2926): nothing further need be recorded for that bill, so a
-    declared balance holding it is no difference.  A purchase nobody has seen post
+    declared balance holding it is no difference.  **So is a redemption the card
+    made by itself** (task#6167): the balance declared off its site is net of it, so
+    $1,250.00 bought, $25.00 redeemed and $1,225.00 declared is no difference.  A
+    purchase nobody has seen post
     is in them too, and in no declared balance (ruling#5060), so the caller
     takes it back out before comparing: $250.00 declared over $250.00 of posted
     records and a $55.00 purchase not ticked is no difference, where this alone
@@ -397,7 +400,7 @@ def _books_balance_at(
     **It reads** :attr:`~._cash_fold.AssembledCashFold.recorded_steps`, **a second
     build of those steps for this pass, and that is deliberate rather than
     overlooked.**  The assembly already merged them with the assertion corrections
-    into one sorted list (:func:`~._cash_fold._actual_steps`), so there is no
+    into one sorted list (:func:`~._cash_steps.running_steps`), so there is no
     recorded tier left on the record to read back.  They are a PURE function of
     the walk and the plan, so building them twice cannot produce two answers; what
     it costs is one list build and one sort over the account's settled rows (354 on

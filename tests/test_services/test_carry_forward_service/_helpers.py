@@ -223,16 +223,21 @@ def _assert_rolled_into(target, total, *sources, own=None):
 
 
 def _add_entry(txn, seed_user, amount, *, description="Test purchase",
-               is_credit=False):
-    """Attach a TransactionEntry to *txn* and flush."""
+               account_id=None):
+    """Attach a TransactionEntry to *txn* and flush.
+
+    *account_id* is the account the purchase's money moved on, the row's
+    when ``None``; a card's puts it on the card.
+    """
     entry = TransactionEntry(
         **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+        transaction_id=txn.id,
+        account_id=txn.account_id if account_id is None else account_id,
+        owner_id=txn.user_id,
         user_id=seed_user["user"].id,
         amount=Decimal(amount),
         description=description,
         purchased_on=date(2026, 1, 5),
-        is_credit=is_credit,
     )
     db.session.add(entry)
     db.session.flush()

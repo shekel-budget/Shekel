@@ -12,7 +12,7 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
 from werkzeug.datastructures import MultiDict
-from tests._test_helpers import derived_span, payback_row_of, resolved_amount
+from tests._test_helpers import derived_span, resolved_amount
 from tests.test_routes._statement_forms import form_fields
 
 from ._helpers import _placed, _card, _submit, _recurring
@@ -222,42 +222,6 @@ class TestTheItemIsEditedOnTheDefinition:
             assert (row.template.companion_visible, row.template.is_envelope) == (
                 False, False,
             )
-            assert (row.visible_to_companion, row.tracks_purchases) == (False, False)
-
-    def test_a_paybacks_crafted_flag_is_dropped_by_the_schema_too(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Ruling R-BAL73: a row with no definition loads the row schema.
-
-        A CC payback rendered both checkboxes and landed them on its own
-        cells until the family's cutover (``balance:X-bi-7d-2``); it has no
-        definition and no cell now, so its card renders no flag control and
-        a crafted flag is excluded before any code runs, exactly as a
-        recurring row's is.  The payback's own fields still save.
-        """
-        with app.app_context():
-            envelope = _placed(
-                seed_user, seed_periods_today[0], name="Card envelope",
-                is_envelope=True,
-            )
-            payback = payback_row_of(
-                db.session, seed_user, envelope, Decimal("5.00"),
-                seed_periods_today[0].start_date,
-            )
-            db.session.commit()
-            html = _card(auth_client, payback)
-            assert 'name="is_envelope"' not in html
-            assert 'name="companion_visible"' not in html
-            resp = auth_client.patch(f"/transactions/{payback.id}", data={
-                "companion_visible": "true",
-                "is_envelope": "true",
-                "notes": "crafted",
-                "version_id": payback.version_id,
-            })
-            assert resp.status_code == 200, resp.data
-            db.session.expire_all()
-            row = db.session.get(Transaction, payback.id)
-            assert row.notes == "crafted"
             assert (row.visible_to_companion, row.tracks_purchases) == (False, False)
 
 

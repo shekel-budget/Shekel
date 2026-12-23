@@ -20,12 +20,11 @@ batch removes is the round trip, not the review.
 
 **The failure policy is the developer's ruling of 2026-08-19**: a refused item
 leaves nothing behind and the rest still land, each refusal quoted with its own
-sentence.  It is not a hypothetical bound -- 5 of the developer's own 124
-proposals refuse today and will keep refusing, all of the same CLASS: a settled
-credit-card payback whose recorded figure has drifted from the card entries it
-repays, so any later entry edit on its envelope is refused (finding **N-323**,
-two paybacks, `$59.68` of drift).  A batch that failed whole would lose 119
-good corrections to it.
+sentence.  It was not a hypothetical bound: on the day of that ruling 5 of the
+developer's own 124 proposals refused, all of the same CLASS, a settled
+credit-card payback whose recorded figure had drifted from the card entries it
+repaid (finding **N-323**; step#1034 deleted the paybacks).  A batch that
+failed whole would have lost 119 good corrections to it.
 
 **How each item is isolated: a SAVEPOINT.**  ``db.session.begin_nested()``
 around each act, released when it lands and rolled back when it refuses.  The
@@ -86,7 +85,7 @@ the next pass.
 **Each item FLUSHES before the next is validated**, and that is what makes one
 shared derivation safe rather than merely fast: the destination re-ask above
 reads the rows as the database holds them, and so does every act's read of
-what is already matched (:func:`~._candidates.matched_subjects`).
+what is already matched (:func:`~._claims.matched_subjects`).
 
 **The matches run first for a second reason** (card step#4856): what an ADD
 and a TRANSFER are checked against is the review as the matches LEFT it
@@ -102,9 +101,10 @@ argument, and why two presses have not met there since ``balance:X-bn``.
 
 **A parent and its own child are NOT the only pair through which one item can
 move a figure another item names, and saying they were was measured FALSE on
-2026-08-19.**  Settling a matched purchase runs
-``entry_service.update_entry``, which re-derives the envelope's CC Payback and
-writes its ``estimated_amount`` -- a SIBLING rather than a child, invisible to
+2026-08-19.**  Settling a matched purchase ran
+``entry_service.update_entry``, which re-derived the envelope's CC Payback and
+wrote its ``estimated_amount`` until step#1034 deleted the paybacks -- a
+SIBLING rather than a child, invisible to
 the guard that refused an envelope named beside its own purchase.  What
 actually keeps a pass honest is that :func:`~._valuation.repriced` re-prices
 every named row per act, and, since plan step ``bank_import:X-f6d-3``, that an
@@ -164,27 +164,39 @@ class Consent(enum.Enum):
     two things and never a mixture: a person read a screen and ticked, or a
     rule the owner stated earlier fired on lines an import had just recorded.
 
+    **A card's cash back is the second kind with no rule of the owner's**
+    (step#1038, ruling#5675, Josh 2026-12-21: "A: at import").  A line the
+    card's statement calls cash back is a redemption under its Cash back item
+    whatever was answered, so the import records it with no press: the ruling
+    is the consent for a redemption, as the owner's rule is for a rule-filed
+    line, and :attr:`STANDING` is either: consent that stood before the import
+    ran.  A redemption is still a CREATE from a new bank line and modifies
+    nothing the owner made by hand, so :meth:`ReviewedBatch.__post_init__`'s
+    boundary holds for it unchanged, and
+    :meth:`~._adding.AddPass.reject_unreviewed` still refuses it where the app
+    suggests a row for the line or the books may hold it.
+
     **It is an enum rather than the boolean the column holds**, and the reason
     is that the two are not the same fact at the same grain.
-    ``budget.statement_matches.applied_by_rule`` records what performed ONE
+    ``budget.statement_matches.filed_at_import`` records what performed ONE
     act (ruling **R-GT**); this records what assembled a WHOLE pass, and it is
     the thing the pass's own refusal is keyed on
     (:meth:`ReviewedBatch.__post_init__`).  Deriving the column from it in one
-    place -- :attr:`applied_by_rule` -- is what keeps a batch from being
+    place -- :attr:`filed_at_import` -- is what keeps a batch from being
     described one way and recorded another.
     """
 
     TICKED = "ticked"
-    STANDING_RULE = "standing_rule"
+    STANDING = "standing"
 
     @property
-    def applied_by_rule(self) -> bool:
-        """Return what this consent writes to ``applied_by_rule``.
+    def filed_at_import(self) -> bool:
+        """Return what this consent writes to ``filed_at_import``.
 
         The ONE mapping from a pass's consent to the column ruling **R-GT**
-        stores per act, so a door cannot record a rule's work as a tick.
+        stores per act, so a door cannot record an import's work as a tick.
         """
-        return self is Consent.STANDING_RULE
+        return self is Consent.STANDING
 
 
 @dataclass(frozen=True)
@@ -247,7 +259,7 @@ class ReviewedBatch:
     consent: Consent
 
     def __post_init__(self) -> None:
-        """Refuse a rule pass carrying a MATCH, a TRANSFER or a SKIP.
+        """Refuse an import's pass carrying a MATCH, a TRANSFER or a SKIP.
 
         **It refused an INCOME too until plan step ``bank_import:X-gj-2a``**
         (ruling **R-HT(a)**); the comment below the match arm records why that
@@ -258,30 +270,30 @@ class ReviewedBatch:
         from a new bank swipe; every act that modifies a row the owner made by
         hand -- re-date, re-price, settle, group-match -- keeps its tick, and
         those are exactly the acts :func:`~._accept.accept_match` performs.
-        That door hardcodes ``applied_by_rule=False`` and says no rule reaches
+        That door hardcodes ``filed_at_import=False`` and says no import reaches
         it; this is the same sentence one tier up, where a caller could
         otherwise assemble the batch that contradicts it.
 
         A TICKED batch carrying no items at all is legal and ordinary -- it is
         what an untouched form posts -- so nothing here counts.
 
-        **A rule pass may not carry a SKIP either** (plan step
+        **An import's pass may not carry a SKIP either** (plan step
         ``bank_import:X-gj-4b``), and this arm is about the STORE rather than
         about the act class -- which is why it is a second sentence and not a
         widening of the first.  Ruling **R-GH** would permit it on its own
         terms: a skip creates a decision and modifies no row the owner made by
         hand.  What refuses it is that ``budget.statement_line_skips`` carries
-        no ``applied_by_rule`` column, so nothing could record that a rule
+        no ``filed_at_import`` column, so nothing could record that an import
         performed the act -- and three surfaces then state something false.
         The Skipped tab's Undo says *the record that YOU decided this bank
-        line is explained by nothing*; :func:`~._filing.rule_filed_acts`
-        selects on ``StatementMatch.applied_by_rule``, so a skip reaches no
+        line is explained by nothing*; :func:`~._filing.import_filed_acts`
+        selects on ``StatementMatch.filed_at_import``, so a skip reaches no
         receipt item and no one-click undo, which is exactly what rulings
         **R-GH** and **R-GG** promise; and
-        :attr:`~._filing.RuleFiling.filed_total` sums
+        :attr:`~._filing.ImportFiling.filed_total` sums
         :attr:`~._outcome.AppliedItem.amount` over what landed, under the caption *what
-        the bank moved on the lines a rule filed*, so a skipped line's figure
-        would be reported as money a rule filed when a skip files nothing.
+        the bank moved on the lines the import filed*, so a skipped line's
+        figure would be reported as money filed when a skip files nothing.
 
         **It is also true that no ANSWER means skip today**: ruling
         **bank_import:R-JH** holds that *never a purchase* states no
@@ -297,23 +309,23 @@ class ReviewedBatch:
         the STORE's ground as well as the act's: no standing answer says *this
         line is a transfer to that account* (:class:`~._rules.RuleAnswer`), so
         nothing could have filed one, and the door records every transfer as
-        a person's act (``applied_by_rule=False``).  A rule that could name
+        a person's act (``filed_at_import=False``).  A rule that could name
         one would lift this as the income arm was lifted.
 
         Raises:
-            ValueError: When a :attr:`Consent.STANDING_RULE` batch names a
+            ValueError: When a :attr:`Consent.STANDING` batch names a
                 MATCH, a TRANSFER or a SKIP.  **A programming error rather than a designed
                 refusal**, so it is not a ``ValidationError``: no wire value
                 reaches this field, the route states it as a literal, and there
                 is no sentence to write for an owner who cannot have caused it.
         """
-        if self.consent is not Consent.STANDING_RULE:
+        if self.consent is not Consent.STANDING:
             return
         if self.matches:
             raise ValueError(
-                "A standing rule may create a row from a new bank swipe and "
-                "may not modify a row the owner made by hand (R-GH), so a "
-                "rule-consented batch cannot carry a match."
+                "An import may create a row from a new bank line and may not "
+                "modify a row the owner made by hand (R-GH), so a batch on "
+                "standing consent cannot carry a match."
             )
         if self.transfers:
             raise ValueError(
@@ -323,15 +335,15 @@ class ReviewedBatch:
             )
         if self.skips:
             raise ValueError(
-                "budget.statement_line_skips has no applied_by_rule column "
-                "recording that a rule performed the act (R-GT), so a "
-                "rule-consented batch "
+                "budget.statement_line_skips has no filed_at_import column "
+                "recording that an import performed the act (R-GT), so a "
+                "batch on standing consent "
                 "cannot carry a skip: the Skipped tab would render the app's "
                 "decision as the owner's own, the import receipt could "
-                "neither itemise nor undo it, and RuleFiling.filed_total "
-                "would report its line as money a rule filed."
+                "neither itemise nor undo it, and ImportFiling.filed_total "
+                "would report its line as money the import filed."
             )
-        # **A rule-consented batch MAY carry an income since plan step
+        # **A batch on standing consent MAY carry an income since plan step
         # ``bank_import:X-gj-2a``**, where this refused one.  The refusal read
         # *a merchant rule says where that merchant's SPENDING goes (R-GI), so
         # no rule can mean "record this deposit" (bank_import:R-GW)* -- true
@@ -524,7 +536,7 @@ def _apply_adds(
 
     Args:
         tally: The running receipt.
-        batch: What the owner ticked, or a standing rule filed.
+        batch: What the owner ticked, or an import filed.
         scope: The pass's derived offer set.
         review: The review as the matches left it
             (:func:`_review_after_the_matches`), ``None`` exactly where the
@@ -535,10 +547,10 @@ def _apply_adds(
     adds = AddPass.after_the_matches(
         scope,
         # **The PASS's consent, not the item's** (ruling **R-GT**, plan step
-        # ``bank_import:X-ge``).  Which rule fired is derivable from the
-        # matched line; that a rule fired at all is not, and it is a fact about
-        # how this whole batch was assembled rather than about any one line.
-        applied_by_rule=batch.consent.applied_by_rule,
+        # ``bank_import:X-ge``).  What filed an act is derivable from what it
+        # names; that no press did is not, and it is a fact about how this
+        # whole batch was assembled rather than about any one line.
+        filed_at_import=batch.consent.filed_at_import,
         review=review,
     )
     _apply_creations(tally, batch, adds)
@@ -628,15 +640,26 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
         )
         if deposited is None:
             continue
-        tally.deposited += 1
+        # **A redemption is counted by the item it is ON, never here**
+        # (step#1038): the door says which it recorded
+        # (``RecordedIncome.filed_under``), and the outcome reads the
+        # redemptions off the applied items below, so this count holds only
+        # the deposits its captions are true of.
+        filed_under = deposited.filed_under
+        if filed_under.cash_back_item is None:
+            tally.deposited += 1
+            # The ones the owner still has to file: a rule's answer files the
+            # rest, on this press as at import (task#5678).
+            tally.uncategorized += 1 if filed_under.category is None else 0
         tally.applied.append(AppliedItem(
             line_ids=line_ids, summary=income_summary(deposited),
-            # **Already the BANK's own direction.**  An income row's cash
-            # effect is POSITIVE and so is the line it was built from
-            # (``_income._load_line`` refuses anything else by name), so unlike
-            # the purchase arm above there is no sign to flip -- and flipping
-            # one here would report a deposit as a withdrawal.
+            # **Already the BANK's own direction**, the line's own figure as the
+            # door recorded it: positive for a deposit or a redemption, below
+            # zero for cash back the card took back (task#5679).  So unlike the
+            # purchase arm above there is no sign to flip -- and flipping one
+            # here would report a deposit as a withdrawal.
             amount=deposited.amount,
+            cash_back_item=filed_under.cash_back_item,
         ))
 
 
@@ -740,7 +763,7 @@ def apply_reviewed(
             the caller to derive again.
         review: The review *batch* was worked out from, where the caller read
             it from *scope* in this same transaction and has written nothing
-            since: a standing rule's filing (:func:`~._filing.file_new_swipes`).
+            since: an import's filing (:func:`~._filing.file_new_swipes`).
             ``None`` for a page's press, whose review is the one an owner read
             some time ago.
 
@@ -773,6 +796,7 @@ def apply_reviewed(
         refunded_count=tally.refunded,
         envelopes_created=tally.envelopes,
         deposited_count=tally.deposited,
+        uncategorized_count=tally.uncategorized,
         residual_count=tally.residuals,
         residual_total=tally.residual_total,
         skipped_count=tally.skipped,

@@ -258,7 +258,7 @@ class TestTheAmountFenceIsGone:
             id=1, name="Rent", settled_amount=None,
             estimated_amount=Decimal("1200.00"),
             status=SimpleNamespace(is_settled=False, name="Projected"),
-            status_id=99, transfer_id=None, credit_payback_for_id=None,
+            status_id=99, transfer_id=None,
             is_expense=True, tracks_purchases=False, notes=None,
         )
         template = app.jinja_env.get_template("grid/_transaction_cell.html")

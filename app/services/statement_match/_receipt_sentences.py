@@ -175,16 +175,21 @@ def created_summary(recorded) -> str:
 def income_summary(recorded) -> str:
     """Return the sentence describing what recording one deposit did.
 
-    **It names no container and no second day, because the row has neither**
-    (ruling **bank_import:R-GW**).  ``created_summary`` beside it names both because a
-    purchase is filed against something that reserves for it and carries a
-    budget clock of its own; an income row IS the movement, so the day the bank
-    credited it is the only day there is.
+    **It names no second day, because the row has none**
+    (ruling **bank_import:R-GW**).  ``created_summary`` beside it names two because a
+    purchase carries a budget clock of its own; an income row IS the movement,
+    so the day the bank credited it is the only day there is.  A deposit has no
+    container to name either.  **A card's cash back has one, its Cash back
+    item, and the sentence names it** (step#1038); cash back the card took back
+    (task#5679) is the one act here whose money the bank TOOK, and it says so.
 
-    **It says the row has no category**, which is the one thing about it the
-    owner has to act on later: the money is recorded correctly and filed
-    nowhere, and a receipt that did not say so would leave the owner to find
-    out from the grid.
+    **It says the category the row is filed under**, as the door read it off
+    the row it wrote (:attr:`~._creations.RecordedIncome.filed_under`,
+    task#5678).  Where the row has none it says so, which is the one thing
+    about it the owner has to act on later: the money is recorded correctly
+    and filed nowhere, and a receipt that did not say so would leave the owner
+    to find out from the grid.  It said that of every row until then, over one
+    a standing rule had just filed (finding#5658).
 
     Args:
         recorded: The :class:`~._creations.RecordedIncome`.
@@ -192,9 +197,24 @@ def income_summary(recorded) -> str:
     Returns:
         The sentence.
     """
+    item, category = (
+        recorded.filed_under.cash_back_item, recorded.filed_under.category,
+    )
+    came_in = is_inflow(recorded.amount)
+    if item is None:
+        what = recorded.label
+    elif came_in:
+        what = f"this card's cash back, under its {item} item"
+    else:
+        what = f"cash back this card took back, under its {item} item"
+    filed = (
+        "with no category yet" if category is None
+        else f"filed under {category}"
+    )
     return (
-        f"Recorded ${recorded.amount:,.2f} your bank paid in on "
-        f"{recorded.posts_on} as {recorded.label}, with no category yet."
+        f"Recorded ${abs(recorded.amount):,.2f} your bank "
+        f"{'paid in' if came_in else 'took'} on "
+        f"{recorded.posts_on} as {what}, {filed}."
     )
 
 

@@ -752,7 +752,8 @@ class TestMergedComposeHardeningSurvivesOverride:
         """Production hands Valkey its password as a file, never in the
         container's stored environment: the merge mounts the
         ``valkey_password`` secret, from ``secrets/valkey_password``
-        under production's directory, at the path ``start.sh`` reads,
+        in the stack's folder (the checkout's root, in this render), at
+        the path ``start.sh`` reads,
         and blanks ``VALKEY_PASSWORD``, which ``start.sh`` would
         otherwise fall back to.
         """
@@ -762,8 +763,8 @@ class TestMergedComposeHardeningSurvivesOverride:
                       if line.startswith("secret=")]
         assert [f"/run/secrets/{mount['target']}" for mount in valkey["secrets"]
                 if mount["source"] == "valkey_password"] == [read_at]
-        assert merged["secrets"]["valkey_password"]["file"] == (
-            "/opt/docker/shekel/secrets/valkey_password")
+        assert merged["secrets"]["valkey_password"]["file"] == str(
+            REPO_ROOT / "secrets" / "valkey_password")
         assert valkey["environment"]["VALKEY_PASSWORD"] == ""
 
     def test_merged_app_reads_valkey_s_own_password_file(

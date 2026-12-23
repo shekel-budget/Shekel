@@ -38,9 +38,10 @@ from app.services.cash_ledger import CashAnchorFact, CashLedgerWalk
 from app.utils.money import ZERO, round_money
 
 from . import _cash_fold
-from ._assertions import assertion_corrections, on_top_by
+from ._assertions import CardLine, assertion_corrections, on_top_by
 from ._cash_flow import _require_civil_date
-from ._cash_plan import OwnDatedItem, _cash_plan
+from ._cash_plan import _cash_plan
+from ._cash_steps import card_lines
 from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
@@ -74,15 +75,17 @@ class RecordsBalance:
 
 def _typed_for(
     account: Account, ctx: "BalanceContext", day: date,
-) -> "tuple[CashLedgerWalk, tuple[OwnDatedItem, ...] | None]":
-    """Return the account's walk and card items as they stand once a balance is typed for *day*.
+) -> "tuple[CashLedgerWalk, tuple[CardLine, ...] | None]":
+    """Return the account's walk and card lines as they stand once a balance is typed for *day*.
 
     The walk with an unsaved assertion in its place among the others, after any
     already typed for the day, whose figure nothing reads (the replay measures what
     precedes it), and a card's plan keyed by that walk: a payment into the card
     counts from its own date once a balance is typed for that date or later
-    (:func:`~._cash_plan._held_by_a_true_up`).  Off a card the plan reads nothing of
-    the walk, so it is not loaded again.
+    (:func:`~._cash_plan._held_by_a_true_up`).  The redemptions the card makes by
+    itself are the fold's own: typing a balance earns and redeems no cash back, so
+    the figure measured against holds each one made by *day* (task#6167).  Off a
+    card the plan reads nothing of the walk, so it is not loaded again.
 
     Args:
         account: The account.
@@ -90,7 +93,7 @@ def _typed_for(
         day: The day the balance is for.
 
     Returns:
-        ``(walk, items)``, what :func:`~._assertions.assertion_corrections` takes.
+        ``(walk, lines)``, what :func:`~._assertions.assertion_corrections` takes.
     """
     folded = _cash_fold.assembled_fold(account, ctx)
     anchors = folded.walk.anchor_facts
@@ -108,7 +111,7 @@ def _typed_for(
     plan = _cash_plan(
         account, folded.plan.basis, ctx.as_of, folded.calendar, walk,
     )
-    return walk, plan.card_items
+    return walk, card_lines(plan, folded.redemptions)
 
 
 def records_balance_at(
@@ -123,7 +126,7 @@ def records_balance_at(
 
     **The distinction exists because the fold applies an assertion as a RESET**
     (``balance_at._assertions``: ``running = anchor.anchor_balance``, merged
-    into the step list by ``_cash_fold._actual_steps`` for EVERY account kind
+    into the step list by ``_cash_steps._actual_steps`` for EVERY account kind
     today -- plan step X-f3c-5 is what stops merging it for the PLAIN ones).
     So :func:`~._cash_flow.cash_balance_at` on a day that already carries an
     assertion answers with that assertion, and a difference measured against it
@@ -191,9 +194,9 @@ def records_balance_at(
         # precedence this codebase has already been bitten by stating twice
         # (S6-03).
         return None
-    walk, card_items = _typed_for(account, ctx, as_of)
+    walk, laid_on = _typed_for(account, ctx, as_of)
     of_the_day = [
-        correction for correction in assertion_corrections(walk, card_items)
+        correction for correction in assertion_corrections(walk, laid_on)
         if correction.observed_on == as_of
     ]
     taken_in_since = sum(
@@ -207,5 +210,5 @@ def records_balance_at(
         balance=round_money(of_the_day[0].balance_before + taken_in_since),
         # The unsaved balance is the day's last, so it holds every payment into the
         # card made by then: nothing but purchases is left on top.
-        on_top=round_money(on_top_by(walk, card_items, as_of).purchases),
+        on_top=round_money(on_top_by(walk, laid_on, as_of).purchases),
     )

@@ -163,7 +163,7 @@ _A_MATCHED_GROUP = """
           FROM import_row, line_rows
     ), match_row AS (
         INSERT INTO budget.statement_matches
-               (account_id, user_id, applied_by_rule)
+               (account_id, user_id, filed_at_import)
         VALUES (:a, :u, false)
         RETURNING id
     )

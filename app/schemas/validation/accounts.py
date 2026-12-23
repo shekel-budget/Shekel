@@ -83,6 +83,28 @@ class AnchorUpdateSchema(BaseSchema):
     asks_owed = fields.Boolean(load_default=False)
 
 
+def _cash_back_field() -> fields.Decimal:
+    """Return the field for the cash back a card held when its books opened.
+
+    One spelling for the two forms that state it, the create form and the
+    books-opening restatement (step#1038, **ruling#5567**): money to two
+    places, never negative (``ck_account_openings_opening_rewards`` is the
+    backstop), and NULLABLE, so a cleared box loads as ``None``, "not
+    stated", and a form that never rendered the box sends no key at all.  The
+    restatement route reads that difference: a card's form that did not ask
+    is a stale one.  Which accounts may state a figure is not here, since
+    ruling **R-J** keeps account class out of this tier; the books-opening
+    writer refuses one off a card.
+
+    Returns:
+        A new field, one per schema that declares it.
+    """
+    return fields.Decimal(
+        places=2, as_string=True, allow_none=True,
+        validate=validate.Range(min=Decimal("0")),
+    )
+
+
 class OpeningRestatementSchema(BaseSchema):
     """Validates POST data for restating what an account's books opened with.
 
@@ -122,6 +144,10 @@ class OpeningRestatementSchema(BaseSchema):
 
     opened_on = fields.Date(required=True)
     opening_equity = fields.Decimal(required=True, places=2, as_string=True)
+    # The cash back a card's books opened holding (step#1038, ruling#5567),
+    # rendered only on a card's card and pre-filled with the governing figure,
+    # so restating the day alone carries it.
+    opening_rewards = _cash_back_field()
     # What the card ASKED when it was rendered -- the amount owed on a
     # liability -- for the stale-form refusal :class:`AnchorUpdateSchema`
     # describes (plan step credit_card:CC-5-5b, ruling R-CC61).
@@ -145,6 +171,9 @@ class AccountCreateSchema(BaseSchema):
     # enforced there too rather than here, because it compares against the
     # DISPLAY timezone's today and a schema has no business owning that clock.
     observed_on = fields.Date()
+    # The cash back a new card held at the close of ``observed_on``
+    # (step#1038, ruling#5567); blank is "not stated".
+    opening_rewards = _cash_back_field()
 
 
 class AccountUpdateSchema(BaseSchema):

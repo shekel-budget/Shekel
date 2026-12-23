@@ -60,58 +60,52 @@ class _Case:
         make: The acts that make it.
         counted: January's ``(income, expenses)`` on checking.
         day: The day the item is drawn on.
-        line: Its ``(name, figure, chips, status)``.
+        line: Its ``(name, figure, status)``.
     """
 
     make: Callable[[money_moved.World], None]
     counted: tuple[str, str]
     day: int
-    line: tuple[str, str, tuple[str, ...], str]
+    line: tuple[str, str, str]
 
 
 _CASES = [
     # 0 for the bill, then the Jan 16 payment of it.  It read 150.
     _Case(money_moved.put_on_the_card, ("0", "75.00"), 7,
-          ("Dining", "75.00", ("Visa",), "Credit")),
+          ("Dining", "75.00", "Credit")),
     # 500 - 165 = 335 still checking's, then the 165 payment.  It read 665.
     _Case(money_moved.swiped_in_an_open_envelope, ("0", "500.00"), 2,
-          ("Groceries", "500.00", ("Visa",), "Projected")),
+          ("Groceries", "500.00", "Projected")),
     # The 100 from checking, then the 165 payment.  It read 430.
     _Case(money_moved.swiped_in_a_closed_envelope, ("0", "265.00"), 2,
-          ("Groceries", "265.00", ("Visa",), "Paid")),
-    # 500 - 165 = 335, then the line's 165 payback.  It read 665.
-    _Case(money_moved.flagged, ("0", "500.00"), 2,
-          ("Groceries", "500.00", (), "Projected")),
-    # 0 for the flagged line, then its 165 payback.  It read 330.
-    _Case(money_moved.flagged_in_a_closed_envelope, ("0", "165.00"), 2,
-          ("Groceries", "165.00", (), "Paid")),
+          ("Groceries", "265.00", "Paid")),
     # Savings paid it.  It read 120.
     _Case(money_moved.checking_bill_paid_from_savings, ("0", "0.00"), 7,
-          ("Vet", "120.00", ("Savings",), "Paid")),
+          ("Vet", "120.00", "Paid")),
     # Checking paid it, and the Visa owes nothing for it.  It read 0.
     _Case(money_moved.card_bill_paid_from_checking, ("0", "120.00"), 7,
-          ("Phone", "120.00", ("Visa",), "Paid")),
+          ("Phone", "120.00", "Paid")),
     # Checking paid it.  It read 0, the row not drawn.
     _Case(money_moved.savings_bill_paid_from_checking, ("0", "120.00"), 7,
-          ("Vet", "120.00", ("Savings",), "Paid")),
+          ("Vet", "120.00", "Paid")),
     # 40 from checking, then the payment of the 160 left on the Visa.  It read 160.
     _Case(money_moved.card_envelope_bought_from_checking, ("0", "200.00"), 2,
-          ("Groceries", "200.00", ("Visa",), "Projected")),
+          ("Groceries", "200.00", "Projected")),
     # The 40 alone: the other 160 is Savings'.  The row was not drawn.
     _Case(money_moved.savings_envelope_bought_from_checking, ("0", "40.00"), 2,
-          ("Groceries", "200.00", ("Savings",), "Projected")),
+          ("Groceries", "200.00", "Projected")),
     # What was bought, past the 100 budgeted.  It read 100.
     _Case(money_moved.bought_past_the_budget, ("0", "130.00"), 2,
-          ("Groceries", "130.00", (), "Projected")),
+          ("Groceries", "130.00", "Projected")),
     # 130 - 40 = 90 bought and 10 of the 100 still held back.
     _Case(money_moved.bought_past_the_budget_and_refunded, ("0", "100.00"), 2,
-          ("Groceries", "100.00", (), "Projected")),
+          ("Groceries", "100.00", "Projected")),
     # Savings took it.  It read 200 in.
     _Case(money_moved.income_received_into_savings, ("0.00", "0"), 7,
-          ("Bonus", "200.00", ("Savings",), "Received")),
+          ("Bonus", "200.00", "Received")),
     # Checking took it.  It read 0, the row not drawn.
     _Case(money_moved.savings_income_received_into_checking, ("200.00", "0"), 7,
-          ("Bonus", "200.00", ("Savings",), "Received")),
+          ("Bonus", "200.00", "Received")),
 ]
 
 
@@ -122,8 +116,7 @@ def test_january_counts_what_moved_on_checking(world, case):
     The figure is stated by hand in :data:`_CASES` and held against two
     readings beside it: the fall of checking's balance from Jan 2 to Jan 31,
     and the grid's subtotals over January's three paychecks.  The line keeps
-    the item's whole figure, chipped with each other account its money is on,
-    under the status the grid draws.
+    the item's whole figure, under the status the grid draws.
     """
     income, expenses = (Decimal(figure) for figure in case.counted)
 
@@ -142,19 +135,18 @@ def test_january_counts_what_moved_on_checking(world, case):
         sum(column.expense for column in columns),
     ) == (income, expenses)
 
-    name, figure, chips, status = case.line
+    name, figure, status = case.line
     assert [
-        (entry.name, entry.amount, tuple(a.name for a in entry.other_accounts),
-         entry.status_name, entry.is_paid)
+        (entry.name, entry.amount, entry.status_name, entry.is_paid)
         for entry in january.day_entries[case.day] if entry.name == name
-    ] == [(name, Decimal(figure), chips, status, status in ("Paid", "Received"))]
+    ] == [(name, Decimal(figure), status, status in ("Paid", "Received"))]
 
 
 def test_the_cards_own_calendar_counts_the_bill_put_on_it(world):
     """Seen from the Visa, the $75.00 Dining bill is $75.00 out and its payment $75.00 in.
 
     The bill's row is on checking, so the Visa's calendar counted it as
-    nothing; its money is the Visa's, and its chip now names checking.
+    nothing; its money is the Visa's.
     """
     money_moved.put_on_the_card(world)
 
@@ -164,9 +156,8 @@ def test_the_cards_own_calendar_counts_the_bill_put_on_it(world):
         Decimal("75.00"), Decimal("75.00"),
     )
     assert [
-        (entry.name, entry.on_balance, [a.name for a in entry.other_accounts])
-        for entry in january.day_entries[7]
-    ] == [("Dining", Decimal("75.00"), ["Checking"])]
+        (entry.name, entry.on_balance) for entry in january.day_entries[7]
+    ] == [("Dining", Decimal("75.00"))]
 
 
 def test_a_savings_bill_whose_payment_was_undone_is_not_drawn(world):
@@ -186,24 +177,6 @@ def test_a_savings_bill_whose_payment_was_undone_is_not_drawn(world):
 
     assert january.day_entries.get(7, []) == []
     assert january.total_expenses == _ZERO
-
-
-def test_an_old_cc_line_does_not_draw_its_savings_envelope(world):
-    """An old CC line made on checking, its envelope since moved to Savings.
-
-    The line still names checking (ruling R-CC36) and moves nothing there: its
-    $165.00 payback is what leaves checking, and is all January counts.
-    """
-    row = money_moved.flagged(world)
-    row.account_id = world.savings.id
-    db.session.commit()
-
-    january = _january(world)
-
-    assert "Groceries" not in {
-        entry.name for entries in january.day_entries.values() for entry in entries
-    }
-    assert january.total_expenses == Decimal("165.00")
 
 
 def test_the_year_counts_a_savings_bill_paid_from_checking(world):
@@ -227,8 +200,8 @@ def test_the_page_reads_one_january_with_both_shapes(world):
     A $500.00 Groceries envelope with $165.00 bought on the Visa, and the
     $75.00 Dining bill put on it.  Through Jan 10: 500 - 165 = $335.00, the
     Dining bill adding nothing.  After it, the Jan 16 payment of 165 + 75 =
-    $240.00.  335 + 240 = $575.00.  Dining is chipped Visa and reads Credit,
-    with no Paid tick; Groceries is listed at its whole $500.00.
+    $240.00.  335 + 240 = $575.00.  Dining reads Credit, with no Paid tick and
+    no Visa named (ruling#6211); Groceries is listed at its whole $500.00.
     """
     money_moved.swiped_in_an_open_envelope(world)
     money_moved.put_on_the_card(world)
@@ -249,7 +222,7 @@ def test_the_page_reads_one_january_with_both_shapes(world):
     ) == ["$335.00", "$240.00"]
     detail = html[html.index('<template data-detail-day="7">'):]
     detail = detail[:detail.index("</template>")]
-    assert re.findall(r'class="flag-chip[^>]*>([^<]+)<', detail) == ["Visa"]
+    assert "Visa" not in detail
     assert re.findall(r'class="badge ([\w-]+)">\s*(\w+)\s*<', detail) == [
         ("bg-secondary", "Credit"),
     ]

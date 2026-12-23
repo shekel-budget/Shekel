@@ -42,11 +42,10 @@ def _row(**overrides):
     fields = {
         "kind": RowKind.TRANSACTION,
         "row_id": 2461,
-        "label": "Geico",
+        "name": "Geico",
         "cash_amount": Decimal("-178.32"),
         "settled_on": None,
         "is_settled": True,
-        "states_own_figure": True,
         "version_id": 3,
     }
     fields.update(overrides)

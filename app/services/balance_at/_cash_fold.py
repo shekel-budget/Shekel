@@ -13,13 +13,13 @@ task#3133) cannot reach a balance from a public leaf name.
 
 **Four tiers, ONE :func:`~app.services.balance_at._fold.sample_cumulative`, no
 branch.**  Every date is answered off a single running total
-(:func:`_running_steps`, then :meth:`AssembledCashFold.through`) assembled
+(:func:`~._cash_steps.running_steps`, then :meth:`AssembledCashFold.through`) assembled
 from:
 
 * the **SEED** -- the account's stored OPENING EQUITY: what it held before its
   records begin, read from ``budget.account_openings`` rather than backed out of
   its first assertion (plan step **X-f3c-2a**, ruling **R-GX**, which retires
-  ruling R-I's back-projection).  See :func:`_actual_steps`.
+  ruling R-I's back-projection).  See :mod:`._cash_steps`.
 * the **ACTUAL** steps -- X-a's walk re-keyed by the day each event became
   visible (:func:`app.services.cash_ledger.dated_deltas`, the ONE statement of
   that clock, shared with the posting writer until task#3133 so the
@@ -29,7 +29,10 @@ from:
   already happened"), but for a bill on a card, which counts from its own date
   (ruling#2926).  The cash twin of the loan timeline's projections
   (:mod:`app.services.balance_at._loan_stream`).  See
-  :mod:`._cash_plan`.
+  :mod:`._cash_plan`.  What a card counts from its own date is a line of its
+  books, among the ACTUAL steps, and so is each redemption it makes by itself,
+  worked out and no row (:func:`~._cash_steps.card_lines`, task#6167); past the
+  last saved paycheck those join the next tier.
 * the **ESTIMATED** steps -- past the owner's last saved paycheck, where no
   row exists, what each recurring definition on the account would generate
   there, priced as its row would be and landing where its row would (plan
@@ -122,7 +125,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections import OrderedDict
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from functools import cached_property, partial
@@ -133,18 +136,21 @@ from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import (
     AmountBasis,
     CashLedgerWalk,
-    dated_deltas,
     walk_cash_ledger,
 )
 from app.services.pay_calendar import PayCalendar, PeriodWindow
 
-from ._assertions import CashAnchorCorrection, assertion_corrections
+from ._assertions import CardLine, CashAnchorCorrection, assertion_corrections
 from ._card_estimate import CardEstimate
 from ._card_payment import CardPayments
+from ._card_payment_rule import _CardTerms
+from ._card_rewards import AutomaticRedemption, RewardsWalk
 from ._cash_estimate import EstimatedCashTier, EstimatedFlow, PricedOccurrence
 from ._cash_plan import _CashPlan, _cash_plan, _planned_day_nets
+from ._cash_steps import card_lines, recorded_steps, running_steps
 from ._memoize import _memoize_once
 from ._fold import sample_cumulative
+from ._lowered_payments import LoweredPayment, payments_lowered_by
 from ._recorded_transfers import RecordedTransferIn, recorded_transfers_in
 
 if TYPE_CHECKING:
@@ -179,23 +185,24 @@ class FoldThrough:
 class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     """One account's whole running total, plus the facts it was built from.
 
-    Pylint: ``too-many-instance-attributes`` (11/7) -- suppressed because the
-    count is the POINT rather than an accident.  Three of the eleven are the
+    Pylint: ``too-many-instance-attributes`` (12/7) -- suppressed because the
+    count is the POINT rather than an accident.  Three of the twelve are the
     inputs this record was built FROM (:attr:`account_id`, :attr:`scenario_id`,
     :attr:`calendar`), carried so a reader holding both this and one of them
     cannot pair them wrongly; seven (:attr:`seed`, :attr:`_unestimated_steps`,
     :attr:`walk`, :attr:`corrections`, :attr:`plan`, :attr:`day_nets`,
-    :attr:`card_payments`) are one derivation and its groupings, and the
-    eleventh (:attr:`estimate`) is the tier that derivation is extended by as
-    far as a reader samples.  Collapsing the three into a nested value would
-    hide exactly
+    :attr:`card_payments`) are one derivation and its groupings, and the last
+    two (:attr:`estimate`, :attr:`rewards`) are the walks that derivation is
+    extended by as far as a reader samples.  Collapsing the three into a
+    nested value would hide exactly
     what each is here to make visible, and dropping one is what findings
     **N-354** and this step's own review re-opened.  Same disposition as
     :class:`~._context.BalanceContext` (23/7) one module over, for the same
     reason.  *The count read (9/7) until plan step* ``pay_calendar:C9``
     *added the estimate and credit_card:CC-6 the card's payments, (10/7)
     on each side until the merge that met them, and the context's read
-    (10/7) here from plan step X-i4 until then, six memos behind it.*
+    (10/7) here from plan step X-i4 until then, six memos behind it;
+    (11/7) until task#5579 added the card's cash back.*
 
     *This said* ``(8/7)`` *and "the other five" until plan step
     balance:X-f3c-3, one short of the nine fields there were then:*
@@ -256,7 +263,8 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         seed: The balance before every step -- the account's stored OPENING
             EQUITY (plan step X-f3c-2a, ruling R-GX).
         _unestimated_steps: The dated deltas, ASCENDING by date -- the
-            ACTUAL tier and the PLANNED tier merged into one list.  Read only
+            ACTUAL tier and the PLANNED tier merged into one list, a card's
+            automatic redemptions in its books among them.  Read only
             by :meth:`through`, which adds the ESTIMATED tier to them.
         walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`
             (its settled source facts and its balance assertions).
@@ -275,7 +283,8 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             second place the policy could differ.
         plan: The account's :class:`~._cash_plan._CashPlan` (its still-Projected rows, the
             day each lands on, and the live override map).
-        day_nets: The PLANNED tier's per-day nets.
+        day_nets: The PLANNED tier's per-day nets, row by row: a card's
+            automatic redemptions are none of them (:attr:`redemptions`).
         calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`
             these steps were CLAMPED by, added by pay-calendar plan step
             **C4-a-1** for the reason :attr:`account_id` and
@@ -299,6 +308,16 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             (:class:`~._cash_estimate.EstimatedCashTier`), worked out through
             whatever day a reader asks :meth:`through` for.  Excluded from
             equality and ``repr``: it holds the read pass it was built in.
+        rewards: The account's cash back walk
+            (:class:`~._card_rewards.RewardsWalk`, task#5579): built for
+            every account and answering nothing off a configured card.  Its
+            automatic redemptions are credits on the card's running total: in
+            its books (:attr:`redemptions`) among :attr:`_unestimated_steps`,
+            and past them added by :meth:`through`; never among
+            :attr:`day_nets`, which the cash clock groups rows by: none is a row
+            (ruling#5802).
+            Excluded from equality and ``repr`` as :attr:`estimate` is, whose
+            tier it reads.
     """
 
     account_id: int
@@ -312,6 +331,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     calendar: PayCalendar
     card_payments: CardPayments
     estimate: EstimatedCashTier = field(repr=False, compare=False)
+    rewards: RewardsWalk = field(repr=False, compare=False)
 
     @cached_property
     def card_estimate(self) -> CardEstimate:
@@ -319,17 +339,62 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
 
         Priced off this fold's own running total, extended by its ESTIMATED
         tier (:class:`~._card_estimate.CardEstimate`), and held on this fold,
-        so a what-if fold (:func:`fold_without_movement`) prices its own.
-        Empty on every account but a card with a worked-out payment.
+        so a what-if fold (:func:`~._cash_fold_what_if.fold_without_movement`)
+        prices its own.  Its payments read the card's automatic redemptions
+        past the last saved paycheck (:attr:`rewards`).  Empty on every
+        account but a card with a worked-out payment.
         """
-        return CardEstimate(self.card_payments, self.estimate)
+        return CardEstimate(self.card_payments, self.estimate, self.rewards)
+
+    @cached_property
+    def lowered_payments(self) -> "dict[int, LoweredPayment]":
+        """The payments the card's automatic redemptions lower, by transfer id (task#5809).
+
+        Held here so a pass prices them the second time once
+        (:mod:`._lowered_payments`), and only for a card with a redemption in its
+        books.  Empty on every other account.
+        """
+        if not self.redemptions:
+            return {}
+        return payments_lowered_by(self.card_payments, _payments_unredeemed(self))
+
+    @property
+    def redemptions(self) -> "tuple[AutomaticRedemption, ...]":
+        """The automatic redemptions in the card's books, in date order (task#6167).
+
+        The ones its payments were priced with, so the two cannot part; none off a
+        card and on a card redeemed by hand.
+        """
+        return self.card_payments.redemptions
+
+    @cached_property
+    def card_lines(self) -> "tuple[CardLine, ...] | None":
+        """What a card counts that no dated movement records; ``None`` for no card.
+
+        The lines :attr:`corrections` were measured with and the running total
+        steps on (:func:`~._cash_steps.card_lines`), so a reader listing the
+        books' lines lists those.
+        """
+        return card_lines(self.plan, self.redemptions)
 
     @property
     def recorded_steps(self) -> "list[tuple[date, Decimal]]":
-        """What the account's books hold, ascending by date (:func:`_recorded_steps`)."""
+        """What the account's books hold, ascending by date.
+
+        :func:`~._cash_steps.recorded_steps` over :attr:`card_lines`.
+        """
         return sorted(
-            _recorded_steps(self.walk, self.plan), key=lambda step: step[0],
+            recorded_steps(self.walk, self.card_lines), key=lambda step: step[0],
         )
+
+    @property
+    def row_steps(self) -> "list[tuple[date, Decimal]]":
+        """What the account's recorded and own-dated ROWS move, on their days.
+
+        :attr:`recorded_steps` less a card's automatic redemptions, which are no
+        row (ruling#5802): what a reader grouping rows by the day each moved adds.
+        """
+        return recorded_steps(self.walk, card_lines(self.plan, ()))
 
     @cached_property
     def recorded_transfers_in(self) -> tuple[RecordedTransferIn, ...]:
@@ -354,7 +419,9 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         through *last_day* (:meth:`~._cash_estimate.EstimatedCashTier
         .day_nets_through`) and, on a card, its own worked-out payments
         landing by then, which that tier leaves out (:attr:`card_estimate`,
-        task#4526), merged ascending.  Every reader that samples
+        task#4526), and its automatic redemptions past its books
+        (:meth:`~._card_rewards.RewardsWalk.past_the_books`,
+        task#5579), merged ascending.  Every reader that samples
         this fold asks here with the LAST day it samples, so the estimate
         runs as far as that reader asks and no further (ruling#4036).
         A step after *last_day* would move no sample at or before it, so
@@ -376,6 +443,10 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         estimated = self.estimate.day_nets_through(last_day)
         for day, net in self.card_estimate.day_nets_through(last_day).items():
             estimated[day] = estimated.get(day, _ZERO_MONEY) + net
+        for redemption in self.rewards.past_the_books(last_day):
+            estimated[redemption.on] = (
+                estimated.get(redemption.on, _ZERO_MONEY) + redemption.amount
+            )
         if not estimated:
             return FoldThrough(steps=self._unestimated_steps, estimated={})
         steps = self._unestimated_steps + list(estimated.items())
@@ -391,6 +462,9 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         card, its own worked-out payments (:attr:`card_estimate`), which that
         tier leaves out.  So a reader listing the occurrences and the balance
         beside them read one list (:func:`~._cash_flow.cash_estimated_flows`).
+        **A card's automatic redemptions are the one thing it folds that is
+        listed nowhere**: none is an occurrence of a definition or a row
+        (ruling#5802), so the card's balance moves by one with no line.
 
         Args:
             last_day: The last day the reader asks about.
@@ -569,65 +643,6 @@ def _card_payments_past_the_plan(
     )
 
 
-def fold_without_movement(
-    account: Account, ctx: "BalanceContext", movement_id: int,
-) -> AssembledCashFold:
-    """Return *account*'s fold as if one of its movements were not on it.
-
-    **The what-if read Undo CC's credit line asks** (task#3095,
-    ruling#3955): Undo CC moves a row's payment off the card it was put
-    on (``status_seam._covering._move_home``), so what the card holds after
-    the press is this fold with that movement left out of the card's walk.
-    The same fold the card's balance always is (:func:`_fold_walk`), so the
-    card's worked-out payments re-price without the movement, a true-up
-    after it absorbs it, and a payment already marked stays on the card;
-    the row's own plan item is the row's account's after the move, never
-    the card's, so the card's plan does not change.  The plan and the
-    ESTIMATED tier are the real fold's own (:attr:`AssembledCashFold.plan`,
-    :attr:`AssembledCashFold.estimate`): a plan reads only the walk's
-    true-ups and the day its books opened, and the estimate the account's
-    recurring definitions, so leaving a movement out changes neither.  The
-    card's own payments past the last saved paycheck are this fold's
-    (:attr:`AssembledCashFold.card_estimate`), priced off its running total
-    without the movement, as its saved rows are (ruling#4547).
-
-    **Never stored on the pass**: ``ctx._cash_folds`` holds the account's
-    REAL fold, and every other reading of the account on this pass reads
-    that.  The walk is the memo's, read once, and the what-if replays it
-    less one fact, as the loan's what-if replays its memoized stream
-    (``_loan_stream.what_if_timeline``).
-
-    Args:
-        account: The account the movement is on.  Must belong to
-            ``ctx.user_id`` (:func:`assembled_fold` refuses it otherwise).
-        ctx: The read pass.
-        movement_id: The ``budget.transaction_entries`` row to leave out.
-
-    Returns:
-        A fresh :class:`AssembledCashFold`, held by nothing on *ctx*.
-
-    Raises:
-        ValueError: When *account*'s walk holds no dated movement
-            *movement_id*: a movement on another account, or one with no
-            day, moves nothing here, and a fold that left it out would
-            silently read the account as it is.
-        ForeignAccountError: From :func:`assembled_fold`.
-    """
-    real = assembled_fold(account, ctx)
-    walk = real.walk
-    kept = [fact for fact in walk.source_facts if fact.entry_id != movement_id]
-    if len(kept) == len(walk.source_facts):
-        raise ValueError(
-            f"account {account.id}'s walk holds no dated movement "
-            f"{movement_id}, so leaving it out changes nothing: ask with the "
-            f"account the movement is on"
-        )
-    return _fold_walk(
-        account, replace(walk, source_facts=kept), real.plan, real.calendar,
-        real.estimate,
-    )
-
-
 def _assemble(
     account: Account,
     basis: AmountBasis,
@@ -641,7 +656,7 @@ def _assemble(
     caller, so the ``(account, basis, as_of, calendar)`` tuple is taken out of
     one pass, and no other seam module can spell it.  The fold of what it
     loads is :func:`_fold_walk`, which the what-if read
-    (:func:`fold_without_movement`, task#3095) also runs, on the
+    (:func:`~._cash_fold_what_if.fold_without_movement`, task#3095) also runs, on the
     same plan and a walk less one movement.
 
     Args:
@@ -701,9 +716,10 @@ def _fold_walk(
 ) -> AssembledCashFold:
     """Fold *walk* and *plan* into the account's one running total.
 
-    The fold half of :func:`_assemble` since task#3095, which split
-    the LOAD from the fold so the what-if read (:func:`fold_without_movement`)
-    folds a walk less one movement through the same code the real fold runs.
+    The fold half of :func:`_assemble` since task#3095, which split the LOAD
+    from the fold so the what-if read
+    (:func:`~._cash_fold_what_if.fold_without_movement`) folds a walk less
+    one movement through the same code the real fold runs.
     The plan is an argument rather than loaded here because the what-if's is
     the real fold's: what a plan reads of a walk is its true-ups and the day
     its books opened (:func:`~._cash_plan._cash_plan`), which leaving a
@@ -722,30 +738,96 @@ def _fold_walk(
     Returns:
         The :class:`AssembledCashFold`.
     """
-    # The RESET policy, applied ONCE for every reader below (plan step
-    # X-f3c-1).  It is what the walk itself used to do; it moved out because
-    # what an assertion does to a running total differs by account kind
-    # (ruling R-FO) and the walk may not consult one (ruling R-J).  After the
-    # plan, because a true-up includes a card's rows dated by it
-    # (ruling#2926), and a card's ticked purchases in one alone (ruling#5060).
-    corrections = assertion_corrections(walk, plan.card_items)
-    day_nets = _planned_day_nets(plan)
-    seed, steps = _running_steps(walk, plan, corrections, day_nets)
+    # A card's cash back is walked from its purchases, never its balance, so
+    # it is worked out first (task#5579): the redemptions it makes by itself
+    # are lines of its books, which its true-ups are measured with and its
+    # payments priced over (task#6167).  One read of the card's terms serves
+    # the walk and the payment rule.
+    terms = _CardTerms(account.id)
+    rewards = RewardsWalk(walk, plan, calendar, estimate, terms)
+    card_payments = _payments_over(
+        terms, walk, plan, calendar, rewards.in_the_books(),
+    )
     # A card's worked-out payments are priced off the running total WITHOUT
     # them, then join it (plan step credit_card:CC-6): each is a later step on
     # the same total, never a second producer's series.
-    card_payments = CardPayments(
-        account.id, seed, steps, walk, plan, calendar, corrections,
-    )
+    day_nets = _planned_day_nets(plan)
+    steps = card_payments.steps
     if plan.worked_out:
         day_nets = card_payments.with_prices(day_nets)
-        seed, steps = _running_steps(walk, plan, corrections, day_nets)
+        steps = running_steps(
+            walk, card_lines(plan, card_payments.redemptions),
+            card_payments.corrections, day_nets,
+        )
     return AssembledCashFold(
         account_id=account.id,
         scenario_id=plan.basis.scenario_id,
-        seed=seed, _unestimated_steps=steps, walk=walk,
-        corrections=corrections, plan=plan, day_nets=day_nets,
+        seed=walk.opening.opening_equity, _unestimated_steps=steps, walk=walk,
+        corrections=card_payments.corrections, plan=plan, day_nets=day_nets,
         calendar=calendar, card_payments=card_payments, estimate=estimate,
+        rewards=rewards,
+    )
+
+
+def _payments_over(
+    terms: _CardTerms,
+    walk: CashLedgerWalk,
+    plan: _CashPlan,
+    calendar: PayCalendar,
+    redemptions: "tuple[AutomaticRedemption, ...]",
+) -> CardPayments:
+    """Return the account's worked-out payments over its books holding *redemptions*.
+
+    **The RESET policy, applied ONCE for every reader of the fold** (plan step
+    X-f3c-1): each true-up's correction, measured with a card's lines dated by
+    it in (:func:`~._assertions.assertion_corrections`; ruling#2926,
+    ruling#5060), then the running total those corrections and lines step, which
+    the payments are priced off.  It is what the walk itself used to do; it moved
+    out because what an assertion does to a running total differs by account kind
+    (ruling R-FO) and the walk may not consult one (ruling R-J).
+
+    One function for the real fold and for the same books with no automatic
+    redemption (:func:`_payments_unredeemed`): a redemption in the books moves the
+    corrections and the total together, so neither can be taken out alone.
+
+    Args:
+        terms: The card's terms.
+        walk: The account's walk.
+        plan: The account's plan.
+        calendar: The owner's pay calendar.
+        redemptions: The automatic redemptions the books hold.
+
+    Returns:
+        The :class:`~._card_payment.CardPayments`, its ``steps`` the running total
+        before any worked-out payment.
+    """
+    laid_on = card_lines(plan, redemptions)
+    corrections = assertion_corrections(walk, laid_on)
+    return CardPayments(
+        terms=terms,
+        steps=running_steps(walk, laid_on, corrections, _planned_day_nets(plan)),
+        walk=walk, plan=plan, calendar=calendar, corrections=corrections,
+        redemptions=redemptions,
+    )
+
+
+def _payments_unredeemed(folded: AssembledCashFold) -> CardPayments:
+    """Return the card's payments as if it redeemed no cash back by itself.
+
+    What a payment's marker compares its price with (ruling#5805,
+    :mod:`._lowered_payments`): the same walk and plan, the books holding no
+    automatic redemption and the true-ups measured again without one.  So a
+    redemption a true-up holds lowers nothing after it: the balance typed is
+    typed either way.
+
+    Args:
+        folded: The card's fold.
+
+    Returns:
+        The :class:`~._card_payment.CardPayments`, priced when asked.
+    """
+    return _payments_over(
+        folded.card_payments.terms, folded.walk, folded.plan, folded.calendar, (),
     )
 
 
@@ -854,138 +936,3 @@ def period_balances(
     return OrderedDict(
         (period.period_id, sampled[period.end_date]) for period in window
     )
-
-
-def _recorded_steps(
-    walk: CashLedgerWalk, plan: _CashPlan,
-) -> "list[tuple[date, Decimal]]":
-    """Return what the books hold: the walk's movements and a card's rows on their dates.
-
-    **What the running total steps on**, read too by the cash clock and the
-    outstanding difference, so those three hold one set.  A day's facts list the
-    same two collections a second time, through the books' classification, which
-    sets a card's lines waiting to post apart (:func:`~._assertions.dated_lines`,
-    ruling#5371); step#5394 makes the two listings one.  A card's
-    unmarked row is here because nothing further need be recorded for it
-    (ruling#2926), and the worked-out ledger (``ledger_lines``) books it on the
-    same day, off this fold (:func:`~._card_books.card_books`, task#4583).
-
-    Args:
-        walk: The account's walk.
-        plan: The account's plan.
-
-    Returns:
-        ``(day, delta)`` pairs in no promised order.
-    """
-    return [*dated_deltas(walk), *plan.nets_on_their_dates.items()]
-
-
-def _actual_steps(
-    walk: CashLedgerWalk,
-    plan: _CashPlan,
-    corrections: "list[CashAnchorCorrection]",
-) -> "tuple[Decimal, list[tuple[date, Decimal]]]":
-    """Return the ``(seed, steps)`` the RECORDED facts contribute.
-
-    The seed is the account's stored OPENING EQUITY and the steps are
-    :func:`_recorded_steps` plus the assertion RESETS this fold has chosen to
-    apply; nothing is re-keyed, re-valued or compensated.
-    That restraint is deliberate: the same re-key is what the posting writer
-    consumed from plan step X-d until task#3133, and a second
-    statement of "which day does this
-    event count from, and for how much" is precisely how the fold and the posted
-    ledger drift apart (the shape plan step E1a found on the loan side).
-
-    **The assertion steps are this fold's CHOICE since plan step X-f3c-1**, and
-    naming that is the point: ``dated_deltas`` carried them until then, so every
-    consumer of the leaf inherited the RESET whether its account kind wanted one
-    or not (ruling R-FO says the modelled kinds do and plan step X-f3c says the
-    PLAIN ones do not).  They are merged HERE, from
-    :func:`~._assertions.assertion_corrections`, which is the one place the
-    cutover has to delete them from.
-
-    **The seed is a RECORDED FACT, and ruling R-I's back-projection is GONE**
-    (plan step **X-f3c-2a**, ruling **R-GX**).  This function used to compute
-    the seed: the replay started at zero, so the first assertion's correction
-    came out as the whole of what the account held before its records began, and
-    the fold moved that correction into the seed and cancelled it with an
-    equal-and-opposite step on the opening's own day.  The arithmetic was right
-    and the QUANTITY was inferred -- re-derived on every read from whichever
-    assertion sorted first, over scenario-scoped rows, with nowhere to correct
-    it.  ``budget.account_openings`` records it, so the seed is a read and there
-    is no compensator to keep in step with anything.
-
-    **What that deletes, concretely.**  The ``corrections[0]`` special case, the
-    appended ``-opening.delta`` step, the ``if not corrections`` branch (an
-    account with no assertion now folds from its real opening rather than from
-    zero), and the pin
-    ``TestTheOpeningMovesIntoTheSeed.test_at_and_after_the_opening_it_equals_the_zero_seeded_walk``
-    existed to hold -- the cancellation it asserted has no terms left.  The
-    balance at every date is unchanged on production, and that is arithmetic
-    rather than a hope: with ``E`` the stored opening, ``P`` the records the
-    first assertion cleared and ``A`` what it asserted, the migration seeds
-    ``E = A - P``, so a date BEFORE the opening reads ``E + <records through
-    it>`` exactly as the old seed did, and a date at or after it reads
-    ``E + P + (A - E - P) = A`` -- the same reset, reached without a
-    compensator, and independent of ``E`` because the assertion overwrites it.
-
-    Args:
-        walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`,
-            whose :attr:`~app.services.cash_ledger.CashLedgerWalk.opening`
-            carries the level this seeds from.
-        plan: The account's plan, for a card's rows on their dates.
-        corrections: Its assertion corrections
-            (:func:`~._assertions.assertion_corrections`), replayed once by
-            :func:`_assemble` and shared with every other reader of this fold.
-
-    Returns:
-        ``(seed, steps)`` -- the account's opening equity, and the dated deltas
-        with every assertion's correction merged in.  ``steps`` is a fresh list
-        the caller owns and may extend, and it is NOT sorted: the caller sorts
-        once after merging in the planned tier (which
-        :func:`~app.services.balance_at._fold.sample_cumulative` requires).
-        Within-day order is immaterial -- ``sample_cumulative`` reads a day's
-        boundary AFTER every step on it, so only the day's SUM is observable.
-    """
-    steps = _recorded_steps(walk, plan)
-    steps.extend(
-        (correction.observed_on, correction.delta)
-        for correction in corrections
-    )
-    return walk.opening.opening_equity, steps
-
-
-def _running_steps(
-    walk: CashLedgerWalk,
-    plan: _CashPlan,
-    corrections: "list[CashAnchorCorrection]",
-    day_nets: "dict[date, Decimal]",
-) -> "tuple[Decimal, list[tuple[date, Decimal]]]":
-    """Return the ``(seed, steps)`` a whole cash account folds from, short of the estimate.
-
-    The ONE assembly, and the reason both readers in this module are readings of
-    ONE valued row set rather than two producers a test keeps in step (ruling
-    R-K): :func:`balances_at` samples these steps for a balance, and
-    :func:`~._cash_periods.period_view_of` samples them for its balance row while grouping the
-    SAME facts on the budget clock beside it.  Each samples them through
-    :meth:`AssembledCashFold.through`, which adds the ESTIMATED tier as far
-    as that reader samples (plan step ``pay_calendar:C9``); this is every
-    tier with an end of its own.
-
-    Args:
-        walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`.
-        plan: The account's plan, for a card's rows on their dates.
-        corrections: Its assertion corrections
-            (:func:`~._assertions.assertion_corrections`).
-        day_nets: The PLANNED tier's per-day nets
-            (:func:`~._cash_plan._planned_day_nets`), merged in as later steps on the same
-            running total -- never spliced on as a second producer's series.
-
-    Returns:
-        ``(seed, steps)`` with *steps* ASCENDING by date, which is what
-        :func:`~app.services.balance_at._fold.sample_cumulative` requires.
-    """
-    seed, steps = _actual_steps(walk, plan, corrections)
-    steps.extend(day_nets.items())
-    steps.sort(key=lambda step: step[0])
-    return seed, steps

@@ -97,8 +97,8 @@ def _place_submitted_one_off(data, period, account):
     **Born Projected** (the producer assigns it; ``status_id`` is not a
     schema field on either create schema, so a submitted value was already
     dropped): the sole path to a settled status is the status seam.  **Born
-    priced by its definition** (**R-BAL21**): the submitted figure opens the
-    definition's series with one version dated on the row's due date, and
+    priced by its definition** (**R-BAL21**): the submitted figure is the
+    definition's first price, which has no date, and
     the row states no figure of its own -- where the routes used to write
     ``AmountOwnership.own(...)`` onto the row.  The flags the form posts are
     the definition's, not the row's (**R-BAL20**).

@@ -281,7 +281,7 @@ def gate_removable_head(
     **What STOPS it**, each asked of the whole head and named, in this order,
     the first that finds anything raising:
 
-    1. A row the owner typed, changed, paid, or marked Credit or Cancelled;
+    1. A row the owner typed, changed, paid, put on a card or marked Cancelled;
        any row or transfer the delete would take -- a hidden one included
        -- that holds a payment or purchase
        (:func:`app.services.pay_period_locks.items_holding_a_movement`, the
@@ -827,7 +827,7 @@ def count_discardable_items(period_ids):
     hand-entered row, or a row of a definition with no cadence), when it is
     a manual override, when an envelope of another paycheck was carried into
     it (plan step ``balance:X-ax``), or when it carries a deliberate
-    non-Projected status (Credit / Cancelled -- settled rows, and any row or
+    non-Projected status (Cancelled -- settled rows, and any row or
     transfer holding a payment or purchase, are already hard-locked upstream,
     so they never reach here).  Transfers are counted once on their own table
     by the same questions (the transaction scan's ``transfer_id IS NULL`` kept

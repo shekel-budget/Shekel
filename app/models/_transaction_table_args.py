@@ -11,7 +11,8 @@ module-level ``too-many-lines`` escape hatch having been withdrawn with it.  The
 340 lines of ``__table_args__`` came here verbatim: nothing reworded, reordered
 or dropped.  **The constraint that split was made for is the first member
 added since**: ``ck_transactions_template_row_needs_due_date`` (plan step
-X-bv-2, 2026-09-11), so the purity claim below is dated to the move and
+X-bv-2, 2026-09-11; gone at step#1034, whose migration ``b7bf7238c785`` made
+``due_date`` NOT NULL), so the purity claim below is dated to the move and
 describes the 25 members that came across, not the tuple as it stands.
 
 **Why THIS seam.**  ``__table_args__`` is the one part of the model that is a
@@ -55,27 +56,6 @@ transaction_table_args = (
         "pay_period_id", "scenario_id",
     ),
     db.Index("idx_transactions_template", "template_id"),
-    db.Index("idx_transactions_credit_payback", "credit_payback_for_id"),
-    # At most one *active* CC Payback row per source transaction.
-    # Backstops the serialisation of ``entry_credit_workflow
-    # .sync_entry_payback`` (and of the row-level Credit press, which wrote a
-    # payback until task#2929 put the row on the card) -- the request's
-    # owner write lock since plan step ``balance:X-bn``, C-19's row lock
-    # before it -- so a writer that holds no request fails loudly with an
-    # IntegrityError on this index instead of silently doubling the
-    # user's projected debt.  ``is_deleted = FALSE`` keeps soft-
-    # deleted paybacks out of the index so a re-mark of the same
-    # source row after a soft-delete remains legal.  See commit C-19
-    # of the 2026-04-15 security remediation plan.
-    db.Index(
-        "uq_transactions_credit_payback_unique",
-        "credit_payback_for_id",
-        unique=True,
-        postgresql_where=db.text(
-            "credit_payback_for_id IS NOT NULL "
-            "AND is_deleted = FALSE"
-        ),
-    ),
     db.Index("idx_transactions_account", "account_id"),
     db.Index(
         "idx_transactions_due_date",
@@ -203,71 +183,6 @@ transaction_table_args = (
         "(amount_source_id IS NULL) = (estimated_amount IS NOT NULL)",
         name="ck_transactions_amount_ownership",
     ),
-    # A row is priced through EXACTLY ONE relation (plan step
-    # ``balance:X-bi-7d-2``, ruling **R-BAL20**: every plan item has exactly
-    # one definition).  It read ``<= 1`` from its imposition until the
-    # cutover: the balance README had stated the exclusivity as a CONVENTION
-    # with nothing enforcing it, and 28 of 997 rows on the 2026-08-12
-    # production clone held NO link -- the bare one-off, its own name, price
-    # and flags on the row.  The cutover minted each of those (34 by
-    # 2026-09-18) a rule-less definition, so the zero-link half is no longer
-    # a shape the application writes, and the constraint says so; a CC
-    # payback names its source.  It held a third term, a transfer shadow
-    # naming its transfer, until plan step ``balance:X-bi-6-5`` dropped the
-    # ``transfer_id`` column (migration ``c956c1d83108``), plan step
-    # ``balance:X-bi-6-4d-2`` having deleted the shadows.  ``= 1`` is also
-    # why both ``SET NULL`` link keys became ``RESTRICT``: a key that nulled
-    # a link would manufacture the row this refuses.
-    #
-    # It is the amount model's own precondition rather than tidiness: a
-    # derived row's source names a relation, and a row holding two links has
-    # two candidate answers with only dispatch ORDER to separate them, while a
-    # row holding none has no answer at all.
-    db.CheckConstraint(
-        "(template_id IS NOT NULL)::int "
-        "+ (credit_payback_for_id IS NOT NULL)::int = 1",
-        name="ck_transactions_one_pricing_link",
-    ),
-    # A ROW OF A DEFINITION IS DATED (plan step **X-bv-2**, rulings
-    # **R-BAL6** and **R-BAL17**, finding **BAL-463**).  Amount rule 3
-    # prices a derived row from its definition's series *as of the row's own
-    # due date*, and ruling **D5** forbids substituting the pay period's
-    # bounds -- so a template-linked row with no date is unpriceable the
-    # moment its figure is handed back to the definition, which
-    # ``resolve_conflicts``' "use the template's amount" does with one press.
-    # ``AmountUnresolvable`` has no handler on the grid, and one such row was
-    # the whole screen.
-    #
-    # **Two terms, not three, and the difference is what makes it need no
-    # guard.**  A staged three-term form (``... OR amount_source_id IS NULL
-    # ...``) admitted the undated row and refused only the DECLARE, turning
-    # the chooser's button into an ``IntegrityError`` that a guard in
-    # ``resolve_conflicts`` would then have had to fence.  This form is
-    # invariant under the declare, which touches neither column here.  Every
-    # constructor that sets ``template_id`` is dated -- the two engine paths
-    # splat ``DerivedRowFields`` (``compute_due_date``'s answer) and the
-    # carry-forward leftover is X-bv's -- and no writer in ``app/`` sets
-    # ``template_id`` on an existing row, so nothing can reach the state.
-    # The transaction PATCH is refused a step earlier by
-    # ``routes/transactions/_gates._reject_generated_due_date_edit``, which
-    # also refuses MOVING the date, but on a row a move left it on a card
-    # (ruling#2991) -- something no CHECK can say -- and
-    # renders a designed 400; this is that door's backstop for a writer that
-    # is not the application, and the storage-tier statement of the
-    # ``due_date IS NULL`` arm ``c8f3a5d2e714``'s strand guard had to ask.
-    # An AD-HOC row is untouched: nothing prices it by its date, and the
-    # form still offers the field.  **The refusal arm this replaces is
-    # DELETED, not kept**: ``cash_ledger._definition_cash._stated_amount``
-    # refused a linked row with no date, and a refusal over a state the
-    # schema cannot hold is a fence (R-BAL17).  Because that arm priced
-    # BOTH row tables, the twin ``ck_transfers_template_row_needs_due_date``
-    # binds in the same migration (``4d7123cd9803``); the suite's rows of a
-    # definition are the engine's (plan step X-cf), which is what let this
-    # bind without hand-dating them.
-    db.CheckConstraint(
-        "template_id IS NULL OR due_date IS NOT NULL",
-        name="ck_transactions_template_row_needs_due_date",
-    ),
     db.CheckConstraint(
         "version_id > 0",
         name="ck_transactions_version_id_positive",
@@ -377,15 +292,6 @@ transaction_table_args = (
          "budget.transactions.template_id", "budget.transactions.scenario_id"],
         name="fk_transactions_rolled_into",
         ondelete="RESTRICT",
-    ),
-    # The key above BINDS only on a row that names a definition: ``MATCH
-    # SIMPLE`` skips a composite key whenever any of its columns is NULL, and
-    # ``template_id`` is the one nullable column among the four.  Without this,
-    # a row with no definition (a CC payback) could name another owner's row,
-    # or no row, and the key would never look.
-    db.CheckConstraint(
-        "rolled_into_id IS NULL OR template_id IS NOT NULL",
-        name="ck_transactions_carry_names_a_definition",
     ),
     # A carry is the settle's own act -- the source settles at what it spent
     # and rolls the rest forward -- so the link has the settle assertion's

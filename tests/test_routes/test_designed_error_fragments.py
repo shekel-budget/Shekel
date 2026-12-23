@@ -21,7 +21,12 @@ from app.models.ref import AccountType, Status, TransactionType
 from app.models.settled_figure import SettledFigure
 from app.services import account_service, status_seam, transfer_service
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
-from tests._test_helpers import one_off_row_of, resolved_amount, settlement_if_settling
+from tests._test_helpers import (
+    one_off_row_of,
+    resolved_amount,
+    settlement_if_settling,
+    unheld_status_id,
+)
 from app.models.amount_ownership import AmountOwnership
 
 
@@ -230,16 +235,17 @@ class TestTransferErrorFragment:
     def test_illegal_patch_status_renders_transfer_cell(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """PATCH status_id=Credit returns the marked transfer cell.
+        """A PATCH of a status no transfer takes returns the marked transfer cell.
 
-        Credit is a transaction-only status (the transfer map excludes
-        it); the 400 body used to be a JSON errors dict the client
-        dropped -- now it is the transfer cell re-rendered with the
+        It posts an id no status holds, as a page drawn before step#1034
+        took Credit off the list does (ruling#5810); the 400 body used to
+        be a JSON errors dict the client dropped -- now it is the
+        transfer cell re-rendered with the
         rejection in its hint.
         """
         with app.app_context():
             xfer = _create_transfer(seed_user, seed_periods_today)
-            credit_id = ref_cache.status_id(StatusEnum.CREDIT)
+            credit_id = unheld_status_id(db.session)
 
             resp = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",

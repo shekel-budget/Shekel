@@ -84,8 +84,10 @@ class ConflictChoice:
 
     Attributes:
         row_id: The Transaction / Transfer id the decision applies to.
-        due_date: The instance's due date (``None`` if unset), used to
-            order and label the row chronologically.
+        due_date: The instance's due date, used to order and label the row
+            chronologically.  Never ``None``: a transaction is always dated,
+            and a transfer listed here names a definition
+            (``ck_transfers_template_row_needs_due_date``).
         period_label: The owning pay period's DERIVED label (e.g.
             ``"02/21 - 03/06"``) -- ``DerivedPeriod.label``, off the pass's own
             calendar, since pay-calendar plan step C4-a-5.  It was
@@ -107,7 +109,7 @@ class ConflictChoice:
     """
 
     row_id: int
-    due_date: date | None
+    due_date: date
     period_label: str
     name: str
     your_amount: Decimal
@@ -192,7 +194,7 @@ def build_conflict_choices(
 
     ``conflict.overridden`` / ``conflict.deleted`` are ids of ``kind.model`` (a
     Transaction or Transfer).
-    Rows are returned chronologically (undated last) so the chooser reads
+    Rows are returned chronologically so the chooser reads
     top-to-bottom in time order.  A vanished id (deleted between the raise
     and this load) is skipped.
 
@@ -261,7 +263,7 @@ def build_conflict_choices(
 
     Returns:
         One :class:`ConflictChoice` per surviving conflicted row, oldest due
-        date first with undated rows last.
+        date first.
 
     Raises:
         AmountUnresolvable: From the amount model, for a conflicted row whose
@@ -289,7 +291,7 @@ def build_conflict_choices(
         )
         for row, is_deleted_conflict in rows
     ]
-    choices.sort(key=lambda choice: (choice.due_date is None, choice.due_date or date.min))
+    choices.sort(key=lambda choice: choice.due_date)
     return choices
 
 

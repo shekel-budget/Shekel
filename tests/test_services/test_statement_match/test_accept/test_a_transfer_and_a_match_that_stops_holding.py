@@ -1,5 +1,5 @@
 """A transfer is matched through its own service, and an accepted match stops agreeing when it
-stops holding, as when a purchase leaves the account.
+stops holding.
 """
 
 from datetime import timedelta
@@ -16,7 +16,6 @@ from tests._test_helpers import an_entered_day, an_observed_day, on_both_sides
 from tests.test_services.test_statement_match._builders import (
     accepted_acts,
     a_bank_line,
-    a_purchase,
     a_transaction,
     an_import,
 )
@@ -372,42 +371,3 @@ class TestAnAcceptedMatchStopsAgreeingWhenItStopsHolding:
         db.session.flush()
 
         assert self._groups(seed_user)[0].agrees is False
-
-
-class TestAMatchStopsHoldingWhenAPURCHASELEAVESTHEACCOUNT:
-    """A purchase flipped to CARD moves no cash through this account at all."""
-
-    def test_flipping_a_matched_purchase_to_card_breaks_agreement(
-        self, app, db, seed_user,
-    ):
-        """It keeps its day, so only the SUM can see it has gone.
-
-        ``update_entry`` supports the flip and releases the clearing link for
-        it; the purchase keeps ``settled_on`` throughout.  A valuation reading
-        the magnitude alone therefore reported the match as still explaining
-        the bank's figure while the money had left through the card instead.
-        Found by adversarial financial review 2026-08-17.
-        """
-        statement = an_import(seed_user)
-        bank_day = seed_user["bootstrap_period"].start_date
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        purchase = a_purchase(
-            seed_user, envelope, amount="25.00", purchased_on=bank_day,
-        )
-        line = a_bank_line(
-            seed_user, statement, amount="-25.00", posted_on=bank_day,
-        )
-        _submit(seed_user, lines=[line], entries=[purchase])
-        before = accepted_acts(seed_user)
-        assert before[0].agrees is True
-
-        purchase.is_credit = True
-        db.session.flush()
-
-        after = accepted_acts(seed_user)
-        assert after[0].agrees is False
-        assert after[0].rows[0].settled_on == bank_day, (
-            "the day is untouched -- which is why a day-only test was blind"
-        )

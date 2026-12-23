@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Transaction route package: shared helpers.
 
-The Marshmallow schema singletons, the credit-payback unique-index name
-constant, and the private render / ownership / FK helpers shared across the
+The Marshmallow schema singletons and the private render / ownership / FK
+helpers shared across the
 transaction route sub-modules.  The response-surface bundle and the phone
 card they answer with are shared with the transfer routes
 (:mod:`app.routes._mobile_card`, **ruling#1983**).  Schema
@@ -36,6 +36,7 @@ from app.schemas.validation import (
     InlineTransactionCreateSchema,
 )
 from app.services import grid_view_service
+from app.services.card_cash_back_item import holds_cash_back
 from app.services.state_machine import finalised_edit_rejection
 from app.services.pay_calendar import calendar_for
 from app.utils.auth_helpers import (
@@ -113,10 +114,9 @@ _delete_dialog_schema = TransactionDeleteSchema()
 # press puts on the card (ruling **R-CC127**).
 _credit_press_schema = CreditPressSchema()
 
-# Undo CC's: the bank lines the page named for what it frees -- the payback an
-# old Credit row's Undo CC deletes, or the payment one put on the card takes off
-# it -- a DELETE's query string (plan step ``credit_card:CC-5-4a-5``, ruling
-# **R-CC80**; task#3055).
+# Undo CC's: the bank lines the page named for what it frees, the payment it
+# takes off the card -- a DELETE's query string (plan step
+# ``credit_card:CC-5-4a-5``, ruling **R-CC80**; task#3055).
 _undo_credit_schema = ShownLinesSchema()
 
 
@@ -471,6 +471,14 @@ def _finalised_edit_response(txn, data):
     both mutation modules need is exactly this module's purpose -- the
     alternative is one module importing the other, which closes a cycle.
 
+    **The category of a card's Cash back row is open though the row is Paid**
+    (step#1038, ruling#5812: "all cash back counts under one category he picks
+    for the item").  Every row of that item is Paid from birth and may not be
+    set back, so the lock's own way round, revert and correct, does not exist
+    there; and the category is the item's rather than this row's, so filing it
+    re-files every redemption alike (``definition_edit``) and rewrites no
+    figure.
+
     Args:
         txn: The Transaction (or transfer shadow) being edited.
         data: The schema-loaded PATCH payload (``version_id`` already
@@ -481,7 +489,8 @@ def _finalised_edit_response(txn, data):
         edited on a finalised row not being reverted to a mutable
         status, or ``None`` when the edit may proceed.
     """
-    if not _LOCKED_EDIT_FIELDS & data.keys():
+    locked = _LOCKED_EDIT_FIELDS & data.keys()
+    if not locked or (locked == {"category_id"} and holds_cash_back(txn)):
         return None
     current_status = db.session.get(Status, txn.status_id)
     new_status = (
@@ -507,12 +516,10 @@ def _update_schema_for(txn):
     declares no flag, so a flag in a crafted PATCH is dropped by
     ``Meta.unknown = EXCLUDE`` before any code could write it: a RECURRING
     definition's row since leaf 7b-2 (the writer finding **BAL-484**
-    recorded), and a transfer shadow or a CC payback since the family's
-    cutover (plan step ``balance:X-bi-7d-2``, ruling **R-BAL73**) -- such a
-    row has no definition and no cell of its own, so there is nothing for a
-    flag to land on.  Until that cutover the item schema was loaded for
-    every non-recurring row, because a legacy link-less one-off stated its
-    flags in cells of its own.
+    recorded), which is every other row (``Transaction.recurs`` says why).
+    Until the family's cutover (plan step ``balance:X-bi-7d-2``, ruling
+    **R-BAL73**) the item schema was loaded for every non-recurring row,
+    because a legacy link-less one-off stated its flags in cells of its own.
 
     Args:
         txn: The row being edited.

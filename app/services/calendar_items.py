@@ -291,8 +291,7 @@ def query_transactions_for_range(
     **And a row filed outside the set with money on the balance account**
     (ruling#4938): a Savings bill marked Paid from checking, or Savings
     income received into checking.  The day totals count that money, as the
-    grid's do, so the row it belongs to is drawn, with its own account's chip;
-    neither was until task#4808.
+    grid's do, so the row it belongs to is drawn; neither was until task#4808.
 
     **It TAKES the window rather than resolving one** (plan step C2-f1).  Its
     caller (:func:`span_items`) already holds the answer -- the calendar
@@ -325,7 +324,7 @@ def query_transactions_for_range(
     apart, were listed in whatever order the planner returned them.
 
     Eager-loads category, status, template -> recurrence_rule, pay_period
-    and entries (an item's figure, its drawn status and its chips read them)
+    and entries (an item's figure and its drawn status read them)
     on the rows to prevent N+1 queries downstream.  A leg reads its
     transfer's own columns and ``lazy="joined"`` relationships alone, so the
     transfers take no load (task#4569; they took the loader's pricing
@@ -333,14 +332,14 @@ def query_transactions_for_range(
 
     Per F-3 / HIGH-02 / W-065, the item set is constrained by
     :func:`~app.utils.balance_predicates.balance_contributing_clause`
-    (``is_deleted=False AND status_id NOT IN (Credit, Cancelled)``), the
+    (``is_deleted=False AND status_id NOT IN (Cancelled)``), the
     :attr:`~app.services.cash_flow_set.StatusBand.BALANCE_CONTRIBUTING` band
     the loader states once over ``Transaction`` for the rows and ``Transfer``
     for the legs' parents, rather than the prior inline
     ``is_deleted=False``-only gate.  This is the locked Choice-2 semantic
     from ``remediation_follow_up_plan.md`` Section 2: calendar day cells
     display realized payments at their settled date, so the predicate
-    is "balance-contributing" (Projected + Settled, excludes Credit and
+    is "balance-contributing" (Projected + Settled, excludes
     Cancelled) -- intentionally wider than the grid period subtotal's
     Projected-only predicate.  The two surfaces diverge by design.
 

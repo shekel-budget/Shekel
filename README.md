@@ -606,7 +606,8 @@ The core interaction loop the app supports:
 3. **Mark paycheck received** -- click income row, mark as received, enter actual.
 4. **Carry forward unpaid** -- click "Carry Fwd" on past periods with unpaid items.
 5. **Mark cleared expenses** -- set done with actual amounts as they post.
-6. **Mark credit card** -- expenses charged to CC become payback items next period.
+6. **Mark credit card** -- expenses charged to CC go on the card, and the card's payment next period
+   pays it off.
 7. **Check projections** -- scan future balances for any danger zones.
 
 ---

@@ -41,7 +41,7 @@ class TestUpdateEntry:
     def test_update_entry_credit_toggle(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """Ticking CC on a checking purchase moves it onto the owner's card, unflagged.
+        """Ticking CC on a checking purchase moves it onto the owner's card.
 
         task#3142, ruling#2888: the tick says where the money
         went (``entry_service._details.tick_edit``); it flipped the old CC
@@ -50,13 +50,13 @@ class TestUpdateEntry:
         with app.app_context():
             card = add_card(seed_user)
             txn = seed_entry_template["transaction"]
-            entry = _make_entry(txn, seed_user["user"], is_credit=False)
+            entry = _make_entry(txn, seed_user["user"])
 
             updated = entry_service.update_entry(
                 entry.id, seed_user["user"].id, on_card=True,
             )
 
-            assert (updated.account_id, updated.is_credit) == (card.id, False)
+            assert updated.account_id == card.id
 
     def test_update_entry_description(
         self, app, db, seed_user, seed_entry_template,
@@ -105,7 +105,7 @@ class TestUpdateEntry:
 
             assert updated.amount == Decimal("99.99")
             assert updated.description == "Updated"
-            assert (updated.account_id, updated.is_credit) == (card.id, False)
+            assert updated.account_id == card.id
 
     def test_update_entry_empty_kwargs(
         self, app, db, seed_user, seed_entry_template,
@@ -339,7 +339,7 @@ class TestDeleteEntry:
     def test_delete_entry_returns_transaction_id(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """delete_entry returns the parent transaction_id for CC Payback sync."""
+        """delete_entry returns the id of the row the purchase was filed under."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _make_entry(txn, seed_user["user"])

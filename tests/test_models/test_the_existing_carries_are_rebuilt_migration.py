@@ -109,7 +109,11 @@ def _fold(db_session, source, target, rolled) -> None:
 
 
 def _first_price_from(db_session, template, day) -> None:
-    """Date *template*'s one stated price from *day*, whatever day its fixture chose."""
+    """Date *template*'s one stated price from *day*, as a first price was at this revision.
+
+    ``None`` takes the date away again, as ``7c2e9f4b1d60`` does on the way to
+    head, whose app reads the row afterwards.
+    """
     version, = template.amount_versions
     version.effective_date = day
     db_session.flush()
@@ -369,15 +373,17 @@ class TestARebuiltCarryFollowsItsEnvelope:
         assert _state(db.session, target.id).own_figure == Decimal("180.00")
 
     def test_rows_due_before_the_first_price_take_it(self, db, seed_periods, carried):
-        """The only price starts after both rows are due: it holds flat before that day.
+        """The only price is dated after both rows are due: it held before that day too.
 
-        `100 + (100 - 40) = $160.00`, as the app prices them.
+        `100 + (100 - 40) = $160.00`, as the app priced them.
         """
         source, target = carried
-        _first_price_from(db.session, source.template, seed_periods[3].start_date)
         _fold(db.session, source, target, "60.00")
+        _first_price_from(db.session, source.template, seed_periods[3].start_date)
 
         _upgrade(db.session)
+
+        _first_price_from(db.session, target.template, None)
 
         assert _state(db.session, target.id) == (Decimal("160.00"), None, False, None)
 
@@ -658,11 +664,14 @@ class TestWhatTheLogCannotRebuildStopsIt:
 class TestTheDowngradeFoldsEveryCarryBack:
     """Each row is worth what it was the moment before, stored as its own figure."""
 
+    @pytest.mark.usefixtures("below_the_old_credit_drop")
     def test_a_chain_folds_to_todays_totals(self, db, seed_user, seed_periods):
         """The chain of :class:`TestARebuiltCarryFollowsItsEnvelope`: `$150.00`, `$200.00`.
 
         Today's totals and not the `$180.00` and `$230.00` the old carries
-        wrote.  No link is left, so ``0ec92ce1634b`` downgrades behind it.
+        wrote.  No link is left, so ``0ec92ce1634b`` downgrades behind it,
+        below step#1034's drop, which took one of its CHECKs
+        (``below_the_old_credit_drop``).
         """
         template = _envelope(db.session, seed_user)
         first, second, third = (generate_row_of(template, p) for p in seed_periods[:3])

@@ -64,28 +64,28 @@ class AddPass:
         review: The review as it stands once this pass's matches have landed.
             The doors also file by its :attr:`~._reads.ReviewSet.answers`, so
             the rules are read once for the pass.
-        applied_by_rule: Whether a STANDING RULE performed these acts rather
-            than a person ticking them (ruling **R-GT**).  **No default**: the
-            two values are *the owner agreed to this* and *the app did it on
-            their behalf*, and a default would let a caller claim one by
-            omission.  The doors record it on the match, and it decides whether
+        filed_at_import: Whether an IMPORT performed these acts with no press
+            rather than a person ticking them (ruling **R-GT**).  **No
+            default**: the two values are *the owner agreed to this* and *the
+            app did it on their behalf*, and a default would let a caller claim
+            one by omission.  The doors record it on the match, and it decides whether
             there was a page to hold the answer to.
     """
 
     scope: ReviewScope
     review: ReviewSet
-    applied_by_rule: bool
+    filed_at_import: bool
 
     @classmethod
     def after_the_matches(
-        cls, scope: ReviewScope, *, applied_by_rule: bool,
+        cls, scope: ReviewScope, *, filed_at_import: bool,
         review: "ReviewSet | None" = None,
     ) -> "AddPass":
         """Read the review as it stands now, for the ADDs about to run.
 
         Args:
             scope: The pass's derived offer set.
-            applied_by_rule: See :attr:`applied_by_rule`.
+            filed_at_import: See :attr:`filed_at_import`.
             review: The review as it stands now, where the caller has just read
                 it; ``None`` to read it here.
 
@@ -95,7 +95,7 @@ class AddPass:
         return cls(
             scope=scope,
             review=review_set(scope) if review is None else review,
-            applied_by_rule=applied_by_rule,
+            filed_at_import=filed_at_import,
         )
 
     def reject_unreviewed(
@@ -129,7 +129,7 @@ class AddPass:
                 let through.  There would be nothing to check it against, and a
                 check that finds nothing reads as a pass.
         """
-        if not self.applied_by_rule:
+        if not self.filed_at_import:
             _reject_another_day(creation, line)
         reject_suggested_line(self.review, line, ADDING)
         reject_unanswered_rows(
@@ -196,8 +196,7 @@ def reject_suggested_line(
         )
     if subject.proposal is not None:
         suggested = " and ".join(
-            f"{row.label} (${abs(row.cash_amount):,.2f})"
-            for row in subject.proposal.rows
+            row.label_and_figure for row in subject.proposal.rows
         )
         raise ValidationError(_refused(
             line, act,
@@ -236,8 +235,7 @@ def reject_unanswered_rows(
         f"your records {_as_now(separate_from)}hold "
         f"${abs(held.total):,.2f} {held.which}, and this line could be "
         f"that money",
-        "Match it to the row it is, or say it is separate from all of "
-        f"them, then {act.again}.",
+        held.what_to_do_when_refused(act.again),
     ))
 
 

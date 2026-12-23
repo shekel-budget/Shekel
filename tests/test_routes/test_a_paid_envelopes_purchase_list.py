@@ -65,7 +65,7 @@ def _envelopes(seed_user, periods, spent="57.96"):
         transaction_id=source.id, account_id=source.account_id,
         owner_id=source.user_id, user_id=seed_user["user"].id,
         amount=Decimal(spent), description="Kroger",
-        purchased_on=date(2026, 1, 5), is_credit=False,
+        purchased_on=date(2026, 1, 5),
     )
     db.session.add(purchase)
     db.session.commit()

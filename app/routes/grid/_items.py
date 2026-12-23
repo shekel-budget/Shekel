@@ -92,8 +92,8 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     joined (the row keys read its name and whether it recurs,
     ``grid_view_service.build_row_keys``, and its rule rides the template's
     own joined load), and its ``entries`` (the settled and retained maps read
-    a row's record, the entry sums its purchases, the account chips every
-    entry's account, ``_grid_row_macros.html``).  A transfer's reads are its
+    a row's record, the entry sums its purchases, the phone card's purchase
+    list every one of them).  A transfer's reads are its
     own columns and its ``lazy="joined"`` endpoints, status and category, so
     it takes none.  What pricing reads -- a definition's price series and
     salary link, a transfer's definition and period -- the amount model's

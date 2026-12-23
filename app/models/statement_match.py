@@ -90,9 +90,10 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
         created_at -- when (:class:`~app.models.mixins.CreatedAtMixin`).  A
             match is never edited: correcting one is deleting it and matching
             again, which is why there is no ``updated_at``.
-        applied_by_rule -- whether a STANDING RULE performed this act rather
-            than the owner ticking it (ruling **R-GT**, plan step
-            ``bank_import:X-gd-2``).  See below.
+        filed_at_import -- whether an IMPORT performed this act with no press,
+            rather than the owner ticking it (ruling **R-GT**, plan step
+            ``bank_import:X-gd-2``; named ``applied_by_rule`` until
+            ruling#6042).  See below.
 
     **It stores no amount and no day**, and both absences are the rule rather
     than an omission.  The amount is the sum of the member lines and the day is
@@ -101,33 +102,38 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     this project's arcs exist to remove.
 
     **...and it stores WHO CONSENTED, because that one is not derivable**
-    (ruling **R-GT**).  A standing rule is the owner's consent given once
-    (ruling **R-GH**), so an act performed under one is still consented to --
-    but it is a different fact from a tick, and the receipt an application owes
-    (ruling **R-GI**) has to be able to say which.
+    (ruling **R-GT**).  An import files a line with no press on consent given
+    before it: a standing rule is the owner's, given once (ruling **R-GH**),
+    and a card's cash back is recorded on ruling#5675, with no rule at all.
+    Such an act is still consented to -- but it is a different fact from a
+    tick, and the receipt an application owes (ruling **R-GI**) has to be able
+    to say which.
 
-    **WHICH rule is deliberately NOT stored**, and that is the same argument
-    the two absences above make.  The matched line carries the account and the
-    merchant, which is exactly ``budget.merchant_rules``' key, so a foreign key
-    to the rule row would store a pointer the line already determines -- and it
-    would force a choice none of whose arms is right: ``CASCADE`` deletes money
-    records when a rule is restated away, ``SET NULL`` claims the owner ticked
-    it, and ``RESTRICT`` refuses to change a rule that ever fired, which is the
-    dead end finding **N-302** records one arc over.  What is left over -- that
-    a rule acted rather than a person -- is not derivable from anything, because
-    a person may tick a line whose merchant has a rule.  That is the whole of
-    what this column holds.
+    **WHAT filed it is deliberately NOT stored**, and that is the same argument
+    the two absences above make.  A redemption is an entry under its card's
+    Cash back item, which what the act created already says.  Any other act
+    filed at an import is a rule's, and WHICH rule the matched line says: it
+    carries the account and the merchant, which is exactly
+    ``budget.merchant_rules``' key, so a foreign key to the rule row would
+    store a pointer the line already determines -- and it would force a choice
+    none of whose arms is right: ``CASCADE`` deletes money records when a rule
+    is restated away, ``SET NULL`` claims the owner ticked it, and ``RESTRICT``
+    refuses to change a rule that ever fired, which is the dead end finding
+    **N-302** records one arc over.  What is left over -- that the import acted
+    rather than a person -- is not derivable from what the act names, because a
+    person may tick a line whose merchant has a rule, or cash back a guard held
+    back.  That is the whole of what this column holds.
 
     **NOT NULL with no default.**  The writer states it or the flush refuses
     (:func:`~app.services.statement_match._accept._record`).  A default of
     ``false`` would be correct for every row that exists today and would still
     be wrong, because the value it supplies is *the owner agreed to this*.
 
-    **Every row is ``false`` until plan step ``bank_import:X-ge``**, which
-    builds the door that applies a rule at import; measured 221 acts on the
-    developer's dev database, all of them ticks.  The column ships one leaf
-    ahead of that door on purpose, so the step that MOVES MONEY carries no
-    schema change and the consent boundary can be reviewed before it does.
+    **Every row was ``false`` until plan step ``bank_import:X-ge``** built the
+    one door that writes ``true``
+    (:func:`~app.services.statement_match.file_new_swipes`): the column shipped
+    one leaf ahead of it on purpose, so the step that MOVED MONEY carried no
+    schema change.
     """
 
     __tablename__ = "statement_matches"
@@ -153,7 +159,7 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    applied_by_rule = db.Column(db.Boolean, nullable=False)
+    filed_at_import = db.Column(db.Boolean, nullable=False)
 
     members = db.relationship(
         "StatementMatchMember", back_populates="match",
@@ -470,10 +476,9 @@ class StatementMatchCreation(db.Model):
     rather than a flag.**  "Still has no category and still holds the figure we
     recorded and still has no purchases" is three guesses about which edits
     matter; a counter that moves on every ORM update is the fact itself.  It
-    also covers what nothing else would: a row nothing edited cannot have grown
-    a CC payback either, because a Credit press writes the source row's own
-    status (``transaction_service.mark_as_credit``, which since
-    task#2929 writes no payback at all).
+    also covers what nothing else would: a row nothing edited cannot have been
+    put on a card either, because a Credit press writes the row's own status
+    (``transaction_service.mark_as_credit``).
 
     **A SUBJECT and a CONTAINER are told apart by MEMBERSHIP, not by a column
     here.**  A creation whose subject is also a member of the same act is what

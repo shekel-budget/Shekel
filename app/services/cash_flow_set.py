@@ -52,8 +52,8 @@ rather than the rule.
 (developer ruling#2926, 2026-11-05, which amends ``R-CC16`` and
 ``R-CC23`` for the grid's totals; task#2932).  The grid's Total
 Income, Total Expenses and Net Cash Flow are the balance account's own -- what
-leaves it and what comes in -- so a bill on the card is drawn on the card's
-row, with its chip, and counted once, by the card's payment out of checking.
+leaves it and what comes in -- so a bill on the card is drawn, and counted
+once, by the card's payment out of checking.
 From plan step CC-4-1 until that task the balance seam summed every member's
 rows into the grid's totals and reconciled them with the one account's balance
 through an "On other accounts" row, reading this module's far legs to keep the
@@ -64,11 +64,11 @@ and checking's balance moves by exactly that.  The far-leg query, the
 ``others`` view of the set and the seam's composed subtotal went together,
 having no reader left.  The dashboard's still-due totals follow the same rule
 (ruling#3524, task#3528), through
-:meth:`CashFlowSet.other_member`.  The analytics calendar's day, month and year
-totals (ruling#3526) count what each item MOVED on the balance account,
+:meth:`CashFlowSet.is_on_balance_account`.  The analytics calendar's day, month
+and year totals (ruling#3526) count what each item MOVED on the balance account,
 whichever account its row is on
 (:func:`~app.services.balance_at.cash_moved_by_item`, ruling#4938), as the
-grid's do; they asked :meth:`CashFlowSet.other_member` too, and added a
+grid's do; they asked which account the ROW is on too, and added a
 checking row's whole worth though part of it was bought on the card, until
 task#4808.
 
@@ -140,9 +140,9 @@ from app.utils.balance_predicates import (
 )
 
 if TYPE_CHECKING:
-    # Type-only: :meth:`CashFlowSet.other_member` names the seam's estimated
-    # occurrence in an annotation alone, and a runtime import would load the
-    # whole balance seam into this module for a name no line here calls.
+    # Type-only: :meth:`CashFlowSet.is_on_balance_account` names the seam's
+    # estimated occurrence in an annotation alone, and a runtime import would
+    # load the whole balance seam into this module for a name no line here calls.
     from app.services.balance_at import EstimatedFlow
 
 
@@ -212,11 +212,11 @@ class CashFlowSet:
             return CashFlowSet(balance=balance, members=self.members)
         return CashFlowSet.single(balance)
 
-    def other_member(self, item: "PlanItem | EstimatedFlow") -> Account | None:
-        """Return the member *item* is on, or ``None`` when it is the balance account.
+    def is_on_balance_account(self, item: "PlanItem | EstimatedFlow") -> bool:
+        """Return whether *item* is on the account whose balance the screen shows.
 
-        Which account an item still to be paid is EXPECTED to move through
-        (developer ruling#2926, ruling#3524 and ruling#3526;
+        Whether an item still to be paid is EXPECTED to move through that
+        account (developer ruling#2926, ruling#3524 and ruling#3526;
         task#2932, task#3528 and task#3529).  Its readers are the
         dashboard's still due, over Projected rows alone, and the analytics
         calendar's ESTIMATED occurrences past the last saved paycheck, which
@@ -224,11 +224,9 @@ class CashFlowSet:
         (``calendar_items._estimated_flows`` draws each from the member whose
         side it shows).  A screen draws every member's items behind one
         account's balance line, and its totals are that account's own, so such
-        an item on another member is drawn and not added in.  The chip naming
-        the member is this answer for an estimated occurrence, and for a row
-        ``grid_view_service.other_accounts``', which reads its movements too.
-        A purchase on the card is then counted once, by the card's payment out
-        of checking.  A leg is on the account of the side the set drew
+        an item on another member is drawn and not added in.  A purchase on the
+        card is then counted once, by the card's payment out of checking.  A
+        leg is on the account of the side the set drew
         (:func:`leg_accounts_shown`), so a checking -> card payment seen from
         checking's line is checking's.
 
@@ -246,21 +244,20 @@ class CashFlowSet:
                 shows, and so on a member.
 
         Returns:
-            ``None`` for an item on :attr:`balance`; else the member it is on.
+            ``True`` for an item on :attr:`balance`; ``False`` for one on
+            another member.
 
         Raises:
             ValueError: *item* is on no member -- an item some other loader
-                selected, whose totals this set cannot answer for.
+                selected, whose totals this set cannot answer for.  Answering
+                ``False`` would drop it out of a total with nothing said.
         """
-        if item.account_id == self.balance.id:
-            return None
-        for member in self.members:
-            if member.id == item.account_id:
-                return member
-        raise ValueError(
-            f"the item is on account {item.account_id}, which is not a member "
-            f"of the set: members={list(self.member_ids)}"
-        )
+        if item.account_id not in self.member_ids:
+            raise ValueError(
+                f"the item is on account {item.account_id}, which is not a member "
+                f"of the set: members={list(self.member_ids)}"
+            )
+        return item.account_id == self.balance.id
 
     @classmethod
     def single(cls, account: Account) -> "CashFlowSet":
@@ -427,12 +424,12 @@ class StatusBand(Enum):
     there is one statement of them, not two that agree.
 
     * :attr:`EVERY` -- no status filter: the grid draws every row and side,
-      cancelled and credit included, and its cells decide what they show.
+      cancelled included, and its cells decide what they show.
     * :attr:`PROJECTED` -- still planned: the dashboard's unpaid bills.
     * :attr:`SETTLED` -- paid or received: the Spending report's spent money.
-    * :attr:`BALANCE_CONTRIBUTING` -- projected or settled, never credit or
-      cancelled: the calendar's day cells (the F-3 Choice-2 predicate, wider
-      than the grid subtotal's on purpose).
+    * :attr:`BALANCE_CONTRIBUTING` -- projected or settled, never cancelled:
+      the calendar's day cells (the F-3 Choice-2 predicate, wider than the
+      grid subtotal's on purpose).
     """
 
     EVERY = "every"

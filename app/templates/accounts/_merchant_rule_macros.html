@@ -51,6 +51,17 @@
   <em>Never a purchase</em> is the answer that fits.
 </div>
 {% endif %}
+{# Cash back the card gave (step#1038, ruling#5568): each line is recorded
+   under the card's Cash back item whatever is answered here, so no answer but
+   "never a purchase" is taken. #}
+{% if row.redeems_cash_back %}
+<div class="small text-body-secondary">
+  <i class="bi bi-gift"></i>
+  This card's statement calls this cash back, so each one is recorded under the
+  card's Cash back item by itself.  It counts under that item's category, whatever
+  is answered here, and <em>Never a purchase</em> is the answer that fits.
+</div>
+{% endif %}
 {% endmacro %}
 
 {% macro merchant_answer_cell(row, idx, templates, categories) %}

@@ -27,8 +27,7 @@
 #
 # "Does the image hold this program?" is asked of the migrate service's
 # entrypoint, which an image from before card step#2166 lacks, by
-# deploy/shekel-deploy.sh before it moves the pin and by
-# scripts/reconcile_prod_to_canonical.sh before it prints what to run next.
+# deploy/shekel-deploy.sh before it moves the pin.
 
 # 0 when docker reports the named container running; 1 when it reports it
 # stopped, cannot find it, or cannot be asked.
@@ -58,8 +57,10 @@ dump_decodes() {
 # Any other status is docker's own (125 from the daemon, 126 or 127 for the
 # shell) and answers nothing, so a caller never reads it as either.
 #
-# Run with the image's entrypoint replaced, so nothing boots.
+# Run with the image's entrypoint replaced, so nothing boots.  An image the
+# machine does not hold is docker's own refusal, never a pull, which would wait
+# on a registry with no limit.
 image_holds_program() {
     local ref="$1" path="$2"
-    docker run --rm --entrypoint /bin/sh "${ref}" -c "test -x '${path}'"
+    docker run --rm --pull never --entrypoint /bin/sh "${ref}" -c "test -x '${path}'"
 }

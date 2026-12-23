@@ -8,9 +8,11 @@ the commit changed.
 1. **The build.**  The commit's tree, exported from root's mirror, goes to the standard input of
    one ``systemd-run`` unit (``systemd_run``).  It runs as an account made for it alone
    (``DynamicUser=``), with no network and no home folders, and is stopped after LIMIT.  It unpacks
-   the tree in a folder of its own, runs ``makepkg`` in each package's folder with the commit's
-   version, and writes the packages it made to its standard output, as a tar archive.  Root reads
-   nothing else the build made.
+   the tree in a folder of its own, each file with the mode git records, 0755 or 0644, and each
+   folder 0755, whatever umask it was started with, so a ``package()`` that copies one keeps its
+   mode.  It runs ``makepkg`` in each package's folder with the commit's version, and writes the
+   packages it made to its standard output, as a tar archive.  Root reads nothing else the build
+   made.
 2. **The re-pack.**  Root reads each package and writes it again: each entry's path, kind, mode
    and content, root's; a ``.PKGINFO`` of its own, from the fields of the build's that it checked
    (``_PKGINFO``); and the ``.MTREE`` that ``bsdtar`` writes for them, as makepkg writes its own.
@@ -57,6 +59,7 @@ LIMIT = "10min"
 # alone, ``NAME/FILE``.
 _SCRIPT = r"""
 set -eu
+umask 022
 work=$(mktemp -d)
 mkdir "$work/tree" "$work/packages"
 tar -x -f - -C "$work/tree"

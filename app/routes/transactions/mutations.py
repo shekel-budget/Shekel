@@ -32,7 +32,6 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.ref import Status
 from app.services import (
-    credit_workflow,
     state_machine,
     status_seam,
     transaction_service,
@@ -41,7 +40,6 @@ from app.services.match_press import NOTHING_SHOWN, Press
 from app.services.settle_day import recorded_settle_day
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
-from app.utils.balance_predicates import is_credit
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._field_updates import (
     _apply_field_updates,
@@ -50,7 +48,7 @@ from app.routes.transactions._field_updates import (
 from app.routes.transactions._gates import (
     _reject_tracking_on_income,
     _reject_generated_due_date_edit,
-    _reject_typed_payback_figure,
+    _reject_remaking_cash_back,
     _resolve_status_change,
     _stale_form_conflict,
 )
@@ -85,15 +83,14 @@ logger = logging.getLogger(__name__)
 def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     """Apply a PATCH update to a transaction (the inline edit save).
 
-    Runs the three pre-mutation gates, writes the submitted fields
+    Runs the five pre-mutation gates, writes the submitted fields
     (:func:`_apply_field_updates`) and applies the requested status through
     ``transaction_service.apply_requested_status`` -- the status FIRST where
     it lifts a finalised row's lock, the fields first otherwise (*unlock,
     edit, lock*, ruling **R-BAL58**; the comment at ``unlocks`` below) --
-    deletes the auto-generated
-    payback when the change reverts a Credit row (mirroring ``unmark_credit``
-    via the shared ``credit_workflow.delete_payback_on_credit_revert``), and
-    commits under the optimistic lock.  A ``pay_period_id`` change relocates the
+    and commits under the optimistic lock.  (A change reverting an old Credit
+    row deleted its CC Payback here too, until step#1034 left no row in
+    Credit.)  A ``pay_period_id`` change relocates the
     row across the grid, so it triggers a full ``gridRefresh`` instead of the
     in-place ``balanceChanged`` swap -- and so does a placed row's rename or
     re-category since plan step ``balance:X-bi-7b``, which moves it to
@@ -129,29 +126,32 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
         purchase-tracking guard, an amount the settle would discard, or a bad
         FK.
     """
-    # The three pre-mutation gates share ONE error exit, the shape
+    # The five pre-mutation gates share ONE error exit, the shape
     # ``transfers.update_transfer`` already uses, so each refusal this arc adds
     # does not push the handler past pylint's too-many-returns threshold.
     # ``or`` preserves the precedence the guards depend on: an illegal status
     # change reports its own message BEFORE the finalised-field lock speaks, and
     # each returns ``None`` when it passes.
     #
-    # Gate 1, ``_resolve_status_change``: the posted status read as the stored
-    # one (task#3054), then the state-machine check, before any column moves.
+    # Gate 1, ``_resolve_status_change``: the state-machine check of the posted
+    # status, before any column moves.
     # Gate 2, the finalised-row edit lock (#26): a Paid/Received/
-    # Credit/Cancelled row's money/period/category/due-date fields cannot be
-    # rewritten unless this same request reverts it to Projected.
+    # Cancelled row's money/period/category/due-date fields cannot be
+    # rewritten unless this same request reverts it to Projected (a row on
+    # the card, drawn Credit, is stored Paid).
     # Gate 3, purchase tracking is expense-only.
+    # (A CC payback's typed figure was refused between gates 3 and 4 until
+    # step#1034's task#5693 deleted the paybacks, ruling#5552.)
     # The refusal this request answers with: the gates' here, the fields' below.
     refusal = (
         _resolve_status_change(txn, data)
         or _finalised_edit_response(txn, data)
         or _reject_tracking_on_income(txn, data)
-        # A payback's figure is not its own to state (N-252); see the gate.
-        or _reject_typed_payback_figure(txn, data)
-        # Gate 5: a generated row's due date is its definition's, and since
+        # Gate 4: a generated row's due date is its definition's, and since
         # plan step X-au-e it is also what prices the row (balance:X-au-e).
         or _reject_generated_due_date_edit(txn, data)
+        # Gate 5: a card's Cash back row is its redemptions (step#1038).
+        or _reject_remaking_cash_back(txn, data)
     )
     if refusal is not None:
         return refusal
@@ -189,19 +189,6 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # ``period_changed`` is: the write lands the new values on the
     # definition, after which the question cannot be asked.
     re_filed = _re_files_the_row(txn, data)
-
-    # Detect a Credit reversion before the setattr loop rewrites
-    # status_id.  A Credit row leaving Credit status (the state machine
-    # only admits Credit -> Projected besides identity) must delete its
-    # auto-generated payback exactly like unmark_credit -- otherwise the
-    # PATCH path orphans the payback and inflates the next period's
-    # projected expenses.  An identity re-submit (Credit -> Credit)
-    # keeps the payback.
-    reverts_credit = (
-        "status_id" in data
-        and is_credit(txn)
-        and data["status_id"] != ref_cache.status_id(StatusEnum.CREDIT)
-    )
 
     # Apply the status and the settle day through the ONE status verb, in ONE
     # call, because they are ONE fact: a row is settled if and only if it
@@ -280,9 +267,6 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # reconcile flushed inside it too until task#3097 deleted it;
     # measured over the whole suite at that task, a PATCH whose reconcile had
     # been its first flush flushes next at the commit below, inside the net.
-    # ``credit_workflow.delete_payback_on_credit_revert`` raises no
-    # ``ValidationError`` (its sibling is ``unmark_credit``'s guard, which this
-    # path does not call).
     try:
         # ONE press for the save (R-CC135); a field refusal abandons it.
         with Press(posted.shown) as one_save:
@@ -315,18 +299,6 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
                 return refusal
             if not unlocks:
                 _apply_status(txn, data, new_status_id, one_save)
-            if reverts_credit:
-                # Inside the StaleDataError net deliberately: the payback
-                # lookup autoflushes the already-dirtied row (the
-                # version-pinned UPDATE), so a concurrent commit surfaces
-                # here as StaleDataError and must yield the 409 conflict
-                # cell, not a 500.  The helper does not commit -- the
-                # deletion joins this request's commit so the status flip
-                # and the payback removal land atomically, under what the card
-                # named for the payback (ruling **R-CC80**).
-                credit_workflow.delete_payback_on_credit_revert(
-                    txn, current_user.id, press=one_save,
-                )
         db.session.commit()
     except (NotFoundError, ValidationError) as exc:
         # A "Paid from" account that is not the ROW's owner's (plan step
@@ -543,8 +515,7 @@ def delete_transaction(txn_id):
     """Remove a transaction from the books, soft or hard.
 
     **The HTTP shape only.**  What a delete MEANS -- which matches it
-    withdraws, which payback it takes down and whether the row
-    leaves the table at all -- is
+    withdraws and whether the row leaves the table at all -- is
     :func:`transaction_service.delete_transaction`, the verb this route and
     ``statement_match``'s undo now share (plan step ``bank_import:X-gb``).
     The sequence was spelled here and again there, and each of its four steps

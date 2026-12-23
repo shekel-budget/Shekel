@@ -35,10 +35,20 @@ everything with a person or a judgment in it is here.
   that line and does not start the release. The worktree is made once, by `git worktree add
   ~/projects/shekel-release dev` (git refuses while another worktree holds `dev`), and that line
   keeps its venv its own, on `dev`'s lock (ruling#2828): it removes a link an earlier release
-  left, as `uv sync` writes through one into the main checkout's venv. Never in `~/projects/Shekel`,
-  which stays clean on `main` because production's deploy script is a symlink into it (trap u).
+  left, as `uv sync` writes through one into the main checkout's venv. Never in `~/projects/Shekel`
+  (CLAUDE.md, Multi-session operation): step 8 alone moves it, and step 11 runs its
+  `deploy/verify_prod_deploy.sh`.
+- **Production changes by two commands**, `sudo shekel-install` and `sudo shekel-deploy`
+  (`docs/runbook/2_deployment.md` 2.1), which a session runs only on Josh's word: his "release" for
+  step 4's dump, his approval at step 5 for the rest. The `sudo` rule asks no password for either.
+  One that asks means this session is older than the account's group: the developer logs out of
+  the desktop and in again, and the run resumes in a new session. Every other `sudo` line is
+  Josh's to type.
+- **Before step 1, read `docs/runbook/2_deployment.md` 2.6 at `origin/dev`**
+  (`git show origin/dev:docs/runbook/2_deployment.md`). Where a subsection of it, for a card this
+  release carries, says how its release runs, its words win over the steps here.
 - **The auto-mode classifier can refuse an act outright, even one Josh's word already covers**
-  (10-20: inside the approved release, a copy into `/opt/docker/shekel` as 'Production Deploy';
+  (10-20: inside the approved release, a copy into production's folder as 'Production Deploy';
   after it, a repository settings change as 'Permission Grant'; and under his standing merge
   grant, an enqueue into `dev`'s queue as 'Merge Without Review', where the release's own enqueue
   passed). Each refusal is a question to Josh for that one act, its alert first; never route
@@ -105,7 +115,7 @@ mkdir "$R" && printf 'R="%s"\nW="%s"\n' "$R" "$(git rev-parse --show-toplevel)" 
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}"
 git fetch --prune origin || exit 1
-C=$(sed -n 's/^CONTAINER_NAME="\${SHEKEL_CONTAINER_NAME:-\(.*\)}"$/\1/p' ~/projects/Shekel/deploy/shekel-deploy.sh)
+C=$(sed -n 's/^CONTAINER_NAME="\${SHEKEL_CONTAINER_NAME:-\(.*\)}"$/\1/p' /etc/shekel/deploy/shekel-deploy.sh)
 P=$(docker inspect "$C" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
 echo "container=$C production=$P main=$(git rev-parse origin/main)"
 [ -n "$C" ] && [ -n "$P" ] || { echo "no container or no label"; exit 1; }
@@ -131,8 +141,8 @@ merged into `main` is never one, since each card writes its tasks' files and a r
 versions alone changes the lock. Otherwise never judge a new release, since `plan` would not see
 what `main` holds beyond production:
 
-- An empty `container=` or `production=` (no such container, no label, or a deploy script whose
-  `CONTAINER_NAME` line changed): STOP and tell Josh.
+- An empty `container=` or `production=` (no such container, no label, or an installed deploy
+  script whose `CONTAINER_NAME` line changed): STOP and tell Josh.
 - `production is not in main`: STOP and tell Josh.
 - `main holds more than added done files`: `main` holds a change production lacks. The cases
   below say which; none matching is a STOP.
@@ -236,19 +246,21 @@ The answer moves the cut, so this comes before any rehearsal.
 Every release takes the same-day dump and runs the row comparison on it once (ruling#3200); a
 release carrying a money mover runs that card's kit on the same dump too.
 
-**The same-day dump**, taken by production's own deploy script and nowhere else (never a hand
+**The same-day dump**, taken by production's own deploy and nowhere else (never a hand
 `docker exec ... pg_dump`):
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}"
-shekel-deploy --dump-only > "$R/dump.txt" 2> "$R/dump_err.txt"; rc=$?; echo "exit=$rc"
+sudo shekel-deploy --dump-only > "$R/dump.txt" 2> "$R/dump_err.txt"; rc=$?; echo "exit=$rc"
 [ "$rc" = 0 ] && echo "DUMP=\"$(tail -n 1 "$R/dump.txt")\"" >> ~/projects/shekel-handoffs/releases/current.sh
 ```
 
-On exit 0 its last stdout line is the bare path, appended as `DUMP`. Exit 1 refused (no dump, no
-path line); exit 2 bad arguments, which is also what a deploy script older than `--dump-only`
-prints. Either is a STOP. A dump taken before Josh's first page load of the day fails a kit's settle
+On exit 0 its last stdout line is the bare path, appended as `DUMP`, which the group `shekel-dumps`
+reads. The run is a unit of root's service manager, whose whole output is `dump.txt`, systemd's own
+lines among it; `dump_err.txt` holds only what `sudo` says. Exit 1 refused (no dump, no path line)
+and exit 2 is bad arguments: either is a STOP, but for a refusal that an install or another run is
+running, which `dump.txt` names: run the block again once it has ended. A dump taken before Josh's first page load of the day fails a kit's settle
 grade by design, as the pay-period window tops up; the kit's first page load grade covers it (trap
 i).
 
@@ -403,10 +415,14 @@ Header "Release ok". The question lists, in plain words with each id after its w
   names `main`'s commit. Say too that the new image is not the old one byte for byte: each build
   installs Debian's newest system packages (the `Dockerfile`'s `apt-get` lines: OpenSSL, the
   database client and its library) and compiles the database driver against them;
+- that step 9 installs production's files from the merge, before the deploy: `production.txt`
+  lists each one that changes;
 - each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds host steps for, in
   plain words: what they change on the host, and that `shekel-deploy`'s own rollback cannot undo
-  them; and each host copy in 2.5's table that `production.txt` lists and no such step copies,
-  which the deploy leaves as it is on the host (finding#2567);
+  them; and, where no such step does it, each of these `production.txt` lists: one of the shared
+  Nginx's two files, which no install brings (2.5's table), so the host keeps the old one; and a
+  file under `deploy/valkey/`, or `deploy/postgres/provision_roles.sh`, which the running
+  container keeps reading as it was until it restarts (2.5);
 - the row comparison's verdict, whatever the release carries: how many stored rows change, in
   which tables and columns, each with the change step 4 traced it to, or that no row changes;
   each `ADDED` migration that moved no row, in plain words, with what it changes that the
@@ -564,9 +580,9 @@ failed step's log shows a server answering a download with a 5xx error (11-05: `
 requested URL returned error: 504`). Then watch it again by the first block; the record keeps the
 failed attempt's two files. Anything else, or a second failure, is a STOP.
 
-## 8. Bring production's checkout and dev to main
+## 8. Bring the main checkout and dev to main
 
-Production's checkout first: the dry run reads it, and nothing waits on `dev`.
+The main checkout first: step 11 runs the verify script from it, and nothing waits on `dev`.
 
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
@@ -576,9 +592,9 @@ Production's checkout first: the dry run reads it, and nothing waits on `dev`.
 git -C ~/projects/Shekel fetch origin && git -C ~/projects/Shekel merge --ff-only origin/main; echo "exit=$?"
 ```
 
-`~/projects/Shekel` must be clean on `main` before its fast-forward. A change to `deploy/`, or to
-`scripts/_container_lib.sh`, which the deploy script sources from beside it (R-BAL254), is live from
-this moment: `shekel-deploy` runs that checkout's copy (trap u).
+`~/projects/Shekel` must be clean on `main` before its fast-forward. It changes nothing a deploy
+does: `shekel-deploy` runs root's own copy, `/etc/shekel/deploy`, which step 9's install brings. The
+verify script and the shared Nginx's two files (2.5) are this checkout's.
 
 Then that checkout's venv, at every release: the edit hooks in every worktree run it
 (ruling#1848), and each lane has its own for the rest (ruling#2828).
@@ -611,25 +627,43 @@ what `dev` should get), find its queue run on the branch `gh-readonly-queue/dev/
 again or STOP. Once it is merged, append `RM="<its merge sha>"` as step 6 appends `M`. Neither
 wait holds the deploy: go on to step 9, and read both before step 13.
 
-## 9. The dry run
+## 9. Production's files, then the dry run
 
 **Steps before the dry run.** A step 2.6 marks as coming before the dry run, for a card the release
 carries, runs here first, as step 5 runs one before the merge, its output into
 `$R/host_<card>_<step>.txt`; a read that does not hold is a STOP, and nothing deploys.
 
+**The install**, of the merge: the deploy and its dry run each refuse an image whose commit is not
+the installed files' (ruling#5433). It restarts no container, so production goes on as it was.
+
+```bash
+. ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
+: "${R:?}" "${M:?}"
+sudo shekel-install "$M" > "$R/install.txt" 2>&1; echo "exit=$?"
+```
+
+Read `install.txt` whole; it lists each file that changes. Two endings are an install done: exit 0,
+and exit 1 whose last message opens `shekel-install: <$M> is installed, but:` and goes on with
+`root-inputs-check finds <n>:` and its findings alone, which are the machine's and not this
+release's. Any other line under that message is a step after the install that failed (the record, a
+unit's restart or start), and `shekel-install: refused:` installed nothing: each is a STOP.
+
 ```bash
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}" "${DIGEST:?}"
-shekel-deploy --dry-run "$DIGEST" > "$R/dryrun.txt" 2>&1; echo "exit=$?"
+sudo shekel-deploy --dry-run "$DIGEST" > "$R/dryrun.txt" 2>&1; echo "exit=$?"
 ```
 
 The dry run and the deploy are handed `$DIGEST`, the image step 7 built, never `:latest`
 (ruling#3740): the weekly rebuild moves `:latest` every Monday (ruling#3724), so the release
 deploys exactly the image it checked, and a rebuild newer than it waits for the next release or a
-`shekel-deploy` by hand, WUD reporting it meanwhile. Read it, not its exit alone:
+`sudo shekel-deploy` by hand, WUD reporting it meanwhile. Read it, not its exit alone:
 
 - `current pin` is production's image now, its full reference; `target pin` must end `@$DIGEST`, at
   the address the deploy script builds from its `REPOSITORY` line.
+- `installed files: homelab-shekel <version>` must name `$M`. A line saying the previous version is
+  not in root's record means the deploy would have no automatic rollback
+  (`docs/runbook/2_deployment.md` 2.1, "The emergency command"): STOP and tell Josh.
 - The stamp line, `database is stamped at: <revision>`, is a real check. With `ADDED` migrations:
   `plan.txt` lists them in PATH order, not chain order, so take the one whose `down_revision`
   (`git show "$CUT":<its path>`) is not itself an `ADDED` revision; the stamp must be that
@@ -644,13 +678,17 @@ deploys exactly the image it checked, and a rebuild newer than it waits for the 
 
 Header "Deploy". "The release is merged and its image is built. Log out of Shekel in every tab,
 then pick 'Logged out, deploy now'; I will tell you when to log back in." Options: "Logged out,
-deploy now" or "Not now". On "Not now" nothing deploys and `main` is ahead of production: the
-record says so, and the next `/release` stops at step 1 until this one resumes here at step 9.
+deploy now" or "Not now". On "Not now" nothing deploys and `main` is ahead of production. Put
+production's files back to the version that is running, `sudo shekel-install "$BASE"` in a block
+like step 9's, into `$R/install_back.txt` and read the same way: until then a restart from
+`/etc/shekel` would start that version under this release's files. The record says so, and the next
+`/release` stops at step 1 until this one resumes here at step 9, whose install runs again.
 
 ## 11. Deploy, verify, read main's CI
 
 **Host steps first.** `shekel-deploy` re-pins the image and nothing else, and its rollback restores
-the image alone. For each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds
+the image alone. A step that needs root is Josh's: ask him as step 5 asks for one before the merge.
+For each card the release carries that `docs/runbook/2_deployment.md` 2.6 holds
 host steps for, run them as 2.6 orders them around the block below, each block a call of its own
 opening with the source line, its output into `$R/host_<card>_<step>.txt`, and append the snapshot
 path a step prints for its rollback to `current.sh` as `HS`. A step, deploy or verify that fails
@@ -662,13 +700,16 @@ not apply, STOP and ask Josh, with the ways out 2.6 names, before anything else.
 . ~/projects/shekel-handoffs/releases/current.sh && cd "${W:?}" || exit 1
 : "${R:?}" "${C:?}" "${DIGEST:?}"
 date -Iseconds > "$R/deploy_since.txt"
-shekel-deploy "$DIGEST" > "$R/deploy.txt" 2>&1; echo "exit=$?"
+sudo shekel-deploy "$DIGEST" > "$R/deploy.txt" 2>&1; echo "exit=$?"
 ~/projects/Shekel/deploy/verify_prod_deploy.sh "$(cat "$R/deploy_since.txt")" > "$R/verify.txt" 2>&1; echo "exit=$?"
 docker inspect "$C" --format '{{.Config.Image}} {{.State.Health.Status}} {{.RestartCount}}'
 ```
 
 - A non-zero deploy rolled back or refused and named its dump: read `deploy.txt` whole, do not
-  re-run, and tell Josh.
+  re-run, and tell Josh. After a rollback the previous version runs under this release's files, and
+  the output names the install that puts its own back (`docs/runbook/2_deployment.md` 2.3): run it on
+  Josh's word. A block that died or was cut off did not stop the deploy, which is a unit of root's:
+  `journalctl -u shekel-deploy` holds its whole output.
 - Verify exits 0 with `VERIFY OK`; its first line names the container, `$C`. After an in-place
   RESTART (not a fresh deploy) it reads VERIFY FAILED on gunicorn's `Control server error: [Errno
   13]` line (BAL-628): read the ERROR line before treating a failure as real.
@@ -703,7 +744,7 @@ With kits, the guard names `"${KITS:?}"` too, and each directory gets a `--kit` 
 - **Exit 2** listed nothing; **any other exit, or no `verdict:` line**, is a crash. Remove
   nothing and report it.
 - An `other` line is its owner's, never this session's (trap bb). The dump stays in
-  `~/shekel-backups/`, named in the record.
+  `/var/lib/shekel/dumps/`, named in the record.
 
 ## 13. The record
 
@@ -711,14 +752,16 @@ With kits, the guard names `"${KITS:?}"` too, and each directory gets a `--kit` 
 sha, the resync PR and its merge sha (`RS`, `RM`), the image digest old -> new, the dry run's
 stamp, the dump's path, the host steps run and their snapshot (`HS`), step 4's trace of each changed
 table and column, and each verdict with its exit (plan, the row comparison, each kit, the checks,
-each queue run, the build, each host step, the dry run, the deploy, verify, main's CI, the census);
+each queue run, the build, each host step, the install, the dry run, the deploy, verify, main's CI,
+the census);
 a run that ended early says where and why, and names what it left open. Beside it:
 `main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`, `dump.txt`,
 `dump_err.txt`, `rows.txt`, `rows_report.txt`, `rehearsal.txt` (when a kit ran), each
 `before_merge_<card>.txt` and `host_<card>_<step>.txt`,
 `checks_<PR>.txt`, `checks_<RS>.txt`, each
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`
-and `build_failed_<run>_attempt<n>.txt` (a build re-run), `dryrun.txt`, `deploy_since.txt`,
+and `build_failed_<run>_attempt<n>.txt` (a build re-run), `install.txt`, `install_back.txt` (when
+step 10 wrote it), `dryrun.txt`, `deploy_since.txt`,
 `deploy.txt`, `verify.txt`, `main_ci_<run>.txt`, `cleanup.txt`.
 
 The last act of every run, however it ended, moves `current.sh` into the record, so no later block

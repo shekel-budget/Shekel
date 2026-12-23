@@ -84,7 +84,7 @@ class TestARuleFilesANewSwipeByItself:
             _file(seed_user, statement)
             db.session.flush()
 
-            assert db.session.query(StatementMatch).one().applied_by_rule is (
+            assert db.session.query(StatementMatch).one().filed_at_import is (
                 True
             )
 

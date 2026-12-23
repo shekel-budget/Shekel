@@ -146,9 +146,9 @@ class MonthSummary:  # pylint: disable=too-many-instance-attributes
     day cells draw the paycheck's rows across the owner's cash-flow set
     (ruling ``R-CC16``), and every figure here counts what moved on the
     balance account alone (ruling#3526 and ruling#4938): a row with money
-    on another account is drawn at its whole figure with that account's chip,
-    and only what it moved on the balance account is in a total, so the
-    month's figures and its balance line are one account's.
+    on another account is drawn at its whole figure, and only what it moved
+    on the balance account is in a total, so the month's figures and its
+    balance line are one account's.
 
     ``projected_end_balance`` is the period-flat seam scalar at the last
     calendar day (the containing period's end); the month view's honest
@@ -410,8 +410,8 @@ def _assign_transactions_to_days(
     filtered.  It could drop only what the SQL dropped, so no figure moved;
     what it did was hide the SQL filter from every behaviour test (switching
     the filter off left them green), so the filter was graded only by two
-    tests that stubbed both statements of it.  The cancelled and credit
-    tests grade the one statement now.
+    tests that stubbed both statements of it.  The cancelled tests grade
+    the one statement now.
 
     **It takes the CONTEXT rather than the five settings it reads off it**
     (plan step X-au-c2).  Adding each row's figures,
@@ -429,8 +429,8 @@ def _assign_transactions_to_days(
         ctx: The build's :class:`_MonthBuildContext` -- its ``items`` (the
             ``transactions``, their ``figures`` and the ``estimated``
             occurrences), the ``year``, the ``large_threshold``, the
-            ``pay_cadence`` and the ``cash_flow`` set, which names the balance
-            account and the member each estimated occurrence is on.
+            ``pay_cadence`` and the ``cash_flow`` set, which says whether each
+            estimated occurrence is on the balance account.
             ``figures`` is indexed with ``[]``: a row
             missing from it is a build that priced a different set, and a
             default would be a fabricated figure in a day cell.
@@ -455,7 +455,6 @@ def _assign_transactions_to_days(
         seen.add(key)
         entry = build_day_entry(
             txn, ctx.items.figures[key], threshold, ctx.pay_cadence,
-            ctx.cash_flow.balance,
         )
         day_map[display_day].append(entry)
 
@@ -468,7 +467,7 @@ def _assign_transactions_to_days(
             day_map[display_day].append(
                 build_estimated_day_entry(
                     flow, threshold, ctx.pay_cadence,
-                    ctx.cash_flow.other_member(flow),
+                    ctx.cash_flow.is_on_balance_account(flow),
                 ),
             )
 
@@ -504,8 +503,8 @@ class _MonthBuildContext:
     :attr:`~app.services.cash_flow_set.CashFlowSet.balance` the member whose
     running balance, month-end figure and name the summaries carry.  It
     carried that member alone, as ``account``, until task#3529:
-    an estimated occurrence is asked which member it is on, and the set
-    holds the balance line, so one field answers both.
+    an estimated occurrence is asked whether it is on the balance account, and
+    the set holds the balance line, so one field answers both.
     Bundling these into the context the build shares keeps
     :func:`_build_month_summary` a two-argument call and makes that
     resolved-once-reused relationship explicit.

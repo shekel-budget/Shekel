@@ -97,7 +97,7 @@ def _clean_shape(db_session, seed_user, seed_periods):
         due_date=date(2026, 3, 5),
     )
     add_txn(
-        db_session, seed_user, seed_periods[5], "undated bill", "75.00",
+        db_session, seed_user, seed_periods[5], "payday bill", "75.00",
     )
     db_session.commit()
     return date(2026, 1, 2)

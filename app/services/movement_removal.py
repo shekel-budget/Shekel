@@ -25,8 +25,8 @@ not.
 **The order, and why each step is where it is** -- the ruling's own: out of
 every match, then delete.  It reversed the stored ledger first, and by
 **ruling#2564** (developer 2026-11-01) re-checked the anchor corrections once
-after the deletes, until task#3097 deleted both: the row deletes,
-the payback teardowns and the transfer delete hand this act every movement
+after the deletes, until task#3097 deleted both: the row deletes
+and the transfer delete hand this act every movement
 their rows hold, and the worked-out ledger reads the records, so a movement
 deleted here is gone from it with nothing to reverse.
 
@@ -70,7 +70,7 @@ deleted here is gone from it with nothing to reverse.
    block, which is that batch's index-safe point).
 
 **What it does NOT do** is anything about the ROW.  Whether the row goes, stays
-as a tombstone, re-derives its figure or re-books its payback is the door's;
+as a tombstone or re-derives its figure is the door's;
 this act only takes movements off.  The re-point of a payment onto another
 account is not a removal either -- the movement stays on the books -- so it
 takes only step 1 (``match_withdrawal.withdraw_for_moved_movement``, ruling

@@ -5,12 +5,16 @@ merged configuration parses, and the runbook documents the posture (audit findin
 from __future__ import annotations
 
 import re
+import shutil
+from pathlib import Path
 
 import pytest
 import yaml
 
-from tests.test_deploy._compose import (load_compose, production_compose_environment,
-                                        render_production_compose)
+from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import (BASE_COMPOSE, load_compose,
+                                        production_compose_environment,
+                                        render_production_compose, rendered)
 
 from ._helpers import (
     DOCKER_COMPOSE_PROD,
@@ -69,19 +73,20 @@ class TestProdComposeSecretsBlock:
     def test_top_level_secrets_block_declares_secret(
         self, compose_text: str, secret_name: str,
     ) -> None:
-        """Each required secret has a top-level declaration with a file path."""
+        """Each required secret has a top-level declaration whose file
+        is ``./secrets/<name>``, in the stack's folder beside the compose
+        files, named relative to them so the folder has one home."""
         # Match the YAML block: ``<name>:`` followed by an indented
-        # ``file: /opt/docker/shekel/secrets/<name>`` line.
+        # ``file: ./secrets/<name>`` line.
         pattern = (
             rf"^  {secret_name}:\n"
-            rf"\s+file:\s+/opt/docker/shekel/secrets/{secret_name}\b"
+            rf"\s+file:\s+\./secrets/{secret_name}\n"
         )
         assert re.search(pattern, compose_text, re.MULTILINE), (
             f"deploy/docker-compose.prod.yml does not declare the "
-            f"``{secret_name}`` secret with a file path under "
-            f"/opt/docker/shekel/secrets/.  The runbook documents "
-            "this exact path; a drift would silently break operator "
-            "pre-flight commands."
+            f"``{secret_name}`` secret with the file ./secrets/"
+            f"{secret_name}, relative to the folder its compose files "
+            "are installed in."
         )
 
     @pytest.mark.parametrize(
@@ -208,7 +213,8 @@ class TestProdComposeMergedConfig:
         # Every required secret appears in the merged top-level
         # secrets: block.  Compose annotates each secret with a
         # ``name: shekel-prod_<name>`` line; we match on the file:
-        # line which must reference /opt/docker/shekel/secrets/.
+        # line, resolved from the project directory, the checkout's
+        # root here, where the base file is.
         for secret in (
             "secret_key",
             "postgres_password",
@@ -216,11 +222,11 @@ class TestProdComposeMergedConfig:
             "owner_role_password",
             "totp_encryption_key",
         ):
-            expected = f"file: /opt/docker/shekel/secrets/{secret}"
+            expected = f"file: {REPO_ROOT / 'secrets' / secret}"
             assert expected in merged, (
                 f"merged compose config does not include the {secret} "
-                f"secret with file path /opt/docker/shekel/secrets/"
-                f"{secret}; the shared-mode prod stack would not mount "
+                f"secret with file path {REPO_ROOT / 'secrets' / secret}"
+                "; the shared-mode prod stack would not mount "
                 "the file at /run/secrets/<name> for the container."
             )
 
@@ -258,6 +264,30 @@ class TestProdComposeMergedConfig:
                 f"file at /run/secrets/{secret}.  The app service "
                 f"grants access to: {sorted(app_secrets)}."
             )
+
+
+    def test_each_secret_is_in_the_folder_production_installs_the_files_in(
+        self, tmp_path: Path,
+    ) -> None:
+        """Laid out as production's package installs them, the base file
+        as ``docker-compose.yml`` and the override beside it as
+        ``docker-compose.override.yml``, which compose loads with it,
+        every secret's file is ``secrets/<name>`` in that folder.
+
+        The folder is the test's own, so the paths can be nowhere else:
+        the stack's folder has one home, wherever its files are installed
+        (``/etc/shekel`` in production, where its deploy runs compose).
+        """
+        stack = tmp_path / "stack"
+        stack.mkdir()
+        shutil.copyfile(BASE_COMPOSE, stack / "docker-compose.yml")
+        shutil.copyfile(DOCKER_COMPOSE_PROD, stack / "docker-compose.override.yml")
+        merged = rendered(stack / "docker-compose.yml", stack / "docker-compose.override.yml")
+        assert {name: secret["file"] for name, secret in merged["secrets"].items()} == {
+            name: str(stack / "secrets" / name)
+            for name in ("secret_key", "postgres_password", "app_role_password",
+                         "owner_role_password", "totp_encryption_key", "valkey_password")
+        }
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -307,9 +337,9 @@ class TestRunbookDocumentsDockerSecretsPosture:
         # directory path.  A drift between this path and the compose
         # file's secret declarations would silently break operators
         # following the runbook.
-        assert "/opt/docker/shekel/secrets" in runbook_text, (
+        assert "/etc/shekel/secrets" in runbook_text, (
             "runbook migration procedure does not reference "
-            "/opt/docker/shekel/secrets/; operators following the "
+            "/etc/shekel/secrets/; operators following the "
             "runbook would not know where to put the secret files."
         )
 

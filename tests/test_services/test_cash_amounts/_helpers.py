@@ -13,6 +13,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.cash_ledger import in_flight_movements
 from app.services.cash_ledger._amounts import _entry_aware_amount
+from tests._cards import add_card
 from tests._test_helpers import add_entry, create_envelope_txn, planted_basis
 
 
@@ -84,9 +85,12 @@ def _envelope(db_session, seed_user, period, estimated, entries=()):
         seed_user: The ``seed_user`` fixture dict.
         period: The :class:`~app.models.pay_period.PayPeriod` to place it in.
         estimated: The envelope's budgeted amount, as a string.
-        entries: An iterable of ``(amount, is_credit, settled_on)`` triples --
-            a string amount, a bool, and the day the bank was seen to take the
-            money (or ``None`` for a purchase not yet seen on a statement).
+        entries: An iterable of ``(amount, on_card, settled_on)`` triples --
+            a string amount, whether it was bought ON a card (one card, added
+            for the envelope, holds every such purchase; the old CC flag stood
+            for it until step#1034's task#5586), and the day the bank was seen
+            to take the money (or ``None`` for a purchase not yet seen on a
+            statement).
             The third element was a BOOL until plan step S1-c, which is the
             whole finding: a flag claimed a purchase was inside the anchor
             without saying which day made it so, while a date can be compared
@@ -100,10 +104,11 @@ def _envelope(db_session, seed_user, period, estimated, entries=()):
     txn = create_envelope_txn(
         seed_user, db_session, period, "Groceries", Decimal(estimated),
     )
-    for amount, is_credit, settled_on in entries:
+    card = add_card(seed_user) if any(on_card for _, on_card, _ in entries) else None
+    for amount, on_card, settled_on in entries:
         add_entry(
             db_session, seed_user, txn, Decimal(amount), _PURCHASED_ON,
-            is_credit=is_credit, settled_on=settled_on,
+            settled_on=settled_on, account_id=card.id if on_card else None,
         )
     db_session.commit()
     return txn
@@ -114,8 +119,9 @@ def _in_flight(txn):
 
     Ruling **R-BAL77** (plan step ``balance:X-bi-4a``) split the three-bucket
     reservation in two: :func:`_entry_aware_amount` holds the envelope's
-    UNSPENT budget and the plan's in-flight tier holds each un-dated non-card
-    purchase at its own figure, ``-delta`` under an expense.  The cases that
+    UNSPENT budget and the plan's in-flight tier holds each un-dated purchase
+    on *txn*'s account (one on a card is the card's) at its own figure,
+    ``-delta`` under an expense.  The cases that
     read it through :func:`_held_back`, in ``test_the_reservation.py`` and
     ``test_the_posting_day.py``, assert both halves and their sum, which is
     the figure each asserted of

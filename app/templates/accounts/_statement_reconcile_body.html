@@ -275,11 +275,16 @@
        in the service: an import performed at 21:00 Eastern is stored on the
        next UTC day, and `local_datetime` is the one place this app converts.
 
-       THE RECEIPT is the statements page's "Filed by your rules" card, which
+       "FILED AT IMPORT", not "filed by rules" (step#1038, ruling#5726): the
+       count is every line the import filed with no press, a card's cash back
+       among them, which no rule files.  The same name as the tab below and
+       the statements page's list.
+
+       THE RECEIPT is the statements page's "Filed at import" card, which
        is what ruling R-GH's receipt IS -- every filed act itemised, with the
        one-click undo.  It is reached by anchor, and the anchor is the card's
-       own id there.  On an account whose rules have never fired that card is
-       absent and the link lands at the top of the statements page, which is
+       own id there.  On an account no import has filed anything on, that card
+       is absent and the link lands at the top of the statements page, which is
        where the import history and the upload form are: a page that answers
        the question either way rather than a control that cannot succeed. #}
     {% if page.last_import %}
@@ -289,9 +294,9 @@
       &middot;
       <span class="font-mono">{{ page.last_import.recorded_count }}</span>
       lines recorded &middot;
-      <span class="font-mono">{{ page.last_import.filed_by_rules }}</span>
-      filed by rules &middot;
-      <a href="{{ url_for('accounts.statements', account_id=account.id, _anchor='filed-by-rules') }}">receipt</a>
+      <span class="font-mono">{{ page.last_import.filed_at_import }}</span>
+      filed at import &middot;
+      <a href="{{ url_for('accounts.statements', account_id=account.id, _anchor='filed-at-import') }}">receipt</a>
     </p>
     {% endif %}
   </div>
@@ -375,7 +380,7 @@
 
   {# ── The tab bar ───────────────────────────────────────────────────── #}
   {# EVERY TAB, since plan step X-gj-1c.  The route narrowed this to the three
-     it had cards for while Explained and Filed by rules were unbuilt -- a tab
+     it had cards for while Explained and Filed at import were unbuilt -- a tab
      that led nowhere would be the affordance-that-cannot-succeed shape R-HW
      bounds -- and both are built now, so the whole of `page.counts` is the
      bar.  A LINK DROPS `all`: the bound is a fact about how much of ONE tab
@@ -622,9 +627,9 @@
 
   {# ── What this pass did NOT look at ────────────────────────────────── #}
   {# WHICH bounds belong here is decided in the SERVICE
-     (``ReconcilePage.unexamined``), not by this template picking three of
-     four: the fourth is a holding chip above the fold, and stating it twice
-     on one screen is the clutter this rebuild removed. #}
+     (``ReconcilePage.unexamined``), not by this template picking some of
+     them: the others are stated above, and stating one twice on one screen is
+     the clutter this rebuild removed. #}
   {% if page.unexamined %}
   <div class="alert alert-secondary" role="alert">
     <div class="fw-semibold mb-1">What this page did not look at</div>

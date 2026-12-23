@@ -478,8 +478,9 @@ class TestThePageShowsTheCard:
         """Dormancy pinned: a terms row moves no balance on the card's page.
 
         Rendered twice -- before and after a save -- the page is byte-identical
-        (CSRF tokens blanked) but in three places, each the terms': the Card
-        terms card, which the save fills; the band's statement figures
+        (CSRF tokens blanked) but in four places, each the terms': the Card
+        terms card, which the save fills; the Cash back card, which a card with
+        no terms derives none for (step#1038, task#5576); the band's statement figures
         (ruling#5543, step#1035): a dormant card has no statement, so its band
         says where the terms are saved, and a configured one draws its latest
         statement's chips and day path; and this cycle's purchases, which a
@@ -532,6 +533,10 @@ class TestThePageShowsTheCard:
         # So is this cycle's purchases: a dormant card has no cycle.
         assert 'id="card-purchases-region"' not in dormant
         assert 'id="card-purchases-region"' in saved
+        # And the Cash back card: a dormant card derives none.
+        cash_back = '<div class="card" id="card-rewards">'
+        assert cash_back not in dormant
+        assert saved.count(cash_back) == 1
         # The Card terms card DOES differ, or the comparison graded nothing.
         terms = '<div class="card" id="card-terms">'
         assert _whole_div(terms, dormant) != _whole_div(terms, saved)

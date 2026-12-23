@@ -100,7 +100,7 @@ _load_secret() {
     if [ ! -r "${secret_path}" ]; then
         echo "ERROR: secret file ${secret_path} exists but is not readable." >&2
         echo "       Check permissions on the host bind-mount source" >&2
-        echo "       (typically /opt/docker/shekel/secrets/${file_name})." >&2
+        echo "       (production's is /etc/shekel/secrets/${file_name})." >&2
         exit 1
     fi
 

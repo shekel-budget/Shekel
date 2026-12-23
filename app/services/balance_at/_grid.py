@@ -30,17 +30,20 @@ only still-UNPAID rows while the balance counted the anchor plus the same rows
 -- an identity that held only because neither side could see a settled row at
 all, and that broke on 8 of 59 real period pairs (worst ``$2,505.17``) the
 moment the balance became a fold (finding N-41).  Reading one row set grouped
-two ways makes the identity a property of the object the template reads.
+two ways makes the identity a property of the object the template reads.  A card
+that redeems its cash back by itself is the one account whose balance moves by
+more than these terms, by ruling
+(:class:`~app.services.balance_at._cash_periods.CashPeriodFigures`).
 
 **The subtotals are the BALANCE ACCOUNT's own: what leaves it and what comes
 in** (developer ruling#2926, 2026-11-05: "the grid's totals show what
 leaves checking, so 'On other accounts' goes"; it amends ``credit_card:R-CC16``
 and ``credit_card:R-CC23`` for the totals).  The grid still DRAWS every row of
-the owner's cash-flow set -- a bill on the card is a row on the card, with its
-chip -- but a row on the card is the card's money, and checking pays it once,
-through the card's payment.  From plan step CC-4-1 until task#2932
-the subtotals summed every member's rows and an ``elsewhere[p]`` term ("On
-other accounts") reconciled them with the one account's balance, which was
+the owner's cash-flow set, a bill on the card among them, but a row on the card
+is the card's money, and checking pays it once, through the card's payment.
+From plan step CC-4-1 until task#2932 the subtotals summed every member's rows
+and an ``elsewhere[p]`` term ("On other accounts") reconciled them with the one
+account's balance, which was
 right while a card's rows were all checking ever paid for them.  Once a
 purchase on the card was paid off by the card's own payment from checking
 (ruling#2888 and ruling#2910), the set's sum counted it TWICE: ``$800`` of
@@ -461,7 +464,9 @@ def grid_balance_view(
                + contribution[p] + accrual[p]
 
     is a property of the construction rather than an invariant a test polices
-    across three independent producer passes (finding N-48).
+    across three independent producer passes (finding N-48); a card's automatic
+    redemptions alone are in the balance and on no row (ruling#5802,
+    :class:`._cash_periods.CashPeriodFigures`).
 
     **It takes the ACCOUNT, as it did before plan step CC-4-1**
     (task#2932).  From CC-4-1 it took the owner's cash-flow set, because the

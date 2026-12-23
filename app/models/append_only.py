@@ -15,6 +15,9 @@ saying it again rather than rewriting what was said.
   balance at a moment (decision D-A);
 * :class:`~app.models.loan_anchor_withdrawal.LoanAnchorWithdrawal` -- the
   withdrawal of one loan statement (plan step ``recurrence:R23``).
+* :class:`~app.models.card_cash_back_reading.CardCashBackReading` -- what
+  the card company's site showed a card's cash back to be on a day
+  (step#1038, ruling#5570).
 
 **This module is the half that gives a programmer error a NAME; it is not the
 half that makes the rule true.**  That is

@@ -290,8 +290,9 @@ class GenerationSchedule:
 
         Args:
             row: A row naming a definition and answering an occurrence, so it has a due
-                date (``ck_transactions_template_row_needs_due_date`` and its transfer
-                twin), which stands for the day of a row no repeat wrote.
+                date (``Transaction.due_date`` is NOT NULL, and
+                ``ck_transfers_template_row_needs_due_date`` holds a transfer's), which
+                stands for the day of a row no repeat wrote.
             effective_from: The pass's bound (:meth:`writes_into`).
 
         Returns:

@@ -38,7 +38,6 @@ from tests._test_helpers import (
     create_loan_account,
     make_loan_payment_template,
     restate_account_opening,
-    state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._notices import LEFT_IN_PLACE
@@ -58,7 +57,6 @@ from tests.test_routes.test_card_repeating_row_moved import (
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_definition_edit_strands_no_row import _account_opened_on
 
-_JAN_1 = date(2026, 1, 1)
 _JAN_2 = date(2026, 1, 2)
 _JAN_10 = date(2026, 1, 10)
 _JAN_30 = date(2026, 1, 30)
@@ -406,8 +404,6 @@ class TestARowItsOwnerPutSomewhere:
         on Jan 30, and on checking where its owner kept it, through a later rename too.
         """
         template = _bill(seed_user, seed_user["account"], _JAN_30)
-        state_template_price(template, Decimal("100.00"), effective_on=_JAN_1)
-        db.session.commit()
         savings = _savings(seed_user)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
 
@@ -436,7 +432,6 @@ class TestARowItsOwnerPutSomewhere:
         """
         card = _card(seed_user)
         template = _bill(seed_user, card, _JAN_30)
-        state_template_price(template, Decimal("100.00"), effective_on=_JAN_1)
         _true_up(card, "0.00", _FEB_10)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
         assert _save(auth_client, row, due_date=_FEB_13.isoformat()).status_code == 200

@@ -14,9 +14,13 @@ from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 
-from tests._test_helpers import current_pay_period, one_off_row_of, resolved_amount
+from tests._test_helpers import (
+    current_pay_period,
+    make_expense_template,
+    one_off_row_of,
+    resolved_amount,
+)
 from app.models.amount_ownership import AmountOwnership
-from tests._legacy_credit import plant_old_credit
 
 
 class TestAccountIdColumn:
@@ -58,15 +62,20 @@ class TestAccountIdColumn:
         refuse this row too, and a bare ``match="account_id"`` is vacuous:
         SQLAlchemy appends the INSERT's column list to the message, so every
         IntegrityError on this table names the column (found by 7c-4's
-        adversarial review).
+        adversarial review).  The row names a definition and a date: since
+        step#1034 both are NOT NULLs too (``b7bf7238c785``), and a NOT NULL
+        on either would refuse it in place of the one this case grades.
         """
         from sqlalchemy.exc import IntegrityError
 
         projected = db.session.query(Status).filter_by(name="Projected").one()
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
+        template = make_expense_template(db.session, seed_user)
         txn = Transaction(
             user_id=seed_periods_today[0].user_id,
+            template_id=template.id,
+            due_date=seed_periods_today[0].start_date,
             pay_period_id=seed_periods_today[0].id,
             scenario_id=seed_user["scenario"].id,
             status_id=projected.id,
@@ -101,33 +110,6 @@ class TestAccountIdColumn:
         assert len(created) > 0
         for txn in created:
             assert txn.account_id == template.account_id
-
-    def test_credit_payback_inherits_account_id(self, app, db, seed_user, seed_periods_today):
-        """An old Credit row's payback inherits its source's account_id.
-
-        The old Credit shape is planted (``tests._legacy_credit``): no door
-        writes a row-level payback since task#2929.
-        """
-
-        expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-        account = seed_user["account"]
-
-        txn = one_off_row_of(
-            seed_periods_today[0],
-            name="Test Expense for Credit",
-            amount=Decimal("75.00"),
-            user_id=seed_periods_today[0].user_id,
-            account_id=account.id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=expense_type.id,
-            category_id=seed_user["categories"]["Groceries"].id,
-        )
-        db.session.commit()
-
-        payback = plant_old_credit(txn)
-        db.session.commit()
-
-        assert payback.account_id == account.id
 
     def test_inline_create_sets_account_id(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions/inline with account_id saves it on the transaction."""

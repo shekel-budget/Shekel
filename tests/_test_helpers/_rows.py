@@ -1,5 +1,6 @@
 """Rows the engine writes: a projected transaction, the one row a template or transfer definition
-generates in a period, a one-off's row, and a bare settled row's covering movement.
+generates in a period, a one-off's row, a bare settled row's covering movement, and the
+statuses a row stores.
 """
 
 from decimal import Decimal
@@ -63,7 +64,8 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             ``StatusEnum.PROJECTED`` (resolved lazily to avoid importing
             the enum at module-load time).
         is_income: When True, an income row; otherwise an expense row.
-        due_date: The transaction's due date, or ``None``.
+        due_date: The transaction's due date, or ``None`` for its paycheck's
+            start.
         category_key: A key into ``seed_user["categories"]`` to set the
             category, or ``None`` for no category.
         is_deleted: The soft-delete flag.
@@ -285,8 +287,8 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
     plus its placed row (ruling **R-BAL20**; plan step ``balance:X-bi-7b``),
     and the application has exactly one constructor for it:
     :func:`app.services.one_off.place_one_off`, which mints the definition,
-    opens its one-version price series dated on the row's due date
-    (**R-BAL21**) and places the row through
+    states its first price, the one version of its series
+    (**R-BAL21**), and places the row through
     :func:`~app.services.one_off.place_row_of` -- both grid create doors,
     ``mint_uncategorized`` and bank import's envelope mint call it.  This
     helper does not restate any of that; it CALLS it, with the paycheck
@@ -308,10 +310,9 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
     this builder before that (7c) so the CHECK binds on rows the app's own
     door wrote; the sites whose SUBJECT was the legacy shape itself -- the
     accessors' own-cell arm, the frozen flag cells -- built it by hand on
-    ``legacy_link_less_row_of`` until 7d-2 retired them with the arm.  The
-    one link-less row shape left is a CC payback, which has a builder of
-    its own (:func:`payback_row_of`): a transfer's shadows were the other
-    until plan step ``balance:X-bi-6-4d-2`` deleted them.
+    ``legacy_link_less_row_of`` until 7d-2 retired them with the arm.  No
+    link-less row shape is left: a transfer's shadows went at plan step
+    ``balance:X-bi-6-4d-2`` and the CC payback at step#1034.
 
     Two consequences follow from getting the producer's row, each the point
     rather than a cost, exactly as for :func:`generate_row_of`:
@@ -327,14 +328,10 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
     * **It is DATED, and answers that day** (``due_date`` and ``occurs_on``,
       rulings **R-BAL22** / **R-BAL25**): the paycheck's start unless
       *due_date* says otherwise, so ``idx_transactions_template_scenario_
-      occurrence`` holds over it.  A fixture that wants a row on the
-      "anytime this period" shelf wants a row no definition prices -- a CC
-      payback (:func:`payback_row_of`; the producer dates none), the one
-      undated row shape left since the cutover and plan step
-      ``balance:X-bi-6-4d-2``, which deleted the transfer shadows (a
-      transfer with no ``due_date`` is not a row).  On the 2026-09-18
-      production restore the paybacks were undated (31 of 31) and no
-      shadow was.
+      occurrence`` holds over it.  No row is undated since step#1034
+      deleted the CC payback, the last undated row shape: a fixture that
+      wants an item on the "anytime this period" shelf wants an ad-hoc
+      transfer with no ``due_date``.
 
     The row is placed PROJECTED, which is the only state the producer
     writes.  A fixture wanting a SETTLED row settles this one as the app
@@ -528,3 +525,21 @@ def _the_one_row_the_engine_writes(engine, template, period):
             "already claims it (0), or it fires more than once there (2+)"
         )
     return created[0]
+
+
+def unheld_status_id(db_session):
+    """Return an id no ``ref.statuses`` row holds: one past the highest.
+
+    What a page drawn before a status was deleted posts (the archive's at plan
+    step balance:X-am, Credit's at step#1034), and a move the state machine
+    refuses from every status without it being a settle.
+
+    Args:
+        db_session: The session to read through.
+
+    Returns:
+        The id.
+    """
+    # pylint: disable=import-outside-toplevel  -- the module convention.
+    from app.models.ref import Status
+    return max(status_id for (status_id,) in db_session.query(Status.id)) + 1

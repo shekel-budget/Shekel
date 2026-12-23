@@ -394,9 +394,9 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
     who unticks *Track individual purchases* on a bank-born envelope
     (the definition's flag, R-BAL36) leaves its rows plain, one per
     paycheck (finding **BAL-496**'s last case), so a re-placing can be
-    REFUSED.  A linked row always carries a due date
-    (``ck_transactions_template_row_needs_due_date``), so the rule
-    above always has one to read; the 6 pre-R17 rows the ``occurs_on``
+    REFUSED.  A row always carries a due date (``Transaction.due_date``
+    is NOT NULL), so the rule above always has one to read; the 6
+    pre-R17 rows the ``occurs_on``
     backfill left NULL (production 2026-09-13) are undated in THAT
     column alone, all immutable, so none reaches this branch, and
     ``recurrence:R19-b`` (``occurs_on`` NOT NULL) deletes the shape.
@@ -832,8 +832,8 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     a row that names a recurring definition can be handed BACK to it -- that is
     what ``recurrence_engine.resolve_conflicts``'s "use the template's amount"
     does -- and a row priced by its definition resolves the series on its OWN
-    due date (amount rule 3).  An undated one is therefore unpriceable the
-    moment the owner presses that button, and ``AmountUnresolvable`` has no
+    due date (amount rule 3).  An undated one was therefore unpriceable the
+    moment the owner pressed that button, and ``AmountUnresolvable`` has no
     handler on the grid, dashboard or companion path.  Reproduced against the
     pre-fix producer, which is what
     ``TestACarriedForwardLeftoverRowIsDated`` grades.
@@ -852,7 +852,7 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     **WHAT MOVED, traced rather than assumed.**  No figure changes and no
     period total moves, because every consumer that places a row on a DAY goes
     through ``DerivedPeriod.attribution_day``, which falls back to the period's
-    start for a dateless row and clamps a dated one into the period -- so the
+    start for an undated item and clamps a dated one into the period -- so the
     two cases meet at the same day whenever the computed date lands outside.
     Four surfaces do read the date and now behave differently for these rows,
     and each is the leftover behaving like the canonical it stands in for:
@@ -933,11 +933,9 @@ def _create_target_override_row(
     is owed, and amount rule 3 resolves the definition's price series on it.
     Both partial unique generation indexes are keyed on ``occurs_on``, and the
     undated one excludes ``is_override`` rows besides, so no UNIQUE index
-    reads ``due_date`` and dating the row can collide with nothing.  The one
-    CHECK that reads it, ``ck_transactions_template_row_needs_due_date`` (plan
-    step X-bv-2), REQUIRES a linked row to be dated, which is what this
-    constructor now does; it is the reason an undated leftover cannot be
-    written any more, not a collision.  It is not true that the column is in
+    reads ``due_date`` and dating the row can collide with nothing.  The
+    column's NOT NULL is why an undated leftover cannot be written, not a
+    collision.  It is not true that the column is in
     no index at all -- these rows now enter ``idx_transactions_due_date``,
     which is non-unique and exists to serve range reads.
 

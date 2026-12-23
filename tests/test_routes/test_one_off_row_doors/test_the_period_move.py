@@ -87,7 +87,7 @@ class TestTheOverrideFlip:
             assert resolved_amount(row) == Decimal("170.00")
             versions = amount_versions(row.template)
             assert [(v.effective_date, v.amount) for v in versions] == [
-                (row.due_date, Decimal("170.00")),
+                (None, Decimal("170.00")),
             ]
             assert newest_price(row.template) == Decimal("170.00")
 

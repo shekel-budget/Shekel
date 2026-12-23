@@ -145,7 +145,7 @@ _PURCHASE_DAY = date(2026, 1, 15)
 
 def _add_entry(
     db_session, *, txn, user_id, amount,
-    is_settled=False, is_credit=False, description="Purchase",
+    is_settled=False, description="Purchase",
 ):
     """Add a :class:`TransactionEntry` to ``txn``.
 
@@ -164,7 +164,6 @@ def _add_entry(
         description=description,
         purchased_on=_PURCHASE_DAY,
         **settle_day_columns(_PURCHASE_DAY if is_settled else None),
-        is_credit=is_credit,
     ))
     db_session.flush()
 

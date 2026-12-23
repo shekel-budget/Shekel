@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from convention import Selection, names, select, version
+from convention import Selection, names, select, unprotected, version
 from fetch import fetch
 from homelab_apply import apply
 from machine import Machine
 from refusal import Refusal
 from sources import Source
-from throwaway import BOTH, Repository, directly, host, terminal
+from throwaway import (NAMED, Repository, directly, from_repository, host, in_repository,
+                       not_ignoring, stranger, terminal, upgrade)
 
 PKGBUILD = 'pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"\npkgrel=1\n'
 
@@ -109,12 +110,12 @@ def test_an_apply_builds_and_shows_only_what_a_branch_taking_the_commit_names(
     """The whole apply of a commit only dev holds: the build is asked for alpha alone, Josh is
     shown why beta is left out and alpha's diff alone, and nothing is installed."""
     shekel.git("branch", "main")
-    commit = shekel.commit("packages", BOTH)
+    commit = shekel.commit("packages", NAMED)
     sources = write_sources(f'[shekel]\nurl = "{shekel.path}"\n'
                             f'[shekel.branches.dev]\nrule = "reachable from branch"\n'
-                            f'packages = ["alpha"]\n'
+                            f'packages = ["homelab-alpha"]\n'
                             f'[shekel.branches.main]\nrule = "reachable from branch"\n'
-                            f'packages = ["beta"]\n')
+                            f'packages = ["homelab-beta"]\n')
     asked = []
 
     def recording(command: list[str], environment: dict[str, str]) -> list[str]:
@@ -124,9 +125,46 @@ def test_an_apply_builds_and_shows_only_what_a_branch_taking_the_commit_names(
     with terminal(f"{'0' * 7}\n") as path:
         with pytest.raises(Refusal, match="is not the first 7 or more characters"):
             apply(commit, host(tmp_path, sources, machine, path, recording))
-    assert asked == [["alpha"]]
+    assert asked == [["homelab-alpha"]]
     shown = capsys.readouterr().out.splitlines()
-    assert shown[1:3] == ["beta: left out: only main installs it, and main does not hold it",
-                          "alpha:"]
+    assert shown[1:3] == ["homelab-beta: left out: only main installs it, and main does not "
+                          "hold it", "homelab-alpha:"]
     assert not [line for line in shown if "beta.conf" in line]
+    assert not machine.installed()
+
+
+@pytest.mark.parametrize("offered", [
+    [("homelab-alpha", "1-1")],
+    [("other", "1-1", "replaces = homelab-alpha")],
+    [("homelab-alpha", "1-1"), ("needing", "2-1", "depend = homelab-alpha>=1")]],
+    ids=["its name", "one that replaces it", "one that needs a newer one"])
+def test_an_upgrade_leaves_a_homelab_package_alone_while_pacman_ignores_it(
+        machine: Machine, tmp_path: Path, offered: list[tuple[str, ...]]) -> None:
+    """homelab-alpha is installed at a commit's version, and the machine's repository then gains
+    a package that would replace it: an upgrade leaves it, until the line is taken out."""
+    approved = f"r2.{'a' * 40}-1"
+    from_repository(machine, [stranger(tmp_path, "needing", "1-1")])
+    machine.install([stranger(tmp_path, "homelab-alpha", approved).path])
+    in_repository(machine, [stranger(tmp_path, *package) for package in offered])
+    assert not unprotected(machine)
+    assert upgrade(machine).get("homelab-alpha") == approved
+    not_ignoring(machine)
+    assert upgrade(machine).get("homelab-alpha") != approved
+
+
+def test_an_apply_is_refused_while_an_upgrade_would_replace_what_it_installs(
+        shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
+        tmp_path: Path) -> None:
+    """pacman.conf lacks the line: the apply is refused, saying which, before it opens a terminal
+    or fetches."""
+    not_ignoring(machine)
+    commit = shekel.commit("packages", NAMED)
+    sources = write_sources(f'[shekel]\nurl = "{shekel.path}"\n[shekel.branches.dev]\n'
+                            f'rule = "reachable from branch"\npackages = ["homelab-alpha"]\n')
+    with pytest.raises(Refusal, match=(
+            r"^/etc/pacman\.conf has no line IgnorePkg = homelab-\* under \[options\]: yay would "
+            r"replace a homelab package with one of its name that anyone publishes in the AUR\. "
+            r"Add the line, then apply again$")):
+        apply(commit, host(tmp_path, sources, machine, tmp_path / "no terminal"))
+    assert not (tmp_path / "mirrors").exists()
     assert not machine.installed()

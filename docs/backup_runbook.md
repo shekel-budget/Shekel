@@ -65,10 +65,11 @@ crontab (`crontab -e`):
 
 # Weekly integrity check on production database (Sunday 3:30 AM), as the
 # web login, from the directory that holds the compose files.
-30 3 * * 0 cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py >> /var/log/shekel_backup.log 2>&1
+30 3 * * 0 cd /opt/shekel && docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py >> /var/log/shekel_backup.log 2>&1
 ```
 
-Replace `/path/to/shekel/` with the actual path to the Shekel project directory on the host.
+Replace `/path/to/shekel/` with the actual path to the Shekel project directory on the host, and
+`/opt/shekel` with the directory that holds its compose files.
 
 The audit log's retention cleanup is not one of these: it is the production host's systemd timer
 `shekel-audit-cleanup.timer`, daily at 03:30, and it runs in the migrate service, as the database
@@ -185,6 +186,10 @@ RETENTION_DAILY_DAYS=14 RETENTION_WEEKLY_WEEKS=8 ./scripts/backup_retention.sh
 
 ## 6. Restore Procedure
 
+In production, whose restore points are the `.dump` files in `/var/lib/shekel/dumps/`, the restore
+is one command, `sudo shekel-restore` (`docs/runbook/3_backup_and_restore.md` 3.2). This section is
+for a host that runs `backup.sh`.
+
 ### 6.1 Identify the Backup to Restore
 
 ```bash
@@ -203,7 +208,7 @@ ls /var/backups/shekel/shekel_backup_20260315_*.sql.gz*
 ```bash
 # Restore from a local backup.  BACKUP_LOCAL_DIR is where its safety dump goes: the
 # default, /var/backups/shekel, is root's, and a directory this user cannot write is refused.
-BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+BACKUP_LOCAL_DIR=<a directory you can write> ./scripts/restore.sh \
     /var/backups/shekel/shekel_backup_20260315_020000.sql.gz
 
 # The script will display a confirmation prompt:
@@ -213,13 +218,8 @@ BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
 
 # For encrypted backups, set the passphrase first.
 export BACKUP_ENCRYPTION_PASSPHRASE="your-passphrase"
-BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+BACKUP_LOCAL_DIR=<a directory you can write> ./scripts/restore.sh \
     /var/backups/shekel/shekel_backup_20260315_020000.sql.gz.gpg
-
-# A pre-deploy dump shekel-deploy took (.dump), a failed release's way back:
-# docs/runbook/2_deployment.md, 2.3, says when, and puts the pin back first.
-BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
-    /home/josh/shekel-backups/shekel_prod_predeploy_<digest>_<ts>.dump
 ```
 
 The restore script will:
@@ -227,16 +227,16 @@ The restore script will:
 1. Check, before it changes anything, that the database container holds its provisioning script,
    that the compose project the app container was made from still parses, read from the container's
    own labels, and that it can write the safety dump's directory, `BACKUP_LOCAL_DIR`
-2. Validate the backup file (a pre-deploy dump: it decodes end to end in the database container's
+2. Validate the backup file (a `.dump`: it decodes end to end in the database container's
    `pg_restore`), then take a safety dump of the current database
 3. Stop the application container (if it exists)
-4. Restore. A nightly backup: drop and recreate the database, then restore the backup into it. A
-   pre-deploy dump: in ONE transaction, drop the app's schemas and restore the dump into them, so
-   nothing the dump lacks survives there, and a restore that fails part way changes nothing
+4. Restore. A plain SQL backup: drop and recreate the database, then restore the backup into it. A
+   `.dump`: in ONE transaction, drop the app's schemas and restore the dump into them, so nothing
+   the dump lacks survives there, and a restore that fails part way changes nothing
 5. Hand every restored object to the owner login, `shekel_owner`, with the database container's
    provisioning script: the backup is taken `--no-owner --no-privileges`, so the restore makes every
-   object the superuser's, and a pre-deploy dump from before the cutover names the superuser as each
-   one's owner
+   object the superuser's, and a `.dump` from before the owner login existed names the superuser as
+   each one's owner
 6. Start the application the way docker compose made it, which runs the deploy in the migrate
    service first (the migrations, then the web login's grants). With no application container, it
    says to run `flask db upgrade` on the host instead, with `.env`'s `DATABASE_URL` naming the owner
@@ -256,8 +256,8 @@ curl -s http://localhost:5000/login | head -5
 docker exec shekel-prod-db psql -U shekel_user -d shekel -c "SELECT COUNT(*) FROM auth.users;"
 docker exec shekel-prod-db psql -U shekel_user -d shekel -c "SELECT COUNT(*) FROM budget.pay_periods;"
 
-# Run integrity checks, as the web login.
-cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never app \
+# Run integrity checks, as the web login, from the directory that holds the compose files.
+docker compose run --rm --no-deps --pull never app \
     python scripts/integrity_check.py --verbose
 ```
 
@@ -267,7 +267,7 @@ If local backups are unavailable, copy from the NAS first:
 
 ```bash
 cp /mnt/nas/backups/shekel/shekel_backup_20260315_020000.sql.gz /tmp/
-BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh \
+BACKUP_LOCAL_DIR=<a directory you can write> ./scripts/restore.sh \
     /tmp/shekel_backup_20260315_020000.sql.gz
 rm /tmp/shekel_backup_20260315_020000.sql.gz
 ```
@@ -326,11 +326,10 @@ The integrity check script validates the database without modifying any data.
 
 In production it runs as the web login, which can read every table it checks, in a one-shot
 container of the app service: `docker exec shekel-prod-app` gets the container's stored environment,
-which holds the secrets' placeholders, not the web login's password.
+which holds the secrets' placeholders, not the web login's password. Run it from the directory that
+holds the compose files: production's is `/etc/shekel`, where each command takes `sudo`.
 
 ```bash
-cd /opt/docker/shekel
-
 # Run all checks.
 docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py
 

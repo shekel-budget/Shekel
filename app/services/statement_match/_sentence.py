@@ -9,10 +9,9 @@ receipt's.  This composes the sentence.
 **It is a list of SPANS rather than a formatted string, and that is what keeps
 money out of the service.**  The sentence mixes plain words, emphasised names
 and FIGURES, and a service that formatted ``$0.05`` into a string would be the
-second money formatter beside ``_money_macros.money`` -- which is the rule
-:class:`~._already_held.AlreadyHeld` already states by carrying rows and a
-Decimal instead of a sentence.  A span carries either words or a figure, never
-both, and the template renders each by its :class:`Ink`.
+second money formatter beside ``_money_macros.money``.  A span carries either
+words or a figure, never both, and the template renders each by its
+:class:`Ink`.
 
 **It is spans rather than named fields for a second reason**: a MATCH sentence
 and an ADD sentence do not have the same parts, so a fixed-field value would
@@ -39,8 +38,6 @@ from ._placement import InflowPlacement, Placement
 from ._verbs import Verb
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from datetime import date
-
     from ._accepted_view import AcceptedGroup
     from ._bars import BarredLine
     from ._offers import MatchProposal
@@ -178,16 +175,15 @@ def _named_rows(labels: "tuple[str, ...]") -> "tuple[Span, ...]":
     return tuple(spans)
 
 
-def _listed(days: "list[date]") -> str:
-    """Return *days* as words: one, two joined by *and*, or a longer list.
+def listed(words: "list[str]") -> str:
+    """Return *words* as one phrase: one, two joined by *and*, or a longer list.
 
     Args:
-        days: At least one day, in the order to print them.
+        words: At least one, in the order to print them.
 
     Returns:
-        The words, each day in the register the card's own header prints.
+        The phrase.
     """
-    words = [str(day) for day in days]
     if len(words) == 1:
         return words[0]
     return f"{', '.join(words[:-1])} and {words[-1]}"
@@ -216,6 +212,7 @@ def _redating(proposal: "MatchProposal") -> "tuple[Span, ...]":
         return ()
     to_day = proposal.made_on
     outside = sum(1 for row in moved if row.is_outside_its_paycheck(to_day))
+    days = sorted({row.purchased_on for row in moved})
     spans = [
         Span.words(
             "moving its purchase date from" if len(proposal.rows) == 1
@@ -223,8 +220,7 @@ def _redating(proposal: "MatchProposal") -> "tuple[Span, ...]":
             Ink.MUTED,
         ),
         Span.words(
-            f"{_listed(sorted({row.purchased_on for row in moved}))} "
-            f"to {to_day}",
+            f"{listed([str(day) for day in days])} to {to_day}",
             Ink.STRONG,
         ),
     ]
@@ -285,7 +281,7 @@ def for_placement(placement: Placement) -> "tuple[Span, ...]":
 
     **The NAME span is** :attr:`~._placement.Placement.home_name` **on every
     arm** (plan step ``bank_import:X-f6b-2``): the third reader arrived --
-    :class:`~._already_held.EnvelopeHome` names the home the rule
+    :class:`~._homes.EnvelopeHome` names the home the rule
     would file into -- and the three per-arm name reads that lived here
     became that property, so the sentence and the safeguard cannot name two
     different homes.  The arms survive for what differs between them: the
@@ -551,7 +547,7 @@ def for_skip() -> "tuple[Span, ...]":
 def for_accepted(group: "AcceptedGroup") -> "tuple[Span, ...]":
     """Return the past-tense sentence for an act that has already landed.
 
-    The Explained and Filed-by-rules tabs render the SAME card as the inbox
+    The Explained and Filed at import tabs render the SAME card as the inbox
     with the sentence one tense over, which is what makes the five tabs one
     list rather than five screens.
 

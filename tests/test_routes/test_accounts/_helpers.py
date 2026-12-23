@@ -117,10 +117,12 @@ class _TestTheReconcileRouteMembers:
         Args:
             seed_user: seed_user fixture dict.
             seed_periods_today: list of PayPeriods.
-            entries: list of ``(amount, purchased_on, is_credit, settled_on)``
-                tuples.  ``settled_on`` is the day the bank was seen to take
-                the purchase, or ``None`` for one not yet seen -- the fourth
-                element was a ``is_cleared`` bool until plan step S1-c.
+            entries: list of ``(amount, purchased_on, on_card, settled_on)``
+                tuples.  ``on_card`` puts the purchase ON a card added for
+                the row (the old CC flag stood for it until step#1034's
+                task#5586).  ``settled_on`` is the day the bank was seen to
+                take the purchase, or ``None`` for one not yet seen -- the
+                fourth element was a ``is_cleared`` bool until plan step S1-c.
             account: the Account the template and transaction belong
                 to.  Defaults to the seed_user's primary checking
                 account; pass a second account to exercise the
@@ -136,22 +138,27 @@ class _TestTheReconcileRouteMembers:
             balance:X-cf-4).
         """
         from app.models.transaction_entry import TransactionEntry
+        from tests._cards import add_card
 
         template = make_expense_template(
             db.session, seed_user, amount="500.00", name=name,
             category_key="Groceries", is_envelope=True, account=account,
         )
         txn = generate_row_of(template, seed_periods_today[0])
+        card = (
+            add_card(seed_user) if any(entry[2] for entry in entries) else None
+        )
 
-        for amount, purchased_on, is_credit, settled_on in entries:
+        for amount, purchased_on, on_card, settled_on in entries:
             db.session.add(TransactionEntry(
                 **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+                transaction_id=txn.id,
+                account_id=card.id if on_card else txn.account_id,
+                owner_id=txn.user_id,
                 user_id=seed_user["user"].id,
                 amount=Decimal(amount),
                 description="Test purchase",
                 purchased_on=purchased_on,
-                is_credit=is_credit,
                 **settle_day_columns(settled_on),
             ))
         db.session.commit()
@@ -267,7 +274,6 @@ def _add_cleared_debit_entry(db_session, *, txn, user_id, amount):
         amount=amount,
         description="Cleared purchase",
         purchased_on=_CLEARED_PURCHASE_DAY,
-        is_credit=False,
         **settle_day_columns(_CLEARED_PURCHASE_DAY),
     ))
     db_session.flush()

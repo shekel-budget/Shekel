@@ -156,8 +156,8 @@ class Forge:
         return moved
 
     def serve(self, image: str | None) -> None:
-        """Have the installed set hold one more service, ``cache``, of ``image``, or, given None, no
-        longer hold it."""
+        """Have the installed set hold one more service, ``cache``, of ``image``, or, given None,
+        no longer hold it."""
         compose = self.set / COMPOSE[0]
         described = yaml.safe_load(compose.read_text(encoding="utf-8"))
         if image is None:
@@ -189,7 +189,7 @@ class Forge:
 
     def stand(self, containers: dict[str, dict[str, str]]) -> None:
         """Have ``containers`` be the ones Docker holds."""
-        (self.world / "containers.json").write_text(json.dumps(containers), encoding="utf-8")
+        Docker(self.world).keep(containers)
 
     def containers(self) -> dict[str, dict[str, str]]:
         """The containers Docker holds, by id."""

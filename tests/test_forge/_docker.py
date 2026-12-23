@@ -59,9 +59,12 @@ class Docker:
                 one["state"] = "exited"
         return held
 
-    def _keep(self, held: dict[str, dict]) -> None:
-        """Have ``held`` be the containers there are."""
-        (self.world / "containers.json").write_text(json.dumps(held), encoding="utf-8")
+    def keep(self, held: dict[str, dict]) -> None:
+        """Have ``held`` be the containers there are, in one rename: a test reads them while a
+        command runs, and must find them whole."""
+        partial = self.world / "containers.json.partial"
+        partial.write_text(json.dumps(held), encoding="utf-8")
+        partial.replace(self.world / "containers.json")
 
     def _fault(self, name: str) -> object:
         """What is to go wrong with ``name``, None when nothing is. One that hangs does so once."""
@@ -110,8 +113,8 @@ class Docker:
             self._throwaway(does)
         elif does[:3] == ["rm", "--stop", "--force"]:
             self._fault(f"rm {does[3]}")
-            self._keep({key: one for key, one in self.containers().items()
-                        if (one["project"], one["service"]) != ("gitea", does[3])})
+            self.keep({key: one for key, one in self.containers().items()
+                       if (one["project"], one["service"]) != ("gitea", does[3])})
         elif does == ["exec", "-T", "db", *_LOAD]:
             self._load()
         else:
@@ -144,13 +147,13 @@ class Docker:
         held = self.containers()
         for name in names:
             _named(held, name)["state"] = "healthy"
-        self._keep(held)
+        self.keep(held)
 
     def _throwaway(self, does: list[str]) -> None:
         """What a throwaway forge alone is asked."""
         if does == ["down", "--volumes", "--remove-orphans", "--timeout", "0"]:
-            self._keep({key: one for key, one in self.containers().items()
-                        if one["project"] == "gitea"})
+            self.keep({key: one for key, one in self.containers().items()
+                       if one["project"] == "gitea"})
         elif does[:3] == ["exec", "-T", "db"]:
             assert does[3:] == _LOAD, does
             self._dump()
@@ -195,11 +198,11 @@ class Docker:
                              "name": its.get("container_name", f"{layer['name']}-{name}-1")}
             broken = mounts and BROKEN in (folder / "config/app.ini").read_text(encoding="utf-8")
             if port_held and "ports" in its and held[now]["state"] != "healthy":
-                self._keep(held)
+                self.keep(held)
                 sys.exit("Error response from daemon: failed to set up container networking")
             if held[now]["state"] != "stopping":
                 held[now]["state"] = "restarting" if broken else "healthy"
-        self._keep(held)
+        self.keep(held)
         if any(one["state"] == "restarting" for one in held.values()):
             sys.exit("container gitea is unhealthy")
 
@@ -212,7 +215,7 @@ class Docker:
         if one["state"] != "stopping":
             one.update(state="stopping", until=time.time() + float(self._fault("stop takes") or 0),
                        exit=self._fault("stop exits") or 0)
-            self._keep(held)
+            self.keep(held)
         time.sleep(max(0.0, one["until"] - time.time()))
 
     def _inspect(self, asked: str, names: list[str]) -> None:
@@ -234,7 +237,8 @@ class Docker:
         else:
             *words, label = asked
             every = "--all" in words
-            assert words == ["--quiet", "--no-trunc", *["--all"] * every, *_OURS, "--filter"], asked
+            assert words == [
+                "--quiet", "--no-trunc", *["--all"] * every, *_OURS, "--filter"], asked
             assert label.startswith(_SERVICE), asked
             found = [key for key, one in ours.items() if one["service"] == label[len(_SERVICE):]
                      and (every or one["state"] not in ("exited", "created"))]
@@ -289,8 +293,8 @@ class Docker:
         elif asked[0] == "run":
             self._run(asked[1:])
         elif asked[0] == "rm":
-            self._keep({key: one for key, one in self.containers().items()
-                        if key not in asked[1:]})
+            self.keep({key: one for key, one in self.containers().items()
+                       if key not in asked[1:]})
         else:
             sys.exit(f"docker {asked}: not expected")
 

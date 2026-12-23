@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import signal
@@ -26,10 +27,11 @@ from tests._repo_root import REPO_ROOT
 from tests.test_scripts._shell import every_function_text
 
 from .test_provision_roles import (
-    _APP, _APP_SHAPED_SCHEMA, _DATABASE, _OWNER, _SUPERUSER, _Cluster, _password, _started,
+    _APP, _APP_SHAPED_SCHEMA, _DATABASE, _OWNER, _SUPERUSER, _Cluster, _docker, _password,
+    _started,
 )
 from .test_shekel_deploy_behaviour._stub_database import (
-    DATABASE, FAKE_DATABASE, ROWS, STARTS, VOLUME, make_clusters, write_fake_database,
+    DATABASE, FAKE_DATABASE, ROOM, ROWS, STARTS, VOLUME, make_clusters, write_fake_database,
 )
 
 #: The tool, by its path in a checkout, and the files of the checkout it reads.
@@ -159,7 +161,8 @@ class _Dev:
             "FAKE_PINNED_ENV": f"PG_MAJOR={answers.get('FAKE_PINNED_MAJOR', '19')}",
             "FAKE_READY_RC": "0", "FAKE_ROLES": "role shekel_app\n", "FAKE_FAILS": "",
             "FAKE_FAILS_ON": "1", "FAKE_ALWAYS_FAILS": "", "FAKE_BUSY": "", "FAKE_LOAD_STALLS": "",
-            "FAKE_LOADS_WRONG": "nothing", "FAKE_MADE_FROM": str(self.checkout), **answers}
+            "FAKE_LOADS_WRONG": "nothing", "FAKE_MADE_FROM": str(self.checkout),
+            "FAKE_ROOM": ROOM, **answers}
         (self.bin_dir / "answers.sh").write_text(
             "".join(f"export {key}={shlex.quote(value)}\n" for key, value in given.items()),
             encoding="utf-8")
@@ -228,6 +231,16 @@ class TestEveryDatabaseMoves:
         assert dev.dumps == [] and not (dev.root / STARTS).exists(), said
         dev.is_as_it_was(said)
 
+    def test_equal_majors_delete_what_a_cut_off_move_left(self, dev):
+        """The copy, a half of it in the volume, and another major's files, and nothing else."""
+        for left in (f"{_NEXT}/19", f"{VOLUME}/incoming", f"{VOLUME}/19"):
+            (dev.root / "volumes" / left / "docker").mkdir(parents=True)
+        result = dev.run(FAKE_PINNED_MAJOR="18")
+        said = _said(dev, result)
+        assert result.returncode == 0 and "nothing to move" in result.stdout, said
+        assert dev.dumps == [] and not (dev.root / STARTS).exists(), said
+        dev.is_as_it_was(said)
+
 
 class TestItRefusesBeforeItChangesAnything:
     """Each refusal exits 1 with no dump taken and no server started or set."""
@@ -239,9 +252,10 @@ class TestItRefusesBeforeItChangesAnything:
         ((), {"FAKE_FAILS": "compose config --format"}, "could not read db from"),
         ((), {"FAKE_FAILS": "compose pull"}, "could not fetch the image"),
         ((), {"FAKE_FAILS": "SHOW server_version_num"}, "could not tell the PostgreSQL major"),
+        ((), {"FAKE_ROOM": "98000\n293999"}, "has 287 MB free"),
         (("--dry-run",), {}, "takes no argument"),
     ], ids=["a-peer-at-work", "another-checkouts", "no-container", "no-compose-file", "no-image",
-            "no-major", "an-argument"])
+            "no-major", "no-room", "an-argument"])
     def test_and_says_why(self, dev, args, answers, why):
         """The reason is on stderr."""
         result = dev.run(*args, **answers)
@@ -401,6 +415,42 @@ class TestItsSqlOnRealServers:
             taken = cluster.login(_APP, app, write)
             assert taken.returncode == 0, taken.stderr
             assert cluster.superuser("SELECT count(*) FROM budget.accounts") == "1"
+
+    def test_the_room_a_real_disk_has_is_read(self, tmp_path):
+        """A new cluster's files are 30 to 300 MB, and the disk has that and more: a move that asked
+        for a million times them would be refused, by both figures."""
+        ask = 'compare_pg_majors "$IMAGE" "$1" "$DB_USER"; refuse_without_room'
+        logins = {"OWNER_ROLE_PASSWORD": _password(), "APP_ROLE_PASSWORD": _password()}
+        with _started(tmp_path, **logins) as cluster:
+            image = _docker("inspect", "-f", "{{.Image}}", cluster.container).stdout.strip()
+            enough = _tool(ask, cluster.container, IMAGE=image)
+            refused = _tool(f"ROOM_FOR_MOVE=1000000; {ask}", cluster.container, IMAGE=image)
+        assert (enough.returncode, enough.stderr) == (0, "")
+        assert refused.returncode == 1, refused.stdout
+        told = re.search(r"has (\d+) MB free, and moving it to\s+PostgreSQL \d+ asks for (\d+) MB",
+                         refused.stderr)
+        assert told and int(told[1]) > 0, refused.stderr
+        assert 30 <= int(told[2]) / 1000000 <= 300, refused.stderr
+
+    def test_only_what_a_cut_off_move_left_is_deleted(self, tmp_path):
+        """Other majors' files and the copy beside a running server's, which goes on answering."""
+        logins = {"OWNER_ROLE_PASSWORD": _password(), "APP_ROLE_PASSWORD": _password()}
+        with _started(tmp_path, **logins) as cluster:
+            running = cluster.superuser("SELECT current_setting('server_version_num')::int / 10000")
+            left = f"{cluster.container}-next"
+            made = _docker("exec", cluster.container, "mkdir", "-p", *(
+                f"/var/lib/postgresql/{name}/docker" for name in ("9", "17", "incoming", "kept")))
+            assert made.returncode == 0, made.stderr
+            assert _docker("volume", "create", left).returncode == 0
+            try:
+                done = _tool(f"RUNNING_PG_MAJOR={running}; finish_cut_off_move; "
+                             "! cut_off_move_left", cluster.container, left)
+            finally:
+                _docker("volume", "rm", "--force", left)
+            assert (done.returncode, done.stderr) == (0, "")
+            listed = _docker("exec", cluster.container, "ls", "/var/lib/postgresql").stdout.split()
+            assert listed == [running, "kept"]
+            assert cluster.superuser("SELECT 1") == "1"
 
     def test_a_database_is_made_again_as_it_was(self, tmp_path):
         """Its owner, encoding, grants, settings and connection limit, each table's owner, and

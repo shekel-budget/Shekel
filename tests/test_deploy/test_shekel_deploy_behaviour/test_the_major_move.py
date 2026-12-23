@@ -32,6 +32,9 @@ _TO_19 = {"FAKE_PINNED_MAJOR": "19"}
 #: The new major's container and volume.
 _NEXT = f"{DATABASE}-next"
 
+#: A disk one kilobyte short of three times the old major's files.
+_NO_ROOM = {"FAKE_ROOM": "98000\n293999"}
+
 
 def _clusters(stack) -> list[str]:
     """Every entry of the database's volume, sorted: each a cluster's folder.
@@ -84,13 +87,13 @@ def _app_stopped(stack) -> bool:
 
 
 def _nothing_of_the_copy(stack, said: str) -> None:
-    """The new major's container and its volume are gone.
+    """The database's is the only container left, and the new major's volume is gone.
 
     Args:
         stack: The stack.
         said: The run, rendered on failure.
     """
-    assert not (stack.root / "databases" / _NEXT).exists(), said
+    assert [path.name for path in (stack.root / "databases").iterdir()] == [DATABASE], said
     assert not (stack.root / "volumes" / _NEXT).exists(), said
 
 
@@ -138,6 +141,43 @@ def _is_as_it_was(stack, result: subprocess.CompletedProcess, alerts: pathlib.Pa
     assert _titles(alerts) == ["Shekel deploy FAILED, nothing lost"], said
 
 
+def _stopped_while_it_stalls(stack, **kwargs) -> subprocess.CompletedProcess:
+    """A run stopped at the call its answers make stall, with every program it started, as
+    stopping its unit stops it.
+
+    Args:
+        stack: The stack.
+        **kwargs: The run's, as ``stack.run`` takes them.
+
+    Returns:
+        The run, ended.
+    """
+    def start(command, environment):
+        """Start the run in a group of its own, stop it once stalled, and return it ended."""
+        # Pylint: ``consider-using-with`` -- the run is signalled while it goes on.
+        # pylint: disable-next=consider-using-with
+        run = subprocess.Popen(command, env={**os.environ, **environment}, text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               start_new_session=True)
+        until = time.monotonic() + 30
+        while "stalled\n" not in stack.log.read_text(encoding="utf-8"):
+            assert time.monotonic() < until and run.poll() is None, stack.invocations
+            time.sleep(0.05)
+        os.killpg(run.pid, signal.SIGTERM)
+        out, err = run.communicate(timeout=30)
+        return subprocess.CompletedProcess(command, run.returncode, out, err)
+
+    # Pylint: ``protected-access`` -- how the stack starts a run is what this replaces.
+    # pylint: disable-next=protected-access
+    usual, stack._start = stack._start, start
+    try:
+        return stack.run(**kwargs)
+    finally:
+        # Pylint: ``protected-access`` -- as above.
+        # pylint: disable-next=protected-access
+        stack._start = usual
+
+
 class TestTheDeployMovesTheDatabase:
     """The files pin 19 and the server runs 18."""
 
@@ -183,6 +223,17 @@ class TestTheDeployMovesTheDatabase:
         said = _said(result, stack.invocations)
         assert (stack.root / STARTS).read_text(encoding="utf-8").splitlines() == [
             f"{_NEXT} 19 open", f"{_NEXT} 19 closed", f"{DATABASE} 19 open"], said
+
+    def test_before_18_stops_it_says_how_to_start_it_if_it_is_cut_off(self, stack):
+        """The volume tells which major to start, and where it is and both commands are given."""
+        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        told = _as_read(result.stdout.split("If this run is cut off", 1)[1])
+        assert f"sudo ls {stack.root / 'volumes' / VOLUME} " in told, said
+        assert (f"With no 19 there, start 18 again, as it was: sudo docker start {DATABASE} "
+                "probe-app With 19 there, it holds everything 18 did. Start it: "
+                f"cd {stack.shekel_dir} && sudo docker compose up -d app") in told, said
+        assert "PostgreSQL 19 is in place" in told, said
 
     def test_an_app_already_down_does_not_stop_the_move(self, stack):
         """It is not stopped, the data moves, and the release starts it."""
@@ -341,34 +392,18 @@ class TestAFailureBringsTheOldDatabaseBack:
         assert str(stack.dumps[0]) in result.stdout, said
         assert _titles(alerts) == ["Shekel deploy FAILED, Shekel is DOWN"], said
 
-    @pytest.mark.parametrize(("stalls", "at"), [
-        ({"FAKE_LOAD_STALLS": "1"}, "--single-transaction\n"),
-        ({"FAKE_STOP_STALLS": DATABASE}, f"stop -t 60 {DATABASE}\n"),
-    ], ids=["while-the-dump-loads", "while-18-is-stopping"])
-    def test_a_signal_brings_it_back(self, stack, stalls, at):
-        """The run is stopped there, with every program it started, as stopping its unit stops
-        it.  The daemon goes on stopping 18 when it was, so the way back waits for that."""
+    @pytest.mark.parametrize("stalls", [
+        {"FAKE_LOAD_STALLS": "1"}, {"FAKE_STOP_STALLS": DATABASE},
+        {"FAKE_VOLUME_STALLS": "cp -a"}, {"FAKE_VOLUME_STALLS": "mv "},
+        {"FAKE_VOLUME_STALLS": "cp -a", "FAKE_ENDS_BY_ITSELF": "1"},
+    ], ids=["while-the-dump-loads", "while-18-is-stopping", "while-19-is-copied",
+            "while-19-is-put-in-its-place", "as-the-copy-ends"])
+    def test_a_signal_brings_it_back(self, stack, stalls):
+        """The daemon goes on with what the run was waiting for: stopping 18, which the way back
+        waits for, or a copy or a rename in the volume, whose container it removes first."""
         settings, alerts = _alerts(stack)
-
-        def start(command, environment):
-            """Start the run in a group of its own, stop it at that call, and return it ended."""
-            # Pylint: ``consider-using-with`` -- the run is signalled while it goes on.
-            # pylint: disable-next=consider-using-with
-            run = subprocess.Popen(command, env={**os.environ, **environment}, text=True,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   start_new_session=True)
-            until = time.monotonic() + 30
-            while at not in stack.log.read_text(encoding="utf-8"):
-                assert time.monotonic() < until and run.poll() is None, stack.invocations
-                time.sleep(0.05)
-            os.killpg(run.pid, signal.SIGTERM)
-            out, err = run.communicate(timeout=30)
-            return subprocess.CompletedProcess(command, run.returncode, out, err)
-
-        # Pylint: ``protected-access`` -- how the stack starts a run is what this test replaces.
-        # pylint: disable-next=protected-access
-        stack._start = start
-        result = stack.run(answers={**_TO_19, **stalls}, settings=settings, **_NO_MIGRATIONS)
+        result = _stopped_while_it_stalls(stack, answers={**_TO_19, **stalls}, settings=settings,
+                                          **_NO_MIGRATIONS)
         _is_as_it_was(stack, result, alerts, status=143)
 
 
@@ -475,6 +510,100 @@ class TestTheDataFollowsTheFilesAtTheSameVersion:
         assert "could not tell the PostgreSQL major" in result.stderr, said
 
 
+class TestTheNextDeployDeletesWhatACutOffMoveLeft:
+    """A run stopped as 18's files are deleted, 19 in its place: the old version runs on 19, and
+    the files and the copy are left."""
+
+    @staticmethod
+    def _cut_off(stack) -> None:
+        """Make that run, and show that it left them."""
+        result = _stopped_while_it_stalls(
+            stack, health="healthy", answers={
+                **_TO_19, "FAKE_VOLUME_STALLS": "rm -rf /var/lib/postgresql/18"}, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 143, said
+        assert _server(stack) == ["19", "running"] and _clusters(stack) == ["18", "19"], said
+        assert (stack.root / "databases" / _NEXT).exists(), said
+        assert (stack.root / "volumes" / _NEXT).exists(), said
+        stack.log.write_text("", encoding="utf-8")
+
+    def test_once_it_has_its_dump(self, stack):
+        """19 alone is left, holding what it held, and the release runs on it."""
+        self._cut_off(stack)
+        held = _contents(stack, "19")
+        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _said(result, calls)
+        assert result.returncode == 0 and stack.pin == _NEW, said
+        assert _clusters(stack) == ["19"] and _contents(stack, "19") == held, said
+        assert _server(stack) == ["19", "running"], said
+        _nothing_of_the_copy(stack, said)
+        assert _first(calls, " pg_dump ", said) < _first(calls, "for held in", said), said
+
+    def test_its_dry_run_says_so_and_deletes_nothing(self, stack):
+        """Both are there after it."""
+        self._cut_off(stack)
+        result = stack.run(health="healthy", dry_run=True, answers=_TO_19, **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0, said
+        assert f"A move that was cut off left a copy of it, {_NEXT}: this deploy deletes that" in (
+            _as_read(result.stdout)), said
+        assert _clusters(stack) == ["18", "19"], said
+        assert (stack.root / "volumes" / _NEXT).exists(), said
+
+    @pytest.mark.parametrize("fails", ["for held in", "volume rm"])
+    def test_what_cannot_be_deleted_stops_nothing_and_is_met_again(self, stack, fails):
+        """The release runs, the copy's volume stays as the sign, and the next run deletes it."""
+        self._cut_off(stack)
+        result = stack.run(health="healthy", answers={**_TO_19, "FAKE_ALWAYS_FAILS": fails},
+                           **_NO_MIGRATIONS)
+        said = _said(result, stack.invocations)
+        assert result.returncode == 0 and stack.pin == _NEW, said
+        assert "WARN: not all of it could be deleted" in result.stdout, said
+        assert (stack.root / "volumes" / _NEXT).exists(), said
+        again = stack.run(rollback=_OLD, health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        said = _said(again, stack.invocations)
+        assert again.returncode == 0 and _clusters(stack) == ["19"], said
+        _nothing_of_the_copy(stack, said)
+
+
+class TestAMoveTheDiskHasNoRoomForIsRefused:
+    """Three times the old major's files are asked for: 294,000 kB, for 98,000 of files."""
+
+    @pytest.mark.parametrize("answers", [_NO_ROOM, {"FAKE_ROOM": "98000"}, {"FAKE_ROOM": ""}],
+                             ids=["a-kilobyte-short", "no-free-space-read", "nothing-read"])
+    @pytest.mark.parametrize("dry_run", [False, True], ids=["deploy", "dry-run"])
+    def test_with_nothing_changed(self, stack, answers, dry_run):
+        """The app is not stopped, and no dump is taken."""
+        result = stack.run(health="healthy", dry_run=dry_run, answers={**_TO_19, **answers},
+                           **_NO_MIGRATIONS)
+        calls = stack.invocations
+        said = _said(result, calls)
+        assert result.returncode == 1, said
+        assert "Nothing has been changed." in result.stderr, said
+        assert _server(stack) == ["18", "running"] and stack.dumps == [], said
+        assert stack.pin == _OLD, said
+        assert not [call for call in calls if call.startswith(("stop", "compose", "volume"))], said
+
+    def test_it_says_how_much_is_free_and_how_much_is_asked(self, stack):
+        """293,999 kB is 287 whole MB, and 294,000 kB is 287.1, asked for as 288."""
+        result = stack.run(answers={**_TO_19, **_NO_ROOM}, **_NO_MIGRATIONS)
+        assert "has 287 MB free, and moving it to PostgreSQL 19 asks for 288 MB, 3 times" in (
+            _as_read(result.stderr)), _said(result, stack.invocations)
+
+    def test_just_enough_is_enough(self, stack):
+        """294,000 kB free: it moves."""
+        result = stack.run(health="healthy", answers={**_TO_19, "FAKE_ROOM": "98000\n294000"},
+                           **_NO_MIGRATIONS)
+        assert result.returncode == 0 and _clusters(stack) == ["19"], _said(
+            result, stack.invocations)
+
+    def test_a_deploy_that_moves_nothing_asks_for_none(self, stack):
+        """Equal majors on the same disk: it deploys."""
+        result = stack.run(health="healthy", answers=_NO_ROOM, **_NO_MIGRATIONS)
+        assert result.returncode == 0, _said(result, stack.invocations)
+
+
 class TestNothingMovesOtherwise:
     """Equal majors, a dry run, and an answer that is no major."""
 
@@ -485,9 +614,10 @@ class TestNothingMovesOtherwise:
         said = _said(result, calls)
         assert result.returncode == 0, said
         assert not [call for call in calls if call.startswith(
-            ("stop", "volume", "compose run", "start", "rm"))], said
+            ("stop", "volume create", "volume rm", "compose run", "start", "rm"))], said
         assert "the database runs PostgreSQL 18, the major the compose files pin." in (
             result.stdout), said
+        assert "cut off" not in result.stdout, said
 
     def test_a_dry_run_says_it_would_move_and_moves_nothing(self, stack):
         """Said in the pre-flight and in the plan."""
@@ -524,8 +654,9 @@ class TestARestoreIsRefusedWhileTheMajorsDiffer:
     """18 runs under files that pin 19, as a move that did not finish leaves them."""
 
     def test_the_restore_changes_nothing(self, stack):
-        """Refused before the app is stopped: its start would bring no database up."""
-        result = _restore(stack, _dump(stack), answers=_TO_19)
+        """Refused before the app is stopped: its start would bring no database up.  That is the
+        reason given whatever room the disk has, since a restore moves nothing."""
+        result = _restore(stack, _dump(stack), answers={**_TO_19, **_NO_ROOM})
         _changed_nothing(stack, result)
         said = _as_read(result.stderr)
         assert "pin PostgreSQL 19, and probe-db runs 18" in said, said

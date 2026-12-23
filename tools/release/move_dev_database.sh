@@ -9,7 +9,8 @@
 # (.claude/skills/release/SKILL.md, step 8).  Dev's database container is
 # brought up from that checkout alone, so when a release changes the pin's
 # major, the container's next `up` would put the new image on the old one's
-# files, which it refuses.  With equal majors this says so and changes nothing.
+# files, which it refuses.  With equal majors this says so and changes nothing,
+# but deletes what a run of it that was cut off left.
 #
 # It is the deploy's own move (deploy/_shekel_deploy_major.sh, whose header
 # gives the order): the new major is loaded and compared on a volume of its
@@ -188,7 +189,7 @@ end_run() {
         "") return 0 ;;
         moved)
             log "every database is on PostgreSQL ${PINNED_PG_MAJOR}, and its server is not up (above).  To start it:"
-            log "  cd ${SHEKEL_DIR} && docker compose -f ${COMPOSE_FILE} up -d ${DB_SERVICE}"
+            log "  ${START_NEW}"
             return 0
             ;;
         *) : ;;
@@ -216,8 +217,9 @@ named=$(stack_compose config --format json \
 { read -r DB_CONTAINER && read -r DB_USER && read -r DB_NAME; } <<<"$named" \
     || die "${COMPOSE_FILE} names no container, user or database for ${DB_SERVICE}."
 NEXT_DATABASE="${DB_CONTAINER}-next"
-# What a person types to have the old server back as it was.
+# What a person types to have the old server back as it was, or the new one up.
 START_OLD="docker start ${DB_CONTAINER} && docker exec ${DB_CONTAINER} psql -U ${DB_USER} -d ${DB_NAME} -c 'ALTER SYSTEM RESET default_transaction_read_only' -c 'SELECT pg_reload_conf()'"
+START_NEW="cd ${SHEKEL_DIR} && docker compose -f ${COMPOSE_FILE} up -d ${DB_SERVICE}"
 
 # This run's last act makes the container again with this checkout's files
 # mounted, so only the checkout it was made from may move it.
@@ -232,9 +234,11 @@ stack_compose pull --quiet --policy missing "$DB_SERVICE" \
 ask_majors
 if ! $MOVES_MAJOR; then
     log "${DB_CONTAINER} runs PostgreSQL ${RUNNING_PG_MAJOR}, the major ${COMPOSE_FILE} pins; nothing to move."
+    finish_cut_off_move
     exit 0
 fi
 
+refuse_without_room
 refuse_while_in_use
 exec {RUN_STDOUT}>&1 {RUN_STDERR}>&2
 trap end_run EXIT
@@ -248,7 +252,7 @@ log "moving every database of ${DB_CONTAINER} from PostgreSQL ${RUNNING_PG_MAJOR
 MOVE_STAGE="read-only"
 stop_writes
 dump_databases
-move_cluster load_databases "$START_OLD"
+move_cluster load_databases
 # shellcheck disable=SC2310 ## one program, whose status is the branch.
 stack_compose up --detach --no-deps --pull never --wait "$DB_SERVICE" \
     || die "PostgreSQL ${PINNED_PG_MAJOR} did not start in its place (above)."

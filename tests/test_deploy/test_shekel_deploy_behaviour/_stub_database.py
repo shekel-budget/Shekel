@@ -6,8 +6,10 @@ A volume is a folder under the stack's ``volumes/``, and a cluster is ``<major>/
 the postgres image lays one out, holding ``PG_VERSION``, ``contents``, what a read of its database
 ``shekel`` prints, a ``contents.<name>`` for each other database, and ``auto.conf``, the settings
 ``ALTER SYSTEM`` has left it.  A command the deploy runs in the volume is run for real on that
-folder.  A container is a file under ``databases/``: its image's major, whether it runs, and the
-cluster it runs on.
+folder, in a container that is gone once it ends and stays at work when the ``docker compose run``
+waiting on it is stopped, as docker's does (measured 2026-12-23).  A container is a file under
+``databases/``: its image's major, whether it runs, and the cluster it runs on or the volume it
+holds.
 
 The image's own rule at a start is kept (measured 2026-12-22 on the 18 and 19 pins): a cluster in
 its own place is started; where there is none and another major's is in the volume it refuses,
@@ -35,6 +37,9 @@ STARTS = "starts.log"
 
 #: What the stub's cluster holds beside its stamp, a line of ``cluster_contents`` each.
 ROWS = "table budget.transactions 3 rows aaaa\nsequence budget.transactions_id_seq 3 true\n"
+
+#: The kilobytes the old major's files take and the disk has free, a line each: production's size.
+ROOM = "98000\n900000000"
 
 
 def write_fake_database(bin_dir: pathlib.Path) -> None:
@@ -65,6 +70,11 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             printf '%s\\n' "$cluster/contents$other"
         }}
         put_database() {{ printf '%s %s %s\\n' "$2" "$3" "$4" >"$databases/$1"; }}
+        # A call still going when the test stops the run, which waits for the line.
+        stall() {{
+            printf 'stalled\\n' >>"$FAKE_LOG"
+            exec sleep 60
+        }}
 
         # boot <name> <major> <volume's folder> [<cluster>]: the image's start.
         boot() {{
@@ -112,6 +122,10 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             mkdir -p "$volumes/$last"
             exit 0
             ;;
+        "volume inspect")
+            [ -d "$volumes/$last" ]
+            exit
+            ;;
         "volume rm")
             if grep -qsF " $volumes/$last/" "$databases"/*; then
                 printf 'Error response from daemon: remove %s: volume is in use\\n' "$last" >&2
@@ -121,11 +135,12 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             exit 0
             ;;
         "compose run")
-            volume="$volumes/{VOLUME}" cluster="" name="" next=""
+            volume="$volumes/{VOLUME}" cluster="" name="" next="" server=true
             words=("$@")
             for i in "${{!words[@]}}"; do
                 case "${{words[i]}}" in
                 --name) name="${{words[i + 1]}}" ;;
+                --entrypoint) server=false ;;
                 --volume)
                     case "${{words[i + 1]}}" in
                     *:/next:ro) next="$volumes/${{words[i + 1]%%:*}}" ;;
@@ -135,11 +150,13 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
                 --env) cluster="$volume${{words[i + 1]#PGDATA=/var/lib/postgresql}}" ;;
                 esac
             done
-            if [ -n "$name" ]; then
-                if is_database "$name"; then
-                    printf 'Conflict. The container name "/%s" is already in use\\n' "$name" >&2
-                    exit 1
-                fi
+            # Docker makes up a name for one that is given none.
+            name="${{name:-made-up-$$}}"
+            if is_database "$name"; then
+                printf 'Conflict. The container name "/%s" is already in use\\n' "$name" >&2
+                exit 1
+            fi
+            if $server; then
                 # A server that stops as it starts leaves its container, and
                 # `run --detach` has answered 0 by then.
                 boot "$name" "$FAKE_PINNED_MAJOR" "$volume" $cluster || true
@@ -155,9 +172,13 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
                 printf 'stub docker: a server is running on this volume\\n' >&2
                 exit 1
             fi
+            put_database "$name" "$FAKE_PINNED_MAJOR" running "${{next:-$volume}}/"
+            [ -z "$FAKE_VOLUME_STALLS" ] || [[ "$last" != *"$FAKE_VOLUME_STALLS"* ]] || stall
             command="${{last//\\/var\\/lib\\/postgresql/$volume}}"
             /bin/sh -c "${{command//\\/next\\//$next/}}"
-            exit
+            ended=$?
+            rm "${{databases:?}}/${{name:?}}"
+            exit "$ended"
             ;;
         esac
 
@@ -179,11 +200,18 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
                 stop)
                     if [ "$last" = "$FAKE_STOP_STALLS" ]; then
                         put_database "$last" "$major" stopping "$cluster"
-                        exec sleep 60
+                        stall
                     fi
                     put_database "$last" "$major" exited "$cluster"
                     ;;
-                rm) rm "${{databases:?}}/${{last:?}}" ;;
+                rm)
+                    rm "${{databases:?}}/${{last:?}}"
+                    # One that was ending by itself: refused, and gone after.
+                    if [ -n "$FAKE_ENDS_BY_ITSELF" ] && [ "$2" = --force ]; then
+                        printf 'removal of container %s is already in progress\\n' "$last" >&2
+                        exit 1
+                    fi
+                    ;;
                 esac
                 exit 0
             fi
@@ -196,6 +224,10 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
             esac
             ;;
         inspect)
+            if [[ "$*" == *"range .Mounts"* ]]; then
+                printf '%s\\n' "$volumes/{VOLUME}"
+                exit 0
+            fi
             if [[ "$*" == *State.Running* ]]; then
                 if [ -f "$stopped/$last" ]; then
                     printf 'false\\n'
@@ -231,6 +263,14 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
                 fi
             fi
             case "$*" in
+            *" /bin/sh -c du -sk "*)
+                printf '%s\\n' "$FAKE_ROOM"
+                exit 0
+                ;;
+            *" /bin/sh -c "*)
+                /bin/sh -c "${{last//\\/var\\/lib\\/postgresql/$volumes/{VOLUME}}}"
+                exit
+                ;;
             *"SHOW server_version_num"*)
                 printf '%s\\n' "${{FAKE_SERVER_VERSION:-${{major}}0006}}"
                 exit 0
@@ -246,7 +286,7 @@ def write_fake_database(bin_dir: pathlib.Path) -> None:
                         >>"$volumes/{VOLUME}/$FAKE_SERVER_MAJOR/docker/contents"
                 fi
                 # A load still going when the run is stopped (test: a signal).
-                [ -n "$FAKE_LOAD_STALLS" ] && exec sleep 60
+                [ -z "$FAKE_LOAD_STALLS" ] || stall
                 exit 0
                 ;;
             *" psql "*--tuples-only*)

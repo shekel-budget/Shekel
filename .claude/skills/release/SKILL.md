@@ -626,6 +626,7 @@ file for what is left to do:
   later in this release, and end no peer's work for it.
 - `could not tell the PostgreSQL major`: nothing was changed, and the error above it says why. For a
   container that is not running, `docker start shekel-dev-db`, never an `up`, then run it again.
+- `MB free, and moving it`: nothing was changed. Run it again once the disk has the room it names.
 - `is back, and nothing is lost`: the move failed and the old major runs as before. Fix what the
   file names, or file a card for it.
 - `is NOT back` or `its server is not up`: run the command printed under it, now: every lane's dev

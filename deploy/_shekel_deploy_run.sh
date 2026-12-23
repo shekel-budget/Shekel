@@ -212,8 +212,14 @@ run_deploy() {
         log "the compose files pin PostgreSQL ${PINNED_PG_MAJOR}, and the database runs ${RUNNING_PG_MAJOR}: this"
         log "  deploy MOVES the database.  The app is stopped, and the dump loaded into"
         log "  ${PINNED_PG_MAJOR} and compared with ${RUNNING_PG_MAJOR} before ${RUNNING_PG_MAJOR}'s files are deleted."
+        refuse_without_room
     else
         log "the database runs PostgreSQL ${RUNNING_PG_MAJOR}, the major the compose files pin."
+        # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+        if cut_off_move_left; then
+            log "  A move that was cut off left a copy of it, ${NEXT_DATABASE}: this deploy"
+            log "  deletes that, and any other major's files."
+        fi
     fi
     # Whether a re-pin of the previous image could bring anything up under the
     # compose files in place: asked here, before anything is written, so the
@@ -274,6 +280,7 @@ run_deploy() {
         move_database
     else
         take_dump "predeploy_${new_short}"
+        finish_cut_off_move
     fi
 
     # ── Deploy ─────────────────────────────────────────────────────────

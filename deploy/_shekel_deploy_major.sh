@@ -17,6 +17,8 @@
 #   NEXT_DATABASE         the container and the volume the new major loads in
 #   DB_START_TIMEOUT_S    how long a server started here may take to answer
 #   DOCKER_AS_TYPED       `docker` as a person types it in a printed command
+#   START_OLD, START_NEW  the command, as typed, that starts what ran before the
+#                         move, and the one that starts it on the new major
 #   MOVE_STAGE            how far the move has gone, for the script's exit trap
 # The last part, from `load_dump` on, is the deploy's alone: its dump, the app it
 # stops and starts, what it says of the installed files, and its alerts.
@@ -51,6 +53,17 @@
 # second spelling of it: its user, secrets, TLS and first-boot hook are the
 # service's.  Compose leaves the service's container alone, which is what
 # keeps the old one to go back to (measured 2026-12-22, Compose 5.8.1).
+# One runs at a time, and each is named NEXT_DATABASE, so what a run left is
+# found and removed (`clear_next_database`): a `docker compose run` that is
+# stopped leaves its container at work (measured 2026-12-23), and a copy or a
+# rename still going would undo the way back.
+#
+# A run cut off, by a power cut say.  What is in the database's volume says
+# what to start: the new major's folder is there only once it is whole and
+# checked, so with it the new major, and without it the old one, whose files
+# are then whole.  The run says so before it stops the old major.  What is left
+# of the move is deleted by the next run: by its own move, or, when the majors
+# are equal by then, by `finish_cut_off_move`.
 #
 # Either direction.  The major moved to is the one the files pin, newer or
 # older, so a rollback under an older release's files carries the data back
@@ -63,6 +76,10 @@
 PG_FOLDER=/var/lib/postgresql
 # The copy's folder in that volume until it has been checked.
 STAGED="${PG_FOLDER}/incoming"
+# The free space a move asks for, in sizes of the old major's files: one for
+# each copy of the new major, and one for the dump, the temporary files of the
+# comparison and what docker writes.
+ROOM_FOR_MOVE=3
 
 # shellcheck disable=SC2034 ## MOVES_MAJOR is read by _shekel_deploy_run.sh.
 ask_majors() {
@@ -82,6 +99,29 @@ ask_majors() {
     if [ "$PINNED_PG_MAJOR" != "$RUNNING_PG_MAJOR" ]; then
         MOVES_MAJOR=true
     fi
+}
+
+refuse_without_room() {
+    # Refuse, with nothing changed, a move that the disk of the database's
+    # volume has no room for (ROOM_FOR_MOVE).  Asked before anything is stopped:
+    # on a disk that filled up after, docker could start neither major until
+    # space was freed (measured 2026-12-23, Docker 29.10).
+    local read_kb said needed
+    local -a kb
+    read_kb="du -sk ${PG_FOLDER}/${RUNNING_PG_MAJOR} | cut -f1; df -Pk ${PG_FOLDER} | awk 'NR == 2 { print \$4 }'"
+    # What it printed is judged, not its status: `du` fails on a file the server
+    # deletes meanwhile, and prints its total all the same.
+    # shellcheck disable=SC2310,SC2311 ## as above.
+    said=$(docker exec "$DB_CONTAINER" /bin/sh -c "$read_kb") || true
+    mapfile -t kb <<<"$said"
+    [[ "${kb[*]}" =~ ^[0-9]+\ [0-9]+$ ]] \
+        || die "could not read how much room ${DB_CONTAINER}'s files take and its disk has
+   (got '${said}'; any error is above).  Nothing has been changed."
+    needed=$((ROOM_FOR_MOVE * kb[0]))
+    [ "${kb[1]}" -ge "$needed" ] \
+        || die "the disk ${DB_CONTAINER}'s volume is on has $((kb[1] / 1024)) MB free, and moving it to
+   PostgreSQL ${PINNED_PG_MAJOR} asks for $(((needed + 1023) / 1024)) MB, ${ROOM_FOR_MOVE} times its files.  Free some, then run
+   this again.  Nothing has been changed."
 }
 
 cluster_sql() {
@@ -257,30 +297,66 @@ in_the_volume() {
     # in_the_volume <shell command> [<option>...]: run it as the database
     # service's own user, with the database's volume where that service mounts
     # it and no server started, returning its status.  The options are
-    # `docker compose run`'s, another volume's mount.
+    # `docker compose run`'s, another volume's mount.  Its container is
+    # NEXT_DATABASE, gone once this returns (none of 150 runs in a row under one
+    # name was refused: measured 2026-12-23, Compose 5.8.1).
     local command="$1"
     shift
-    stack_compose run --rm --no-deps --pull never --no-tty --quiet "$@" \
+    stack_compose run --rm --no-deps --pull never --no-tty --quiet \
+        --name "$NEXT_DATABASE" "$@" \
         --entrypoint /bin/sh "$DB_SERVICE" -c "$command" </dev/null
 }
 
 clear_next_database() {
-    # Remove NEXT_DATABASE's container and its volume, which hold nothing but
-    # a copy: this run's, or one a run that was cut off left.  Docker answers 0
-    # for one that is not there.
-    docker rm --force --volumes "$NEXT_DATABASE" >/dev/null 2>&1 \
-        && docker volume rm --force "$NEXT_DATABASE" >/dev/null
+    # Remove NEXT_DATABASE's container, at work or not, and its volume, which
+    # holds nothing but a copy: this run's, or one a run that was cut off left.
+    # Docker answers 0 for one that is not there, and refuses one it is already
+    # removing, as it is one that ends as this asks (measured 2026-12-23), so
+    # the container is asked for again until it is gone.
+    local said until=$((SECONDS + 10))
+    # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER.
+    while ! said=$(docker rm --force --volumes "$NEXT_DATABASE" 2>&1); do
+        if [ "$SECONDS" -ge "$until" ]; then
+            printf '%s\n' "$said" >&2
+            return 1
+        fi
+        sleep 0.5
+    done
+    docker volume rm --force "$NEXT_DATABASE" >/dev/null
+}
+
+cut_off_move_left() {
+    # 0 while NEXT_DATABASE's volume is there with no move going on: a move
+    # deletes it last, so the one that made it was cut off or could not.
+    docker volume inspect "$NEXT_DATABASE" >/dev/null 2>&1
+}
+
+finish_cut_off_move() {
+    # Delete what a move that was cut off left, for a caller that found the
+    # majors equal: in the database's volume the files of every major but the
+    # running one and a copy that was given no place, and then NEXT_DATABASE.
+    # In that order, so what could not be deleted is met again by the next run.
+    # Nothing reads any of it, so a failure stops nothing.
+    # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+    cut_off_move_left || return 0
+    log "deleting what a move that was cut off left: ${NEXT_DATABASE}, a copy of the database, and"
+    log "  any files in its volume but PostgreSQL ${RUNNING_PG_MAJOR}'s."
+    # shellcheck disable=SC2310 ## the WARN is the handling.
+    if ! docker exec "$DB_CONTAINER" /bin/sh -c "for held in ${PG_FOLDER}/[0-9]* ${STAGED}; do
+            [ \"\$held\" = ${PG_FOLDER}/${RUNNING_PG_MAJOR} ] || rm -rf \"\$held\" || exit 1
+        done" || ! clear_next_database; then
+        log "WARN: not all of it could be deleted (above).  The next run tries again."
+    fi
 }
 
 move_cluster() {
-    # move_cluster <load> <start>: move the cluster to the major the compose
-    # files pin, steps 2 to 4 of this file's header's order, once nothing can
-    # write to it and its dumps are taken.  <load> is the caller's function that
-    # loads them into the server NEXT_DATABASE runs, or dies; <start> the
-    # command that starts what ran before, printed for a run cut off part way.
-    # Every failure exits by `die`, and the script's exit trap then puts the
-    # cluster back (`undo_cluster_move`), which MOVE_STAGE tells it how to do.
-    local load="$1" start="$2" old="$RUNNING_PG_MAJOR" new="$PINNED_PG_MAJOR"
+    # move_cluster <load>: move the cluster to the major the compose files pin,
+    # steps 2 to 4 of this file's header's order, once nothing can write to it
+    # and its dumps are taken.  <load> is the caller's function that loads them
+    # into the server NEXT_DATABASE runs, or dies.  Every failure exits by
+    # `die`, and the script's exit trap then puts the cluster back
+    # (`undo_cluster_move`), which MOVE_STAGE tells it how to do.
+    local load="$1" old="$RUNNING_PG_MAJOR" new="$PINNED_PG_MAJOR" folder
 
     # ── 2. The new major, on a volume of its own ───────────────────────
     # shellcheck disable=SC2310 ## two programs, whose status is the branch.
@@ -312,9 +388,18 @@ move_cluster() {
     stop_next_database
 
     # ── 3. A copy of it in the database's volume ───────────────────────
-    log "stopping PostgreSQL ${old}.  Its files stay as they are until ${new} is checked beside"
-    log "  them: if this run is cut off before it says they are deleted, start it again:"
-    log "    ${start}"
+    # Where the volume is on this machine, for a person to look in.
+    # shellcheck disable=SC2310,SC2311 ## as above.
+    folder=$(docker inspect --format \
+        "{{range .Mounts}}{{if eq .Destination \"${PG_FOLDER}\"}}{{.Source}}{{end}}{{end}}" \
+        "$DB_CONTAINER") || die "could not read where ${DB_CONTAINER}'s volume is (above)."
+    log "stopping PostgreSQL ${old}.  Its files stay as they are until ${new} is checked beside them."
+    log "  If this run is cut off, by a power cut say, look in the database's volume:"
+    log "    sudo ls ${folder}"
+    log "  With no ${new} there, start ${old} again, as it was:"
+    log "    ${START_OLD}"
+    log "  With ${new} there, it holds everything ${old} did.  Start it:"
+    log "    ${START_NEW}"
     MOVE_STAGE="database-stopped"
     stop_container "$DB_CONTAINER"
     # shellcheck disable=SC2310 ## one program, whose status is the branch.
@@ -341,7 +426,8 @@ move_cluster() {
     fi
     # shellcheck disable=SC2310 ## the WARN is the handling.
     if ! clear_next_database; then
-        log "WARN: the volume ${NEXT_DATABASE}, a copy no longer needed, could not be removed (above)."
+        log "WARN: ${NEXT_DATABASE}, a copy no longer needed, could not be removed (above).  The next"
+        log "      run that has nothing to move deletes it."
     fi
 }
 
@@ -385,6 +471,8 @@ move_database() {
     # major the compose files pin.  Every failure exits by `die`, and the
     # script's exit trap then brings back what ran before (`undo_move`).
     log "moving the database from PostgreSQL ${RUNNING_PG_MAJOR} to ${PINNED_PG_MAJOR}: the app is stopped until it is done."
+    START_OLD="${DOCKER_AS_TYPED} start ${DB_CONTAINER} ${CONTAINER_NAME}"
+    START_NEW="cd ${SHEKEL_DIR} && ${DOCKER_AS_TYPED} compose up -d ${COMPOSE_SERVICE}"
     # The migrate container too, though none should be running a deploy: the
     # launcher's lock lets one run at a time.
     # shellcheck disable=SC2310 ## boolean predicates; a status is the branch.
@@ -400,7 +488,7 @@ move_database() {
         fi
     done
     take_dump "predeploy_${new_short}"
-    move_cluster load_dump "${DOCKER_AS_TYPED} start ${DB_CONTAINER} ${CONTAINER_NAME}"
+    move_cluster load_dump
 }
 
 # shellcheck disable=SC2154 ## old_short is the run's, set by
@@ -440,12 +528,12 @@ undo_move() {
     # the app's.  Once it is in place the database is moved and checked, so
     # only the app is started, on it.  Every step's failure is a branch: the
     # shell still stops on an error in an exit trap, and what is left is said.
-    local stage="$MOVE_STAGE" back=true start="${DOCKER_AS_TYPED} start ${DB_CONTAINER} ${CONTAINER_NAME}"
+    local stage="$MOVE_STAGE" back=true start="$START_OLD"
     local runs="PostgreSQL ${RUNNING_PG_MAJOR}"
     MOVE_STAGE=""
     if [ "$stage" = moved ]; then
         runs="PostgreSQL ${PINNED_PG_MAJOR}, which holds the same data,"
-        start="${DOCKER_AS_TYPED} compose --project-directory ${SHEKEL_DIR} up -d ${COMPOSE_SERVICE}"
+        start="$START_NEW"
         log "this run stopped with the database moved; starting the app on it ..."
         # shellcheck disable=SC2310 ## one program, whose status is the branch.
         compose_up || back=false

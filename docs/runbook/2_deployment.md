@@ -636,6 +636,12 @@ The dry run ends with
 usual last lines. Where the two agree, it says
 `the database runs PostgreSQL 19, the major the compose files pin.` instead.
 
+**Room on the disk.** The move writes two copies of the database beside the old one. So the deploy,
+and its dry run, first ask for free space of three times 18's files (about 300 MB in December 2026)
+where the database's volume is. With less they refuse, with nothing changed, and say how much is
+free and how much is asked for: `the disk shekel-prod-db's volume is on has <n> MB free`. Free some,
+then run it again.
+
 **A failure before 19 is in place** brings 18 and the app back as they were, on files nothing has
 written to. The error that stopped it comes first, then
 `the move to PostgreSQL 19 did not finish; bringing PostgreSQL 18 back ...`, then one of these, and
@@ -643,7 +649,9 @@ the alert says the same:
 
 - `PostgreSQL 18 and <version> are back, and nothing is lost.`
 - `NOT everything came back (above).` Shekel is down and its data is whole. Run the command printed
-  under it: `sudo docker start shekel-prod-db shekel-prod-app`.
+  under it: `sudo docker start shekel-prod-db shekel-prod-app`. A disk that something else filled
+  during the move ends here, after minutes, since docker can start nothing on it. Free some space
+  first. Until then the last lines may not reach the journal, nor the alert the phone.
 
 Where the error is `PostgreSQL 19 does not hold what 18 does`, it lists each line that differs and
 says what such a line means. Either way the release's files are still installed and pin 19. Once the
@@ -652,13 +660,25 @@ cause is put right, run the deploy again, which starts the move over, or run the
 those, run no `docker compose up`, and a restore is refused.
 
 **A run cut off.** One stopped by `sudo systemctl stop shekel-deploy` first brings everything back,
-as above, within ten minutes. A power cut leaves it no time to, and `journalctl -u shekel-deploy`
-then says which command starts Shekel:
+as above, within ten minutes. A power cut leaves it no time to, so Shekel stays down until it is
+started by hand. What is in the database's volume says how, whatever moment the power went:
 
-- Without the line `PostgreSQL 19 is in place; deleting 18's files.`:
-  `sudo docker start shekel-prod-db shekel-prod-app`, and then all that the paragraph above says of
-  a failure.
-- With it: `cd /etc/shekel && sudo docker compose up -d app`. The data is on 19.
+```bash
+sudo ls /var/lib/docker/volumes/shekel-prod-pgdata/_data
+```
+
+- It lists no `19`: `sudo docker start shekel-prod-db shekel-prod-app`, and then all that the
+  paragraph above says of a failure. An `incoming` there is a copy nothing reads.
+- It lists `19`: `cd /etc/shekel && sudo docker compose up -d app`. The data is on 19, whole and
+  checked, whatever is listed beside it.
+
+Do not go by the journal's last line, which a power cut can lose. The run prints these three
+commands before it stops 18, so `journalctl -u shekel-deploy` has them too.
+
+Then run the deploy again. It starts the move over, or, with 19 in place, deletes what the last step
+had left once it has its dump: 18's files, and `shekel-prod-db-next`, a full copy of the database.
+Until a deploy has, both stay. Its dry run says so:
+`A move that was cut off left a copy of it, shekel-prod-db-next`.
 
 **A failure after 19 is in place** leaves the database on 19, holding the same rows, and the
 previous version runs on it (ruling#6302). The deploy rolls back or refuses as 2.3 says, with one

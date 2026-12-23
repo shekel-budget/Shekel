@@ -19,7 +19,7 @@ from tests.test_deploy._repository import (
 )
 from tests.test_deploy.installed_tree import TREE_FILES, TREE_LINKS
 
-from ._stub_database import ROWS, make_clusters
+from ._stub_database import ROOM, ROWS, make_clusters
 from ._stub_programs import _FAKE_ANSWERS, _write_fake_docker, _write_fake_pacman
 
 
@@ -518,6 +518,9 @@ class _Stack:
             "FAKE_WRITTEN_DURING_THE_LOAD": "",
             "FAKE_LOAD_STALLS": "",
             "FAKE_STOP_STALLS": "",
+            "FAKE_VOLUME_STALLS": "",
+            "FAKE_ENDS_BY_ITSELF": "",
+            "FAKE_ROOM": ROOM,
             "FAKE_NEXT_DIES": "",
             "FAKE_READS_NOTHING": "",
             "FAKE_FAILS": "",

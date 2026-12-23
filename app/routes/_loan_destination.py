@@ -621,25 +621,38 @@ def _settle_standing_payment(
     if cadence is None:
         # Nothing repeats after this edit: nothing to derive, no stop to judge.
         return completed
-    if rule is None:
-        settled = settle_loan_start(completed, params=params, unit=cadence.unit)
-    else:
-        # It has payments already, and which of them pays which installment is
-        # read off the dates they have (step#5216).  So the save keeps those
-        # dates, whatever start was posted, and the sync that follows it in
-        # the same save writes the loan's.
-        settled = replace(
-            completed, starts_on=UNSET, reading=UNSET, starts_at_place=UNSET,
-        )
     refusal = _refuse_stop_on_a_new_loan_payment(
-        settled.end_bound, redirect=redirect,
+        completed.end_bound, redirect=redirect,
     )
     if refusal is not None:
         return refusal
-    # Handed to the recurrence step as a STATED bound: an unmentioned bound
-    # means "leave the stored one alone" one step on, and the stored one is
-    # not the loan's payment's to keep.
-    return replace(settled, end_bound=NEVER_ENDS)
+    if rule is not None:
+        return left_to_its_loan(completed)
+    return replace(
+        settle_loan_start(completed, params=params, unit=cadence.unit),
+        end_bound=NEVER_ENDS,
+    )
+
+
+def left_to_its_loan(submission: RecurrenceSubmission) -> RecurrenceSubmission:
+    """Return what an edit states of a repeating transfer that becomes a loan's payment.
+
+    It has payments already, and which of them pays which installment is read off the
+    dates they have (step#5216).  So the save keeps those dates, whatever start was posted,
+    and the sync that follows it in the same save writes the loan's.
+
+    Args:
+        submission: What the form stated, its cadence among it.
+
+    Returns:
+        *submission* stating no start, and the unbounded rule as its STATED stop: an
+        unmentioned one means "leave the stored one alone" one step on, and the stored one
+        is not the loan's payment's to keep.
+    """
+    return replace(
+        submission, starts_on=UNSET, reading=UNSET, starts_at_place=UNSET,
+        end_bound=NEVER_ENDS,
+    )
 
 
 def _refuse_second_transfers_start(
@@ -928,6 +941,7 @@ __all__ = [
     "LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION",
     "SECOND_TRANSFER_STARTS_AFTER_ORIGINATION",
     "LoanDestinationLocks",
+    "left_to_its_loan",
     "loan_destination_locks",
     "loan_destination_locks_for_edit",
     "settle_destination_for_update",

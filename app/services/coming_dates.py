@@ -32,6 +32,7 @@ from app.services.loan_recurrence_sync import loan_cadence_spec
 from app.services.next_due import SettledNextDue, settle_on_line
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
+    UNSET,
     Occurrence,
     RecurrenceSubmission,
     ResolvedRecurrence,
@@ -84,11 +85,24 @@ class ComingDates:
             save is refused, and where nothing more is due.
         refusal: Why the save would be refused, in the words it would use, or ``None``.
         notice: What the save would say beside going ahead, or ``None``.
+        gone_by: The date typed where it has passed, which states the day alone, or
+            ``None``.
     """
 
     dates: tuple[ComingDate, ...] = ()
     refusal: str | None = None
     notice: str | None = None
+    gone_by: date | None = None
+
+    @property
+    def taking(self) -> ComingDate | None:
+        """The one that takes a date typed of today or later, or ``None`` for no such date."""
+        return next((one for one in self.dates if one.takes_the_date), None)
+
+    @property
+    def changes_a_date(self) -> bool:
+        """Whether the save leaves any of them due another day than it is now."""
+        return any(one.due_now != one.due_after for one in self.dates)
 
 
 def coming_dates(
@@ -101,23 +115,29 @@ def coming_dates(
         line: The definition's line as it stands, read before any write.
         submission: What the edit form states, a cadence among it.
         definition: The accounts the form names, each owner-checked by the caller.
-        dated_by_its_loan: Whether the loan it pays sets its dates
-            (:func:`~app.routes._recurrence_form_refusals.bounds_are_the_loans`), so its
-            form states none.
+        dated_by_its_loan: Whether the loan it pays once saved sets its dates, so its form
+            states none.
 
     Returns:
         The :class:`ComingDates`: at least :data:`COMING_DATES_LISTED` where that many are
-        left, and on past the one that takes the date typed.
+        left, and on past the one that takes the date typed.  **A pick that cannot take the
+        date is dropped for the app's own choice**: the save posts the one this list marks,
+        and its owner sees it move before saving.
 
     Raises:
         RecurrenceResolutionError: The form states a repeat the application cannot read.
         BaselineMissingError: See
             :func:`~app.services.recurring_definition.resolved_submission`.
     """
-    settled = (
-        SettledNextDue(submission) if dated_by_its_loan
-        else settle_on_line(line, submission, pays_into=definition.to_account_id)
-    )
+    if dated_by_its_loan:
+        settled = SettledNextDue(submission)
+    else:
+        settled = settle_on_line(line, submission, pays_into=definition.to_account_id)
+        if settled.refusal is not None and submission.taken_by is not UNSET:
+            settled = settle_on_line(
+                line, replace(submission, taken_by=UNSET),
+                pays_into=definition.to_account_id,
+            )
     if settled.refusal is not None:
         return ComingDates(refusal=settled.refusal)
     typed_place = settled.submission.typed_place
@@ -137,7 +157,9 @@ def coming_dates(
             or coming.place_in_line >= typed_place + _LISTED_AFTER_THE_TYPED_ONE
         ):
             break
-    return ComingDates(dates=tuple(listed), notice=settled.notice)
+    return ComingDates(
+        dates=tuple(listed), notice=settled.notice, gone_by=settled.gone_by,
+    )
 
 
 def _as_saved(
@@ -159,9 +181,9 @@ def _as_saved(
     spec = submission.applied_to(template.recurrence_rule)
     if dated_by_its_loan:
         contract = loan_cadence_spec(
-            spec, loan_loaders.load_loan_params(template.to_account_id),
+            spec, loan_loaders.load_loan_params(definition.to_account_id),
         )
-        spec = contract_start_in_line(line, contract) or spec
+        spec = contract_start_in_line(line, contract, definition) or spec
     return resolved_submission(
         spec, definition, ctx,
         rows_an_edit_adds(

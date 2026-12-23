@@ -289,6 +289,9 @@ class RecurrenceFormState:
             rather than written in the template so the browser hint and the
             refusal cannot state two different ranges.
         starts_on_max: See *starts_on_min*.
+        lists_coming_dates: Whether the form lists what is due next once it is saved
+            (:mod:`app.routes._coming_dates`): an edit form whose definition has dates.
+            Every other form previews the repeat it describes.
     """
 
     picker: PickerModel
@@ -297,6 +300,7 @@ class RecurrenceFormState:
     selected_end: RecurrenceEnd
     starts_on_min: date = EFFECTIVE_DATE_MIN
     starts_on_max: date = EFFECTIVE_DATE_MAX
+    lists_coming_dates: bool = False
 
 
 def new_definition_starts_on(created_on: date) -> date:
@@ -480,15 +484,17 @@ def edit_form_recurrence_state(
         if locked and cadence is not None else None
     )
     picker = picker_model(cadences)
+    has_dates = has_next_due(template, ctx)
     return RecurrenceFormState(
         picker=picker,
         selected_cadence=cadence,
         selected_start=(
             _next_due_start(template, ctx)
-            if not locked and has_next_due(template, ctx)
+            if not locked and has_dates
             else edit_form_starts_on(template, ctx if locked else None)
         ),
         selected_end=edit_form_end(template, resolved, picker, locked=locked),
+        lists_coming_dates=has_dates,
     )
 
 

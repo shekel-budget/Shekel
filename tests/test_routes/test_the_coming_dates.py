@@ -3,8 +3,9 @@ Shekel Budget App -- the list of what is due next is what the save leaves
 
 Step#5216, its task#5690 (**ruling#5860**).  An edit page lists the occurrences still to be
 paid with the dates the save would leave them, and names the one that takes the date typed.
-Each case states the list by hand, then saves the same form and holds the rows to it: a list
-that parts from its save fails here, whichever of the two is wrong.
+Each case states the list by hand and reads it off the fragment the page fetches, then saves
+the same form and holds the rows to it: a list that parts from its save fails here, whichever
+of the two is wrong.
 
 Paydays are Jan 2, Jan 16, Jan 30, Feb 13, Feb 27, Mar 13, Mar 27, Apr 10, Apr 24 and May 8,
 whose paycheck ends May 21; today is Feb 16.  Each case is monthly on the 25th from Feb 25
@@ -15,25 +16,12 @@ unless it says otherwise, so its rows are Feb 25 (the 1st place), Mar 25 (2nd) a
 from datetime import date
 
 import pytest
-from werkzeug.datastructures import MultiDict
 
-from app.extensions import db
-from app.models.transfer_template import TransferTemplate
-from app.routes._recurrence_form_refusals import bounds_are_the_loans
-from app.schemas.validation import (
-    TemplateUpdateSchema,
-    TransferTemplateUpdateSchema,
-)
-from app.services.balance_at import BalanceContext
-from app.services.coming_dates import ComingDates, coming_dates
-from app.services.line_places import DefinitionLine
-from app.services.recurring_definition import UnsavedDefinition
-from app.utils.dates import display_today
-from tests.test_routes._statement_forms import form_fields
+from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _rows
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved, _url
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_books_open_inside_a_paycheck import _card_opened
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _EVERY_PAYCHECK,
@@ -61,30 +49,6 @@ def _kind(request):
     return request.param
 
 
-def _listed(client, definition, **typed) -> ComingDates:
-    """What the edit form lists with *typed* over what it renders."""
-    page = client.get(f"{_url(definition)}/edit").data.decode()
-    payload = [pair for pair in form_fields(page, _url(definition)) if pair[0] not in typed]
-    schema = (
-        TransferTemplateUpdateSchema() if isinstance(definition, TransferTemplate)
-        else TemplateUpdateSchema()
-    )
-    data = schema.load(MultiDict([*payload, *typed.items()]))
-    db.session.expire_all()
-    ctx = BalanceContext.build(definition.user_id)
-    return coming_dates(
-        DefinitionLine.of(definition, ctx, display_today()), data["recurrence"],
-        UnsavedDefinition(
-            to_account_id=data.get(
-                "to_account_id", getattr(definition, "to_account_id", None),
-            ),
-            account_id=data.get("account_id"),
-            from_account_id=data.get("from_account_id"),
-        ),
-        dated_by_its_loan=bounds_are_the_loans(definition, ctx),
-    )
-
-
 def _short(day):
     """*day* as a case writes it: ``"Feb 25"``."""
     return None if day is None else f"{day:%b %-d}"
@@ -98,20 +62,24 @@ def _pairs(listed):
 def _holds(client, definition, expected, **typed):
     """Assert the list is *expected*, then that saving the same form leaves just those rows.
 
+    The save posts the dot the list marks, as the page does, the app's own choice included.
     *expected* is ``(due now, due once saved)`` pairs.  A date past the saved paychecks has no
     paycheck to sit in, so no row of its own yet: the list holds it and the save cannot.
     """
-    listed = _listed(client, definition, **typed)
+    listed = listed_by(client, definition, **typed)
     assert listed.refusal is None
     assert _pairs(listed) == expected
 
-    _saved(client, definition, **typed)
+    posted = {name: value for name, value in typed.items() if name != "next_due_taken_by"}
+    if listed.marked:
+        posted["next_due_taken_by"] = str(listed.marked[0])
+    _saved(client, definition, **posted)
 
     assert sorted(
-        (row.occurs_on, row.pay_period_id) for row in _rows(definition).values()
+        (row.occurs_on, row.pay_period.start_date) for row in _rows(definition).values()
         if not row.is_deleted and not row.status.is_immutable
     ) == [
-        (one.due_after, one.paycheck.period_id) for one in listed.dates
+        (one.due_after, one.paycheck) for one in listed.dates
         if one.paycheck is not None
     ]
     return listed
@@ -119,8 +87,7 @@ def _holds(client, definition, expected, **typed):
 
 def _takes_it(listed):
     """The place that takes the date typed, and the ones the owner may pick."""
-    taking = [one.place_in_line for one in listed.dates if one.takes_the_date]
-    return taking, [one.place_in_line for one in listed.dates if one.could_take_the_date]
+    return listed.marked, listed.dots
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -167,7 +134,7 @@ class TestTheDatesAreTheSaves:
         assert _takes_it(listed) == ([1], [1, 2])
 
     def test_a_date_gone_by(self, auth_client, seed_user, kind):
-        """Feb 10 typed on Feb 16 is "the 10th": February's keeps Feb 25, and no pick is offered."""
+        """Feb 10 typed on Feb 16 is "the 10th": February's keeps Feb 25, with no pick."""
         listed = _holds(auth_client, _monthly(seed_user, kind, _FEB_25), [
             ("Feb 25", "Feb 25"), ("Mar 25", "Mar 10"), ("Apr 25", "Apr 10"),
             ("May 25", "May 10"), ("Jun 25", "Jun 10"),
@@ -196,7 +163,7 @@ class TestTheDatesAreTheSaves:
             ("May 25", "May 28"), ("Jun 25", "Jun 28"),
         ], starts_on="2026-02-28")
 
-        assert listed.dates[2].paycheck.period_id == seed_periods[7].id
+        assert listed.dates[2].paycheck == seed_periods[7].start_date
 
     def test_an_end_date(self, auth_client, seed_user, kind):
         """Stopped on Mar 31 the list ends at March's, and April's row goes."""
@@ -231,7 +198,7 @@ class TestTheDatesAreTheSaves:
         paying = _monthly(seed_user, kind, _FEB_25)
         _press(auth_client, paying, "archive")
 
-        listed = _listed(auth_client, paying, starts_on="2026-03-28")
+        listed = listed_by(auth_client, paying, starts_on="2026-03-28")
 
         assert _pairs(listed) == [
             ("Feb 25", "Feb 25"), ("Mar 25", "Mar 28"), ("Apr 25", "Apr 28"),
@@ -282,7 +249,7 @@ class TestABillMovedOntoACard:
                 _saved(client, bill, recurrence_end_mode="on_date", end_date="2026-01-10")
             moved = {"account_id": str(card.id), "recurrence_end_mode": "never"}
 
-            listed = _listed(client, bill, **moved)
+            listed = listed_by(client, bill, **moved)
             assert [_short(one.due_after) for one in listed.dates] == [
                 "Jan 16", "Jan 30", "Feb 13", "Feb 27", "Mar 13",
             ]
@@ -303,12 +270,12 @@ class TestASaveThatIsRefused:
 
     def test_a_date_past_the_end(self, auth_client, seed_user, kind):
         """Stopped on Mar 31 with Apr 20 typed."""
-        listed = _listed(
+        listed = listed_by(
             auth_client, _monthly(seed_user, kind, _FEB_25), starts_on="2026-04-20",
             recurrence_end_mode="on_date", end_date="2026-04-10",
         )
 
-        assert listed == ComingDates(refusal=(
+        assert (listed.refusal, listed.dates) == ((
             "This stops repeating on Apr 10, 2026, before the next due date you chose, "
             "Apr 20, 2026. Choose an earlier due date or a later end date."
-        ))
+        ), [])

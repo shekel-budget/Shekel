@@ -74,6 +74,10 @@ forms: which readings each date offers and in which words, a choice kept or
 reset as the date moves, the units that show the control, and the preview's
 request and paychecks (:func:`_drive_weekday_reading`).
 
+**Plan step step#5216 gave the edit form a list of what is due next**, with a dot on the
+one a typed date goes to, and ``_recurrence_form_coming_dates.py`` grades it on a bill's
+form and a transfer's, on a desktop window and a phone (:func:`_drive_coming_dates`).
+
 **By default it writes nothing.**  Every check reads the form's own DOM; the
 crafted POSTs in the refusal pass are all expected to be REFUSED, and the pass
 asserts that no template and no recurrence rule was persisted by any of them.
@@ -124,6 +128,7 @@ from _recurrence_form_cadence import (
     _drive_opening_bound,
     _drive_visibility,
 )
+from _recurrence_form_coming_dates import _drive_coming_dates
 from _recurrence_form_due_date_drive import _drive_card_destination
 from _recurrence_form_kit import (
     DEV_BASE_URL,
@@ -312,6 +317,7 @@ def main() -> int:
         _drive_loan_destination_lock(page)
         _drive_edit_form_locks(page)
         _drive_card_destination(context, page)
+        _drive_coming_dates(page)
         _drive_refusals(context, page)
         # After the refusals: their pass counts every recurrence rule, and
         # this one makes rules (and deletes them).

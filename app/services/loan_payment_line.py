@@ -119,16 +119,17 @@ class _Installments:
 
 
 def contract_start_in_line(
-    line: DefinitionLine, contract: RecurrenceSpec,
+    line: DefinitionLine, contract: RecurrenceSpec, definition: object,
 ) -> RecurrenceSpec | None:
     """Return *contract* starting at the loan's next installment, at the place that pays it.
 
     Args:
-        line: The transfer's line as it stood before the save.  Its definition is asked, as
-            the save leaves it, which accounts the payment moves money between: their books
-            bound which installments it can pay.
+        line: The transfer's line as it stood before the save.
         contract: The cadence the save leaves, starting at the loan's first installment and
             read by the loan's payment day, with the end the save leaves.
+        definition: Which accounts the payment moves money between once saved: their books
+            bound which installments it can pay.  The transfer itself after a save, or what
+            its edit form names before one.
 
     Returns:
         The spec to author, or ``None`` to leave the stored dates alone:
@@ -146,7 +147,7 @@ def contract_start_in_line(
             replace(
                 contract, starts_at_place=FIRST_PLACE_IN_LINE, end_bound=NEVER_ENDS,
             ),
-            line.template,
+            definition,
         ),
         calendar=line.ctx.calendar(),
     )

@@ -580,7 +580,7 @@ def _sync_loan_cadence(
     try:
         wanted = (
             replace(contract, starts_at_place=FIRST_PLACE_IN_LINE)
-            if line is None else contract_start_in_line(line, contract)
+            if line is None else contract_start_in_line(line, contract, template)
         )
         if wanted is None or wanted == current:
             return False

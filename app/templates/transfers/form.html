@@ -199,7 +199,8 @@
                                    swappable=true) }}
           {{ recurrence_end_bound(recurrence.picker, recurrence.selected_end,
                                   swappable=true) }}
-          {{ recurrence_preview(url_for('templates.preview_recurrence')) }}
+          {{ recurrence_preview(url_for('templates.preview_recurrence'),
+                                url_for('transfers.coming_dates', template_id=template.id) if recurrence.lists_coming_dates else none) }}
         </div>
         {# The pay-period selector sits OUTSIDE #recurrence-fields because it
            belongs to the NON-REPEATING case: a transfer that does not repeat

@@ -1,0 +1,72 @@
+{# What is due next once an edit form is saved (ruling#6161, design A), fetched by
+   recurrence_form.js into #recurrence-preview from the definition's own coming-dates
+   route.  Each line holds the day a bill is due now and the day it will be, so a wrong
+   move is seen before the save.
+
+   The dots are the form's own control: the save posts the one marked.  Only a bill the
+   date typed could go to has one, and there are none where no such date was typed.
+
+   ``shown`` / ``folded`` / ``after`` are the list, split where a date far ahead would
+   push the bill it is for off the screen (app.routes._coming_dates). #}
+{% macro coming_row(one, compares) %}
+{% set can_pick = one.could_take_the_date %}
+<{{ 'label' if can_pick else 'div' }} class="coming-dates__row{{ ' coming-dates__row--taking' if one.takes_the_date }}">
+  {% if compares %}
+  {% if can_pick %}
+  <span class="coming-dates__dot"><input type="radio" class="form-check-input" name="next_due_taken_by" value="{{ one.place_in_line }}"{{ ' checked' if one.takes_the_date }}></span>
+  {% endif %}
+  <span class="coming-dates__now">{{ one.due_now.strftime('%b %-d, %Y') if one.due_now is not none else 'nothing' }}</span>
+  {% if one.due_now == one.due_after %}
+  <span class="coming-dates__after coming-dates__quiet">no change</span>
+  {% else %}
+  <span class="coming-dates__arrow coming-dates__quiet"><i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+  <span class="coming-dates__after">{{ one.due_after.strftime('%b %-d, %Y') }}</span>
+  {% endif %}
+  {% else %}
+  <span class="coming-dates__after">{{ one.due_after.strftime('%b %-d, %Y') }}</span>
+  {% endif %}
+  <span class="coming-dates__paycheck coming-dates__quiet">
+    {{- one.paycheck.start_date.strftime('%b %-d') ~ ' paycheck' if one.paycheck is not none else 'no paycheck yet' -}}
+  </span>
+</{{ 'label' if can_pick else 'div' }}>
+{% endmacro %}
+{% if listed.refusal is not none %}
+<div class="small text-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ listed.refusal }}</div>
+{% else %}
+{% if listed.notice is not none %}
+<div class="small mb-2">{{ listed.notice }}</div>
+{% endif %}
+{% if not listed.dates %}
+<small class="text-muted">Nothing more is due.</small>
+{% else %}
+{% set taking = listed.taking %}
+{% set compares = taking is not none or listed.changes_a_date %}
+<fieldset class="coming-dates{{ '' if compares else ' coming-dates--plain' }}">
+  <legend class="coming-dates__title">
+    {%- if taking is not none -%}
+    Which {{ noun }} is due <strong>{{ taking.due_after.strftime('%b %-d, %Y') }}</strong>?
+    {%- elif listed.gone_by is not none -%}
+    {{ listed.gone_by.strftime('%b %-d, %Y') }} has already passed, so it only sets which day this repeats on.
+    {%- elif compares -%}
+    Due next, after you save:
+    {%- else -%}
+    Due next:
+    {%- endif -%}
+  </legend>
+  {% if compares %}
+  <div class="coming-dates__row coming-dates__row--head">
+    <span>Due now</span>
+    <span>After you save</span>
+  </div>
+  {% endif %}
+  {% for one in shown %}{{ coming_row(one, compares) }}{% endfor %}
+  {% if folded %}
+  <details class="coming-dates__fold">
+    <summary>{{ folded|length }} more, {{ folded[0].due_after.strftime('%b %-d, %Y') }} to {{ folded[-1].due_after.strftime('%b %-d, %Y') }}, not changed. <span class="coming-dates__show">Show them</span></summary>
+    {% for one in folded %}{{ coming_row(one, compares) }}{% endfor %}
+  </details>
+  {% endif %}
+  {% for one in after %}{{ coming_row(one, compares) }}{% endfor %}
+</fieldset>
+{% endif %}
+{% endif %}

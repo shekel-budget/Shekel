@@ -61,6 +61,7 @@ from app.routes._amount_version_actions import (
     withdraw_amount_version,
 )
 from app.services.balance_at import BalanceContext
+from app.routes._coming_dates import coming_dates_fragment
 from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._recurrence_form_helpers import (
     author_recurrence_for_create,
@@ -547,6 +548,16 @@ def edit_transfer_template(template_id):
         form_amount=edit_form_amount(template, pass_ctx, today),
         amount_version_delete_endpoint="transfers.delete_amount_version",
     )
+
+
+@transfers_bp.route("/transfers/<int:template_id>/coming-dates", methods=["GET"])
+@require_owner
+def coming_dates(template_id):
+    """Fragment: what is due next once this edit form is saved (ruling#5860)."""
+    template = get_or_404(TransferTemplate, template_id)
+    if template is None:
+        abort(404)
+    return coming_dates_fragment(template, _update_schema)
 
 
 @transfers_bp.route("/transfers/<int:template_id>", methods=["POST"])

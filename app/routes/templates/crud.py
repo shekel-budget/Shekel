@@ -56,6 +56,7 @@ from app.routes._amount_version_actions import (
     refuse_a_typed_worked_out_amount,
     withdraw_amount_version,
 )
+from app.routes._coming_dates import coming_dates_fragment
 from app.routes._next_due import settle_next_due_for_update
 from app.routes._recurrence_preview import recurrence_preview_fragment
 from app.services.recurrence import RowsComeOn, cadences_without_a_card
@@ -922,3 +923,13 @@ def preview_recurrence():
     does not belong in the transaction-template CRUD module.
     """
     return recurrence_preview_fragment()
+
+
+@templates_bp.route("/templates/<int:template_id>/coming-dates", methods=["GET"])
+@require_owner
+def coming_dates(template_id):
+    """Fragment: what is due next once this edit form is saved (ruling#5860)."""
+    template = get_or_404(TransactionTemplate, template_id)
+    if template is None:
+        abort(404)
+    return coming_dates_fragment(template, _update_schema)

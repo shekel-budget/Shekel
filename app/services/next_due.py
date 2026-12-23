@@ -20,7 +20,8 @@ repeat, the one fewest months away, so a bill in the typed month always wins.
   (**ruling#5204**, :meth:`~app.services._line_dates.LineDates.moves`).
 
 **The owner can pick another** for a date of today or later: any unpaid one the date does
-not put out of order (:func:`_could_take`).
+not put out of order (:func:`_could_take`).  The page offers those the save would go ahead
+with, the app's own choice always among them.
 
 **Settled before anything else reads the submission**, by the one function both edit
 doors call: the day added rows come onto a card, the refusals and the rule written all
@@ -114,13 +115,16 @@ class SettledNextDue:
         refusal: Why the save is refused, in the words its owner reads, or ``None``.
         notice: What to tell the owner beside a save that goes ahead, or ``None``.
         could_take: The places the owner may have take a typed date of today or later, in
-            order, the one that takes it among them; empty where none was typed.
+            order: each one the save would go ahead with.  Empty where none was typed.
+        gone_by: The date typed where it has passed, which states the day alone, or
+            ``None``.
     """
 
     submission: RecurrenceSubmission
     refusal: str | None = None
     notice: str | None = None
     could_take: tuple[LinePlace, ...] = ()
+    gone_by: date | None = None
 
 
 def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
@@ -359,7 +363,7 @@ def _re_dated(
     place = _place_taking(first, places, by_month=by_month, is_ahead=is_ahead)
     end = submission.end_bound_over(line.authored)
     unplanned = _unplanned(line, places, new)
-    could_take = _could_take(first, places, end, unplanned) if is_ahead else ()
+    could_take = _could_take(first, place, places, end, unplanned) if is_ahead else ()
     if is_ahead and submission.taken_by is not UNSET:
         place = next(
             (one for one in could_take if one.number == submission.taken_by), None,
@@ -384,7 +388,11 @@ def _re_dated(
             taken_by=place.number if is_ahead else UNSET,
         ),
         refusal=refusal,
-        could_take=could_take,
+        could_take=tuple(
+            one for one in could_take
+            if _refusal_of(first, one, places, end, unplanned) is None
+        ),
+        gone_by=None if is_ahead else submission.starts_on,
     )
 
 
@@ -414,13 +422,14 @@ def _unplanned(
 
 
 def _could_take(
-    day: date, places: tuple[LinePlace, ...], end: EndBound,
+    day: date, chosen: LinePlace, places: tuple[LinePlace, ...], end: EndBound,
     unplanned: tuple[LinePlace, ...],
 ) -> tuple[LinePlace, ...]:
     """Return the places that could be the one due *day*, today or later.
 
     Args:
         day: The settled date.
+        chosen: The one that takes it by itself (:func:`_place_taking`).
         places: The line's places.
         end: The end the save leaves.
         unplanned: See :func:`_unplanned`.
@@ -429,6 +438,8 @@ def _could_take(
         The unpaid ones in order, up to and including the first due on or after *day*: a
         later one would be due before the one ahead of it.  **None past the first
         *unplanned* one**, which dates starting after it would lose (:func:`_refusal_of`).
+        *chosen* is among them wherever it sits: a bill its owner moved by hand can be out
+        of order already, and the date is due whichever bill takes it.
     """
     found: list[LinePlace] = []
     for place in places:
@@ -439,7 +450,9 @@ def _could_take(
         found.append(place)
         if place.day >= day or place in unplanned:
             break
-    return tuple(found)
+    if chosen not in found:
+        found.append(chosen)
+    return tuple(sorted(found, key=lambda place: place.number))
 
 
 def _nearest_to_the_first_place(

@@ -192,6 +192,16 @@ function initRecurrenceForm() {
     options = [];
   }
 
+  // An edit form whose definition has dates lists what is due next once it is
+  // saved, from its own route, in place of the preview (ruling#5860).
+  var comingDatesUrl = preview && preview.getAttribute('data-coming-dates-url');
+
+  // The dot its owner pressed in that list, or null while the app's own choice
+  // is marked.  Remembered here because a half-filled form lists nothing for a
+  // moment.  It is sent with each question and so kept; the app's own choice is
+  // worked out again each time.
+  var pressedDot = null;
+
   // In-flight preview fetch.  A rapid field change aborts the previous
   // request; otherwise the LAST response to ARRIVE wins and a slow earlier
   // fetch can clobber the preview with stale dates.
@@ -722,6 +732,8 @@ function initRecurrenceForm() {
 
   function fetchPreview() {
     if (!preview) return;
+    // Whatever is in flight answers the form as it was, so it never lands on what follows.
+    if (previewAbortController) previewAbortController.abort();
 
     // A cadence is a unit AND a count, so a missing either is the same state
     // and gets the same sentence.  The copy matches the pre-script render in
@@ -730,6 +742,11 @@ function initRecurrenceForm() {
     var everyN = currentInterval();
     if (!id || everyN === null) {
       preview.innerHTML = '<small class="text-muted">Choose how often this repeats to see upcoming dates</small>';
+      return;
+    }
+
+    if (comingDatesUrl) {
+      fetchComingDates();
       return;
     }
 
@@ -827,16 +844,59 @@ function initRecurrenceForm() {
     });
     if (envelopeBox && envelopeBox.checked) params.set('is_envelope', '1');
 
-    // Abort any preview still in flight, then reject non-2xx so a 4xx/5xx or
-    // session-expiry login page is never injected as if it were the dates.
-    if (previewAbortController) previewAbortController.abort();
+    showAnswer(previewUrl, params, function() {});
+  }
+
+  // Ask what is due next once this form is saved, with what the browser would post.
+  //
+  // FormData is what a save is: it leaves out a disabled control and keeps a cleared
+  // box, the two states the save tells apart.  Only the recurrence rows' controls and
+  // the accounts are sent, so no name or amount is in an address.
+  function fetchComingDates() {
+    // A dot nobody pressed belongs to the answer being replaced, so it is neither
+    // sent nor posted by a save pressed before the new answer lands.
+    var dots = preview.querySelectorAll('input[name="next_due_taken_by"]');
+    Array.prototype.forEach.call(dots, function(dot) { dot.disabled = pressedDot === null; });
+
+    var asked = SOURCE_ACCOUNT_FIELDS.concat('to_account_id', 'is_envelope');
+    [controls, placementWrap, container].forEach(function(rows) {
+      Array.prototype.forEach.call(rows.querySelectorAll('input, select'), function(el) {
+        asked.push(el.name);
+      });
+    });
+    var params = new URLSearchParams();
+    new FormData(preview.closest('form')).forEach(function(value, name) {
+      if (asked.indexOf(name) !== -1) params.append(name, value);
+    });
+    if (pressedDot !== null) params.set('next_due_taken_by', pressedDot);
+
+    showAnswer(comingDatesUrl, params, function(wasFocused) {
+      var marked = preview.querySelector('input[name="next_due_taken_by"]:checked');
+      if (!marked) return;
+      // The one pressed could no longer take the date, so the app's choice is marked.
+      if (marked.value !== pressedDot) pressedDot = null;
+      // The answer replaced the dot that had the keyboard, so its successor takes it.
+      if (wasFocused) marked.focus();
+    });
+  }
+
+  // Fetch one answer into the preview's place, then call ``shown`` with whether the
+  // keyboard was in what it replaced.
+  function showAnswer(url, params, shown) {
+    // Reject a non-2xx and a redirect: fetch follows one, so a session that
+    // expired answers 200 with the sign-in page, which is never injected as if
+    // it were the dates.
     previewAbortController = new AbortController();
-    fetch(previewUrl + '?' + params.toString(), { signal: previewAbortController.signal })
+    fetch(url + '?' + params.toString(), { signal: previewAbortController.signal })
       .then(function(r) {
-        if (!r.ok) throw new Error('recurrence preview fetch failed: ' + r.status);
+        if (!r.ok || r.redirected) throw new Error('recurrence preview fetch failed: ' + r.status);
         return r.text();
       })
-      .then(function(html) { preview.innerHTML = html; })
+      .then(function(html) {
+        var wasFocused = preview.contains(document.activeElement);
+        preview.innerHTML = html;
+        shown(wasFocused);
+      })
       .catch(function(err) {
         // A newer field change aborted this preview -- intentional, not an error.
         if (err.name === 'AbortError') return;
@@ -884,6 +944,8 @@ function initRecurrenceForm() {
   // user made under the old one.
   if (startsOn) {
     startsOn.addEventListener('change', function() {
+      // A dot is pressed for the date it was pressed on.
+      pressedDot = null;
       var chosen = currentOption(unitId(), placementSelect.value);
       syncRepeatsOn(
         chosen !== null && chosen.has_day_of_month_coordinate &&
@@ -905,6 +967,14 @@ function initRecurrenceForm() {
   if (endMode) {
     endMode.addEventListener('change', function() {
       syncEndBound(true);
+      fetchPreview();
+    });
+  }
+  // A dot pressed in the list: ask again with it.  Heard on the place the list is
+  // fetched into, which outlives each answer.
+  if (comingDatesUrl) {
+    preview.addEventListener('change', function(event) {
+      pressedDot = event.target.value;
       fetchPreview();
     });
   }

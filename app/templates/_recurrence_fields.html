@@ -331,8 +331,12 @@
 {# The copy matches recurrence_form.js's own no-cadence line verbatim, so the
    pre-script render and the first script pass do not say two different things
    about the same state.  The form no longer has a "pattern" to select. #}
-{% macro recurrence_preview(preview_url) %}
-<div id="recurrence-preview" class="mt-2 mb-1" data-preview-url="{{ preview_url }}">
+{# ``coming_dates_url`` is an edit form's: its definition has dates, so the script asks
+   that route for the list of what is due next once the form is saved, dots and all
+   (_coming_dates.html), with what the form would post. #}
+{% macro recurrence_preview(preview_url, coming_dates_url=none) %}
+<div id="recurrence-preview" class="mt-2 mb-1" data-preview-url="{{ preview_url }}"
+     {%- if coming_dates_url is not none %} data-coming-dates-url="{{ coming_dates_url }}"{% endif %}>
   <small class="text-muted">Choose how often this repeats to see upcoming dates</small>
 </div>
 {% endmacro %}
@@ -515,7 +519,7 @@
   {% set starts_on_open_help = "Nothing more is due." %}
   {% elif selected.is_next_due %}
   {% set starts_on_open_help =
-       "The next one still to be paid. Change the date and that one moves, with the later ones following from it. Any due before the date you choose stay where they are." %}
+       "The next one still to be paid. The list below shows what a new date changes before you save." %}
   {% else %}
   {% set starts_on_open_help = open_help if open_help is not none else
        "The first time this happens. It repeats from here, and nothing is generated before it." %}

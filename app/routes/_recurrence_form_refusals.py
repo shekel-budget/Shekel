@@ -485,10 +485,45 @@ def bounds_are_the_loans(template: Any, pass_ctx: BalanceContext) -> bool:
     account_id = getattr(template, "to_account_id", None)
     if account_id is None or not template.recurs or template.is_active:
         return False
-    if loan_loaders.load_loan_params(account_id) is None:
-        return False
-    return would_be_standing_payment(
-        account_id, template.user_id, template_id=template.id,
+    return _would_be_its_loans_payment(template, account_id)
+
+
+def a_move_gives_its_dates_to_a_loan(template: Any, to_account_id: int | None) -> bool:
+    """Return whether saving *template* paying into *to_account_id* makes it a loan's payment.
+
+    The edit page's half of what the update door decides
+    (``_loan_destination.settle_destination_for_update``, its rule 2), asked by the list of
+    what is due next: such a save keeps none of the dates its owner chose.
+
+    Args:
+        template: The recurring definition being edited, before any write.
+        to_account_id: The account the form names, owner-checked; ``None`` for a bill.
+
+    Returns:
+        ``True`` for a transfer moved onto a configured loan that holds no older payment.
+    """
+    return (
+        to_account_id is not None
+        and to_account_id != template.to_account_id
+        and _would_be_its_loans_payment(template, to_account_id)
+    )
+
+
+def _would_be_its_loans_payment(template: Any, account_id: int) -> bool:
+    """Return whether *account_id* is a configured loan *template* would be the payment of.
+
+    Args:
+        template: A recurring transfer.
+        account_id: The account it pays into, or would.
+
+    Returns:
+        See :func:`would_be_standing_payment`; ``False`` for any account but a loan.
+    """
+    return (
+        loan_loaders.load_loan_params(account_id) is not None
+        and would_be_standing_payment(
+            account_id, template.user_id, template_id=template.id,
+        )
     )
 
 
@@ -823,6 +858,7 @@ __all__ = [
     "UNREPAIRED_CADENCE_CANNOT_BE_CLEARED",
     "RecurrenceFormContext",
     "StrandingCheck",
+    "a_move_gives_its_dates_to_a_loan",
     "bounds_are_the_loans",
     "is_loan_payment",
     "is_loan_payment_or_standing",

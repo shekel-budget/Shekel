@@ -187,3 +187,136 @@
 .interval-box {
   max-width: 6rem;
 }
+
+/* =============================================
+   COMING DATES -- what is due next on an edit form (ruling#6161, design A)
+   One line per occurrence: the dot, the day it is due now, the day the save
+   leaves it, the paycheck it comes out of.  A grid of fixed date tracks, so
+   the two dates line up down the list, each cell naming its own column, since
+   a line may have no dot and no arrow; the paycheck drops to a line of its own
+   on a phone.
+   ============================================= */
+.coming-dates__title {
+  float: none;
+  margin-bottom: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--shekel-text-secondary);
+}
+
+.coming-dates__row {
+  display: grid;
+  grid-template-columns: 1.25rem 7.5rem 1.25rem 7.5rem 1fr;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  padding: 0.4rem 0.5rem;
+  border-top: 1px solid var(--shekel-border-subtle);
+}
+
+.coming-dates--plain .coming-dates__row {
+  grid-template-columns: 8.5rem 1fr;
+}
+
+.coming-dates__now,
+.coming-dates__row--head > :first-child {
+  grid-column: 2;
+}
+
+.coming-dates__arrow {
+  grid-column: 3;
+}
+
+.coming-dates__after,
+.coming-dates__row--head > :last-child {
+  grid-column: 4;
+}
+
+.coming-dates--plain .coming-dates__after {
+  grid-column: 1;
+}
+
+.coming-dates--plain .coming-dates__title + .coming-dates__row,
+.coming-dates__row--head {
+  border-top: 0;
+}
+
+.coming-dates__row--head {
+  border-bottom: 1px solid var(--shekel-border-strong);
+  font-size: 0.8125rem;
+  color: var(--shekel-text-secondary);
+}
+
+.coming-dates__row--taking {
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--shekel-accent) 14%, transparent);
+}
+
+.coming-dates label.coming-dates__row {
+  cursor: pointer;
+}
+
+.coming-dates__row .form-check-input {
+  margin-top: 0;
+  vertical-align: middle;
+  border-color: var(--shekel-text-secondary);
+}
+
+.coming-dates__now,
+.coming-dates__after,
+.coming-dates__paycheck {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.coming-dates__now {
+  color: var(--shekel-text-secondary);
+}
+
+.coming-dates__after {
+  font-weight: 600;
+}
+
+.coming-dates__quiet {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--shekel-text-secondary);
+}
+
+.coming-dates__paycheck {
+  justify-self: end;
+}
+
+.coming-dates__fold > summary {
+  padding: 0.4rem 0.5rem;
+  border-top: 1px solid var(--shekel-border-subtle);
+  font-size: 0.8125rem;
+  color: var(--shekel-text-secondary);
+}
+
+.coming-dates__show {
+  color: var(--shekel-accent);
+  text-decoration: underline;
+}
+
+.coming-dates__fold[open] .coming-dates__show {
+  display: none;
+}
+
+@media (max-width: 575.98px) {
+  .coming-dates__row {
+    grid-template-columns: 1.25rem 6.25rem 1rem 1fr;
+    gap: 0.25rem 0.375rem;
+  }
+
+  .coming-dates__paycheck {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+
+  .coming-dates--plain .coming-dates__row {
+    grid-template-columns: 1fr;
+  }
+
+  .coming-dates--plain .coming-dates__paycheck {
+    grid-column: 1 / -1;
+  }
+}

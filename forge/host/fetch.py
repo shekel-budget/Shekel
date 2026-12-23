@@ -117,13 +117,17 @@ def _fetch_branch(mirror: Mirror, branch: str) -> None:
     """Fetch the source's branch ``branch`` into ``mirror``.
 
     Raises Refusal when it cannot be fetched.  A branch that moved backwards, or onto another
-    line of history, is refused rather than taken: its refspec has no ``+``.
+    line of history, is refused rather than taken: its refspec has no ``+``.  The commit is asked
+    for by its id, so no other ref can answer for the branch's (``Mirror.tip``).
     """
     ref = f"refs/heads/{branch}"
-    fetched = mirror.fetch(f"{ref}:{ref}")
-    if fetched.returncode != 0:
+    try:
+        fetched = mirror.fetch(f"{mirror.tip(ref)}:{ref}")
+        if fetched.returncode != 0:
+            raise Refusal(fetched.stderr.strip())
+    except Refusal as why:
         raise Refusal(f"{mirror.source.name}'s branch {branch} cannot be fetched from "
-                      f"{mirror.source.url}: {fetched.stderr.strip()}")
+                      f"{mirror.source.url}: {why}") from why
 
 
 def _holds(mirror: Mirror, commit: str) -> bool:

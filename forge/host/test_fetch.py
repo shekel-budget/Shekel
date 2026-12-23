@@ -1,6 +1,7 @@
 """homelab-apply's fetch: a commit found in each kind of source, and each refusal."""
 
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -252,6 +253,23 @@ def test_a_side_branch_a_pull_request_and_a_tag_named_main_are_never_the_newest_
         f"{landed} refs/heads/main"]
 
 
+@pytest.mark.parametrize("ref", ["refs/heads/refs/heads/main", "refs/tags/refs/heads/main"])
+def test_a_ref_whose_name_ends_as_main_s_does_never_stands_in_for_it(
+        homelab: Repository, tmp_path: Path, ref: str) -> None:
+    """While main is gone, a branch or a tag that is itself called refs/heads/main is refused, not
+    taken for it, though it descends from the main last fetched: git takes one so when it is asked
+    for main by name."""
+    source = Source("shekel", str(homelab.path), (Branch("main", REACHABLE, ()),))
+    mirror, landed = newest(source, "main", tmp_path / "mirrors")
+    homelab.switch("side", create=True)
+    homelab.git("update-ref", ref, homelab.commit("never landed"))
+    homelab.git("update-ref", "-d", "refs/heads/main")
+    with pytest.raises(Refusal, match=r"^shekel's branch main cannot be fetched from .*: "
+                                      r"it has no refs/heads/main$"):
+        newest(source, "main", tmp_path / "mirrors")
+    assert mirror.newest("main") == landed
+
+
 def test_the_newest_commit_is_asked_again_each_time_and_never_goes_backwards(
         homelab: Repository, tmp_path: Path) -> None:
     """A branch that moved on is followed, and one that then moved back is refused, not taken."""
@@ -278,8 +296,23 @@ def test_a_folder_that_gives_its_account_is_read_as_that_account(
     with pytest.raises(Refusal, match="main does not hold it"):
         fetch([source], unlanded, tmp_path / "mirrors")
     once = [*AS_THE_ACCOUNT, "/usr/bin/git-upload-pack", str(homelab.path)]
-    # main twice, once for each of the two calls, then the commit itself.
-    assert read_as.read_text(encoding="utf-8").splitlines() == once * 3
+    noted = read_as.read_text(encoding="utf-8").splitlines()
+    # Where main is, then its commit; where it is again, then the other commit.  Whether git reads
+    # the folder once more for a commit it holds already is git's affair.
+    assert noted == once * (len(noted) // len(once)) and len(noted) >= 4 * len(once)
+
+
+def test_a_bundle_in_the_folder_s_place_is_not_read_by_root(
+        homelab: Repository, tmp_path: Path, read_as: Path) -> None:
+    """A git bundle where the folder should be is left to the folder's account, whose git refuses
+    it: root's own reads one itself when it is given a path (step#4380)."""
+    bundle = tmp_path / "bundle"
+    homelab.git("bundle", "create", "--quiet", str(bundle), "main")
+    source = Source("shekel", str(bundle), (Branch("main", REACHABLE, ()),), ACCOUNT)
+    with pytest.raises(Refusal, match="^shekel's branch main cannot be fetched from "):
+        newest(source, "main", tmp_path / "mirrors")
+    assert read_as.read_text(encoding="utf-8").splitlines() == [
+        *AS_THE_ACCOUNT, "/usr/bin/git-upload-pack", str(bundle)]
 
 
 def test_a_source_that_gives_no_account_is_read_as_the_caller(
@@ -290,10 +323,16 @@ def test_a_source_that_gives_no_account_is_read_as_the_caller(
     assert not read_as.exists()
 
 
-def test_nothing_that_answers_on_a_port_stands_in_for_the_folder(tmp_path: Path) -> None:
-    """A source that gives an account reads a folder alone: git refuses the address of a server
-    before it asks anything of it (step#4380)."""
-    source = Source("shekel", "http://127.0.0.1:3000/shekel-budget/Shekel.git",
-                    (Branch("main", REACHABLE, ()),), ACCOUNT)
-    with pytest.raises(Refusal, match="transport 'http' not allowed"):
-        newest(source, "main", tmp_path / "mirrors")
+def test_nothing_that_answers_on_a_port_stands_in_for_the_folder(
+        tmp_path: Path, read_as: Path) -> None:
+    """A source that gives an account reads a folder alone: a program listening at the address
+    given in its place is never connected to (step#4380)."""
+    with socket.create_server(("127.0.0.1", 0)) as listening:
+        address = f"http://127.0.0.1:{listening.getsockname()[1]}/shekel-budget/Shekel.git"
+        source = Source("shekel", address, (Branch("main", REACHABLE, ()),), ACCOUNT)
+        with pytest.raises(Refusal, match="^shekel's branch main cannot be fetched from http:"):
+            newest(source, "main", tmp_path / "mirrors")
+        listening.setblocking(False)
+        with pytest.raises(BlockingIOError):
+            listening.accept()
+    assert read_as.exists()

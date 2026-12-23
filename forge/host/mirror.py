@@ -13,14 +13,17 @@ is checked against ``KNOWN_HOSTS``.
 A source that gives an ``account`` is a folder of that account's on this host (``sources.py``).
 The git that reads it, ``git upload-pack``, runs as that account and may do nothing else, and
 root's git takes from it what it takes from a server: root's never opens the folder, whose settings
-and links are the account's to write.  No other transport is allowed there, so nothing that
-answers on a port can stand in for the folder.
+and links are the account's to write.  Root's git is given the folder as ``file://PATH``.  Given
+the path alone it looks there itself, and reads a bundle file it finds in the folder's place, with
+no ``git upload-pack`` at all (measured 2026-12-23, git 2.98.0).  And ``file://`` reaches nothing
+but this host's files, so nothing that answers on a port can stand in for the folder.
 """
 
 import shlex
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 from refusal import Refusal
 from sources import Source
@@ -32,7 +35,6 @@ _INSTALLED = "refs/homelab-apply/installed"
 
 # The program that starts another as another account, giving up every right of root's.
 SETPRIV = "/usr/bin/setpriv"
-_FOLDER_ALONE = ("-c", "protocol.allow=never", "-c", "protocol.file.allow=always")
 
 
 def installed(branch: str) -> str:
@@ -58,16 +60,38 @@ class Mirror:
                               encoding="utf-8", errors="replace", env=self._environment())
 
     def fetch(self, wanted: str) -> subprocess.CompletedProcess[str]:
-        """Fetch ``wanted``, a refspec or a commit's full id, from the source, whatever git's
-        exit: as its folder's own account when it gives one.
+        """Fetch ``wanted``, a refspec or a commit's full id, from the source, whatever git's exit.
 
         git is not told to be quiet: it then gives no reason when it refuses to move a branch
         backwards.
         """
-        account = self.source.account
-        settings, reader = ((), ()) if account is None else (
-            _FOLDER_ALONE, (f"--upload-pack={_reader(account)}",))
-        return self.run(*settings, "fetch", "--no-tags", *reader, "--", self.source.url, wanted)
+        return self._ask(("fetch", "--no-tags"), wanted)
+
+    def tip(self, ref: str) -> str:
+        """The commit that the source's ``ref`` is at now, ``ref`` its whole name.
+
+        Raises Refusal, saying why, when the source cannot be read or has no ref of that name.
+        git itself takes a ref whose name only ends so when there is none: without
+        ``refs/heads/main``, a branch or a tag called ``refs/heads/main``.
+        """
+        ran = self._ask(("ls-remote", "--refs"), ref)
+        if ran.returncode != 0:
+            raise Refusal(ran.stderr.strip())
+        for line in ran.stdout.splitlines():
+            commit, name = line.split("\t")
+            if name == ref:
+                return commit
+        raise Refusal(f"it has no {ref}")
+
+    def _ask(self, command: tuple[str, ...],
+             wanted: str) -> subprocess.CompletedProcess[str]:
+        """git ``command``, which reads the source, asked for ``wanted``, whatever its exit: read
+        as its folder's own account when it gives one."""
+        account, url = self.source.account, self.source.url
+        if account is None:
+            return self.run(*command, "--", url, wanted)
+        return self.run(*command, f"--upload-pack={_reader(account)}", "--",
+                        f"file://{quote(url)}", wanted)
 
     def newest(self, branch: str) -> str:
         """The newest commit of the source's branch ``branch``, as last fetched.

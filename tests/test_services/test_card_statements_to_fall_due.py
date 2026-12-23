@@ -264,6 +264,29 @@ class TestATermsChange:
         ]
 
 
+    def test_terms_dated_on_the_closing_day_set_that_statements_minimum(
+        self, seed_user, seed_periods,
+    ):
+        """New terms from Jan 5, their floor $40.00: the Jan 5 statement asks $40.00.
+
+        The closing day is the cycle's last, so terms dated on it govern the
+        statement closing that day: 2% of $800 is $16.00, under both floors, and
+        the terms before asked $25.00.
+        """
+        card = _card(seed_user)
+        set_terms(card.id, card.user_id, _JAN_5, {
+            **_terms(27, 22), "min_payment_floor": Decimal("40.00"),
+        })
+        db.session.commit()
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+
+        jan_27 = _statements(card)[0]
+
+        assert (jan_27.closes, jan_27.balance) == (_JAN_5, Decimal("800.00"))
+        assert jan_27.minimum == Decimal("40.00")
+        assert jan_27.still_to_pay[_MINIMUM] == Decimal("40.00")
+
+
 class TestTheWorkedExample:
     """task#2681's three cases, on payoff rows each payday."""
 

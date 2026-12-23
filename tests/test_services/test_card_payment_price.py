@@ -461,6 +461,24 @@ class TestTheStatementBalance:
         assert _price(template, date(2026, 1, 31)) == Decimal("800.00")
         assert _price(template, date(2026, 2, 28)) == Decimal("200.00")
 
+    def test_a_payday_that_is_a_closing_day_pays_the_statement_before_it(
+        self, seed_user, seed_periods,
+    ):
+        """Due the 10th, 25 days: payday Jan 16 is a close, so it pays Dec 16's $0.00.
+
+        Feb 10 less 25 is Jan 16 and Jan 10 less 25 is Dec 16.  Read on Jan 16
+        the statement closing that day is still open, so its $800 waits for the
+        next payday, Jan 30.
+        """
+        card = _card(seed_user, due_day=10, days=25)
+        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        template = _works_out(
+            seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
+        )
+
+        assert _price(template, date(2026, 1, 16)) == _ZERO
+        assert _price(template, date(2026, 1, 30)) == Decimal("800.00")
+
     @pytest.mark.usefixtures("seed_periods")
     def test_a_dormant_card_refuses(self, seed_user):
         """A statement's rule on a card with no terms refuses rather than guess."""

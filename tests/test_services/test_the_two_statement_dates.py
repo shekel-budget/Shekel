@@ -198,10 +198,10 @@ class TestTheWayBack:
         ) == StatementDates(closes=date(2026, 3, 6), due=date(2026, 3, 31))
 
     def test_a_replaced_version_shows_its_own_last_statement(self):
-        """Due the 7th until Jun 1, the 27th since: its last was Apr 12's, due May 7.
+        """Due the 7th until Jun 1, the 27th since: its last was May 13's, due Jun 7.
 
-        May 13 (Jun 7 less 25) also closed before Jun 1, so it is the last one
-        in force: due Jun 7.  Read in December, never a statement of December's.
+        May 13 is Jun 7 less 25, the last close before Jun 1.  Read in December,
+        never a statement of December's.
         """
         old = _version(date(2026, 1, 1), 7, 25)
         new = _version(date(2026, 6, 1), 27, 22)

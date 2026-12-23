@@ -438,7 +438,8 @@ version's due day, clamped, by the version in force on that day. Due the 7th and
 statement due Mar 7 closes Feb 10, the one due Apr 7 closes Mar 13 and the one due Jan 7 closes Dec
 13: a different day of the month after a short one, which the one closing day this section first
 stored could not say (it worked the due date out from the close, R-CC26). The days are 1 to 28: two
-due dates are never under 28 days apart, so a statement has always fallen due by the next close.
+due dates are never under 28 days apart, so while the terms stand a statement has fallen due by the
+next close. A change of them can close the next one sooner, as the example below does.
 
 **One form of the rule is held.** An issuer that closes on one fixed day each month instead is not
 modelled: for such a card this form is up to three days off after a short month. The one card here

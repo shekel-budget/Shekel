@@ -667,8 +667,8 @@ class CardPayments:
     ) -> StatementToFallDue:
         """Return the statement that closed on *closes*, asked of its own due date.
 
-        The card's page states its latest statement, closed on or before the
-        pass's day, until the next one closes (ruling#5543, step#1035), and
+        The card's page states its latest statement, closed before the pass's
+        day, until the next one has closed (ruling#5543, step#1035), and
         :meth:`statements_to_fall_due` lists it only until its due date.  So
         this prices that one statement by the same body
         (:meth:`_statement_closing`), asked of its own due date
@@ -680,9 +680,9 @@ class CardPayments:
         (ruling#5785).
 
         **A statement is named by its close here, never by a due date**,
-        because the two part under a change of terms that cuts a cycle: close
-        20 due 15, then close 5 from Mar 1, and the Feb 20 and Mar 5
-        statements both fall due Mar 15, where the listing names Mar 5 alone
+        because the two part under a change of terms that cuts a cycle: due the
+        15th, 23 days after the close, then 10 days from Mar 1, and the Feb 20 and
+        Mar 5 statements both fall due Mar 15, where the listing names Mar 5 alone
         (:meth:`~app.services.card_statement.DueDateSchedule.on_or_after`).
         Its balance, minimum, payments and true-ups are then its own, and what
         is still to pay by Mar 15 is the rule's for a payment dated that day,
@@ -690,7 +690,7 @@ class CardPayments:
         (:func:`app.services.card_statement.close_of_statement_paid_on`).
 
         Args:
-            closes: A close date of the card's, on or before *on*.
+            closes: A close date of the card's, before *on*.
             on: The pass's day.
             estimated_after: As for :meth:`statements_to_fall_due`.
 

@@ -121,8 +121,8 @@ def _day_path_chart(path: DayPath, today: date) -> str:
 
     Args:
         path: The card's :class:`~app.services.card_page.DayPath`, which holds
-            *today* (it runs from before the latest close to a due date on or
-            after the pass's day).
+            *today* (it runs from the latest close, before the pass's day, to a
+            due date on or after it).
         today: The pass's day.
 
     Returns:

@@ -34,10 +34,10 @@ falls in the cycle whose statement holds it:
 The two days part where a planned charge has no date of its own, which on a
 card is an envelope's unspent budget: dated its paycheck's day, landed no
 earlier than tomorrow.  $800 of Groceries on the card in the Jan 2 paycheck,
-nothing spent, close 5: read Jan 8, its row is dated Jan 2, in the cycle the
+nothing spent, closed Jan 5: read Jan 8, its row is dated Jan 2, in the cycle the
 Jan 5 statement closed, while the card takes it in Jan 9.  The Jan 5
 statement's balance is $0.00 and the Feb 5 one's $800.00, so the list puts
-it in the cycle from Jan 5, which the Feb 5 statement ends; dated by its row
+it in the cycle from Jan 6, which the Feb 5 statement ends; dated by its row
 it would sit in a cycle whose statement does not hold it, and be missing
 from the one whose statement does.
 

@@ -328,8 +328,9 @@ SHORTEST_MONTH_DAYS = 28
 #: The fewest and the most days from a card statement's closing day to its
 #: payment's due date (step#6149, Decision 3).  At least one, since a payment
 #: is due after its statement closes; at most :data:`SHORTEST_MONTH_DAYS`,
-#: since two due dates in a row are never closer than that, so a statement
-#: always falls due by the time the next one closes.  Declared here because
+#: since two due dates in a row are never closer than that, so while the terms
+#: stand a statement has fallen due by the time the next one closes (a change of
+#: them can close the next one sooner).  Declared here because
 #: the four places that state it share no other module: the column's CHECK
 #: (:class:`~app.models.credit_card_params.CreditCardParams`), the terms form's
 #: refusal, and the two walks in :mod:`app.services.card_statement` that look

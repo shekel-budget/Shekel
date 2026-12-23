@@ -11,8 +11,8 @@ What is pinned:
   the later, the later from its own day -- and before the EARLIEST version the
   earliest governs (the series holds flat backwards), while an empty series
   is ``None``; in any input order;
-* the cycle is CLOSED-OPEN: a day at the close belongs to the next cycle, and
-  the statement's valuation date is the day before the close;
+* the closing day is the LAST day of its cycle (step#6149), as the issuer
+  prints it, and the cycle opens the day after the close before it;
 * every nominal day clamps through the ONE clamp and never decays: a close
   day of 31 is Jan 31, Feb 28 (29 in a leap year), Mar 31, Apr 30;
 * the due date is the first due day strictly AFTER the close (**R-CC26**), so
@@ -56,6 +56,7 @@ from app.services.card_statement import (
     CycleWindow,
     cycle_containing,
     due_date_for,
+    last_close_before,
     minimum_payment,
     statement_sequence,
     terms_in_effect,
@@ -133,41 +134,41 @@ class TestTheWalk:
         assert terms_in_effect([], date(2026, 3, 1)) is None
 
 
-class TestTheCycleWindowIsClosedOpen:
-    """``[opens, closes)``: the close day starts the NEXT cycle."""
+class TestTheClosingDayIsTheCyclesLast:
+    """Every day after one close, through the next (step#6149)."""
 
-    def test_the_cycle_closing_in_october_opens_at_septembers_close(self):
-        """Close day 20: the October statement is Sep 20 up to Oct 20."""
-        assert _closing_in(SERIES, 2026, 10) == CycleWindow(
-            opens=date(2026, 9, 20), closes=date(2026, 10, 20),
-        )
-
-    def test_the_opening_day_is_inside_and_the_close_day_is_not(self):
-        """A movement dated at the close belongs to the next statement."""
+    def test_the_cycle_closing_in_october_follows_septembers_close(self):
+        """Close day 20: the October statement covers Sep 21 - Oct 20, as it prints."""
         window = _closing_in(SERIES, 2026, 10)
-        assert window.contains(date(2026, 9, 20)) is True
-        assert window.contains(date(2026, 10, 19)) is True
-        assert window.contains(date(2026, 10, 20)) is False
-        assert window.contains(date(2026, 9, 19)) is False
-
-    def test_the_valuation_date_is_the_day_before_the_close(self):
-        """The close instant is the END of Oct 19: the seam values a day at
-        its end and the cycle excludes its close date."""
-        assert _closing_in(SERIES, 2026, 10).valuation_date == date(
-            2026, 10, 19,
+        assert window == CycleWindow(
+            previous_close=date(2026, 9, 20), closes=date(2026, 10, 20),
         )
+        assert window.opens == date(2026, 9, 21)
 
-    def test_a_day_before_the_close_is_in_the_cycle_closing_that_month(self):
-        """Oct 19 belongs to the statement closing Oct 20."""
-        assert cycle_containing(SERIES, date(2026, 10, 19)) == CycleWindow(
-            opens=date(2026, 9, 20), closes=date(2026, 10, 20),
-        )
+    def test_the_close_day_is_inside_and_the_close_before_is_not(self):
+        """A movement dated at the close is on the statement closing that day."""
+        window = _closing_in(SERIES, 2026, 10)
+        assert window.contains(date(2026, 9, 20)) is False
+        assert window.contains(date(2026, 9, 21)) is True
+        assert window.contains(date(2026, 10, 20)) is True
+        assert window.contains(date(2026, 10, 21)) is False
 
-    def test_the_close_day_itself_is_in_the_next_cycle(self):
-        """Oct 20 belongs to the statement closing Nov 20."""
+    def test_the_close_day_itself_is_in_the_cycle_it_ends(self):
+        """Oct 20 belongs to the statement closing Oct 20."""
         assert cycle_containing(SERIES, date(2026, 10, 20)) == CycleWindow(
-            opens=date(2026, 10, 20), closes=date(2026, 11, 20),
+            previous_close=date(2026, 9, 20), closes=date(2026, 10, 20),
         )
+
+    def test_the_day_after_the_close_opens_the_next_cycle(self):
+        """Oct 21 belongs to the statement closing Nov 20."""
+        assert cycle_containing(SERIES, date(2026, 10, 21)) == CycleWindow(
+            previous_close=date(2026, 10, 20), closes=date(2026, 11, 20),
+        )
+
+    def test_on_a_closing_day_the_last_statement_closed_is_the_one_before(self):
+        """Read Oct 20, that day's statement is still open: Sep 20's is the last closed."""
+        assert last_close_before(SERIES, date(2026, 10, 20)) == date(2026, 9, 20)
+        assert last_close_before(SERIES, date(2026, 10, 21)) == date(2026, 10, 20)
 
     @pytest.mark.parametrize("close_day", range(1, 32))
     def test_every_day_placed_is_contained_by_its_cycle(self, close_day):
@@ -182,7 +183,9 @@ class TestTheCycleWindowIsClosedOpen:
 
     def test_the_year_boundary(self):
         """Dec 25, 2026 and Jan 5, 2027 share the statement closing Jan 20."""
-        expected = CycleWindow(opens=date(2026, 12, 20), closes=date(2027, 1, 20))
+        expected = CycleWindow(
+            previous_close=date(2026, 12, 20), closes=date(2027, 1, 20),
+        )
         assert cycle_containing(SERIES, date(2026, 12, 25)) == expected
         assert cycle_containing(SERIES, date(2027, 1, 5)) == expected
 
@@ -210,17 +213,17 @@ class TestTheCloseDayClampsAndNeverDecays:
             _one(31), closing_month.year, closing_month.month,
         ) == expected
 
-    def test_february_28_is_the_next_cycles_first_day_for_a_31_close(self):
-        """Feb 27 is inside the cycle closing Feb 28; Feb 28 opens the next."""
-        assert cycle_containing(_one(31), date(2026, 2, 27)) == CycleWindow(
+    def test_february_28_is_its_cycles_last_day_for_a_31_close(self):
+        """Feb 28 is inside the cycle it closes; Mar 1 opens the next."""
+        assert cycle_containing(_one(31), date(2026, 2, 28)) == CycleWindow(
             date(2026, 1, 31), date(2026, 2, 28),
         )
-        assert cycle_containing(_one(31), date(2026, 2, 28)) == CycleWindow(
+        assert cycle_containing(_one(31), date(2026, 3, 1)) == CycleWindow(
             date(2026, 2, 28), date(2026, 3, 31),
         )
 
     def test_a_close_day_of_1(self):
-        """The March statement is Feb 1 up to Mar 1."""
+        """The March statement covers Feb 2 - Mar 1."""
         assert _closing_in(_one(1), 2026, 3) == CycleWindow(
             date(2026, 2, 1), date(2026, 3, 1),
         )
@@ -421,9 +424,9 @@ PLAN_2333 = [
 ]
 
 
-def _window(opens, closes):
+def _window(previous_close, closes):
     """A :class:`CycleWindow` from two ``(month, day)`` pairs in 2026."""
-    return CycleWindow(date(2026, *opens), date(2026, *closes))
+    return CycleWindow(date(2026, *previous_close), date(2026, *closes))
 
 
 class TestTheCloseFollowsTheVersionInForce:
@@ -432,12 +435,13 @@ class TestTheCloseFollowsTheVersionInForce:
     def test_plan_2333s_changeover_cycle(self):
         """Feb 20 closes under the 20th; the next close is Mar 5, under the 5th.
 
-        The transitional cycle is ``[Feb 20, Mar 5)``, 13 days; Mar 20 is no
-        longer a close, so the statement after runs ``[Mar 5, Apr 5)``.
+        The transitional cycle is Feb 21 - Mar 5, 13 days; Mar 20 is no longer
+        a close, so the statement after covers Mar 6 - Apr 5.
         """
         assert cycle_containing(PLAN_2333, date(2026, 2, 10)) == _window((1, 20), (2, 20))
         assert cycle_containing(PLAN_2333, date(2026, 2, 25)) == _window((2, 20), (3, 5))
-        assert cycle_containing(PLAN_2333, date(2026, 3, 5)) == _window((3, 5), (4, 5))
+        assert cycle_containing(PLAN_2333, date(2026, 3, 5)) == _window((2, 20), (3, 5))
+        assert cycle_containing(PLAN_2333, date(2026, 3, 6)) == _window((3, 5), (4, 5))
         assert cycle_containing(PLAN_2333, date(2026, 3, 20)) == _window((3, 5), (4, 5))
         assert statement_sequence(PLAN_2333, date(2026, 1, 1), date(2026, 4, 30)) == [
             CycleWindow(date(2025, 12, 20), date(2026, 1, 20)),
@@ -458,7 +462,7 @@ class TestTheCloseFollowsTheVersionInForce:
     def test_a_change_taking_effect_on_an_old_close_date_moves_that_close(self):
         """Close 5 from Feb 20: Feb 20 is the 5th-closing version's day, so not a close.
 
-        The cycle open on Jan 20 runs to Mar 5, 44 days, and Feb 20 is inside it.
+        The cycle after Jan 20's close runs to Mar 5, 44 days, and Feb 20 is inside it.
         The boundary is the issuer's (the module docstring): a change effective
         Feb 20 governs the billing cycle containing Feb 20, the one the issuer
         closes on or after it, so the cycle the old terms would have closed on
@@ -472,7 +476,7 @@ class TestTheCloseFollowsTheVersionInForce:
     def test_a_long_transitional_cycle(self):
         """Close 5 from Mar 10: Mar 5 is still the 20th's, Mar 20 already the 5th's.
 
-        Neither is a close, so the cycle open on Feb 20 runs to Apr 5: 44 days.
+        Neither is a close, so the cycle after Feb 20's runs to Apr 5: 44 days.
         """
         series = [_version(date(2026, 1, 1), close_day=20),
                   _version(date(2026, 3, 10), close_day=5)]
@@ -546,8 +550,8 @@ def test_every_day_agrees_with_the_definition(name):
     """Two years of days, each placed by the walks and by a scan of the definition.
 
     The scan reads every day from late 2025 to early 2028 and keeps the ones
-    :func:`_is_close` names; each day's cycle must open at the last of them
-    on or before it and close at the first after it, and the statement
+    :func:`_is_close` names; each day's cycle must follow the last of them
+    before it and close at the first on or after it, and the statement
     sequence over the two years must be exactly the scanned closes.  The
     walks jump span to span on the monthly grid; the scan steps day by day,
     so it shares none of their arithmetic but the clamp and the walk.
@@ -564,14 +568,14 @@ def test_every_day_agrees_with_the_definition(name):
     day = first
     while day <= last:
         expected = CycleWindow(
-            opens=max(c for c in closes if c <= day),
-            closes=min(c for c in closes if c > day),
+            previous_close=max(c for c in closes if c < day),
+            closes=min(c for c in closes if c >= day),
         )
         assert cycle_containing(series, day) == expected, (name, day)
         day += timedelta(days=1)
     in_span = [c for c in closes if first <= c <= last]
     assert [w.closes for w in statement_sequence(series, first, last)] == in_span
-    assert [w.opens for w in statement_sequence(series, first, last)] == [
+    assert [w.previous_close for w in statement_sequence(series, first, last)] == [
         max(c for c in closes if c < close) for close in in_span
     ]
 
@@ -611,8 +615,8 @@ class TestAVersionDatedOnACloseDate:
 
     The issuer's convention (the module docstring): a change effective on a
     date governs the billing cycle containing it, the one closing on or after
-    it.  Read from the day BEFORE the close instead, each case below would
-    answer the old terms or a month later.
+    it, whose last day the close is.  Read from the day BEFORE the close
+    instead, each case below would answer the old terms or a month later.
     """
 
     def test_it_sets_that_statements_due_date_and_minimum(self):
@@ -639,13 +643,14 @@ class TestAVersionDatedOnACloseDate:
     def test_a_new_close_day_entered_as_its_first_close_closes_then(self):
         """Close 5 from Mar 5 (a "statements closing on or after Mar 5" notice): Mar 5 closes.
 
-        The cycle open on Feb 20 closes on Mar 5 under the new day, not on
+        The cycle after Feb 20's close closes on Mar 5 under the new day, not on
         Apr 5, and the next runs to Apr 5.
         """
         series = [_version(date(2026, 1, 1), close_day=20),
                   _version(date(2026, 3, 5), close_day=5)]
         assert cycle_containing(series, date(2026, 3, 1)) == _window((2, 20), (3, 5))
-        assert cycle_containing(series, date(2026, 3, 5)) == _window((3, 5), (4, 5))
+        assert cycle_containing(series, date(2026, 3, 5)) == _window((2, 20), (3, 5))
+        assert cycle_containing(series, date(2026, 3, 6)) == _window((3, 5), (4, 5))
 
 
 class TestADormantCardHasNoStatement:
@@ -655,11 +660,12 @@ class TestADormantCardHasNoStatement:
         "call",
         [
             lambda: cycle_containing([], date(2026, 3, 1)),
+            lambda: last_close_before([], date(2026, 3, 1)),
             lambda: statement_sequence([], date(2026, 1, 1), date(2026, 3, 31)),
             lambda: due_date_for([], date(2026, 3, 5)),
             lambda: minimum_payment([], date(2026, 3, 5), Decimal("600.00")),
         ],
-        ids=["cycle", "sequence", "due", "minimum"],
+        ids=["cycle", "last-close", "sequence", "due", "minimum"],
     )
     def test_each_reader_refuses_an_empty_series(self, call):
         """The message names what is missing and the gate to take."""

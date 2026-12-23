@@ -15,8 +15,8 @@ fold would save.  The band, the gates and the regions' order are
 2026.  **The card** closes on the 5th and falls due on the 27th, its minimum 2%
 of the balance with a $25.00 floor, cash back 1.5% redeemed by hand, no credit
 limit, from Dec 1 2025 (``_TERMS_FROM``), unless a test states other terms.
-**Today is held at Thu Jan 8**, so the open cycle runs Jan 5 to Feb 4 and
-closes Feb 5.
+**Today is held at Thu Jan 8**, so the open cycle runs Jan 6 to Feb 5, the
+day it closes.
 """
 
 import re
@@ -112,10 +112,10 @@ class TestThisCyclesPurchases:
     def test_recorded_in_primary_ink_with_a_check_the_rest_in_secondary(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Gas posted Jan 6; Groceries Jan 12 and Books Feb 4 planned; the cycle Jan 5 - Feb 4.
+        """Gas posted Jan 6; Groceries Jan 12 and Books Feb 5 planned; the cycle Jan 6 - Feb 5.
 
-        The open cycle is ``[Jan 5, Feb 5)``: the header says "Jan 5 - Feb 4,
-        closes Feb 5".  Jan 3's $800 is the Jan 5 statement's, Feb 5's Dinner
+        The open cycle ends on its closing day: the header says "Jan 6 - Feb 5,
+        closes Feb 5".  Jan 3's $800 is the Jan 5 statement's, Feb 6's Dinner
         the next cycle's, and the refund no charge, so three rows, by day.
         Gas is recorded: primary ink, a check, and "posted" for a screen
         reader.  The planned two are in secondary ink, every cell, with no
@@ -126,7 +126,7 @@ class TestThisCyclesPurchases:
         page = _page(auth_client, card)
 
         cycle = re.search(r'id="card-purchases-cycle">(.*?)</span>', page, re.DOTALL)
-        assert _words(cycle.group(1)) == "Jan 5 - Feb 4, closes Feb 5"
+        assert _words(cycle.group(1)) == "Jan 6 - Feb 5, closes Feb 5"
         rows = _purchases(page)
         secondary = "text-body-secondary"
         assert [cells for cells, _row in rows] == [
@@ -134,7 +134,7 @@ class TestThisCyclesPurchases:
              ("text-end font-mono", "$40.00")],
             [(f"text-nowrap {secondary}", "Mon, Jan 12"), (secondary, "Groceries"),
              (f"text-end font-mono {secondary}", "$100.00")],
-            [(f"text-nowrap {secondary}", "Wed, Feb 4"), (secondary, "Books"),
+            [(f"text-nowrap {secondary}", "Thu, Feb 5"), (secondary, "Books"),
              (f"text-end font-mono {secondary}", "$20.00")],
         ]
         assert ["bi-check2" in row for _cells, row in rows] == [True, False, False]

@@ -12,9 +12,9 @@ so checking's leg, the card's leg, the grid cell and the popover read one figure
 
 * **A** is what the card owes on the rule's day: at the end of the day before
   the row's day (:attr:`~app.enums.CardPaymentModeEnum.CARD_BALANCE`), or at the
-  close of the statement the row pays, whose figure is the end of the day before
-  that close (:attr:`~app.enums.CardPaymentModeEnum.STATEMENT_BALANCE`), or that
-  statement's minimum (:attr:`~app.enums.CardPaymentModeEnum.MINIMUM_PAYMENT`).
+  end of the day the statement the row pays closes on
+  (:attr:`~app.enums.CardPaymentModeEnum.STATEMENT_BALANCE`), or that statement's
+  minimum (:attr:`~app.enums.CardPaymentModeEnum.MINIMUM_PAYMENT`).
   Money dated by the rule's day and not yet held is on that statement all the
   same (the date decides the statement, ruling#2910), so the minimum is
   worked out as if it were held.
@@ -65,7 +65,8 @@ falls, and the paycheck's total stays what the card owes.  Every other row, a
 due-date row above all, counts money dated on or before its own day, because that
 day is a deadline: money dated Dec 18 does not count against a Dec 15 row (R-CC22),
 whichever paycheck it is filed in.  So
-a payment on the close day counts and one after the due date does not; an earlier
+a payment dated the day after the close counts and one after the due date does not,
+while one dated the closing day is inside the statement, which it lowers; an earlier
 row paid late is not paid twice; and a purchase on the row's own day rolls to the
 next row.  In the everything-on-the-card amount, that makes the next payday after
 a purchase the one that pays it off (ruling#2910), whichever paycheck the
@@ -702,7 +703,7 @@ class CardPayments:
         """
         due_on = due_date_for(self.terms.versions, closes)
         return self._statement_closing(
-            closes - _ONE_DAY, due_on, on,
+            closes, due_on, on,
             list(self._priced.values()), estimated_after(due_on),
         )
 
@@ -734,13 +735,13 @@ class CardPayments:
 
     def _statement_closing(
         self,
-        valued_on: date,
+        closes: date,
         due_on: date,
         on: date,
         priced: "list[_Credit]",
         estimated: "list[_Credit]",
     ) -> StatementToFallDue:
-        """Return the statement whose balance is taken at the end of *valued_on*, by *due_on*.
+        """Return the statement closing on *closes*, its balance that day's end, by *due_on*.
 
         The one body both readers price a statement by: a due date's listing
         (:meth:`_statement_due_on`), whose statement is the one a payment dated
@@ -748,8 +749,8 @@ class CardPayments:
         (:meth:`statement_closed_on`).
 
         Args:
-            valued_on: The day before the statement's close, whose end-of-day
-                balance is its balance.
+            closes: The statement's close, whose end-of-day balance is its
+                balance.
             due_on: The due date it is asked of.
             on: The pass's day, which the asked payment lands after (ruling
                 R-G).
@@ -763,19 +764,19 @@ class CardPayments:
         """
         lands_on = landing_day(due_on, on)
         others = self._others_than(None, priced)
-        balance = self._owed_by_date(None, valued_on, others, priced, ())
+        balance = self._owed_by_date(None, closes, others, priced, ())
         payments, rest = _payments_apart(others)
         still_to_pay = self._left_of(due_on, on, priced)
         return StatementToFallDue(
-            closes=valued_on + _ONE_DAY,
+            closes=closes,
             due_on=due_on,
             balance=balance,
             minimum=_MODE_RULES[CardPaymentModeEnum.MINIMUM_PAYMENT].figure(
-                balance, valued_on, self.terms,
+                balance, closes, self.terms,
             ),
             paid_with=PaidWith(
-                payments=_counted_after(payments, valued_on, due_on),
-                credits=_counted_after(rest, valued_on, due_on),
+                payments=_counted_after(payments, closes, due_on),
+                credits=_counted_after(rest, closes, due_on),
                 next_payment=_first_paid_after([*payments, *estimated], due_on),
             ),
             still_to_pay=still_to_pay,
@@ -784,7 +785,7 @@ class CardPayments:
                 else self._left_of(due_on, due_on, priced)
             ),
             lowered_by_true_ups=TrueUpDrop.between(
-                self.corrections, valued_on, lands_on,
+                self.corrections, closes, lands_on,
             ),
         )
 

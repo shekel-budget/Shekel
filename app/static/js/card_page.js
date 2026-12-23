@@ -12,7 +12,7 @@
  *   figures     each day's figure as the page states it, never negative
  *   words       each day's word, "owed" or "credit"
  *   today_index the pass's day: solid through it, dashed after
- *   closes      [{at, on}] each close, on the last day its statement covers
+ *   closes      [{at, on}] each close, on its own day, the last its statement covers
  *   due_dates   [{at, on}] each due date
  *
  * Floats exist only at that serialization boundary, and the words are the

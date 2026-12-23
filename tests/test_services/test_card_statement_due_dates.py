@@ -33,8 +33,8 @@ from app.services.card_statement import (
     DueDateSchedule,
     DueDateTerms,
     close_of_statement_paid_on,
-    cycle_containing,
     due_date_for,
+    last_close_before,
     statement_sequence,
 )
 from app.utils.dates import CALENDAR_DATE_MAX
@@ -450,9 +450,9 @@ class TestTheStatementAPaymentPaysByBruteForce:
             for offset in range(75):
                 day = date(2026, 1, 25) + timedelta(days=offset)
 
-                assert close_of_statement_paid_on(versions, day) == cycle_containing(
-                    versions, day - timedelta(days=1),
-                ).opens, (close_day, due_day, day)
+                assert close_of_statement_paid_on(versions, day) == last_close_before(
+                    versions, day,
+                ), (close_day, due_day, day)
 
     @pytest.mark.parametrize(
         ("before", "after"),

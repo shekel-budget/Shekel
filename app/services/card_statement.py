@@ -23,23 +23,18 @@ rule, and picks the version itself:
   the new one -- short or long by the date the owner enters, as Regulation Z
   allows (official interpretation comment 2(a)(4)-3 exempts it from the
   equal-cycle rule).  ruling#2333's example: close 20 through February, close 5
-  from Mar 1, so the Feb 20 statement is ``[Jan 20, Feb 20)`` and the next
-  ``[Feb 20, Mar 5)``.  A month that holds a change can hold two closes, which
-  is why nothing here is keyed by month.
+  from Mar 1, so the Feb 20 statement covers Jan 21 to Feb 20 and the next Feb
+  21 to Mar 5.  A month that holds a change can hold two closes, which is why
+  nothing here is keyed by month.
 * **A statement's due date and minimum read the version in force at its
   CLOSE** -- the statement the bank printed then -- never today's, and never
   one the caller picked: :func:`due_date_for` and :func:`minimum_payment` take
   the series and the close.
 * **A version dated ON a close date governs the statement closing that day.**
-  The close date is the closing date the issuer prints on the statement, and
-  an issuer applies a change effective on a date to the billing cycle that
-  contains it, the one closing on or after it: a "statements closing on or
-  after Mar 5" change entered as Mar 5 makes Mar 5 the first close on the new
-  day.  This cycle excludes its close date (closed-open, below), so every day
-  of that statement falls before the version's date; the boundary follows
-  the issuer's date anyway, because that is the date the owner enters.  Read
-  from the version in force on the day BEFORE the close instead, the same
-  change would first close on Apr 5.
+  The close is the last day of its cycle (below), so a change effective on a
+  date governs the billing cycle that contains it, the one closing on or
+  after it, as an issuer applies it: a "statements closing on or after Mar 5"
+  change entered as Mar 5 makes Mar 5 the first close on the new day.
 
 So what a change of terms leaves standing is every statement that closes
 BEFORE its date and every reward on a day before it.  The one exception is a
@@ -47,16 +42,19 @@ version dated before the card's earliest: the earliest held the days before
 it flat (:func:`terms_in_effect`), and those days now take the new earliest's
 terms, as the nearest terms anyone stated for them.
 
-**The cycle is CLOSED-OPEN.**  A statement that closes on the 20th holds every
-movement dated from the previous 20th up to but NOT including this one; a row
-dated AT the close belongs to the next cycle.  So "the fold at the close
-instant" is the balance at the END of the day before the close -- the seam's
+**The closing day is the LAST day of its cycle** (step#6149).  A statement
+closing on the 20th holds every movement dated from the day after the close
+before it through the 20th, as the issuer prints it: "Nov 13, 2026 - Dec 13,
+2026 | 31 days in Billing Cycle", its balance as of Dec 13.  So the statement's
+balance is the balance at the END of its close date -- the seam's
 :func:`~app.services.balance_at.cash_balance_at` samples the end of a day
-(:class:`~app.services.balance_at.CashDayFacts`) -- and that is the figure
-:attr:`CycleWindow.valuation_date` names, the same instant ruling **R-CC22**
-prices a payday row at ("the card's balance at the end of the day before its
-day").  The finance charge (design 3.6) will be a row dated at the close and
-so prices the cycle before it, by this same rule.
+(:class:`~app.services.balance_at.CashDayFacts`) -- and the day it is taken
+and the close are one date, with nothing to convert between them.  A purchase
+posted on the closing day is on that statement, and a payment dated that day
+lowers it rather than paying toward it.  Read on the closing day the cycle is
+still open, and the last statement closed is the one before.  *Until step#6149
+the cycle left its close out, so a statement read its balance a day early and
+missed what posted on its closing day.*
 
 **Every day-of-month term is NOMINAL and clamps through the ONE clamp**
 (:func:`app.utils.dates.clamped_day`, ruling `pay_calendar:R-PC79` /
@@ -79,7 +77,7 @@ and plan step CC-5-5b moved it out again beside the balance doors that read
 it, so the net-worth surfaces, the doors and the statement read ONE flip.  The statement
 balance is the card payment rule's (**R-CC22**), stated by
 :func:`app.services.balance_at.statements_to_fall_due` (task#2681): the flip
-of the fold at the end of :attr:`CycleWindow.valuation_date`, less any money
+of the fold at the end of :attr:`CycleWindow.closes`, less any money
 dated by then that the fold does not hold yet, since the date decides the
 statement.  A payday row's base under R-CC22 is the same flip at the end of the
 day before its day.  A consumer that flipped the sign itself would be a second
@@ -127,8 +125,8 @@ from app.utils.money import ZERO, round_money
 if TYPE_CHECKING:
     from app.models.credit_card_params import CreditCardParams
 
-# The close instant is the end of the day BEFORE the close date, and the
-# close walks step from a span's end to the day before it by one day.
+# A cycle opens the day after the close before it, and the close walks step
+# from a span's end to the day before it by one day.
 _ONE_DAY = timedelta(days=1)
 
 #: The furthest a statement's due date can fall after its close.  The due date
@@ -147,38 +145,37 @@ _LONGEST_DUE_AFTER_CLOSE = timedelta(days=31)
 
 @dataclass(frozen=True)
 class CycleWindow:
-    """One statement cycle: the closed-open span ``[opens, closes)``.
+    """One statement cycle: every day after one close, through the next.
+
+    Held as the two closes that bound it, so two cycles in a row can neither
+    share a day nor leave one out: one's :attr:`closes` is the next's
+    :attr:`previous_close`.
 
     Attributes:
-        opens: The first day IN the cycle -- the previous statement's close
-            date.
-        closes: This statement's close date -- the first day NOT in the
-            cycle.  A movement dated here belongs to the NEXT cycle.
+        previous_close: The close date of the statement before, the last day
+            NOT in this cycle.
+        closes: This statement's close date: the cycle's last day, whose
+            end-of-day balance is the statement's.
     """
 
-    opens: date
+    previous_close: date
     closes: date
 
     def contains(self, day: date) -> bool:
-        """Return True iff *day* falls inside this cycle (closed-open).
+        """Return True iff *day* falls inside this cycle.
 
         Args:
             day: Any date.
 
         Returns:
-            ``opens <= day < closes``.
+            ``previous_close < day <= closes``.
         """
-        return self.opens <= day < self.closes
+        return self.previous_close < day <= self.closes
 
     @property
-    def valuation_date(self) -> date:
-        """The day whose END-of-day balance is the statement balance.
-
-        The day before :attr:`closes`: the seam values an account at the end
-        of a day, and the cycle excludes its close date, so the balance at the
-        close instant is the fold at ``closes - 1 day``.
-        """
-        return self.closes - _ONE_DAY
+    def opens(self) -> date:
+        """The cycle's first day as a statement prints it: the day after :attr:`previous_close`."""
+        return self.previous_close + _ONE_DAY
 
 
 def terms_in_effect(
@@ -292,44 +289,46 @@ def _first_close_after(versions: "list[CreditCardParams]", day: date) -> date:
         day = end - _ONE_DAY
 
 
-def _last_close_on_or_before(versions: "list[CreditCardParams]", day: date) -> date:
-    """Return the card's latest close date on or before *day*.
+def last_close_before(versions: "list[CreditCardParams]", day: date) -> date:
+    """Return the card's latest close date strictly before *day*.
 
-    :func:`_first_close_after`'s mirror: the version in force on *day*
-    governs back to its span's start, so its last grid day on or before
-    *day* is the close when it falls inside the span; when it does not, the
-    walk resumes from the day before the span under the version before.  The
-    earliest span is unbounded backwards, so the walk ends.
+    The last statement closed as *day* begins: on a closing day the statement
+    closing then is still open (the module docstring), so this is the one
+    before it.  :func:`_first_close_after`'s mirror: the version in force on
+    the day before *day* governs back to its span's start, so its last grid day
+    by then is the close when it falls inside the span; when it does not, the
+    walk resumes from the span's start under the version before.  The earliest
+    span is unbounded backwards, so the walk ends.
 
     Args:
         versions: The card's versions (non-empty).
-        day: The date to search on or before.
+        day: The date to search before.
 
     Returns:
-        The latest date on or before *day* that is the clamped close day of
-        the version in force on it.
+        The latest date before *day* that is the clamped close day of the
+        version in force on it.
+
+    Raises:
+        ValueError: When *versions* is empty (a dormant card).
     """
     while True:
-        terms, start, _end = _in_force(versions, day)
+        eve = day - _ONE_DAY
+        terms, start, _end = _in_force(versions, eve)
         close_day = terms.statement_close_day
-        close = clamped_day(grid_month_on_or_before(day, close_day), close_day)
+        close = clamped_day(grid_month_on_or_before(eve, close_day), close_day)
         if start is None or close >= start:
             return close
-        day = start - _ONE_DAY
+        day = start
 
 
 def cycle_containing(versions: "list[CreditCardParams]", day: date) -> CycleWindow:
     """Return the cycle *day* belongs to.
 
-    From the card's latest close on or before *day* up to its first close
-    strictly after it (closed-open): a day before a close is in the cycle
-    that close ends, and the close date itself opens the next.  Each close
-    is the close day of the version in force on that date (the module
+    From the card's latest close strictly before *day* to its first close on
+    or after it: a close date is the last day of the cycle it ends.  Each
+    close is the close day of the version in force on that date (the module
     docstring), so the cycle open when the close day changes is the
-    transitional one.  The placement an each-payday payment's "fold at the LAST
-    close" (design 3.5, CC-6) and the finance charge's "the cycle before the close
-    it posts at" (design 3.6, CC-3i) both start from; a due-date payment asks
-    :func:`close_of_statement_paid_on` instead.
+    transitional one.
 
     Args:
         versions: The card's terms versions (non-empty), in any order.
@@ -342,8 +341,8 @@ def cycle_containing(versions: "list[CreditCardParams]", day: date) -> CycleWind
         ValueError: When *versions* is empty (a dormant card).
     """
     return CycleWindow(
-        opens=_last_close_on_or_before(versions, day),
-        closes=_first_close_after(versions, day),
+        previous_close=last_close_before(versions, day),
+        closes=_first_close_after(versions, day - _ONE_DAY),
     )
 
 
@@ -352,7 +351,7 @@ def statement_sequence(
 ) -> list[CycleWindow]:
     """Return every cycle whose CLOSE date falls within ``[first, last]``.
 
-    Ascending, each opening at the close before it; empty when no close date
+    Ascending, each opening the day after the close before it; empty when no close date
     lies in the inclusive span (a span shorter than a month can hold zero or
     one, and a month holding a change of the close day can hold two).
 
@@ -370,11 +369,10 @@ def statement_sequence(
     windows: list[CycleWindow] = []
     closes = _first_close_after(versions, first - _ONE_DAY)
     while closes <= last:
-        opens = (
-            windows[-1].closes if windows
-            else _last_close_on_or_before(versions, closes - _ONE_DAY)
+        previous_close = (
+            windows[-1].closes if windows else last_close_before(versions, closes)
         )
-        windows.append(CycleWindow(opens=opens, closes=closes))
+        windows.append(CycleWindow(previous_close=previous_close, closes=closes))
         closes = _first_close_after(versions, closes)
     return windows
 
@@ -441,9 +439,9 @@ def close_of_statement_paid_on(
     # Newest first.  A close further back than the longest due date is past due
     # on *day*, so it cannot be the next to fall due, and the answer closes no
     # earlier than the one that is.
-    closes = [_last_close_on_or_before(versions, day - _ONE_DAY)]
+    closes = [last_close_before(versions, day)]
     while closes[-1] + _LONGEST_DUE_AFTER_CLOSE >= day:
-        closes.append(_last_close_on_or_before(versions, closes[-1] - _ONE_DAY))
+        closes.append(last_close_before(versions, closes[-1]))
     due_on = {close: due_date_for(versions, close) for close in closes}
     next_due = min(
         (due for due in due_on.values() if due >= day),

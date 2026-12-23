@@ -159,9 +159,9 @@ class TestTheLatestStatement:
     def test_before_its_due_date_it_is_the_listings(self, seed_user, seed_periods):
         """Read Jan 8: the Jan 5 statement, $800.00, $25.00 minimum, due Jan 27, all paid.
 
-        Balance: the end of Jan 4, the $800 of Jan 3.  Minimum: 2% of $800 is
+        Balance: the end of Jan 5, the $800 of Jan 3.  Minimum: 2% of $800 is
         $16.00, below the $25.00 floor.  Jan 16's payoff row pays $900.00, dated
-        after Jan 4 and by Jan 27, so nothing is left three ways ($800 - $900 is
+        after Jan 5 and by Jan 27, so nothing is left three ways ($800 - $900 is
         below zero) and grace is kept.  It is the listing's Jan 27 entry, field
         for field: one body prices both.
         """
@@ -515,13 +515,13 @@ class TestCreditUsed:
 
 
 class TestTheDayPath:
-    """What is owed each day, from the last day the latest statement covers to a due date."""
+    """What is owed each day, from the latest statement's close to a due date."""
 
     def test_from_the_close_to_its_due_date(self, seed_user, seed_periods):
-        """Read Jan 8: Jan 4 to Jan 27, the Jan 5 close and the Jan 27 due date marked.
+        """Read Jan 8: Jan 5 to Jan 27, the Jan 5 close and the Jan 27 due date marked.
 
         $800 from Jan 3, $900 from Jan 12, and Jan 16's payoff row pays the
-        $900, so $0.00 from Jan 16.  Jan 4 is the last day the Jan 5
+        $900, so $0.00 from Jan 16.  Jan 5 is the last day the Jan 5
         statement covers.
         """
         card = _card(seed_user)
@@ -531,7 +531,7 @@ class TestTheDayPath:
         path = _figures(card, _JAN_8).statement.day_path
 
         expected = (
-            [(date(2026, 1, day), Decimal("800.00")) for day in range(4, 12)]
+            [(date(2026, 1, day), Decimal("800.00")) for day in range(5, 12)]
             + [(date(2026, 1, day), Decimal("900.00")) for day in range(12, 16)]
             + [(date(2026, 1, day), _ZERO) for day in range(16, 28)]
         )
@@ -540,11 +540,11 @@ class TestTheDayPath:
         assert path.due_dates == (_JAN_27,)
 
     def test_past_its_due_date_to_the_next(self, seed_user, seed_periods):
-        """Read Jan 30, Jan 27 passed: Jan 4 to Feb 27, both closes and due dates marked.
+        """Read Jan 30, Jan 27 passed: Jan 5 to Feb 27, both closes and due dates marked.
 
         $800 from Jan 3; the $300 and $200 sent Jan 20 and Jan 29, unmarked,
         reach the card tomorrow, Jan 31: $800 - $500 = $300.00 from then.
-        Jan 4 to Jan 31 is 28 days and Feb 1 to Feb 27 is 27: 55 points.
+        Jan 5 to Jan 31 is 27 days and Feb 1 to Feb 27 is 27: 54 points.
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
@@ -554,8 +554,8 @@ class TestTheDayPath:
         path = _figures(card, _JAN_30).statement.day_path
 
         owed_by_day = dict(path.owed_by_day)
-        assert len(path.owed_by_day) == 55
-        assert path.owed_by_day[0] == (_JAN_4, Decimal("800.00"))
+        assert len(path.owed_by_day) == 54
+        assert path.owed_by_day[0] == (_JAN_5, Decimal("800.00"))
         assert owed_by_day[_JAN_30] == Decimal("800.00")
         assert owed_by_day[date(2026, 1, 31)] == Decimal("300.00")
         assert path.owed_by_day[-1] == (date(2026, 2, 27), Decimal("300.00"))
@@ -568,7 +568,7 @@ class TestTheDayPath:
         """Close 5 due 27, then close 20 due 15 from Jan 10; read Jan 22.
 
         The latest statement closed Jan 20, due Feb 15, and the Jan 5 one is
-        still due Jan 27: the path runs Jan 19 to Feb 15 and marks both.
+        still due Jan 27: the path runs Jan 20 to Feb 15 and marks both.
         """
         card = _card(seed_user)
         _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15)
@@ -576,7 +576,7 @@ class TestTheDayPath:
 
         path = _figures(card, date(2026, 1, 22)).statement.day_path
 
-        assert path.owed_by_day[0] == (date(2026, 1, 19), Decimal("900.00"))
+        assert path.owed_by_day[0] == (date(2026, 1, 20), Decimal("900.00"))
         assert path.owed_by_day[-1][0] == date(2026, 2, 15)
         assert path.closes == (date(2026, 1, 20),)
         assert path.due_dates == (_JAN_27, date(2026, 2, 15))
@@ -637,9 +637,9 @@ def _bought_this_cycle(seed_user, seed_periods):
     """task#5609's example: three charges this cycle, and what is not one.
 
     $800 Jan 3 (the Jan 5 statement's); Gas, $40, recorded as moved Jan 6;
-    Groceries, $100 Jan 12, and Books, $20 Feb 4, the day before the close,
-    planned; a $15 refund Jan 10 (no charge); Dinner, $30 on Feb 5, the close
-    date (the next cycle's).
+    Groceries, $100 Jan 12, and Books, $20 Feb 5, the closing day, planned; a
+    $15 refund Jan 10 (no charge); Dinner, $30 on Feb 6, the day after the close
+    (the next cycle's).
 
     Returns:
         The card.
@@ -658,8 +658,8 @@ def _bought_this_cycle(seed_user, seed_periods):
         account=card,
     )
     db.session.commit()
-    _bill(seed_user, card, seed_periods[2], _Item("Books", "20.00", date(2026, 2, 4)))
-    _bill(seed_user, card, seed_periods[2], _Item("Dinner", "30.00", date(2026, 2, 5)))
+    _bill(seed_user, card, seed_periods[2], _Item("Books", "20.00", date(2026, 2, 5)))
+    _bill(seed_user, card, seed_periods[2], _Item("Dinner", "30.00", date(2026, 2, 6)))
     return card
 
 
@@ -670,12 +670,12 @@ class TestThisCyclesPurchases:
     """
 
     def test_recorded_and_planned_by_day_to_the_close(self, seed_user, seed_periods):
-        """Read Jan 8, the cycle is Jan 5 to Feb 4: Gas, Groceries and Books.
+        """Read Jan 8, the cycle is Jan 6 to Feb 5: Gas, Groceries and Books.
 
-        Jan 3's $800 is the Jan 5 statement's, and Feb 5's $30 Dinner, on the
-        close date, the next cycle's.  Gas, $40.00, is recorded as moved Jan 6;
-        Groceries ($100.00, Jan 12) and Books ($20.00, Feb 4, the day before the
-        close) are planned bills the card counts from their dates.  The $15
+        Jan 3's $800 is the Jan 5 statement's, and Feb 6's $30 Dinner, the day
+        after the close, the next cycle's.  Gas, $40.00, is recorded as moved Jan
+        6; Groceries ($100.00, Jan 12) and Books ($20.00, Feb 5, the closing
+        day) are planned bills the card counts from their dates.  The $15
         refund Jan 10 is no charge.  The Jan 5 statement is $800.00 and the Feb
         5 one $800 + $40 + $100 + $20 - $15 = $945.00: the charges listed,
         $160.00, are what it took in beyond the Jan 5 one, less the refund.
@@ -695,7 +695,7 @@ class TestThisCyclesPurchases:
                 recorded=False,
             ),
             CardCharge(
-                on=date(2026, 2, 4), name="Books", owed=Decimal("20.00"),
+                on=date(2026, 2, 5), name="Books", owed=Decimal("20.00"),
                 recorded=False,
             ),
         )
@@ -737,6 +737,45 @@ class TestThisCyclesPurchases:
             ),
         )
 
+    def test_a_purchase_posted_on_the_closing_day_is_on_that_statement(
+        self, seed_user, seed_periods,
+    ):
+        """Kroger, $55 bought Jan 3 and posted Jan 5, the close: the Jan 5 statement's.
+
+        The day it posted decides, and the closing day is the statement's last:
+        the Jan 5 statement is $55.00 and the cycle after it lists nothing.
+        """
+        card = _card(seed_user)
+        groceries = _envelope(seed_user, seed_periods[0], "200.00")
+        _swipe(
+            seed_user, groceries, card, _Item("Kroger", "55.00", _JAN_3),
+            posted_on=_JAN_5,
+        )
+
+        statement = _figures(card, _JAN_8).statement
+
+        assert (statement.latest.closes, statement.latest.balance) == (
+            _JAN_5, Decimal("55.00"),
+        )
+        assert statement.purchases.charges == ()
+
+    @pytest.mark.parametrize(
+        ("read_on", "latest_closed"),
+        [(date(2026, 2, 5), _JAN_5), (date(2026, 2, 6), date(2026, 2, 5))],
+        ids=["the-closing-day", "the-day-after"],
+    )
+    @pytest.mark.usefixtures("seed_periods")
+    def test_on_the_closing_day_its_statement_is_still_open(
+        self, seed_user, read_on, latest_closed,
+    ):
+        """Read Feb 5 the latest statement is Jan 5's, its last day not over; Feb 6, Feb 5's."""
+        card = _card(seed_user)
+
+        statement = _figures(card, read_on).statement
+
+        assert statement.latest.closes == latest_closed
+        assert statement.purchases.cycle.previous_close == latest_closed
+
     def test_an_envelopes_budget_is_where_the_card_takes_it_in(
         self, seed_user, seed_periods,
     ):
@@ -769,15 +808,15 @@ class TestThisCyclesPurchases:
     def test_the_transitional_cycle(self, seed_user, seed_periods):
         """Close 5 due 27, then close 20 due 15 from Jan 10; read Jan 12.
 
-        The open cycle is the short one from Jan 5 to Jan 19: Groceries, $100
-        Jan 12, and Books, $20 Jan 19, the day before the Jan 20 close.  Dinner,
-        $30 on Jan 20, is the next cycle's, and Jan 3's $800 the last one's.
+        The open cycle is the short one from Jan 6 to Jan 20: Groceries, $100
+        Jan 12, and Books, $20 Jan 20, its closing day.  Dinner, $30 on Jan 21,
+        is the next cycle's, and Jan 3's $800 the last one's.
         """
         card = _card(seed_user)
         _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15)
         _bought(seed_user, card, seed_periods)
-        _bill(seed_user, card, seed_periods[1], _Item("Books", "20.00", date(2026, 1, 19)))
-        _bill(seed_user, card, seed_periods[1], _Item("Dinner", "30.00", date(2026, 1, 20)))
+        _bill(seed_user, card, seed_periods[1], _Item("Books", "20.00", date(2026, 1, 20)))
+        _bill(seed_user, card, seed_periods[1], _Item("Dinner", "30.00", date(2026, 1, 21)))
 
         statement = _figures(card, _JAN_12).statement
 
@@ -788,7 +827,7 @@ class TestThisCyclesPurchases:
                 recorded=False,
             ),
             CardCharge(
-                on=date(2026, 1, 19), name="Books", owed=Decimal("20.00"),
+                on=date(2026, 1, 20), name="Books", owed=Decimal("20.00"),
                 recorded=False,
             ),
         )
@@ -798,7 +837,7 @@ class TestThisCyclesPurchases:
     def test_past_the_last_saved_paycheck_the_estimate(self, seed_user):
         """Close 20 due 15, a $100 Phone bill on the 10th; read May 21, the last saved day.
 
-        The open cycle runs May 20 to Jun 19, past the last saved paycheck (May
+        The open cycle runs May 21 to Jun 20, past the last saved paycheck (May
         21), and no row answers Jun 10's Phone yet: it is listed from the
         estimate, on Jun 10, not recorded.  The day path steps on it too: $500.00
         owed Jun 9 (the saved Jan 10 to May 10 bills, 5 x $100), $600.00 Jun 10.
@@ -862,5 +901,5 @@ class TestWhatACardCannotAnswer:
         )
         assert _left(latest)[_STATEMENT] == Decimal("250.00")
         assert figures.statement.day_path.owed_by_day[0] == (
-            _JAN_4, Decimal("250.00"),
+            _JAN_5, Decimal("250.00"),
         )

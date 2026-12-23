@@ -13,7 +13,7 @@ one set of days.
 a statement's balance dates it: decided under ruling R-BAL207, measured
 against the other candidate, the day its row is dated
 (:func:`~._cash_plan.dated_on_a_card`).  A statement's balance is what the
-card owes at the end of the day before its close, less money into it dated
+card owes at the end of its closing day, less money into it dated
 by then that it does not hold yet
 (:meth:`~._card_payment.CardPayments.statement_closed_on`): money into the
 card is dated back by its row, and money out of it never is.  So a charge
@@ -180,8 +180,7 @@ def card_charges_in(
     Args:
         card: The card, owner-checked by the caller.
         ctx: The read pass.
-        window: The cycle, closed-open: a charge on its close date is the next
-            cycle's.
+        window: The cycle, its close date its last day.
 
     Returns:
         The :class:`CardCharge` list by day: on one day the recorded, then the
@@ -198,7 +197,7 @@ def card_charges_in(
     charges = [
         *_recorded_charges(fold.walk),
         *_planned_charges(fold.plan),
-        *_estimated_charges(fold.estimate, window.valuation_date, ctx.as_of),
+        *_estimated_charges(fold.estimate, window.closes, ctx.as_of),
     ]
     return sorted(
         (charge for charge in charges if window.contains(charge.on)),

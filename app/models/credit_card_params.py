@@ -104,8 +104,8 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
       ``statement_close_day`` -- the day of the month the issuer closes a
           statement (1-31; a 31 means the month's last day in a shorter month,
           clamped by :func:`app.utils.dates.clamped_day` where CC-3 derives the
-          cycle).  A purchase posted AT the close belongs to the NEXT cycle
-          (closed-open window; CC-3).
+          cycle).  It is the last day of its cycle, so a purchase posted that
+          day is on the statement closing then (step#6149).
       ``payment_due_day``   -- the day of the month the closed statement's
           payment is due (1-31, same clamp).  The due DATE is the first
           occurrence of this day strictly after the close date

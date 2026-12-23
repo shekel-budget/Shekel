@@ -524,7 +524,7 @@ class TestTheFoldIsByStatement:
     ):
         """The same terms, $800 bought Feb 25 instead: the Mar 5 statement is the nearest.
 
-        Feb 25 is in the Feb 20 - Mar 4 cycle, so nothing is owed before the Mar
+        Feb 25 is in the Feb 21 - Mar 5 cycle, so nothing is owed before the Mar
         5 statement, which the seam lists under Mar 6 and Mar 19.  Its note
         names the Apr 5 and May 5 statements alone: its own later listing is
         no other statement.

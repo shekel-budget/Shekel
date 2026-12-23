@@ -20,7 +20,7 @@ still lands), and ``_acct_macros.detail_endpoint`` links a card here.
 
 import json
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from flask import redirect, render_template, request, url_for
@@ -51,8 +51,6 @@ from app.services.card_page import (
 from app.services.card_terms import load_card_term_versions
 from app.services.liability_sign import WordedBalance, worded_owed
 from app.utils.auth_helpers import require_owner
-
-_ONE_DAY = timedelta(days=1)
 
 #: The chart's x-axis day label: month abbreviation and un-padded day ("Dec 20"),
 #: the cash detail trend's convention.
@@ -115,10 +113,8 @@ def _day_path_chart(path: DayPath, today: date) -> str:
     page's hero does (:func:`~app.services.liability_sign.worded_owed`,
     ruling#5542), so the tooltip reads "$50.00 credit" for a card in credit
     and the script states no sign rule.  ``today_index`` is the pass's day's
-    position, where the solid line turns dashed.  Each close is marked on the
-    point of the day before it, the last day its statement covers (the cycle
-    is closed-open), and each due date on its own day; a close whose day
-    before falls before the path's first day is marked on that first day.  A
+    position, where the solid line turns dashed.  Each close is marked on its
+    own day, the last day its statement covers, and each due date on its.  A
     close is marked by its date alone (task#5728): the point under it is what
     the card held, not its statement's balance, which the band's chip states
     (:class:`StatementOnBand`).
@@ -143,7 +139,7 @@ def _day_path_chart(path: DayPath, today: date) -> str:
         "today_index": position[today],
         "closes": [
             {
-                "at": position[max(closes - _ONE_DAY, days[0])],
+                "at": position[closes],
                 "on": closes.strftime(_CHART_DAY),
             }
             for closes in path.closes

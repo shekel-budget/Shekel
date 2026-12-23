@@ -60,7 +60,7 @@ Boundary discipline (``CLAUDE.md``): no Flask import.  All money is
 """
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from itertools import takewhile
 from typing import TYPE_CHECKING
@@ -92,8 +92,6 @@ from app.services.savings_dashboard_service import tile_reading_on
 if TYPE_CHECKING:
     from app.models.credit_card_params import CreditCardParams
 
-_ONE_DAY = timedelta(days=1)
-
 
 @dataclass(frozen=True)
 class DayPath:
@@ -104,23 +102,20 @@ class DayPath:
     and not marked paid no earlier than tomorrow (ruling R-G), unless a
     balance typed since holds it (ruling#2963).  A statement's balance counts
     money into the card by its date (ruling#2910,
-    :func:`app.services.balance_at.statement_closed_on`), so the point of the
-    day before a close is its statement's balance only while no money dated
-    by then is still to reach the card.  Close 5, $800 bought Jan 3 and $300
-    sent Jan 4, unmarked, read Jan 8: the Jan 5 statement is $500.00, and Jan
-    4's point is $800.00, as is every point until the $300 reaches the card
-    Jan 9.
+    :func:`app.services.balance_at.statement_closed_on`), so the point of a
+    close is its statement's balance only while no money dated by then is
+    still to reach the card.  Close 5, $800 bought Jan 3 and $300 sent Jan 4,
+    unmarked, read Jan 8: the Jan 5 statement is $500.00, and Jan 5's point is
+    $800.00, as is every point until the $300 reaches the card Jan 9.
 
     Attributes:
-        owed_by_day: ``(day, owed at its end)`` for every day from the day
-            before the latest statement's close, the last day that statement
-            covers (the cycle is closed-open,
-            :attr:`~app.services.card_statement.CycleWindow.valuation_date`),
-            through the latest statement's due date, or the next due date once
-            that has passed, ascending (:func:`_day_path`).
-        closes: Every close date inside that span, ascending: each ends the
-            cycle before it, whose last day is the day before it.  The latest
-            statement's close is the first.
+        owed_by_day: ``(day, owed at its end)`` for every day from the latest
+            statement's close, the last day it covers, through its due date,
+            or the next due date once that has passed, ascending
+            (:func:`_day_path`).
+        closes: Every close date inside that span, ascending, each the last
+            day of the cycle it ends.  The latest statement's close is the
+            first.
         due_dates: Every due date inside that span, ascending; the span's last
             day is the last.
     """
@@ -151,9 +146,8 @@ class CyclePurchases:
     """The cycle holding the pass's day, and the purchases of it (design 3.9).
 
     Attributes:
-        cycle: The cycle, closed-open: it opens on the latest statement's close
-            and ends the day before the next close
-            (:attr:`~app.services.card_statement.CycleWindow.valuation_date`).
+        cycle: The cycle: it opens the day after the latest statement's close
+            and ends on the next close.
         charges: Every charge the card's balance takes in from its opening
             through its last day, recorded, planned and estimated, by day
             (:func:`app.services.balance_at.card_charges_in`).
@@ -183,7 +177,7 @@ class CardStatementFigures:
             that date's end; until then they are the plan's
             (:attr:`~StatementToFallDue.left_by_due_date`), which the page
             says.
-        purchases: The cycle holding the pass's day, which opens on
+        purchases: The cycle holding the pass's day, which opens the day after
             :attr:`latest`'s close, and its purchases (:class:`CyclePurchases`).
         credit_used: What is owed against the credit limit, ``None`` for terms
             that state no limit.
@@ -248,7 +242,7 @@ def _day_path(
         The :class:`DayPath`.
     """
     schedule = due_dates_of(versions)
-    first = latest.closes - _ONE_DAY
+    first = latest.closes
     last = max(latest.due_on, next(schedule.on_or_after(ctx.as_of)))
     series = cash_daily_balance_series(card, ctx, first, last)
     return DayPath(
@@ -347,7 +341,7 @@ def card_page_figures(
     statement = None
     if versions:
         purchases = cycle_purchases(card, ctx, versions)
-        latest = statement_closed_on(card, ctx, purchases.cycle.opens)
+        latest = statement_closed_on(card, ctx, purchases.cycle.previous_close)
         statement = CardStatementFigures(
             latest=latest,
             due_date_passed=ctx.as_of > latest.due_on,

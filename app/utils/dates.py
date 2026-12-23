@@ -563,9 +563,9 @@ def grid_month_after(day: date, nominal_day: int) -> int:
     """Return the month whose *nominal_day* is the FIRST grid day strictly after *day*.
 
     The grid day following :func:`grid_month_on_or_before`'s, so a *day* ON
-    the grid answers the NEXT month -- a statement closing on the 20th is in
-    the cycle that closes next month (closed-open), and its payment is due on
-    the first due day strictly after the close (ruling ``credit_card:R-CC26``).
+    the grid answers the NEXT month -- the statement after the one closing on
+    the 20th closes next month, and a payment is due on the first due day
+    strictly after its statement's close (ruling ``credit_card:R-CC26``).
 
     Args:
         day: The date to place.

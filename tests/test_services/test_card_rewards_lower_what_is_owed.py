@@ -148,7 +148,7 @@ class TestEverythingOnTheCard:
 
 
 class TestTheStatement:
-    """A payment on each due date: close Mar 5, valued at the end of Mar 4, due Mar 27."""
+    """A payment on each due date: close Mar 5, valued at the end of Mar 5, due Mar 27."""
 
     def test_one_after_the_close_comes_off_the_statement_balance(
         self, seed_user, seed_periods,

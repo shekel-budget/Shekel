@@ -352,7 +352,16 @@
 
     {# Finalised-row notice (#26): the amounts below are locked until the
        row is reverted to Projected via the Status dropdown. #}
-    {% if locked %}
+    {% if locked and is_cash_back %}
+    {# A card's Cash back row (step#1038): its Status stays Paid
+       (`_status_rules._reject_reopening_cash_back`), so it is not told to set
+       Projected, which the select below holds disabled. #}
+    <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
+      <i class="bi bi-lock-fill"></i> This is cash back your card has already
+      redeemed, so its Status stays Paid. Correct or delete a redemption in
+      the list below.
+    </div>
+    {% elif locked %}
     <div class="alert alert-secondary py-1 px-2 mb-2 small" role="status">
       <i class="bi bi-lock-fill"></i> This transaction is finalised. Set
       <strong>Status</strong> to Projected to change the <strong>estimate</strong>
@@ -548,7 +557,7 @@
     {% endif %}
     {% if not correctable %}
     <div class="txn-card-meta mb-2">
-      <i class="bi bi-info-circle"></i> Actual comes from the purchases below.
+      <i class="bi bi-info-circle"></i> Actual comes from the {{ "redemptions" if is_cash_back else "purchases" }} below.
     </div>
     {% endif %}
 
@@ -784,7 +793,7 @@
         <label class="form-label mb-0 small" for="txn-category-{{ txn.id }}">Category</label>
         <select name="category_id" id="txn-category-{{ txn.id }}"
                 class="form-select form-select-sm"
-                {{ 'disabled' if locked else '' }}>
+                {{ 'disabled' if locked and not is_cash_back else '' }}>
           {% if txn.category_id is none %}
           <option value="" selected>(no category yet)</option>
           {% endif %}
@@ -794,8 +803,13 @@
           </option>
           {% endfor %}
         </select>
+        {# A card's Cash back row (step#1038, ruling#5812): the category is
+           the item's, so picking one here files all of the card's cash back. #}
+        {% if is_cash_back %}
+        <div class="form-text">Files all of this card's cash back, past and to come.</div>
+        {% endif %}
       </div>
-      {% if txn.is_expense %}
+      {% if txn.is_expense and not is_cash_back %}
       <div class="form-check mb-2">
         <input type="checkbox" class="form-check-input" id="is_envelope"
                name="is_envelope" value="true"
@@ -820,12 +834,15 @@
          definition's own edit form, which opens on the cadence placeholder
          so nothing is authored by accident (R-BAL32).  The placed row is
          adopted by a rule that names its date, else replaced by the rule's
-         own (R-BAL25). #}
+         own (R-BAL25).  Not for a row of a card's Cash back item
+         (step#1038): it never repeats, and its edit form refuses it. #}
+      {% if not is_cash_back %}
       <div class="mb-2">
         <a class="small" href="{{ url_for('templates.edit_template', template_id=txn.template_id) }}">
           <i class="bi bi-arrow-repeat"></i> Make this repeat
         </a>
       </div>
+      {% endif %}
       {% endif %}
     </div>
 
@@ -858,7 +875,7 @@
      bind ambiguously in the interim. #}
   {% if txn.tracks_purchases %}
   <hr class="my-2">
-  <div class="small fw-semibold mb-1">Purchases</div>
+  <div class="small fw-semibold mb-1">{{ "Redemptions" if is_cash_back else "Purchases" }}</div>
   <div hx-get="{{ url_for('entries.list_entries', txn_id=txn.id) }}"
        hx-trigger="load"
        hx-target="this"

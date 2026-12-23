@@ -111,7 +111,10 @@ def new_account():
 
     ``owed_type_ids`` marks the types whose balance box asks for the amount
     owed (plan step credit_card:CC-5-5b, ruling R-CC58), and
-    ``js/account_form.js`` relabels the box from this mark.  Classified by
+    ``js/account_form.js`` relabels the box from this mark.
+    ``revolving_type_ids`` marks the credit card types, whose books also open
+    holding cash back (step#1038, ruling#5567), and the same script shows
+    the cash back box for those alone.  Classified by
     :func:`app.services.liability_sign.asks_owed`, the SAME rule the create
     route crosses the typed figure by -- asked here at render and there at
     POST, so a custom type whose category is edited in another tab between the
@@ -125,6 +128,13 @@ def new_account():
         owed_type_ids={
             acct_type.id for acct_type in account_types
             if liability_sign.asks_owed(acct_type)
+        },
+        # The types whose books also open holding cash back (step#1038,
+        # ruling#5567), by the one predicate every card feature gates on;
+        # ``js/account_form.js`` shows the cash back box for these alone.
+        revolving_type_ids={
+            acct_type.id for acct_type in account_types
+            if is_revolving_type(acct_type)
         },
         # The "balance as of" field's default and its two bounds, mirroring
         # ``anchor_service.resolve_observation_day`` so the browser refuses
@@ -241,6 +251,88 @@ def _setup_redirect_url(account, kind):
     return url_for("savings.dashboard")
 
 
+def _account_spec(data: dict, account_type: AccountType) -> account_service.AccountSpec:
+    """Lift the create form's spec fields out of *data* into an ``AccountSpec``.
+
+    E-19 (Commit 3): the canonical factory in
+    ``app.services.account_service.create_account`` materializes the account
+    row AND a matching origination AccountAnchorHistory row, dated at the day
+    the owner says the balance was true, and the books opening beside it.  It
+    takes those inputs as one :class:`~app.services.account_service.AccountSpec`
+    and every remaining validated column through ``**data``, so each field
+    the spec takes is POPPED here: what is left is splatted onto the
+    ``Account`` constructor.  Its own function so the route's body stays the
+    create's steps, not their arithmetic.
+
+    Args:
+        data: The loaded ``AccountCreateSchema`` payload.  MUTATED: the spec's
+            fields are removed from it.
+        account_type: The visible type the owner picked, already checked by
+            the route; it decides the held sign of the typed balance.
+
+    Returns:
+        The spec, its balance in the held sign and its cash back ``None``
+        where the box was blank.
+    """
+    # ``anchor_balance`` is an optional Decimal field; the schema's
+    # ``@pre_load`` strips empty submissions, so a missing key -- not a
+    # falsy zero -- means "no opening balance".  Branch on presence
+    # (``is None``), never on Decimal truthiness: a legitimately-entered
+    # zero opening balance is a value, not a missing balance.
+    raw_anchor = data.pop("anchor_balance", None)
+    entered = (
+        Decimal(str(raw_anchor)) if raw_anchor is not None else Decimal("0")
+    )
+    # **The box asks a liability for the amount OWED, and this is the ONE
+    # crossing to the held sign the account stores** (plan step
+    # credit_card:CC-5-5b, rulings R-CC52 / R-CC58).  Typing 5,000.00 on a car
+    # loan stores -5,000.00, which reads $5,000.00 owed; an asset's figure is
+    # stored as typed.  Classified by the TYPE the owner picked, because the
+    # account does not exist yet -- the row the route's visibility check
+    # returned -- and here, at the route tier, because ruling R-J keeps account
+    # class out of the schema tier and the service's contract is the held
+    # balance every other caller already passes.
+    #
+    # **Not guarded against a stale form, and that is ruling R-CC61's stated
+    # exception.**  The anchor editor and the books-opening card refuse a save
+    # whose account crossed asset <-> liability since the form opened; this
+    # form picks its type in the same submission, so the only race left is a
+    # CUSTOM type whose category is edited in another tab between render and
+    # POST (permitted unless one of its accounts carries an active goal,
+    # rulings R-CC87 / R-CC91) -- the figure is then crossed by the category
+    # the type has NOW.
+    anchor_balance = liability_sign.held_balance(account_type, entered)
+
+    # ``account_type_id`` and ``name`` are required ``AccountCreateSchema``
+    # fields, so they are always present in ``data``.
+    account_type_id = data.pop("account_type_id")
+    name = data.pop("name")
+    # The civil day the entered balance was TRUE (ruling R-DH, plan step 2).
+    # Popped out of ``data`` like the two above because what remains is
+    # splatted onto the ``Account`` constructor, and this is a column on the
+    # assertion, not on the account.  Absent (the field left blank) means
+    # today, which the factory applies -- stated there rather than here so the
+    # non-route callers get the same default.
+    observed_on = data.pop("observed_on", None)
+    # The cash back a card held at that same close (step#1038, ruling#5567),
+    # popped for the same reason: it is the books opening's, not a column on
+    # the account.  A cleared box loads as ``None``, "not stated"; built from
+    # a STRING as the balance above is.  Asked only of a card, which the
+    # books-opening writer decides, not this route.
+    raw_rewards = data.pop("opening_rewards", None)
+    opening_rewards = (
+        Decimal(str(raw_rewards)) if raw_rewards is not None else None
+    )
+    return account_service.AccountSpec(
+        user_id=current_user.id,
+        account_type_id=account_type_id,
+        name=name,
+        anchor_balance=anchor_balance,
+        observed_on=observed_on,
+        opening_rewards=opening_rewards,
+    )
+
+
 @accounts_bp.route("/accounts", methods=["POST"])
 @require_owner
 def create_account():
@@ -276,69 +368,17 @@ def create_account():
         flash("An account with that name already exists.", "warning")
         return redirect(url_for("accounts.new_account"))
 
-    # ``anchor_balance`` is an optional Decimal field; the schema's
-    # ``@pre_load`` strips empty submissions, so a missing key -- not a
-    # falsy zero -- means "no opening balance".  Branch on presence
-    # (``is None``), never on Decimal truthiness: a legitimately-entered
-    # zero opening balance is a value, not a missing balance.
-    raw_anchor = data.pop("anchor_balance", None)
-    entered = (
-        Decimal(str(raw_anchor)) if raw_anchor is not None else Decimal("0")
-    )
-    # **The box asks a liability for the amount OWED, and this is the ONE
-    # crossing to the held sign the account stores** (plan step
-    # credit_card:CC-5-5b, rulings R-CC52 / R-CC58).  Typing 5,000.00 on a car
-    # loan stores -5,000.00, which reads $5,000.00 owed; an asset's figure is
-    # stored as typed.  Classified by the TYPE the owner picked, because the
-    # account does not exist yet -- the row the visibility check above returned
-    # -- and here, at the route, because ruling R-J keeps account class out of
-    # the schema tier and the service's contract is the held balance every
-    # other caller already passes.
-    #
-    # **Not guarded against a stale form, and that is ruling R-CC61's stated
-    # exception.**  The anchor editor and the books-opening card refuse a save
-    # whose account crossed asset <-> liability since the form opened; this
-    # form picks its type in the same submission, so the only race left is a
-    # CUSTOM type whose category is edited in another tab between render and
-    # POST (permitted unless one of its accounts carries an active goal,
-    # rulings R-CC87 / R-CC91) -- the figure is then crossed by the category
-    # the type has NOW.
-    anchor_balance = liability_sign.held_balance(account_type, entered)
-
-    # E-19 (Commit 3): the canonical factory in
-    # ``app.services.account_service.create_account`` materializes
-    # the account row AND a matching origination AccountAnchorHistory
-    # row, dated at the day the owner says the balance was true.
-    # ``account_type_id`` and ``name`` are required ``AccountCreateSchema``
-    # fields, so they are always present in ``data``; lift them out into
-    # the ``AccountSpec`` and forward any remaining validated columns
-    # through ``**data`` (the same passthrough the prior ``**data`` splat
-    # provided).
-    account_type_id = data.pop("account_type_id")
-    name = data.pop("name")
-    # The civil day the entered balance was TRUE (ruling R-DH, plan step 2).
-    # Popped out of ``data`` like the two above because what remains is
-    # splatted onto the ``Account`` constructor, and this is a column on the
-    # assertion, not on the account.  Absent (the field left blank) means
-    # today, which the factory applies -- stated there rather than here so the
-    # non-route callers get the same default.
-    observed_on = data.pop("observed_on", None)
+    spec = _account_spec(data, account_type)
     try:
-        payoff = _settle_card_payoff(account_type, name)
-        account = account_service.create_account(
-            account_service.AccountSpec(
-                user_id=current_user.id,
-                account_type_id=account_type_id,
-                name=name,
-                anchor_balance=anchor_balance,
-                observed_on=observed_on,
-            ),
-            **data,
-        )
+        payoff = _settle_card_payoff(account_type, spec.name)
+        account = account_service.create_account(spec, **data)
     except ValidationError as exc:
-        # The "balance as of" day is out of bounds, or the card has nothing
-        # to pay it (task#2933): back to the form with the service's own
-        # message, which names what it refused.
+        # The "balance as of" day is out of bounds, the card has nothing to
+        # pay it (task#2933), or cash back was stated for an account that is
+        # not a card: back to the form with the service's own message, which
+        # names what it refused.  A refusal of the cash back comes after the
+        # account row was flushed, and the request's transaction discards it
+        # with everything else this POST staged.
         # *A second shape reached here until ruling#3318 deleted the
         # factory's refusal of an owner with no pay periods; this branch
         # re-asked the database to tell the two apart and sent that one to

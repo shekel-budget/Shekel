@@ -8,8 +8,9 @@ the imported runs, and this lists what makes up ONE day -- the bank's lines
 posted on it and the app's settled movements on it, each with its match state
 -- for the agreement page's day view and for
 :func:`~app.services.outstanding_difference.disagreement_list`.  On a card the
-rows include its unmarked rows counted from their date (ruling#2926),
-since the day's ``recorded`` holds them, and its lines waiting to post, each
+rows include its unmarked rows counted from their date (ruling#2926) and the
+cash back it redeems by itself (task#6167), since the day's ``recorded`` holds
+them, and its lines waiting to post, each
 marked (ruling#5371), since the day's ``waiting`` holds those.  Callers reach
 both through the package, never this module (``shekel-private-module-import``).
 
@@ -68,7 +69,8 @@ class DayRow:
             recover its id would be a second statement of which movements are on
             the day.  ``None`` for a card's unmarked row counted from its date
             (ruling#2926), which no movement records yet: the day's ``recorded``
-            counts it from the plan.
+            counts it from the plan.  ``None`` too for a redemption the card made
+            by itself, worked out until its statement's line records it.
         amount: The signed cash the row moved -- the same figure the fold
             counted, so the rows shown here not :attr:`waiting` sum to the day's
             ``recorded``, and the rest to its ``waiting``.
@@ -223,7 +225,8 @@ def _rows_on(
     **A card's unmarked row counted from this day is listed too**, since the day's
     ``recorded`` holds it (ruling#2926).  It names no movement and reads
     unmatched: accepting a match settles a row and dates a movement, so nothing
-    in the plan is ever claimed.  A line moving ``$0.00`` is not listed: an
+    in the plan is ever claimed.  So is a redemption the card made by itself that no
+    record shows (task#6167), under its name.  A line moving ``$0.00`` is not listed: an
     envelope whose whole amount is already booked by its posted purchases carries
     a ``0.00`` parent leg, and listing it under "no bank line is tied to this row"
     invites the owner to chase something that cannot be matched and moved no

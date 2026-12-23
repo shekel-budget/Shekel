@@ -95,16 +95,14 @@ the owner's session is forged (:class:`door_rehearsal.Operator`)::
 Then the check of the copy the owner performed the acts on, restored from a dump taken after
 them, against the snapshot the rehearsal of the same morning's dump wrote::
 
-    ... VALKEY_PASSWORD=<any> python tests/manual/reconcile_rehearsal.py --check \\
+    LC_ALL=C.UTF-8 DATABASE_URL=postgresql://.../<the performed copy> \\
+        PYTHONPATH=<that folder> python tests/manual/reconcile_rehearsal.py --check \\
         --clone <the performed copy> --account <its id> \\
         --acts <the same act sheet> --secu <the same export> \\
         --snapshot <the rehearsal's snapshot>
 
-**The check needs ``VALKEY_PASSWORD`` set, to any value**, and ``SECRET_KEY`` of at least 32
-characters: it builds production's configuration (:func:`door_rehearsal.connect_read_only`),
-which refuses to start without either, and it serves no request, so it never logs in to the
-rate-limit store the password is for (measured 2026-11-14: refused at boot without it, and the
-check complete with a placeholder).
+**The check needs no web secret**: it serves no request, so it builds the deploy's
+configuration (:func:`door_rehearsal.connect_read_only`), which asks for ``DATABASE_URL`` alone.
 
 **``--held-back`` performs the one act ruling#2433 held back, and nothing else**
 (step#2436, which lets a set-up loan's books open on its origination, ruling#3954): SECU's
@@ -250,7 +248,7 @@ def _imported(run: Run) -> None:
                   f"{found.declared_end}, covering the books' last day {run.books_last}")
     filed = db.session.execute(db.select(StatementMatch).where(
         StatementMatch.account_id == run.account_id,
-        StatementMatch.applied_by_rule.is_(True),
+        StatementMatch.filed_at_import.is_(True),
         StatementMatch.id.not_in(run.snapshot.matches),
     ).order_by(StatementMatch.id)).scalars().all()
     run.sheet.say(f"- Your standing rules filed {len(filed)} new line(s) at import:")

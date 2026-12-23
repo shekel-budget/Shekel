@@ -471,19 +471,20 @@ def on_a_card(entry: TransactionEntry) -> bool:
       Checking under a row that
       lives on a card, or under a row on Savings (ruling#3227: every
       row's "Paid from" offers its own account and every account that holds
-      cash).  It is on no card, and badging it CC would say the opposite of its account
-      chip.  The reconcile panel's cash figure partitions on
+      cash).  It is on no card, and badging it CC would say the opposite of
+      the account the purchase list names beside it.  The reconcile panel's
+      cash figure partitions on
       ``_moves_elsewhere`` and not on this, rightly: it says what the
       panel's own statement will not show, wherever the rest went (its
       caption calls all of that "on a card", which task#3150 rewords);
     * **and it is not "on a revolving account"**, which would add a purchase
       on the card a row lives on.  That purchase is on its row's account,
       which ``_moves_elsewhere`` does not count either: the row is the
-      card's, its chip says so once, and its edit form draws no tick
+      card's, and its edit form draws no tick
       (:func:`tick_cards`), so a CC badge would mark a purchase its own form
       cannot un-tick.  A purchase on ANOTHER card under that row is on a
-      card (its chip names that card, and its tick, un-ticked, moves it onto
-      the row's), so the row's cell counts it, and only it, on CC.
+      card (the purchase list names that card, and its tick, un-ticked, moves
+      it onto the row's), so the row's cell counts it, and only it, on CC.
 
     **What it does not decide: the posted indicator.**  That says whether a
     purchase's posting day is recorded, which the balance and the reconcile

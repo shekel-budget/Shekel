@@ -46,6 +46,7 @@ from ._helpers import (
     a_twin,
     database_today,
     scalar,
+    the_flag_under_its_old_name,
     transfers_into,
     upgrade,
 )
@@ -485,6 +486,7 @@ class TestTheRulesEventsAreFired:
         """Converted and not yet committed, as a deploy's migrations run: the ALTER is legal."""
         card = add_card(seed_user)
         Statements.of(seed_user, card).payment()
+        the_flag_under_its_old_name()
 
         _upgrade_uncommitted()
         db.session.execute(text(
@@ -497,6 +499,7 @@ class TestTheRulesEventsAreFired:
         """The control: the same writes, their events left queued: PostgreSQL refuses the ALTER."""
         card = add_card(seed_user)
         Statements.of(seed_user, card).payment()
+        the_flag_under_its_old_name()
         bind = db.session.connection()
         M.refuse_unpairable(bind)
         M.record(bind, M.card_payments(bind))

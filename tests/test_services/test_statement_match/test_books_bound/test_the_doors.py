@@ -491,5 +491,6 @@ class TestTheBoundAgainstAMatchADOORMade:
                 account=seed_user["account"],
                 opening=BooksOpening(
                     early + timedelta(days=5), Decimal("10.00"),
+                    rewards=None,
                 ),
             )

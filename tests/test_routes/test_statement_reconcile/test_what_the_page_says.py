@@ -31,7 +31,7 @@ def _provenance(page):
 
     **Read as a SENTENCE rather than asserted on in fragments**, because the
     whole of what this line claims is the order and the words between the
-    numbers: *2 lines recorded* and *1 filed by rules* are two figures that
+    numbers: *2 lines recorded* and *1 filed at import* are two figures that
     only mean anything against each other, and a test matching each number in
     isolation would pass with them transposed.
 
@@ -58,7 +58,8 @@ def _provenance(page):
 class TestTheHeroSaysWhatTheLastImportDid:
     """The provenance line the locked direction prints right of the figures.
 
-    *Last import <day> - N lines recorded - N filed by rules - receipt*, so
+    *Last import <day> - N lines recorded - N filed at import - receipt*
+    (*filed by rules* until ruling#5726), so
     that a routine session reads *import, read the receipt, work the inbox,
     see the difference reach zero*.  It answers *is what I am looking at
     current*, which none of the four hero figures does.
@@ -93,7 +94,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
 
         assert said == (
             "Last import Aug 24, 2026 - 2 lines recorded - "
-            "1 filed by rules - receipt"
+            "1 filed at import - receipt"
         ), said
 
     def test_the_day_is_the_owner_s_and_not_UTC_s(
@@ -167,10 +168,10 @@ class TestTheHeroSaysWhatTheLastImportDid:
         ).get_data(as_text=True)
 
         assert (
-            f'href="/accounts/{account_id}/statements#filed-by-rules"'
+            f'href="/accounts/{account_id}/statements#filed-at-import"'
             in page
         ), "the provenance line does not link to the rule receipt"
-        assert 'id="filed-by-rules"' in statements, (
+        assert 'id="filed-at-import"' in statements, (
             "the statements page declares no such anchor, so the link the "
             "hero renders lands at the top of the page instead of on the "
             "receipt it names"

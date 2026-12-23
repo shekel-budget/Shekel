@@ -57,7 +57,11 @@ from ._doors import (
     resolve_owner_id,
     update_entry,
 )
-from ._refusals import closed_purchases_refusal, deleted_row_purchase_refusal
+from ._refusals import (
+    closed_purchases_refusal,
+    deleted_row_purchase_refusal,
+    hand_purchase_refusal,
+)
 from ._removals import (
     PurchaseControls,
     purchase_controls,
@@ -89,6 +93,7 @@ __all__ = [
     "deleted_row_purchase_refusal",
     "entry_list_view",
     "get_entries_for_transaction",
+    "hand_purchase_refusal",
     "pct_complete",
     "purchase_amount",
     "PurchaseControls",

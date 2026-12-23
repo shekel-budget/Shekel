@@ -321,14 +321,14 @@ class TestTheBillsAreThePaychecksAcrossTheSet:
             due_date=due_date,
         )
 
-    def test_a_bill_on_the_card_is_listed_with_its_chip_and_not_still_due(
+    def test_a_bill_on_the_card_is_listed_and_not_still_due(
         self, app, seed_user, seed_periods, db,
     ):
         """Rent $300.00 on checking due 03-22, the phone $45.00 on the card due 03-25.
 
         Still-due is checking's $300.00 alone (ruling#3524: the card's
-        payment counts the phone); the due-soon list holds both rows, the
-        phone chipped to the card, and the hero is checking's.
+        payment counts the phone); the due-soon list holds both rows, and the
+        hero is checking's.
         """
         with app.app_context():
             card = self._card(seed_user, db.session)
@@ -350,8 +350,8 @@ class TestTheBillsAreThePaychecksAcrossTheSet:
 
             result = dashboard_service.compute_pulse_section(section)
             assert result["still_due"]["current_period"] == Decimal("300.00")
-            assert [(b["name"], b["other_accounts"]) for b in result["due_soon"]] == [
-                ("Rent", ()), ("Phone", ("Rewards Card",)),
+            assert [(b["name"], b["amount"]) for b in result["due_soon"]] == [
+                ("Rent", Decimal("300.00")), ("Phone", Decimal("45.00")),
             ]
             assert result["hero"]["account_id"] == seed_user["account"].id
 

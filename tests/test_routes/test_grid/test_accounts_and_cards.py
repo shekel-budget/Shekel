@@ -1,4 +1,4 @@
-"""Grid route tests: the grid reading checking and its cards, the chip on a row of another account,
+"""Grid route tests: the grid reading checking and its cards, a row drawn from either side,
 and the create forms' set.
 """
 
@@ -6,12 +6,9 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 
-import pytest
-
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.cash_flow_set import CashFlowSet
 from app.services.grid_view_service import leg_dom_id
 from app import ref_cache
 from app.enums import TxnTypeEnum
@@ -232,41 +229,34 @@ class TestTheGridReadsCheckingAndItsCards:
         assert self._figures(html, "Total Expenses") == ["$500"]
 
 
-class TestTheChipMarksARowOnAnotherAccount:
-    """Plan step credit_card:CC-4-2: the account chip, on every surface that draws a row.
+class TestTheCardsRowsSeenFromEachSide:
+    """Checking and its card as one paycheck, drawn from either member's balance line.
 
-    Developer ruling ``credit_card:R-CC16``: a plan item's ``account_id`` is
-    the account its money is expected to move through, and "a row on another
-    account carries an account chip".  The grid reads checking and its cards
-    as one paycheck (CC-4-1), so the phone bill that lives on the card is a
-    row on checking's grid -- and the chip is what says, before it is paid,
-    that its money will not move on checking.  It is decided against the
-    BALANCE LINE, not against checking: from the card's side the chips move
-    to checking's rows.  A transfer between two members shows once, from the
-    balance line's side (ruling R-CC23), so no intra-set leg ever chips.
+    The grid reads checking and its cards as one paycheck (CC-4-1), so the
+    phone bill that lives on the card is a row on checking's grid, and a
+    transfer between two members shows once, from the balance line's side
+    (ruling R-CC23).  The transfer cell is the one fragment drawn AGAINST the
+    balance line, for its direction arrow, so it is what shows which line a
+    fragment resolved off the page's address.
 
-    Four surfaces draw a row and every one is graded here: the desktop cell
-    (page and HTMX fragment), the mobile This Period card (page and the
-    single-card fragment a Mark Paid swaps in), the mobile Plan row, and the
-    companion's card -- which has no balance line and so no chip.  The
-    contract test at the end grades the template itself: a surface that
-    forgets to publish the balance line raises rather than drawing nothing.
+    Until step#6210 a row on another account carried a badge naming it, and
+    these cases read the line off that; ruling#6211 took the badge off.
     """
 
-    _CHIP = 'class="flag-chip'
+    _INCOMING = "bi-arrow-down-left"
+    _OUTGOING = "bi-arrow-up-right"
 
     @staticmethod
     def _world(seed_user, periods):
         """CC-4-1's worked example, plus the ids of every row it planted.
 
-        Returns ``(checking_id, card_id, paycheck_id, rows)`` where ``rows``
-        maps ``"phone"`` / ``"grocery"`` to the two one-offs' transaction ids
-        and ``"checking_leg"`` / ``"card_leg"`` to the payment's two LEGS'
-        CELL ids (``xfer-leg-<transfer>-<account>``, plan step
-        balance:X-bi-6-1: the grid draws a transfer's leg off its parent, so
-        the leg's cell is keyed by the transfer and the account rather than
-        by a shadow row, and a leg has no transaction id to name).
-        Ids, not rows: the request that follows closes the session.
+        Returns ``(card_id, transfer_id, rows)`` where ``rows`` maps
+        ``"phone"`` / ``"grocery"`` to the two one-offs' transaction ids and
+        ``"checking_leg"`` / ``"card_leg"`` to the payment's two LEGS' CELL
+        ids (``xfer-leg-<transfer>-<account>``, plan step balance:X-bi-6-1:
+        the grid draws a transfer's leg off its parent, so the leg's cell is
+        keyed by the transfer and the account).  Ids, not rows: the request
+        that follows closes the session.
         """
         checking, card, paycheck, phone = (
             TestTheGridReadsCheckingAndItsCards._world(seed_user, periods)
@@ -279,178 +269,83 @@ class TestTheChipMarksARowOnAnotherAccount:
             db.session.query(Transaction)
             .filter_by(pay_period_id=paycheck.id, name="Grocery").one().id
         )
-        return checking, card, paycheck.id, {
+        return card, payment.id, {
             "phone": phone, "grocery": grocery,
             "checking_leg": leg_dom_id(payment.id, checking),
             "card_leg": leg_dom_id(payment.id, card),
         }
 
-    @staticmethod
-    def _cell(html, cell_id):
-        """Return the desktop cell block for one item, to its ``</td>``.
-
-        *cell_id* is the wrapper's id: ``txn-cell-<id>`` for a row (pass the
-        transaction id through :meth:`_txn_cell`), the leg's own for a leg.
-        """
-        start = html.index(f'id="{cell_id}"')
-        return html[start:html.index("</td>", start)]
-
-    @staticmethod
-    def _txn_cell(txn_id):
-        """The wrapper id of a plain row's desktop cell."""
-        return f"txn-cell-{txn_id}"
-
-    @staticmethod
-    def _card_header(html, prefix, txn_id):
-        """Return the mobile card's header ``<li>``, before its expansion."""
-        start = html.index(f'id="card-{prefix}-{txn_id}"')
-        return html[start:html.index("mobile-card-expansion", start)]
-
-    @staticmethod
-    def _plan_row(html, name):
-        """Return the Plan tab's static ``<li>`` naming *name*."""
-        plan = html[html.index('id="plan-accordion"'):]
-        start = plan.index(name)
-        return plan[start:plan.index("</li>", start)]
-
-    def _assert_chip(self, block, account_name):
-        """The chip is present exactly once, titled and labelled with the account."""
-        assert block.count(self._CHIP) == 1, block
-        assert f'title="On {account_name}"' in block
-        assert f">{account_name}</span>" in block
-
-    def test_the_desktop_cells_chip_the_card_row_seen_from_checking(
+    def test_both_rows_are_drawn_from_either_side_and_the_payment_from_the_lines_own(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Phone (on the card) chips ``Rewards Card``; Grocery and the payment leg do not.
+        """Phone and Grocery on both grids; the payment is each line's own leg, never the far.
 
-        The chip is a caption UNDER the amount pill, never inside it: the
-        amount stays the hero and a settled row's filled pill carries no
-        pill of its own.
+        Seen from checking the payment is checking's leg; seen from the card,
+        the card's.
         """
         with app.app_context():
-            checking, card, paycheck, rows = self._world(seed_user, seed_periods_today)
-            del checking, card, paycheck
-            response = auth_client.get("/grid?periods=1&offset=2")
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
-        phone = self._cell(html, self._txn_cell(rows["phone"]))
-        self._assert_chip(phone, "Rewards Card")
-        assert phone.index("</div>") < phone.index(self._CHIP)
-        assert self._CHIP not in self._cell(html, self._txn_cell(rows["grocery"]))
-        assert self._CHIP not in self._cell(html, rows["checking_leg"])
-        # R-CC23: the far leg is not a row on this side at all.
-        assert f'id="{rows["card_leg"]}"' not in html
+            card, _, rows = self._world(seed_user, seed_periods_today)
+            from_checking = auth_client.get("/grid?periods=1&offset=2")
+            from_card = auth_client.get(f"/grid?periods=1&offset=2&account_id={card}")
+        for response, near, far in (
+            (from_checking, "checking_leg", "card_leg"),
+            (from_card, "card_leg", "checking_leg"),
+        ):
+            html = response.get_data(as_text=True)
+            assert response.status_code == 200
+            assert f'id="txn-cell-{rows["phone"]}"' in html
+            assert f'id="txn-cell-{rows["grocery"]}"' in html
+            assert f'id="{rows[near]}"' in html
+            assert f'id="{rows[far]}"' not in html
 
-    def test_from_the_cards_side_the_chips_move_to_checking_rows(
+    def test_the_transfer_cell_reads_the_pages_own_side_off_the_current_url(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """``?account_id=<card>``: Grocery chips ``Checking``; Phone and the card leg do not."""
-        with app.app_context():
-            checking, card, paycheck, rows = self._world(seed_user, seed_periods_today)
-            del checking, paycheck
-            response = auth_client.get(f"/grid?periods=1&offset=2&account_id={card}")
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
-        self._assert_chip(self._cell(html, self._txn_cell(rows["grocery"])), "Checking")
-        assert self._CHIP not in self._cell(html, self._txn_cell(rows["phone"]))
-        assert self._CHIP not in self._cell(html, rows["card_leg"])
-        assert f'id="{rows["checking_leg"]}"' not in html
-
-    def test_the_cell_fragment_draws_the_same_chip_the_page_does(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """``GET /transactions/<id>/cell`` -- the swap after every mutation -- agrees.
-
-        Graded as the SAME bytes, not merely the same presence: the fragment
-        is what replaces the page's cell after a click, and a chip that
-        renders two ways would flicker on that click.
-        """
-        with app.app_context():
-            checking, card, paycheck, rows = self._world(seed_user, seed_periods_today)
-            del checking, card, paycheck
-            page = auth_client.get("/grid?periods=1&offset=2").get_data(as_text=True)
-            phone = auth_client.get(f"/transactions/{rows['phone']}/cell")
-            grocery = auth_client.get(f"/transactions/{rows['grocery']}/cell")
-        assert phone.status_code == 200 and grocery.status_code == 200
-        fragment = phone.get_data(as_text=True)
-        self._assert_chip(fragment, "Rewards Card")
-        chip_line = re.search(r"<div class=\"mt-1\">.*?</div>", fragment).group(0)
-        assert chip_line in self._cell(page, self._txn_cell(rows["phone"]))
-        assert self._CHIP not in grocery.get_data(as_text=True)
-
-    def test_the_fragment_reads_the_pages_own_side_off_the_current_url(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """On the card's balance line every re-drawn cell is drawn from the card's side.
+        """On the card's balance line the payment's re-drawn cell is INCOMING.
 
         htmx sends the page's URL as ``HX-Current-URL`` with every request;
         the fragment resolves its balance line from that URL's ``account_id``
         through the SAME call the page makes.  Developer ruling 2026-09-18
-        (CC-4-2's review, M1): one producer for page and fragment, so a Mark
-        Paid on the card's view cannot flip the chips until a reload.  The
-        transfer cell's direction arrow rides the same resolution: from the
-        card's side the payment is INCOMING.
+        (CC-4-2's review, M1): one producer for page and fragment.
 
         The card LEG's re-drawn cell is the TRANSFER door's response since
         plan step balance:X-bi-6-1 (a leg has no transaction cell to GET):
         the Mark Paid its cell posts, carrying ``leg_account_id``, returns
-        the leg's cell drawn against the same balance line.
+        that leg's cell.
         """
         with app.app_context():
-            checking, card, paycheck, rows = self._world(seed_user, seed_periods_today)
-            del checking
-            xfer_id = (
-                db.session.query(Transfer)
-                .filter_by(pay_period_id=paycheck, is_deleted=False).one().id
-            )
-            page_url = f"http://localhost/grid?periods=1&offset=2&account_id={card}"
-            headers = {"HX-Request": "true", "HX-Current-URL": page_url}
-            phone = auth_client.get(f"/transactions/{rows['phone']}/cell", headers=headers)
-            grocery = auth_client.get(f"/transactions/{rows['grocery']}/cell", headers=headers)
+            card, xfer_id, _ = self._world(seed_user, seed_periods_today)
+            headers = {
+                "HX-Request": "true",
+                "HX-Current-URL":
+                    f"http://localhost/grid?periods=1&offset=2&account_id={card}",
+            }
             card_leg = auth_client.post(
                 f"/transfers/instance/{xfer_id}/mark-done",
                 data={"leg_account_id": str(card)}, headers=headers,
             )
-            mobile = auth_client.post(
-                f"/transactions/{rows['grocery']}/mark-done",
-                data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"},
-                headers=headers,
-            )
             arrow = auth_client.get(f"/transfers/cell/{xfer_id}", headers=headers)
-        assert phone.status_code == 200 and grocery.status_code == 200
-        assert self._CHIP not in phone.get_data(as_text=True)
-        self._assert_chip(grocery.get_data(as_text=True), "Checking")
         assert card_leg.status_code == 200, card_leg.get_data(as_text=True)
         assert f'data-leg-account-id="{card}"' in card_leg.get_data(as_text=True)
-        assert self._CHIP not in card_leg.get_data(as_text=True)
-        assert mobile.status_code == 200, mobile.get_data(as_text=True)
-        self._assert_chip(
-            self._card_header(mobile.get_data(as_text=True), "tp", rows["grocery"]),
-            "Checking",
-        )
         assert arrow.status_code == 200
-        assert "bi-arrow-down-left" in arrow.get_data(as_text=True)
+        assert self._INCOMING in arrow.get_data(as_text=True)
+        assert self._OUTGOING not in arrow.get_data(as_text=True)
 
     def test_a_current_url_naming_a_refused_or_absent_account_is_the_primary(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The page's own fall-through: a loan, junk, no ``account_id``, a bad URL: checking."""
+        """The page's own fall-through: a loan, junk, no ``account_id``, a bad URL: checking.
+
+        From checking the payment is OUTGOING.  A loan on the line would draw
+        no arrow at all, being at neither end of it.
+        """
         with app.app_context():
-            checking, card, paycheck, rows = self._world(seed_user, seed_periods_today)
-            del checking, card, paycheck
+            _, xfer_id, _ = self._world(seed_user, seed_periods_today)
             loan = create_loan_account(seed_user, db.session).id
             db.session.commit()
-            pairs = [
-                (
-                    auth_client.get(
-                        f"/transactions/{rows['phone']}/cell",
-                        headers={"HX-Current-URL": url},
-                    ),
-                    auth_client.get(
-                        f"/transactions/{rows['grocery']}/cell",
-                        headers={"HX-Current-URL": url},
-                    ),
+            answers = [
+                auth_client.get(
+                    f"/transfers/cell/{xfer_id}", headers={"HX-Current-URL": url},
                 )
                 for url in (
                     f"http://localhost/grid?account_id={loan}",
@@ -462,48 +357,22 @@ class TestTheChipMarksARowOnAnotherAccount:
                     "http://[",
                 )
             ]
-        for phone, grocery in pairs:
-            assert phone.status_code == 200 and grocery.status_code == 200
-            # Both halves: the card row chipped AND checking's row bare is
-            # what says "checking's side" -- a loan on the line would chip
-            # the card row too.
-            self._assert_chip(phone.get_data(as_text=True), "Rewards Card")
-            assert self._CHIP not in grocery.get_data(as_text=True)
+        for answer in answers:
+            assert answer.status_code == 200
+            assert self._OUTGOING in answer.get_data(as_text=True)
+            assert self._INCOMING not in answer.get_data(as_text=True)
 
-    def test_the_mobile_card_and_the_plan_row_carry_it_beside_their_badges(
+    def test_a_mark_paid_answers_the_card_rows_own_phone_card(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """This Period's card header and the Plan tab's static row both chip Phone.
-
-        The badges a card preserves on the Plan row (the transfer arrow, the
-        CC marks) are what a glance at that tab reads; the chip joins them
-        so a card row is told apart there as on This Period.
-        """
-        with app.app_context():
-            checking, card, paycheck, rows = self._world(seed_user, seed_periods_today)
-            del checking, card, paycheck
-            response = auth_client.get("/grid?periods=1&offset=2")
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
-        self._assert_chip(self._card_header(html, "tp", rows["phone"]), "Rewards Card")
-        assert self._CHIP not in self._card_header(html, "tp", rows["grocery"])
-        self._assert_chip(self._plan_row(html, "Phone on the card"), "Rewards Card")
-        assert self._CHIP not in self._plan_row(html, "Grocery")
-
-    def test_the_single_card_fragment_a_mark_paid_swaps_in_carries_it(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The mobile Mark Paid response is one card, drawn against the owner's line.
+        """The phone's Mark Paid on a row on the card: that one card, refused or settled.
 
         Posts what ``_mobile_card_actions.html`` emits (``render``,
-        ``card_prefix``, ``can_edit``); the card that comes back -- the same
-        card with a banner on a refused figure (the designed 422), the
-        settled one on success -- carries the chip either way, because the
-        balance line is resolved by the row's OWNER and not by the outcome.
+        ``card_prefix``, ``can_edit``): the same card with a banner on a
+        refused figure (the designed 422), the settled one on success.
         """
         with app.app_context():
-            checking, card, paycheck, rows = self._world(seed_user, seed_periods_today)
-            del checking, card, paycheck
+            _, _, rows = self._world(seed_user, seed_periods_today)
             form = {"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"}
             # A figure the schema refuses: the designed 422 re-renders THIS card
             # with the per-field message in its banner and settles nothing.
@@ -515,21 +384,15 @@ class TestTheChipMarksARowOnAnotherAccount:
         banner = refused.get_data(as_text=True)
         assert refused.status_code == 422, banner
         assert 'role="alert"' in banner
-        self._assert_chip(self._card_header(banner, "tp", rows["phone"]), "Rewards Card")
+        assert f'id="card-tp-{rows["phone"]}"' in banner
         body = settled.get_data(as_text=True)
         assert settled.status_code == 200, body
         assert f'id="card-tp-{rows["phone"]}"' in body
-        self._assert_chip(self._card_header(body, "tp", rows["phone"]), "Rewards Card")
 
-    def test_the_companion_has_no_balance_line_and_so_no_chip(
-        self, app, db, seed_user, seed_periods_today, companion_client,
-    ):  # pylint: disable=unused-argument
-        """The companion reads the owner's plan across every account: nothing is "other".
-
-        The same card row that chips on the owner's grid renders bare on the
-        companion's page, and the page names it, so the negative is not an
-        empty page passing by accident.
-        """
+    def test_the_companion_sees_the_owners_row_on_the_card(
+        self, app, seed_user, seed_periods_today, companion_client,
+    ):
+        """The companion reads the owner's plan across every account, and no account is named."""
         with app.app_context():
             card = create_account_of_type(
                 seed_user, db.session, "Credit Card", "Rewards Card",
@@ -549,114 +412,7 @@ class TestTheChipMarksARowOnAnotherAccount:
         html = response.get_data(as_text=True)
         assert response.status_code == 200
         assert "Phone on the card" in html
-        assert self._CHIP not in html
-
-    def test_the_balance_line_is_the_owners_even_if_the_resolver_answered_for_the_requester(
-        self, app, db, seed_user, seed_periods_today, seed_companion, companion_client,
-        monkeypatch,
-    ):  # pylint: disable=unused-argument,too-many-arguments
-        """A companion's Mark Paid card is drawn against NO line, by the row's owner.
-
-        ``fragment_balance_line`` answers ``None`` for anyone but the owner by
-        the owner's id, not by what the requester holds.  Today a companion
-        holds no account -- the account door is owner-gated (the account
-        factory also refused a user with no pay periods until
-        ruling#3318) -- so the rule is indistinguishable from that population
-        fact on any real state.  It is
-        graded here by making the resolver ANSWER for the requester: with the
-        owner test deleted, the companion's card would chip the owner's card
-        row against the account the resolver handed back.
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            card = create_account_of_type(
-                seed_user, db.session, "Credit Card", "Rewards Card",
-                anchor_balance=Decimal("-500.00"),
-            )
-            phone = one_off_row_of(
-                seed_periods_today[4], name="Phone on the card", amount=Decimal("45.00"),
-                user_id=seed_user["user"].id, account_id=card.id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-                companion_visible=True,
-            )
-            db.session.commit()
-            phone_id = phone.id
-            # The resolver the fragment producer reads for the OWNER branch
-            # (``resolve_cash_flow_set`` since task#3232, the
-            # balance line's one read): made to answer for anyone, so only the
-            # owner test stands between the companion and a chip.
-            monkeypatch.setattr(
-                "app.routes._render_helpers.resolve_cash_flow_set",
-                lambda user_id, settings=None, override=None: CashFlowSet.single(
-                    checking,
-                ),
-            )
-            response = companion_client.post(
-                f"/transactions/{phone_id}/mark-done",
-                data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "0"},
-            )
-        body = response.get_data(as_text=True)
-        assert response.status_code == 200, body
-        assert f'id="card-tp-{phone_id}"' in body
-        assert self._CHIP not in body
-
-    def test_an_owner_with_no_card_sees_no_chip_anywhere(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """The pre-card grid, byte for byte: no ``flag-chip`` on the page at all."""
-        with app.app_context():
-            one_off_row_of(
-                seed_periods_today[6], name="Grocery", amount=Decimal("500.00"),
-                user_id=seed_user["user"].id, account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            )
-            db.session.commit()
-            response = auth_client.get("/grid?periods=1&offset=2")
-        html = response.get_data(as_text=True)
-        assert response.status_code == 200
-        assert "Grocery" in html
-        # Scoped to the three surfaces that draw rows -- the desktop table, the
-        # This Period pane and the Plan accordion -- so page chrome elsewhere
-        # cannot fail this for an unrelated reason.
-        table = html[html.index('class="table table-bordered table-sm grid-table'):]
-        assert self._CHIP not in table[:table.index("</table>")]
-        mobile = html[html.index('id="mobile-this-period"'):html.index('id="addTransactionModal"')]
-        assert self._CHIP not in mobile
-        assert "Grocery" in mobile[mobile.index('id="plan-accordion"'):]
-
-    def test_a_render_without_the_balance_line_FAILS(self, app):
-        """``account`` is a REQUIRED key of the cell partial; ``None`` is a value, absence is not.
-
-        The twin of the ``due_captions`` contract test one file over: a
-        surface that forgets to publish the balance line must raise, not draw
-        a row with no chip and nothing on screen to say a decision was
-        skipped.  ``is not none`` is what makes the difference -- a truth
-        test would read Jinja's ``Undefined`` as "no balance line" in silence.
-        """
-        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-
-        import jinja2  # pylint: disable=import-outside-toplevel
-
-        txn = SimpleNamespace(
-            id=1, name="Rent", settled_amount=None, account_id=7,
-            estimated_amount=Decimal("1200.00"), due_date=None,
-            status=SimpleNamespace(is_settled=False, name="Projected"),
-            status_id=99, transfer_id=None,
-            is_expense=True, tracks_purchases=False, notes=None,
-        )
-        template = app.jinja_env.get_template("grid/_transaction_cell.html")
-        with app.test_request_context("/"):
-            with pytest.raises(jinja2.exceptions.UndefinedError, match="account"):
-                template.render(
-                    txn=txn, budgets={1: Decimal("1200.00")},
-                    settled={1: None}, retained={1: None}, due_captions={1: None},
-                    # Read before the chip, at the amount's span
-                    # (task#3114); ``None`` (no Credit offered) is a value, so
-                    # the render reaches the key under test.
-                    credit_opens_popover={1: None},
-                )
+        assert "Rewards Card" not in html
 
 
 class TestTheCreateFormsOfferTheSet:
@@ -848,15 +604,13 @@ class TestTheCreateFormsOfferTheSet:
         assert self._HIDDEN not in modal_after
         assert self._options(modal_after) == [(checking, True), (card, False)]
 
-    def test_creating_on_the_card_returns_a_chipped_cell_and_lands_the_row_there(
+    def test_creating_on_the_card_lands_the_row_there(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Both create doors: the posted member is the row's account; the cell says so.
+        """Both create doors: the posted member is the row's account.
 
-        Posts what each form emits.  The inline door answers the cell the
-        popover's ``hx-target`` swaps in; the modal's door answers the same
-        cell for its ``hx-swap="none"`` -- and both are drawn against
-        checking's line, so a row created on the card comes back chipped.
+        Posts what each form emits: the inline door's, whose answer the
+        popover's ``hx-target`` swaps in, and the modal's.
         """
         with app.app_context():
             checking = seed_user["account"].id
@@ -899,8 +653,3 @@ class TestTheCreateFormsOfferTheSet:
         assert sorted(by_account[card]) == ["Family: Groceries", "Phone"]
         assert by_account[checking] == ["Family: Groceries"]
         assert set(by_account) == {card, checking}
-        chip = TestTheChipMarksARowOnAnotherAccount._CHIP
-        assert chip in inline.get_data(as_text=True)
-        assert 'title="On Rewards Card"' in inline.get_data(as_text=True)
-        assert chip in modal.get_data(as_text=True)
-        assert chip not in on_checking.get_data(as_text=True)

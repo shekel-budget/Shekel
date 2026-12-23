@@ -56,12 +56,14 @@ from typing import TYPE_CHECKING
 from app import ref_cache
 from app.enums import StatementSourceEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.merchant import Merchant
 from app.models.statement_import import (
     BankStatementLine,
     StatementImport,
     StatementLineSighting,
 )
+from app.services.account_projection import is_revolving
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Callable
@@ -153,12 +155,35 @@ class FiledMerchants:
     Attributes:
         account_payments: Whose lines paid ANOTHER account the owner holds.
         payments_received: Whose lines are payments made TO this account.
-        cash_back: Whose lines are cash back this card gave.
+        cash_back: Whose lines are cash back this card gave, or took back.
+            Empty where the account is no card (:meth:`redeems_cash_back`).
     """
 
     account_payments: "frozenset[int]"
     payments_received: "frozenset[int]"
     cash_back: "frozenset[int]"
+
+    def redeems_cash_back(self, merchant_id: "int | None") -> bool:
+        """Return whether this merchant's lines are this card's cash back.
+
+        **The one test of it**, asked by the routing and the ADD doors through
+        :meth:`~._bars.CreationBars.redeems_cash_back` and by MATCH and
+        TRANSFER through the pass (:attr:`~._scope.ReviewScope.filed`,
+        task#6256).
+
+        **On a card only.**  A source's words say the line is cash back, and
+        only a credit card holds cash back (:mod:`app.card_only_infrastructure`):
+        the same words on another account's import name nothing this app can
+        hold, so such a line is the ordinary deposit it always was.
+
+        Args:
+            merchant_id: The line's merchant row, or ``None``, which no set
+                here holds.
+
+        Returns:
+            Whether it is one.
+        """
+        return merchant_id in self.cash_back
 
 
 def _named_like(patterns: "tuple[str, ...]"):
@@ -267,5 +292,9 @@ def filed_merchants(account_id: int) -> FiledMerchants:
     return FiledMerchants(
         account_payments=frozenset(row[0] for row in rows if row[1]),
         payments_received=frozenset(row[0] for row in rows if row[2]),
-        cash_back=frozenset(row[0] for row in rows if row[3]),
+        cash_back=(
+            frozenset(row[0] for row in rows if row[3])
+            if is_revolving(db.session.get(Account, account_id))
+            else frozenset()
+        ),
     )

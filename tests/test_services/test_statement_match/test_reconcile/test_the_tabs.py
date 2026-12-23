@@ -89,17 +89,17 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
         db.session.commit()
         owner, account = seed_user["user"].id, seed_user["account"].id
 
-        by_hand = accepted_register(owner, account, applied_by_rule=False)
-        by_rule = accepted_register(owner, account, applied_by_rule=True)
+        by_hand = accepted_register(owner, account, filed_at_import=False)
+        by_rule = accepted_register(owner, account, filed_at_import=True)
         both = accepted_register(owner, account)
 
         assert len(by_hand.shown) == 1
         assert len(by_rule.shown) == 1
-        assert all(not act.applied_by_rule for act in by_hand.shown)
-        assert all(act.applied_by_rule for act in by_rule.shown)
+        assert all(not act.filed_at_import for act in by_hand.shown)
+        assert all(act.filed_at_import for act in by_rule.shown)
         assert len(both.shown) == 2
         # The half nobody asked for is never LOADED, let alone priced.
-        assert len(acts_of(owner, account, applied_by_rule=True)) == 1
+        assert len(acts_of(owner, account, filed_at_import=True)) == 1
         assert len(acts_of(owner, account)) == 2
 
     def test_the_counts_the_tab_bar_reads_are_the_same_partition(
@@ -115,7 +115,7 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
             seed_user["user"].id, seed_user["account"].id,
         )
 
-        assert (counts.total, counts.by_rule, counts.by_hand) == (2, 1, 1)
+        assert (counts.total, counts.at_import, counts.by_hand) == (2, 1, 1)
 
     def test_it_counts_no_other_owner_s_acts(
         self, app, db, seed_user, seed_second_user,
@@ -129,7 +129,7 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
             seed_second_user["user"].id, seed_user["account"].id,
         )
 
-        assert (theirs.total, theirs.by_rule) == (0, 0)
+        assert (theirs.total, theirs.at_import) == (0, 0)
 
     def _an_act(self, seed_user, db, merchant, envelope, *, by_rule):
         """Record one bank line as a purchase, by hand or by a rule.
@@ -169,7 +169,7 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
         db.session.commit()
 
         for tab, expected in (
-            (Tab.EXPLAINED, False), (Tab.FILED_BY_RULES, True),
+            (Tab.EXPLAINED, False), (Tab.FILED_AT_IMPORT, True),
         ):
             page = _page(seed_user, tab)
             cards = _cards(page)
@@ -177,7 +177,7 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
             withheld = sum(section.withheld for section in page.sections)
 
             assert len(cards) == 1, tab
-            assert cards[0].act.applied_by_rule is expected, tab
+            assert cards[0].act.filed_at_import is expected, tab
             assert rendered + withheld == _counts(page)[tab], tab
             assert rendered <= REGISTER_LIMIT
 

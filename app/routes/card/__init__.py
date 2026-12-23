@@ -27,6 +27,10 @@ Module map:
   task#2679).
 * :mod:`app.routes.card.statement_payment` -- the payment toward a statement
   the card page's warning offers, and the warning's refresh (task#4119).
+* :mod:`app.routes.card.cash_back` -- the Redeem door: a redemption of the
+  card's cash back by hand, an entry under its Cash back item (step#1038,
+  task#5577); and the door that records the cash back as the card company's
+  site showed it, a check beside the walk's figure (task#5578).
 * :mod:`app.routes.card._payments_follow` -- the unpaid payments follow a
   change of their dates, the terms doors' and the payment door's.
 * :mod:`app.routes.card._page` -- what the card's page shows of its terms,
@@ -45,6 +49,7 @@ from app.routes.card._bp import card_bp
 # a deferred-import side-effect registration.
 from app.routes.card import (  # noqa: F401, E402
     apr,
+    cash_back,
     dashboard,
     payment,
     statement_payment,

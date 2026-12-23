@@ -85,7 +85,7 @@ class TestTheOldMarkerIsGone:
 
 
 class TestAnActRecordsWhoConsentedToIt:
-    """``applied_by_rule``, ruling **R-GT**, plan step ``bank_import:X-gd-2``.
+    """``filed_at_import``, ruling **R-GT**, plan step ``bank_import:X-gd-2``.
 
     A standing rule is the owner's consent given ONCE (ruling **R-GH**), so an
     act performed under one is still consented to -- but it is a different fact
@@ -118,7 +118,7 @@ class TestAnActRecordsWhoConsentedToIt:
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             db.session.flush()
 
-        assert "applied_by_rule" in str(caught.value)
+        assert "filed_at_import" in str(caught.value)
 
     def test_it_holds_BOTH_answers(self, app, db, seed_user):
         """The firing control: the column records a fact, it does not forbid one.
@@ -128,7 +128,7 @@ class TestAnActRecordsWhoConsentedToIt:
         performed -- would be unwritable on the day that step ships.
 
         **It reads the value BACK from the database rather than off the
-        instance.**  A first version asserted ``match.applied_by_rule is
+        instance.**  A first version asserted ``match.filed_at_import is
         applied`` on the object it had just constructed, which re-read the
         attribute Python had set and would have passed against a column that
         was never written at all.  Found by adversarial review 2026-08-26.
@@ -138,7 +138,7 @@ class TestAnActRecordsWhoConsentedToIt:
             match = StatementMatch(
                 account_id=seed_user["account"].id,
                 user_id=seed_user["user"].id,
-                applied_by_rule=applied,
+                filed_at_import=applied,
             )
             db.session.add(match)
             db.session.flush()
@@ -146,7 +146,7 @@ class TestAnActRecordsWhoConsentedToIt:
 
         db.session.expire_all()
         stored = {
-            row.id: row.applied_by_rule
+            row.id: row.filed_at_import
             for row in db.session.query(StatementMatch).all()
         }
 
@@ -181,5 +181,5 @@ class TestAnActRecordsWhoConsentedToIt:
             for key in column.foreign_keys
         }
 
-        assert "applied_by_rule" in columns
+        assert "filed_at_import" in columns
         assert "budget.merchant_rules" not in referenced

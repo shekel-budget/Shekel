@@ -236,6 +236,9 @@ amortization-fix.patch
 # scripts/_backup_lib.sh, _container_lib.sh
 #                 Host-side too: the helpers the backup family and
 #                 deploy/shekel-deploy.sh source on the host.
+# scripts/build_app_image.sh
+#                 Builds this image, on the host, a runner or a CI
+#                 machine: never run inside it.
 # scripts/dockerfile_uv.sh
 #                 Exports the Dockerfile's uv to the host or runner for
 #                 CI's jobs and the test suite's wrapper.
@@ -260,6 +263,7 @@ scripts/retire_stale_containers.sh
 scripts/generate_pg_cert.sh
 scripts/_backup_lib.sh
 scripts/_container_lib.sh
+scripts/build_app_image.sh
 scripts/dockerfile_uv.sh
 scripts/test.sh
 scripts/build_test_db_image.py

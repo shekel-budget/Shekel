@@ -30,7 +30,7 @@ readonly scratch_disk=/dev/vdb
 # which shekel-as-runner reads (as-runner.sh).
 readonly job_env=/run/shekel-ci/job.env
 # The settings an image build's steps take as BuildKit secrets, each file the
-# secret of its name (the Dockerfile's RUN mounts; .github/actions/build-image).
+# secret of its name (the Dockerfile's RUN mounts; scripts/build_app_image.sh).
 readonly build_secrets=/run/shekel-ci/build-secrets
 
 # reboot=k on the kernel command line makes a reboot end Firecracker.  The

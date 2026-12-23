@@ -30,7 +30,7 @@
 # server of CI's inputs, which ends TLS with an authority of its own
 # (forge/ci-inputs/; ruling#4457).  So each step that downloads mounts
 # the machine's settings as optional BuildKit secrets, which
-# .github/actions/build-image passes where the machine holds them
+# scripts/build_app_image.sh passes where the machine holds them
 # (forge/ci-runner/init.sh): ``inputs-proxy``, the server's address, as apt's
 # or uv's proxy; ``uv-settings``, the machine's uv.toml, which has uv take the
 # system's authorities; and ``certificates``, the machine's trust bundle,

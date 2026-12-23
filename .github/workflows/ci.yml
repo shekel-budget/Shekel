@@ -610,9 +610,10 @@ jobs:
   # secret.
   #
   # ONE RECIPE, THE RELEASE'S.  The build is .github/actions/build-image's,
-  # which the release builds by too (ruling#2752); its header says what
-  # the two share and why, and which of its refusals is read rather than
-  # measured.  This job runs on the release's runner label.
+  # which the release builds by too (ruling#2752): both run
+  # scripts/build_app_image.sh, whose header says what they share and why, and
+  # which of its refusals is read rather than measured.  This job runs on the
+  # release's runner label.
   #
   # In a CI machine of this computer's (2560 MiB, 2 vCPUs), main's release
   # built too, it took 157 s alone and 164 s beside a whole run's other

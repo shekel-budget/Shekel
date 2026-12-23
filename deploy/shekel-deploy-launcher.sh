@@ -64,10 +64,10 @@
 # answer and four for the app to report healthy.  From a release
 # (deploy/_shekel_deploy_run.sh, `meet_failure`) it is ten seconds each for its
 # two containers to stop, two minutes for the database to answer, one for their
-# logs, what the previous version's own deploy takes, some seconds, and
-# four for the app.  Each is about eight.  One wait has no limit, the stamp's
-# read, which a statement of the release's migration still running in the server
-# holds up (`db_stamped_revisions`).
+# logs, what the previous version's own deploy takes (3 to 14 seconds, measured
+# 2026-12-23), and four for the app.  Each is about eight.  One wait has no
+# limit, the stamp's read, which a statement of the release's migration still
+# running in the server holds up (`db_stamped_revisions`).
 #
 # What runs is that entry beside this file, found through `readlink -f` of it,
 # so a command linking to this file runs the deploy of the tree it is in:

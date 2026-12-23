@@ -880,7 +880,7 @@ save_failed_container_log() {
 
 append_container_log() {
     # Append one container's log to FAILED_LOG_PATH under a header naming the
-    # image it ran: on the compose path `compose up` may have failed before
+    # image it ran: the release's `compose up` may have failed before
     # recreating a container, and then its log is the PREVIOUS image's, which
     # the header makes visible.  Bounded, so a hung daemon cannot hold the
     # rollback.  A log that cannot be read leaves only its header and a line

@@ -775,6 +775,14 @@ commands.
   deploy deleted the copy it had left. A release that migrated and then did not start was refused
   its rollback, and the restore the output named worked onto 19. Files of 18 that could not be
   deleted stopped nothing.
+- **A stop once the pin was written**, by `systemctl stop`, each with exit 143 and its alert. As the
+  release's start had just removed the database's container, with nothing migrated: the database was
+  started and the previous version ran on 19 with every row, 24 seconds after the stop. During the
+  health wait of a release that had migrated: refused, and the restart the output names brought the
+  release up healthy. Two seconds after its migrations began, by when they had committed: refused.
+  Of releases that migrated nothing, during the health wait of one that moved nothing and of one
+  that moved the database to 18, and as the migrate container of the first ran: the previous version
+  was healthy within 19 seconds of the stop, on the major the database had been moved to.
 - **The way back**, after rows were written on 19: a release whose files pin 18 carried them to 18,
   and so did the two commands above, the version already at the pin. Shekel was down for 24 seconds
   in the first, and 2.3's `up -d --force-recreate` was then safe.

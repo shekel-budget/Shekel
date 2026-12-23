@@ -1,11 +1,11 @@
-# O7's fence census (balance:R-BAL263), and what became of each fence it kept (step#5826)
+# The fence census (balance:R-BAL263), and what became of each fence it kept (step#5826)
 
-A record, outcome O7's (a milestone in the tracker). The census of 2026-10-11 sorted 240 fences
-and kept 90 of them for good: 83 as "genuine boundaries" (`balance:R-BAL268`) and 7 by older
-rulings. ruling#5824 (2026-12-22) overturns that: no fence is kept, each stands only until the
-structural fix that makes its defect unrepresentable, and goes with it (CLAUDE.md rule 14).
-step#5826 traced each of the 90 again, and the table below says what each one is: a fence and the
-step that ends it, gone and the commit that deleted it, or no fence and why.
+A record, goal 7's (Fences made unnecessary). The census of 2026-10-11 sorted 240 fences and kept 90
+of them for good: 83 as "genuine boundaries" (`balance:R-BAL268`) and 7 by older rulings.
+ruling#5824 (2026-12-22) overturns that: no fence is kept, each stands only until the structural fix
+that makes its defect unrepresentable, and goes with it (CLAUDE.md rule 14). step#5826 traced each
+of the 90 again, and the table below says what each one is: a fence and the step that ends it, gone
+and the commit that deleted it, or no fence and why.
 
 ## How the census was taken
 

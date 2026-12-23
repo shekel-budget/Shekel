@@ -218,7 +218,9 @@ named=$(stack_compose config --format json \
     || die "${COMPOSE_FILE} names no container, user or database for ${DB_SERVICE}."
 NEXT_DATABASE="${DB_CONTAINER}-next"
 # What a person types to have the old server back as it was, or the new one up.
-START_OLD="docker start ${DB_CONTAINER} && docker exec ${DB_CONTAINER} psql -U ${DB_USER} -d ${DB_NAME} -c 'ALTER SYSTEM RESET default_transaction_read_only' -c 'SELECT pg_reload_conf()'"
+# `docker start` returns before the server takes connections, so the first waits
+# for it, over TCP as `database_answers` does.
+START_OLD="docker start ${DB_CONTAINER} && until docker exec ${DB_CONTAINER} pg_isready -q -h 127.0.0.1 -U ${DB_USER} -d ${DB_NAME}; do sleep 1; done && docker exec ${DB_CONTAINER} psql -U ${DB_USER} -d ${DB_NAME} -c 'ALTER SYSTEM RESET default_transaction_read_only' -c 'SELECT pg_reload_conf()'"
 START_NEW="cd ${SHEKEL_DIR} && docker compose -f ${COMPOSE_FILE} up -d ${DB_SERVICE}"
 
 # This run's last act makes the container again with this checkout's files

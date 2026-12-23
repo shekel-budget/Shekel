@@ -416,6 +416,29 @@ class TestItsSqlOnRealServers:
             assert taken.returncode == 0, taken.stderr
             assert cluster.superuser("SELECT count(*) FROM budget.accounts") == "1"
 
+    def test_the_old_server_s_way_back_works_as_typed(self, tmp_path):
+        """The command printed for a server that is not back, as the tool spells it: it lets a
+        read-only one take writes, and waits for a stopped one, whose ``docker start`` returns
+        before it answers.
+
+        A test's cluster is in memory, so a stopped one is made again as it starts: seconds
+        each time, with a server on its socket alone, which a wait there would take for it."""
+        spelled = re.findall(r"^START_OLD=.*$", (REPO_ROOT / _TOOL).read_text(encoding="utf-8"),
+                             flags=re.M)
+        assert len(spelled) == 1, spelled
+        typed = f'{spelled[0]}\nbash -c "$START_OLD"'
+        logins = {"OWNER_ROLE_PASSWORD": _password(), "APP_ROLE_PASSWORD": _password()}
+        with _started(tmp_path, **logins) as cluster:
+            stopped = _tool("stop_writes", cluster.container)
+            assert stopped.returncode == 0, stopped.stderr
+            allowed = _tool(f"{typed}; sleep 0.5", cluster.container)
+            assert allowed.returncode == 0, allowed.stderr
+            assert cluster.superuser("SHOW default_transaction_read_only") == "off"
+            assert _docker("stop", cluster.container).returncode == 0
+            back = _tool(typed, cluster.container)
+            assert back.returncode == 0, back.stderr
+            assert cluster.superuser("SELECT 1") == "1"
+
     def test_the_room_a_real_disk_has_is_read(self, tmp_path):
         """A new cluster's files are 30 to 300 MB, and the disk has three times that: only a move
         that asked for a million times them is refused, by both figures."""

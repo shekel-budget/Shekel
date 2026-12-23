@@ -79,10 +79,15 @@ def test_a_dump_of_the_cluster_s_own_major_passes_with_no_pin_read():
     bench.refuse_another_major(18, 180006, _never)
 
 
-def test_a_dump_one_major_behind_passes_when_the_states_span_the_move():
+@pytest.mark.parametrize("dump, server, pins", [
+    (18, 190000, {"base": 18, "cut": 19}),
+    (19, 180006, {"base": 19, "cut": 18}),
+], ids=["to a newer major", "back to an older one"])
+def test_a_dump_of_another_major_passes_when_the_states_span_the_move(dump, server, pins):
     """The release that moves production to 19: its 18 dump in the cut's 19 cluster (190000
-    is 19.0), base pinning 18 and the cut 19."""
-    bench.refuse_another_major(18, 190000, lambda: {"base": 18, "cut": 19})
+    is 19.0), base pinning 18 and the cut 19.  And one whose files pin 18 again, the way back
+    (``docs/runbook/2_deployment.md`` 2.7): a 19 dump in the cut's 18 cluster."""
+    bench.refuse_another_major(dump, server, lambda: pins)
 
 
 @pytest.mark.parametrize("dump, server, pins, named", [
@@ -90,25 +95,20 @@ def test_a_dump_one_major_behind_passes_when_the_states_span_the_move():
     (17, 190000, {"base": 18, "cut": 19}, "base 18, cut 19"),
     (18, 190000, {"cut": 19}, "cut 19"),
     (17, 180006, {"cut": 18}, "cut 18"),
+    (19, 180006, {"base": 18, "cut": 18}, "base 18, cut 18"),
+    (19, 180006, {"base": 19, "cut": 19}, "base 19, cut 19"),
 ], ids=["a cut behind a dev that moved, rehearsed from the moved tree", "a third major",
-        "one state", "an older major and no move"])
-def test_an_older_dump_the_states_do_not_span_is_refused_naming_every_major(dump, server, pins,
-                                                                              named):
-    """A dump older than the cluster whose major no state pins, or whose cluster's major none
-    does, is refused before it is restored, naming the dump's, the cluster's and each
-    state's."""
+        "one state", "an older major and no move", "a newer major and no move",
+        "a cut ahead of the tree it is rehearsed from"])
+def test_a_dump_the_states_do_not_span_is_refused_naming_every_major(dump, server, pins, named):
+    """A dump of another major than the cluster's, newer or older, whose major no state pins,
+    or whose cluster's major none does, is refused before it is restored, naming the dump's,
+    the cluster's and each state's."""
     with pytest.raises(BenchError, match=(
             f"^the dump was made by PostgreSQL {dump} and the cluster runs PostgreSQL "
-            f"{server // 10_000}, and the states pin {named}; a dump older than the cluster is "
-            "restored only when one state pins its major and one the cluster's")):
+            f"{server // 10_000}, and the states pin {named}; a dump of another major than the "
+            "cluster's is restored only when one state pins its major and one the cluster's")):
         bench.refuse_another_major(dump, server, lambda: pins)
-
-
-def test_a_dump_newer_than_the_cluster_is_refused_with_no_pin_read():
-    """A 19 dump in an 18 cluster is no release's move, whatever the states pin."""
-    with pytest.raises(BenchError, match="^the dump was made by PostgreSQL 19 and the cluster "
-                                         "runs PostgreSQL 18; a dump newer than the cluster"):
-        bench.refuse_another_major(19, 180006, _never)
 
 
 _DIGEST = "@sha256:" + "a" * 64

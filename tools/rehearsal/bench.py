@@ -37,13 +37,14 @@ version``), so production's major is read from the dump on every run, never by r
 production.  The cluster runs the build pinned by the tree the bench runs in (the release's
 worktree, on ``dev``, which the cut is taken from), so the two majors differ only across a
 major move, and then the rehearsal restores what the release does: production's data, read
-by the newer server (19's ``pg_restore`` restored an 18 dump with every table identical,
-measured 2026-12-21).  So a dump older than the cluster is restored
-only when the states span the move, one state's revision pinning the dump's major and one the
-cluster's, each read from that revision's ``docker-compose.yml`` by the pin's one reader
-(``scripts/postgres_pin.py``, run as a subprocess).  Any other dump of another major is
-refused before it is restored, naming both: a newer one, one the states do not span (a cut
-behind a ``dev`` that has moved, rehearsed from the moved tree), and one of a third major.
+by the major it moves to, newer or older, since the deploy's move goes either way
+(``docs/runbook/2_deployment.md`` 2.7).  So a dump of another major is restored only when the
+states span the move, one state's revision pinning the dump's major and one the cluster's,
+each read from that revision's ``docker-compose.yml`` by the pin's one reader
+(``scripts/postgres_pin.py``, run as a subprocess).  Any other is refused before it is
+restored, naming both: one the states do not span (a cut behind a ``dev`` that has moved,
+rehearsed from the moved tree), and one of a third major.  A dump the cluster's
+``pg_restore`` cannot read fails the rehearsal there, as it would fail the deploy.
 
 EACH SIDE RUNS UNDER A VENV OF ITS OWN PINS, never the developer's: what THAT side's ``uv.lock``
 pins for its runtime set and its ``rehearsal`` group (``time-machine``, which the side probe
@@ -414,28 +415,25 @@ def pinned_majors(states: dict[str, str]) -> dict[str, int]:
 def refuse_another_major(dump: int, server_version_num: int,
                          pinned: Callable[[], dict[str, int]]) -> None:
     """Refuse a dump the cluster's server must not restore (the module says why).  A dump of
-    the cluster's own major passes, and so does one older than it when the states span the
-    move, one state pinning the dump's major and one the cluster's: ``pinned`` gives each
-    state's, and is called only then.
+    the cluster's own major passes, and so does one of another, newer or older, when the
+    states span the move, one state pinning the dump's major and one the cluster's:
+    ``pinned`` gives each state's, and is called only for a dump of another major.
 
     Raises:
-        BenchError: naming both majors, and each state's once they were read: for a dump
-            newer than the cluster, or older and not spanned by the states.
+        BenchError: naming both majors and each state's, for a dump of another major that
+            the states do not span.
     """
     server = server_version_num // _VERSION_NUM_PER_MAJOR
     if dump == server:
         return
-    both = f"the dump was made by PostgreSQL {dump} and the cluster runs PostgreSQL {server}"
-    if dump > server:
-        raise BenchError(f"{both}; a dump newer than the cluster is refused, since no release "
-                         "carries production's data to an older major")
     majors = pinned()
     if {dump, server} <= set(majors.values()):
         return
     pins = ", ".join(f"{name} {major}" for name, major in majors.items())
-    raise BenchError(f"{both}, and the states pin {pins}; a dump older than the cluster is "
-                     "restored only when one state pins its major and one the cluster's, so "
-                     "the states span the move")
+    raise BenchError(f"the dump was made by PostgreSQL {dump} and the cluster runs PostgreSQL "
+                     f"{server}, and the states pin {pins}; a dump of another major than the "
+                     "cluster's is restored only when one state pins its major and one the "
+                     "cluster's, so the states span the move")
 
 
 def side_pins(worktree: Path) -> str:

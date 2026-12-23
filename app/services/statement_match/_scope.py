@@ -25,7 +25,11 @@ rule for what this holds:
   OTHER accounts (step#5197) -- nothing here records a line, and an act writes
   movements and claims on the statement's own account alone.  A transfer's far
   side is the exception, and is not among the rows read there.  These two are
-  derived when first asked, so a press that only matches never reads them.
+  derived when first asked, so a press that only matches never reads them;
+* what the account's SOURCES say of its merchants (task#6256), such as which
+  lines are this card's cash back -- nothing here records a line or its
+  source's words.  What the OWNER has answered about a merchant is not here: a
+  pass can restate that (:class:`~._bars.CreationBars`).
 
 **What is deliberately NOT here is what the pass DOES change**: which subjects
 a match has already claimed.  Every act re-reads that for itself
@@ -75,6 +79,9 @@ from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
 from app.services import pay_calendar
+# Re-exported: ``_leftovers`` reads it from here, beside the refusal that
+# raises it (:meth:`ReviewScope.period_holding`).
+from app.services.pay_calendar import no_period_refusal
 from app.services.cash_ledger import (
     AmountBasis,
     BooksStart,
@@ -90,6 +97,7 @@ from ._creations import PurchaseDestination
 from ._offers import BankLine
 from ._other_accounts import RowsOnOtherAccounts, rows_on_other_accounts
 from ._subjects import Candidates
+from ._vocabulary import FiledMerchants, filed_merchants
 
 if TYPE_CHECKING:
     from app.services.balance_at import BalanceContext
@@ -99,7 +107,7 @@ def impossible_days_refusal(line: BankLine) -> str:
     """Return why nothing can record *line* as a purchase.
 
     Plan step ``bank_import:X-gm``, finding **N-325**.  **ONE spelling, for the
-    reason :func:`no_period_refusal` below is one**: this sentence is READ by
+    reason :func:`~app.services.pay_calendar.no_period_refusal` is one**: this sentence is READ by
     :func:`~._leftovers._one_creatable` to withhold the ADD control before the
     owner presses anything, and RAISED by
     :func:`~._create.create_purchase_from_line` when a stale page or a crafted
@@ -126,9 +134,9 @@ def impossible_days_refusal(line: BankLine) -> str:
     Returns:
         The sentence, naming both of the bank's own days and the act that is
         still open.  It carries no *nothing was changed* clause, for the reason
-        :func:`no_period_refusal` carries none: that is true of a refused WRITE
-        and false of a control withheld before one, and the door appends its
-        own.
+        :func:`~app.services.pay_calendar.no_period_refusal` carries none:
+        that is true of a refused WRITE and false of a control withheld before
+        one, and the door appends its own.
     """
     return (
         f"Your bank dates that line as made on "
@@ -171,52 +179,16 @@ def reject_impossible_days(line: BankLine) -> None:
         )
 
 
-def no_period_refusal(day: "date", subject: str) -> str:
-    """Return why no budget can hold something placed on *day*.
-
-    **ONE spelling, because it is read in two places and raised in a third**
-    (plan step ``bank_import:X-gj-1a``).  :meth:`ReviewScope.period_holding`
-    raises it when a write is attempted; :func:`~._leftovers._one_inflow` and
-    :func:`~._leftovers._one_creatable` read it to withhold the control
-    BEFORE the owner presses anything, which is what keeps a chooser off a
-    line the door would refuse.  It was spelled twice before this step, once
-    here and once for inflows only, so the screen and the door said different
-    things about one rule -- and the OUTFLOW direction said nothing at all
-    and rendered a working-looking control (found by adversarial review
-    2026-08-29, reproduced on a swipe made the day before the calendar
-    opens).
-
-    Args:
-        day: The civil day the money is placed by.  **Which day differs by
-            subject** and the caller decides: a purchase is placed by the day
-            it was MADE, a residual and an income row by the day the money
-            POSTED.
-        subject: What is being placed, named as the owner would name it --
-            "this purchase", "the difference on this match".  A refusal has to
-            name the act.
-
-    Returns:
-        The sentence.  It carries no *nothing was changed* clause: that is
-        true of a refused WRITE and false of a control withheld before one,
-        and a reader that printed it beside an offer would be reporting a
-        press that never happened.
-    """
-    return (
-        f"No pay period covers {day.isoformat()}, so there is no budget for "
-        f"{subject} to belong to.  Extend your pay schedule to cover that "
-        f"day first."
-    )
-
-
 def future_line_refusal(posted_on: "date") -> str:
     """Return why nothing can record a bank line the bank posts after today.
 
     task#5698 of step#5047.  **ONE spelling, read by a screen and raised by a
-    door**, for :func:`no_period_refusal`'s reason: the TRANSFER tab is shut
-    with it (:meth:`~._transfer_ends.TransferEnds.waits`) and the TRANSFER
-    door refuses with it (:func:`~._transfer.make_transfer_from_line`).  A
-    bank's file can carry a pending item at a posting day still to come, and
-    a row records the day its money moved (ruling **R-EJ**).
+    door**, for :func:`~app.services.pay_calendar.no_period_refusal`'s
+    reason: the TRANSFER tab is shut with it
+    (:meth:`~._transfer_ends.TransferEnds.waits`) and the TRANSFER door
+    refuses with it (:func:`~._transfer.make_transfer_from_line`).  A bank's
+    file can carry a pending item at a posting day still to come, and a row
+    records the day its money moved (ruling **R-EJ**).
 
     **Not the status seam's sentence**, which the door raised until this
     task: that one is written for the settle day a row's edit form takes,
@@ -237,7 +209,7 @@ def future_line_refusal(posted_on: "date") -> str:
 
     Returns:
         The sentence.  It carries no *nothing was changed* clause, for the
-        reason :func:`no_period_refusal` carries none.
+        reason :func:`~app.services.pay_calendar.no_period_refusal` carries none.
     """
     return (
         f"Your bank posts this line on {posted_on.isoformat()}, which has not "
@@ -377,6 +349,16 @@ class ReviewScope:
         bounds the plans of this account and of the others alike.
         """
         return covered_paychecks(self.account_id, self.calendar)
+
+    @cached_property
+    def filed(self) -> FiledMerchants:
+        """Return what this account's sources say of its merchants.
+
+        See :func:`~._vocabulary.filed_merchants`.  Read once for the pass and
+        only where something asks: the match door asks it of every act in a
+        press, and the review it is drawn from reads the same one.
+        """
+        return filed_merchants(self.account_id)
 
     @cached_property
     def other_accounts(self) -> RowsOnOtherAccounts:

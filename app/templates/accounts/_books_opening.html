@@ -46,6 +46,16 @@
                           other meaning, ruling R-CC61) sit INLINE so an
                           asset's card renders byte-identical to before that
                           step (no ``trim_blocks`` here).
+     asks_rewards      -- bool: True for a credit card, whose books also open
+                          holding cash back (step#1038, ruling#5567).  Its
+                          sentence clause and its box sit INLINE, as the
+                          ``asks_owed`` wordings do, so every other account's
+                          card renders as it did before that step.
+     rewards           -- Decimal | None: the cash back the governing opening
+                          states, None where nobody stated one.  The box is
+                          PRE-FILLED with it, so restating the day alone
+                          carries the figure rather than appending "not
+                          stated" over it; cleared, it states "not stated".
      declared          -- bool: True when a human stated that figure, False
                           when the X-f3c-2a migration derived it.
      ceiling           -- OpeningCeiling: the latest day the service will
@@ -79,7 +89,7 @@
     <p class="text-body-secondary small">
       This account's books open on
       <strong>{{ books_opening.opened_on.strftime('%b %-d, %Y') }}</strong>
-      {% if books_opening.asks_owed %}owing{% else %}holding{% endif %} <strong>{{ money(books_opening.equity) }}</strong>. That figure is
+      {% if books_opening.asks_owed %}owing{% else %}holding{% endif %} <strong>{{ money(books_opening.equity) }}</strong>{% if books_opening.asks_rewards %}{% if books_opening.rewards is not none %}, with <strong>{{ money(books_opening.rewards) }}</strong> of cash back{% else %}, its cash back not stated{% endif %}{% endif %}. That figure is
       the closing balance for that day, so anything that moved by then is
       already inside it -- which is why nothing this account records may be
       dated on or before it.
@@ -127,7 +137,27 @@
             negative amount.{% else %}What the account really held at the end of that day. Negative for
             something you owe.{% endif %}
           </div>
-        </div>
+        </div>{% if books_opening.asks_rewards %}
+
+        {# A card's cash back at the same close (ruling#5567), PRE-FILLED with
+           the governing figure so restating the day alone carries it.  Its
+           ABSENCE is what tells the route a card's save came from a form
+           rendered for another kind, so it renders on every card's form,
+           blank where the figure is not stated. #}
+        <div class="col-sm-6">
+          <label for="opening_rewards" class="form-label">Cash back at opening</label>
+          <div class="input-group">
+            <span class="input-group-text">$</span>
+            <input type="number" step="0.01" min="0" id="opening_rewards"
+                   name="opening_rewards" class="form-control"
+                   value="{{ books_opening.rewards if books_opening.rewards is not none else '' }}"
+                   aria-describedby="opening-rewards-help">
+          </div>
+          <div id="opening-rewards-help" class="form-text">
+            The cash back the card had earned and not yet redeemed at the end
+            of that day. Leave it blank if you do not know it.
+          </div>
+        </div>{% endif %}
       </div>
 
       {# WHAT THE CORRECTION IS BOOKED AS, not just that there is one

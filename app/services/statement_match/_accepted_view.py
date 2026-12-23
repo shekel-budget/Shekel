@@ -89,11 +89,11 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
     Reconcile screen's card opens on and which nothing else can answer: the
     act's members and its creations are both loaded here and nowhere
     downstream.  The eighth is
-    :attr:`applied_by_rule`, which arrived with plan step ``bank_import:X-ge``
-    and is the whole reason ruling **R-GT** stores a column at all: WHICH rule
-    fired is derivable from the matched line, and THAT one fired is not, so a
-    reader that could not see it could not tell an act the owner pressed from
-    one the app performed for them.  Dropping a field to meet a limit is what
+    :attr:`filed_at_import`, which arrived with plan step ``bank_import:X-ge``
+    and is the whole reason ruling **R-GT** stores a column at all: WHAT filed
+    an act is derivable from what it names, and THAT the import filed it is
+    not, so a reader that could not see it could not tell an act the owner
+    pressed from one the app performed for them.  Dropping a field to meet a limit is what
     :class:`~._accept.AcceptedMatch`'s own disable records the cost of: the
     receipt said *"Nothing moved."* over a rewritten figure.  The obvious
     grouping -- :attr:`agrees` beside :attr:`removes` beside this -- is three
@@ -120,8 +120,8 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
             one thing and the button do another, and this button destroys
             records.  It is empty for every match between rows that already
             existed, which is most of them.
-        applied_by_rule: Whether a STANDING RULE performed this act rather than
-            a person ticking it (ruling **R-GT**, plan step
+        filed_at_import: Whether an IMPORT performed this act with no press
+            rather than a person ticking it (ruling **R-GT**, plan step
             ``bank_import:X-ge``).  **The column exists so that this can be
             SHOWN**: it is the one fact about an act that is not derivable from
             what the act names, which is R-GT's own argument for storing it and
@@ -181,7 +181,7 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
     verb: Verb
     agrees: bool
     removes: PlannedRemovals
-    applied_by_rule: bool
+    filed_at_import: bool
 
     @property
     def created_every_row(self) -> bool:
@@ -198,23 +198,24 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
 
 def accepted_groups(
     owner_id: int, account_id: int, match_ids: "set[int] | None" = None,
-    *, applied_by_rule: "bool | None" = None,
+    *, filed_at_import: "bool | None" = None,
 ) -> "list[AcceptedGroup]":
     """Return this account's accepted matches, newest first.
 
     Args:
         owner_id: The user whose matches to list.
         account_id: The account.
-        applied_by_rule: Which half of the accepted set to describe --
-            ``True`` for the acts a standing rule performed (**R-GT**),
-            ``False`` for the acts a person ticked, ``None`` for both.
+        filed_at_import: Which half of the accepted set to describe --
+            ``True`` for the acts an import performed with no press
+            (**R-GT**), ``False`` for the acts a person ticked, ``None`` for
+            both.
             Threaded into :func:`~._acts.acts_of`'s own query, so a caller
             asking for one half never loads or prices the other.
         match_ids: The acts to describe, or ``None`` for all of this
             account's.  **It is :func:`~._acts.acts_of`'s own parameter,
             surfaced rather than reimplemented** (plan step
             ``bank_import:X-ge``): the import receipt names a SUBSET -- the
-            acts a standing rule performed -- and a caller filtering this
+            acts an import performed -- and a caller filtering this
             function's output instead would load and value every act on the
             account to render twenty, which is the unbounded fold an
             adversarial review measured at 475 queries one reader over.  An
@@ -248,7 +249,7 @@ def accepted_groups(
     # is loaded.
     matches = acts_of(
         owner_id, account_id, match_ids,
-        applied_by_rule=applied_by_rule,
+        filed_at_import=filed_at_import,
     )
     if not matches:
         return []
@@ -323,7 +324,7 @@ def accepted_groups(
             verb=_verb(member_keys, _made_by(match), named_items),
             agrees=_still_holds(rows, match_lines, posts_on),
             removes=planned_removals(match),
-            applied_by_rule=match.applied_by_rule,
+            filed_at_import=match.filed_at_import,
         ))
     return groups
 
@@ -411,7 +412,7 @@ REGISTER_LIMIT = 50
 
 @dataclass(frozen=True)
 class AcceptedCounts:
-    """How many acts this account has ACCEPTED, and how many a rule performed.
+    """How many acts this account has ACCEPTED, and how many an import filed.
 
     Plan step ``bank_import:X-gj-1a``.  The Reconcile screen shows a count on
     every tab whichever tab is open, so it needs these two numbers on every
@@ -419,10 +420,10 @@ class AcceptedCounts:
     it VALUES up to :data:`REGISTER_LIMIT` acts to produce them, re-pricing
     every member row through :func:`~._release.planned_removals` and
     :func:`_still_holds`.  Measured on the developer's own account
-    2026-08-29: 221 accepted acts, of which 0 by rule.
+    2026-08-29: 221 accepted acts, of which 0 filed at an import.
 
     **Two counts and not one**, because they partition the same set: the
-    Filed-by-rules tab holds exactly the acts nobody pressed (**R-GT**), and
+    Filed at import tab holds exactly the acts nobody pressed (**R-GT**), and
     Explained holds the rest.  A screen deriving one from the other by
     subtraction in Jinja would be computing in a template.
 
@@ -430,11 +431,11 @@ class AcceptedCounts:
         total: Every accepted act on this account that a tab can render --
             which is every act it holds, the state these exclude being one the
             app's writers cannot produce (:data:`~._acts.NAMES_A_BANK_LINE`).
-        by_rule: Those a standing rule performed (**R-GT**).
+        at_import: Those an import performed with no press (**R-GT**).
     """
 
     total: int
-    by_rule: int
+    at_import: int
 
     @property
     def by_hand(self) -> int:
@@ -443,11 +444,11 @@ class AcceptedCounts:
         Returns:
             The remainder, which is the Explained tab's own count.
         """
-        return self.total - self.by_rule
+        return self.total - self.at_import
 
 
 def accepted_counts(owner_id: int, account_id: int) -> AcceptedCounts:
-    """Return how many acts this account has accepted, and how many by rule.
+    """Return how many acts this account has accepted, and how many at import.
 
     **ONE read of three aggregates**, rather than three queries or one list
     valued for its length.
@@ -493,11 +494,11 @@ def accepted_counts(owner_id: int, account_id: int) -> AcceptedCounts:
     Returns:
         The :class:`AcceptedCounts`, over the acts a tab can render.
     """
-    total, by_rule, lineless = db.session.query(
+    total, at_import, lineless = db.session.query(
         db.func.count(StatementMatch.id).filter(NAMES_A_BANK_LINE),
         db.func.count(StatementMatch.id).filter(
             NAMES_A_BANK_LINE,
-            StatementMatch.applied_by_rule.is_(True),
+            StatementMatch.filed_at_import.is_(True),
         ),
         db.func.count(StatementMatch.id).filter(~NAMES_A_BANK_LINE),
     ).filter(
@@ -517,7 +518,7 @@ def accepted_counts(owner_id: int, account_id: int) -> AcceptedCounts:
                 ).all()
             ),
         )
-    return AcceptedCounts(total=total, by_rule=by_rule)
+    return AcceptedCounts(total=total, at_import=at_import)
 
 
 @dataclass(frozen=True)
@@ -545,7 +546,7 @@ class AcceptedRegister:
 
 def accepted_register(
     owner_id: int, account_id: int, limit: "int | None" = REGISTER_LIMIT,
-    *, applied_by_rule: "bool | None" = None,
+    *, filed_at_import: "bool | None" = None,
 ) -> AcceptedRegister:
     """Return this account's accepted acts as a register renders them.
 
@@ -555,10 +556,10 @@ def accepted_register(
         limit: How many SETTLED acts to render, or ``None`` for all of them --
             which is what the *show everything* link asks for.  An act that no
             longer holds is never subject to it.
-        applied_by_rule: Which half of the accepted set to return -- ``True``
-            for the acts a standing rule performed, ``False`` for the acts a
-            person ticked, ``None`` for both, which is the register page's own
-            question and this parameter's default.
+        filed_at_import: Which half of the accepted set to return -- ``True``
+            for the acts an import performed with no press, ``False`` for the
+            acts a person ticked, ``None`` for both, which is the register
+            page's own question and this parameter's default.
 
             **It narrows in SQL, before the bound and before anything is
             priced** (plan step ``bank_import:X-gj-1a``).  Both halves of that
@@ -568,8 +569,8 @@ def accepted_register(
             account to do it.  The Reconcile screen shows the two
             halves as two tabs (**R-GT**), and a caller slicing this function's
             result would take the newest :data:`REGISTER_LIMIT` of BOTH and
-            then drop the other half from them: with 60 hand acts and 10 rule
-            acts the Explained tab would render about 43 rows under a tab
+            then drop the other half from them: with 60 hand acts and 10
+            import acts the Explained tab would render about 43 rows under a tab
             captioned *60*, which is a caption promising a number the tab does
             not deliver -- the defect the retired queue's ``_sweeps_for``
             existed to refuse, one surface over.
@@ -580,7 +581,7 @@ def accepted_register(
         states its own truncation and not the whole account's.
     """
     groups = accepted_groups(
-        owner_id, account_id, applied_by_rule=applied_by_rule,
+        owner_id, account_id, filed_at_import=filed_at_import,
     )
     # **Stable, so the second key is the order** :func:`~._acts.acts_of`
     # **already returned** (newest first) rather than a second sort restating

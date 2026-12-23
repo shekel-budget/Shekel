@@ -75,15 +75,30 @@ def _frozen(monkeypatch):
     freeze_today(monkeypatch, _TODAY)
 
 
+def _region(page, due_key):
+    """The markup of the warning listed under *due_key*, to the end of its own form.
+
+    The form is the last thing a warning draws, so nothing below it on the page
+    is read as the warning's: not the next warning, and not, under the last one,
+    the cash back card's Redeem form, whose box is named ``amount`` too
+    (task#5577).
+    """
+    region, closed, _below = page.split(
+        f'id="card-statement-{due_key}"', 1,
+    )[1].partition("</form>")
+    assert closed and '<div class="alert' not in region, (
+        f"the warning listed under {due_key} draws no form of its own"
+    )
+    return region
+
+
 def _words(page, due_key):
     """The text of the warning listed under *due_key*, its form's labels included.
 
     The tags are dropped and the whitespace closed up, so a sentence reads as
     the owner reads it.
     """
-    region = page.split(f'id="card-statement-{due_key}"', 1)[1]
-    region = region.split('<div class="alert', 1)[0]
-    return " ".join(re.sub(r"<[^>]+>", "", region).split())
+    return " ".join(re.sub(r"<[^>]+>", "", _region(page, due_key)).split())
 
 
 def _drawn(page):
@@ -645,8 +660,7 @@ class TestTypingAnAmountPicksAnotherAmount:
             drawn = _drawn(page)
             assert drawn == ["2026-01-27", "2026-02-27", "2026-03-27", "2026-04-27"]
             for due_key in drawn:
-                region = page.split(f'id="card-statement-{due_key}"', 1)[1]
-                region = region.split('<div class="alert', 1)[0]
+                region = _region(page, due_key)
                 (box,) = re.findall(r'<input[^>]*name="amount"[^>]*>', region)
                 assert f'data-picks-choice="card-statement-{due_key}-typed"' in box
                 assert 'autocomplete="off"' in box

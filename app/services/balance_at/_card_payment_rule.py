@@ -5,8 +5,9 @@ Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and ruling#2666
 built one way for a worked-out row and for an occurrence past the last saved
 paycheck that no row answers (:func:`_payment_of`, task#4526), or asked
 of a statement's due date (:func:`_asked_of`); the card's terms, read only if
-an amount asks (:class:`_CardTerms`); and what each amount reads, the rule's
-day and A off what was owed on it (:data:`_MODE_RULES`).  The rule itself, and
+an amount asks (:class:`_CardTerms`); what each amount reads, the rule's
+day and A off what was owed on it (:data:`_MODE_RULES`); and what the rule
+answers (:class:`_Answer`, :class:`_PricedPayment`).  The rule itself, and
 why each day is the one it reads, is :mod:`._card_payment`'s module docstring.
 
 **A module of its own since task#4526**, a pure move but for
@@ -25,6 +26,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from functools import cached_property
+from typing import NamedTuple
 
 from app import ref_cache
 from app.enums import CardPaymentModeEnum
@@ -41,24 +43,35 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.payoff_row import repeats_on_paydays
 from app.utils.plan_landing import landing_day
 
+from ._card_credits import _Credit
+
 _ONE_DAY = timedelta(days=1)
 
 
 class _CardTerms:
-    """A card's dated terms, read at most once and only if a mode asks."""
+    """A card's dated terms, read at most once and only if something asks.
+
+    One per fold (:func:`~._cash_fold._fold_walk`), shared by the card's
+    payment rule (:class:`~._card_payment.CardPayments`) and its cash back
+    (:class:`~._card_rewards.RewardsWalk`), so a pass reads the card's
+    series once whichever asks first.
+
+    Attributes:
+        card_id: The card's account id.
+    """
 
     def __init__(self, card_id: int) -> None:
-        """Hold the card whose terms a statement's rule may ask for.
+        """Hold the card whose terms a statement's rule or its cash back may ask for.
 
         Args:
             card_id: The card's account id.
         """
-        self._card_id = card_id
+        self.card_id = card_id
 
     @cached_property
     def loaded(self) -> "list[CreditCardParams]":
-        """The card's terms versions as stated, none for a dormant card."""
-        return load_card_term_versions(self._card_id)
+        """The card's terms versions as stated, earliest first; none for a dormant card."""
+        return load_card_term_versions(self.card_id)
 
     @property
     def versions(self) -> "list[CreditCardParams]":
@@ -73,7 +86,7 @@ class _CardTerms:
         """
         if not self.loaded:
             raise AmountUnresolvable(
-                f"Card {self._card_id}'s payment is worked out from a statement "
+                f"Card {self.card_id}'s payment is worked out from a statement "
                 "and the card has no terms, so it has no statement. State the "
                 "card's terms first."
             )
@@ -106,6 +119,45 @@ class _Payment:
     on_paydays: bool
     counts_to: date
     transfer_id: "int | None"
+
+
+class _Answer(NamedTuple):
+    """What the rule asks of one payment, and how far it counted the money that lowers it.
+
+    Attributes:
+        price: ``max(0, min(A - X, B - Y))``, never negative.
+        credits_through: The last day a credit that is no payment can carry
+            and lower :attr:`price`, read off the side of the ``min`` that set
+            it.  A minimum's own side stops at the rule's day (ruling#4258: a
+            redemption after the close is no payment of it), any other
+            amount's at the last day money counts against the payment, and the
+            ceiling's there or at the day before it lands, the later.
+        balance_on: The day whose balance that side read: the rule's day, or for
+            the ceiling the last true-up before the payment lands where that is
+            later.
+    """
+
+    price: Decimal
+    credits_through: date
+    balance_on: date
+
+
+class _PricedPayment(NamedTuple):
+    """A payment the rule has priced, in its place in the walk.
+
+    Attributes:
+        credit: The money into the card its price makes, which the next
+            payment reads.
+        credits_through: :attr:`_Answer.credits_through`.
+        restated_on: The last day the card's balance was stated by
+            :attr:`_Answer.balance_on` (``date.min`` with none): the price holds
+            whatever that figure held, so money dated by it lowered the figure
+            typed and not this payment (:mod:`._lowered_payments`).
+    """
+
+    credit: _Credit
+    credits_through: date
+    restated_on: date
 
 
 def _payment_of(

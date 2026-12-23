@@ -36,6 +36,7 @@ from app.routes.card._helpers import (
     back_to_card,
     card_payment_or_404,
     load_card_or_404,
+    refused,
 )
 from app.routes.card._page import SHOWN_FIELDS, statements_due_context
 from app.schemas.validation import StatementPaymentSchema
@@ -87,9 +88,7 @@ def plan_statement_payment(account_id):
             settings, ask.due_on, amount, ctx,
         )
     except ValidationError as exc:
-        db.session.rollback()
-        flash(str(exc), "danger")
-        return back.to_response()
+        return refused(back, exc)
     db.session.commit()
     logger.info(
         "Planned transfer %d toward card account %d's statement due %s",

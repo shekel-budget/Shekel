@@ -89,6 +89,14 @@ class AccountSpec:
             one funded after its opening was typed, is stated rather
             than guessed at.  A FUTURE day is rejected -- a balance
             cannot have been observed on a day that has not happened.
+        opening_rewards: The cash back a credit card held at the close of
+            *observed_on*, the day its books open (step#1038,
+            **ruling#5567**), or ``None`` for "not stated".  Defaults to
+            ``None``, and unlike :class:`~app.services.opening_service.BooksOpening`'s
+            figure it may: an account being created has no stated figure a
+            default could drop, and every caller but the create form makes an
+            account that is not a card.  Refused on any other kind by the
+            books-opening writer.
     """
 
     user_id: int
@@ -96,6 +104,7 @@ class AccountSpec:
     name: str
     anchor_balance: Decimal
     observed_on: date | None = None
+    opening_rewards: Decimal | None = None
 
 
 def create_account(spec: AccountSpec, **extra_columns) -> Account:
@@ -196,6 +205,11 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
             renders it on the form.  *A second source stood beside it until
             ruling#3318: this module's refusal of an owner with no pay
             periods, which the route told apart by re-asking the database.*
+            And when ``opening_rewards`` is stated for a type that is not a
+            credit card
+            (:func:`app.services.opening_service.stage_account_opening`),
+            raised after the account row is flushed: the caller's transaction
+            discards it with the refusal, as the create route's does.
         TypeError: When ``anchor_balance`` is not a ``Decimal``.  The
             project rejects ``float`` in monetary code; passing
             ``int`` or ``str`` is also a caller bug.
@@ -293,6 +307,9 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
         opening=opening_service.BooksOpening(
             opened_on=observed_on.civil_day,
             equity=anchor_balance,
+            # The cash back a card held at the same close (ruling#5567), or
+            # ``None``; the writer refuses a stated figure off a card.
+            rewards=spec.opening_rewards,
         ),
         source=AccountOpeningSourceEnum.USER_DECLARED,
     )

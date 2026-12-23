@@ -72,6 +72,14 @@ _ID_KEY = load_migration_module("6534c1bfeeb1_a_bank_id_names_one_line.py")
 _NOT_STORED = load_migration_module(
     "e7b4a91d05c2_how_firmly_a_balance_is_held_is_not_stored.py",
 )
+#: The revision that attaches the append-only function to a SIXTH table
+#: (step#1038, task#5578: a card's cash back readings).  Stepped down FIRST and
+#: up LAST for ``_R23``'s reason: this revision's downgrade drops
+#: ``budget.refuse_append_only_change``, which that table's triggers still use
+#: while it stands.
+_READINGS = load_migration_module(
+    "3da1e00ab010_a_cards_cash_back_is_read_off_its_site.py",
+)
 
 
 def _sql(statement, **params):
@@ -190,6 +198,7 @@ class TestTheRoundTrip:
             "WHERE statement_import_id IS NULL ORDER BY id"
         )
 
+        _run(_READINGS.downgrade, db.session)
         _run(_NOT_STORED.downgrade, db.session)
         file_chain = _rung("file_chain")
         audit_updates_before = _sql(
@@ -298,6 +307,7 @@ class TestTheRoundTrip:
         _run(_R23.upgrade, db.session)
         _run(_ID_KEY.upgrade, db.session)
         _run(_NOT_STORED.upgrade, db.session)
+        _run(_READINGS.upgrade, db.session)
 
     def test_the_upgrade_refuses_a_database_without_the_evidence_ladder(
         self, db,
@@ -308,6 +318,7 @@ class TestTheRoundTrip:
         ``uncorroborated`` row has no id to default the owner's rows to, and
         the revision says so instead of writing a wrong literal.
         """
+        _run(_READINGS.downgrade, db.session)
         _run(_NOT_STORED.downgrade, db.session)
         _run(_ID_KEY.downgrade, db.session)
         _run(_R23.downgrade, db.session)

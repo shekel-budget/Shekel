@@ -138,9 +138,9 @@ LIABILITY_GRID_ROUTE = "/grid?account_id={}"
 #: The per-account GETs, formatted with each account id in turn: the cockpit
 #: tile, every surface ``verify_render_surfaces.py`` probes, the loan page's
 #: balance hero and schedule, a credit card's own page with its band, its
-#: purchases and its hero (step#1035; a card's ``/details`` redirects there
-#: since), and the four forms
-#: that pre-fill a balance a write door records.
+#: purchases, its cash back and its hero (step#1035 and step#1038; a card's
+#: ``/details`` redirects there since), and the four forms that pre-fill a
+#: balance a write door records.
 ACCOUNT_ROUTES = [
     "/savings/cockpit/{}/balance",
     "/accounts/{}/details",
@@ -149,6 +149,7 @@ ACCOUNT_ROUTES = [
     "/accounts/{}/card",
     "/accounts/{}/card/band",
     "/accounts/{}/card/purchases",
+    "/accounts/{}/card/cash-back",
     "/accounts/{}/card/balance-hero",
     "/accounts/{}/checking",
     "/accounts/{}/interest",
@@ -177,6 +178,7 @@ HTMX_ONLY = frozenset({
     "/accounts/{}/details/balance-hero",
     "/accounts/{}/card/band",
     "/accounts/{}/card/purchases",
+    "/accounts/{}/card/cash-back",
     "/accounts/{}/card/balance-hero",
     "/accounts/{}/investment/growth-chart",
     "/accounts/{}/loan/balance-hero",

@@ -77,6 +77,32 @@ class TestThePassReportsIt:
         assert "$0.15" in summary
         assert "no category" in summary
 
+    def test_a_RULE_FILED_deposit_s_receipt_names_its_category(
+        self, app, db, seed_user,
+    ):
+        """What the row is filed under, off the row, beside one filed under none.
+
+        finding#5658: the sentence said *with no category yet* of every
+        deposit, and so did the pass's own count, over a row the owner's rule
+        had just filed.  Two deposits, one the rule answers for: 2 recorded,
+        1 still to file.
+        """
+        salary = seed_user["categories"]["Salary"]
+        a_rule(seed_user, "Dividend Earned", income_category_id=salary.id)
+        filed = _a_deposit(seed_user, amount="0.15")
+        unfiled = _a_deposit(seed_user, amount="0.22", merchant="Someone New")
+        db.session.commit()
+
+        outcome = _record_ticked(seed_user, filed, unfiled)
+
+        assert [item.summary for item in outcome.applied] == [
+            f"Recorded $0.15 your bank paid in on {filed.posted_on} as "
+            f"Dividend Earned, filed under {salary.display_name}.",
+            f"Recorded $0.22 your bank paid in on {unfiled.posted_on} as "
+            f"Someone New, with no category yet.",
+        ]
+        assert (outcome.deposited_count, outcome.uncategorized_count) == (2, 1)
+
     def test_the_receipt_reports_it_in_the_BANKS_direction(
         self, app, db, seed_user,
     ):

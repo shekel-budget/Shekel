@@ -227,8 +227,11 @@ class ProposedMatches:
         sorts by, and each pass's crowded days and declined lines are kept.
 
         Args:
-            later: The pass over the lines and rows this one left.  Its lines
-                are none of these, so no line is declined by both.
+            later: The pass over the lines and rows this one left.  A line
+                both declined keeps this one's sentence: a cash-back line is
+                searched among the redemptions and then among every row left
+                (:func:`~._cash_back_lines.propose_for_the_page`), and no
+                other line is searched twice.
 
         Returns:
             The joined :class:`ProposedMatches`.

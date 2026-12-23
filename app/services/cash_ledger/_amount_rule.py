@@ -308,7 +308,7 @@ def transfer_definition_rule(template) -> AmountRule:
     ``ck_account_types_revolving_is_plain`` keeps those two kinds apart.
     **The database does not refuse the pair**: its triggers hold a card
     payment's settings to a transfer into a card
-    (:mod:`app.card_payment_infrastructure`), but nothing holds a loan
+    (:mod:`app.card_only_infrastructure`), but nothing holds a loan
     payment's to a transfer into a loan, so a loan payment's settings row
     committed on a card's definition stands (plan step ``credit_card:CC-6``'s
     review did it; finding#4587, owned by step#2311, which

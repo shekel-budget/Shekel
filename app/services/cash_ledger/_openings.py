@@ -87,6 +87,12 @@ class CashOpeningFact:
             card can caption a RESTATED opening the way it captions a
             back-dated assertion: books opening in March, recorded in August,
             is a fact the owner should be able to see rather than infer.
+        opening_rewards: The cash back a credit card held at the close of
+            :attr:`opened_on` (step#1038, **ruling#5567**), or ``None`` where
+            nobody stated one -- every account that is not a card, and a card
+            whose owner has not said.  The level the card's rewards walk
+            starts from, and the fourth value the write door's did-this-change
+            compare reads; the cash fold never reads it.
     """
 
     opening_id: int
@@ -95,6 +101,7 @@ class CashOpeningFact:
     opening_equity: Decimal
     source_id: int
     recorded_at: datetime
+    opening_rewards: Decimal | None
 
 
 def governing_account_opening(account_id: int) -> CashOpeningFact | None:
@@ -197,6 +204,12 @@ def _governing_openings(
             # ``utc_instant`` is where a naive one from a fixture is refused
             # rather than compared against an aware one further downstream.
             recorded_at=utc_instant(row.created_at),
+            # Built from a STRING as ``opening_equity`` is, and ``None`` kept
+            # as ``None``: an unstated figure is not ``$0.00``.
+            opening_rewards=(
+                None if row.opening_rewards is None
+                else Decimal(str(row.opening_rewards))
+            ),
         )
         for row in governing.values()
     }

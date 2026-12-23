@@ -70,7 +70,7 @@ class TestTheTwoTiersAgree:
             with pytest.raises(ValidationError, match=r"already records money"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(settled_on, Decimal("1.00")),
+                    opening=BooksOpening(settled_on, Decimal("1.00"), rewards=None),
                 )
 
     def test_a_POSTED_PURCHASE_bounds_the_books_too(
@@ -128,7 +128,7 @@ class TestTheTwoTiersAgree:
             with pytest.raises(ValidationError, match=r"already records money"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(purchase_day, Decimal("1.00")),
+                    opening=BooksOpening(purchase_day, Decimal("1.00"), rewards=None),
                 )
 
     def test_the_DATABASE_refuses_a_soft_deleted_movement_too(
@@ -193,7 +193,7 @@ class TestTheTwoTiersAgree:
             with pytest.raises(ValidationError, match=r"already records money"):
                 apply_opening_restatement(
                     account=account,
-                    opening=BooksOpening(txn.settled_on, Decimal("1.00")),
+                    opening=BooksOpening(txn.settled_on, Decimal("1.00"), rewards=None),
                 )
 
             # Nothing staged, so the transaction is still usable -- which it
@@ -293,6 +293,7 @@ class TestTheTwoTiersAgree:
                 account=account,
                 opening=BooksOpening(
                     standing.opened_on - _ONE_DAY, Decimal("77.00"),
+                    rewards=None,
                 ),
             )
 

@@ -23,6 +23,7 @@ from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_rule,
     an_import,
+    no_cash_back,
     nothing_said,
 )
 
@@ -168,6 +169,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             proposals=(), unmatched=(),
             held_rows=HeldRows(
                 rows=(), on_other_accounts=(), account_name="Checking",
+                cash_back=no_cash_back(), turned_away={},
             ),
             creatable=(), parked=(), add_shut=(),
             recordable_inflows=(),

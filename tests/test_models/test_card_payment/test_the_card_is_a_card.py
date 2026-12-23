@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a card payment's card is a credit card (plan step credit_card:CC-6)
 
-:mod:`app.card_payment_infrastructure`'s rule, one attachment at a time,
+:mod:`app.card_only_infrastructure`'s payment rule, one attachment at a time,
 each with the control that the legal write commits:
 
 * a settings row written onto a non-card, or re-pointed onto one;

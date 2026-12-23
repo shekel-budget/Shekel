@@ -39,6 +39,7 @@ from app.services import (
 )
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
+from app.services.card_cash_back_item import is_a_cash_back_item
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.balance_predicates import is_projected_clause
 from app.routes.templates._instances import propagate_to_non_repeating_rows
@@ -229,6 +230,43 @@ def create_template():
     return redirect(url_for("templates.list_templates"))
 
 
+#: Why the definition's own doors refuse a card's Cash back item (step#1038,
+#: ruling#5568).  Formatted with the item's name, which the owner may have
+#: changed.  The item is what every redemption on its card is an entry under,
+#: so it stays on its card, stays spending whose entries are money back
+#: (ruling#5812) and never repeats, and it goes with its last row (ruling
+#: R-BAL27); what may change about it, its name and category, changes from one
+#: of its rows on the grid (ruling R-BAL23).
+CASH_BACK_ITEM_HAS_NO_FORM = (
+    "'{name}' is your card's Cash back item, which holds the cash back the "
+    "card has redeemed, so it stays on its card, never repeats, and goes when "
+    "its last row is deleted. Rename it or give it a category from one of its "
+    "rows on the grid."
+)
+
+
+def _cash_back_item_refusal(template: TransactionTemplate) -> "Response | None":
+    """Return the refusal of this door for a card's Cash back item, else ``None``.
+
+    Asked first by every door here that could move the item off its card,
+    make it income, give it a repeat or archive it (step#1038): its edit
+    form and save, its archive, and its delete, which would archive an item
+    holding history.  The grid's popover offers no *Make this repeat* for one
+    of its rows, so this is reached only by a typed address or a stale page.
+
+    Args:
+        template: The definition, owner-checked by the route.
+
+    Returns:
+        A redirect to the grid carrying :data:`CASH_BACK_ITEM_HAS_NO_FORM`, or
+        ``None`` when *template* is no card's Cash back item.
+    """
+    if not is_a_cash_back_item(template.id):
+        return None
+    flash(CASH_BACK_ITEM_HAS_NO_FORM.format(name=template.name), "warning")
+    return redirect(url_for("grid.index"))
+
+
 @templates_bp.route("/templates/<int:template_id>/edit", methods=["GET"])
 @require_owner
 def edit_template(template_id):
@@ -236,6 +274,9 @@ def edit_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
+    refused = _cash_back_item_refusal(template)
+    if refused is not None:
+        return refused
 
     # **The bill's own category when it has since been ARCHIVED**
     # (task#3267), offered only to keep, as its account is below: without it
@@ -332,8 +373,9 @@ def update_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
-
-    payload = load_form_or_redirect(
+    # A card's Cash back item is refused before its form is read, in the
+    # chained-refusal shape this route's recurrence step uses below.
+    payload = _cash_back_item_refusal(template) or load_form_or_redirect(
         _update_schema,
         RedirectTarget("templates.edit_template", {"template_id": template_id}),
     )
@@ -562,6 +604,9 @@ def archive_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
+    refused = _cash_back_item_refusal(template)
+    if refused is not None:
+        return refused
 
     template.is_active = False
     deleted_count, kept = _soft_delete_projected_rows(template)
@@ -756,6 +801,9 @@ def hard_delete_template(template_id):
     template = get_or_404(TransactionTemplate, template_id)
     if template is None:
         abort(404)
+    refused = _cash_back_item_refusal(template)
+    if refused is not None:
+        return refused
 
     # The paid-history-blocked branch below (flash + archive toggle) is
     # the byte-identical sibling of

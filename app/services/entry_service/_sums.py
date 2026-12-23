@@ -410,7 +410,7 @@ def entry_list_view(
         entries: The transaction's PURCHASES
             (:attr:`~app.models.transaction.Transaction.purchases`, never the
             family: the seam's covering movement is not a purchase, ruling
-            **R-BAL68**), already loaded and ordered by ``purchased_on``.
+            **R-BAL68**), already loaded and in ``listed_order``.
             Taken as an argument because the callers load them differently
             -- the route through the owner-scoped
             :func:`get_entries_for_transaction`, the grid off an eager-loaded

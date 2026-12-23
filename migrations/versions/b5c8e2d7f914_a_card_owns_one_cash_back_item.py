@@ -34,9 +34,9 @@ Cash back rule (``CASH_BACK_RULE``), attached to the new table and
 ``budget.accounts`` (deferred) and ``ref.account_types`` (at the end of its
 statement), the backstop behind the doors' refusals.
 
-**No figure moves.**  The table is created EMPTY and nothing backfills it: no
-write door makes an item until the statement import's cash-back arm, and no
-reader reads one until the rewards walk.
+**No figure moves.**  The table is created EMPTY and this revision puts no row
+in it.  The next one, ``d98d419b349b``, does: it makes the item of each card
+whose recorded cash back it moves under one.
 
 **The audit trigger** ``audit_card_cash_back_items`` is attached here, the
 ``97f92340fffc`` shape; ``AUDITED_TABLES`` carries the matching row.

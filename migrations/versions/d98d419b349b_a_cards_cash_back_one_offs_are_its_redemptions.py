@@ -14,9 +14,8 @@ card's own statement calls cash back as an income ONE-OFF of its own: a
 rule-less definition and its one placed row, matched to the line
 (``statement_match._uncategorized.mint_uncategorized``).  Since step#1038 it
 records such a line as an entry below zero under the card's Cash back item
-(``card_cash_back.place_redemption``).  This revision makes every existing
-redemption what the import now writes, so one card's redemptions are never
-split across the two shapes.  A row moves when all of these hold:
+(``card_cash_back.place_redemption``).  This revision makes such a one-off
+what the import now writes.  A row moves when all of these hold:
 
 * it is an INCOME row on a credit card (its account type
   ``has_revolving_credit``), and live: the database refuses to hide a row
@@ -75,12 +74,20 @@ built by hand): the row is in part something other than a redemption, or the
 cash back is in part another row's, and only the owner can say how much.  And
 a row the owner set back to Projected with its match standing: the owner says
 the money has not come and the matched line says it has, and a redemption
-under the item is always one that happened.  Several cash-back lines on one row are not refused: they are one redemption of
-their sum, as the owner's match says.
+under the item is always one that happened.  Several cash-back lines on one
+row are not refused: they are one redemption of their sum, as the owner's
+match says.
 
-**It does not reach a cash-back line filed as something other than an income
-one-off** (a refund into an envelope, by an envelope answer the owner stored
-for that merchant): no such row is an income row of the card.
+**What it does not reach, so a card can hold cash back that is not under its
+item after it:**
+
+* a cash-back line filed as something other than an income one-off: a refund
+  into an envelope, by an envelope answer the owner stored for that merchant,
+  or an income row whose definition repeats or holds another row.  It stays as
+  the owner filed it, and nothing reads it as a redemption;
+* a cash-back line no match names, still waiting on Reconcile: nothing says
+  which row records it, or that one does, so nothing is moved.  Added there
+  afterwards, it is recorded under the item.
 
 **The downgrade** gives each redemption back a one-off of its own, as the
 import made one before this step: an income definition and its one row, named

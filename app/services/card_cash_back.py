@@ -222,10 +222,12 @@ def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTempla
     Write doors only: a page that reads redemptions reads the link and never
     calls this, so a page load writes nothing.
 
-    **Two requests making a card's first item at once**: the second flush
-    meets ``uq_card_cash_back_items_card_account_id`` and its request fails
-    whole, writing nothing; its retry finds the first one's item.  No money
-    is recorded twice or lost, so no lock is taken for it.
+    **Two requests at once make one item**: every write a signed-in request
+    makes waits for its owner's write lock before it reads any of their data
+    (:mod:`app.db_transaction`), so the second, a press of Redeem or an
+    import alike, finds the item the first committed and records under it.
+    ``uq_card_cash_back_items_card_account_id`` is the backstop for a writer
+    that takes no lock.
 
     Does NOT commit.  FLUSHES when it makes the item, so the caller reads a
     definition with an id.

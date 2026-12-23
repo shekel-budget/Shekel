@@ -42,7 +42,9 @@ reader says now fit elsewhere.
 
 About 40 steps each, one arc at a time, and within an arc the titles that touch one subject
 together. Steps that may say the same go in one batch whatever their arc, so that no reader has to
-look the others up. A batch is one file of its cards whole, a split step's pieces after it.
+look the others up. A batch is one file of its cards whole, a split step's pieces after it. The
+first pass, over 709 steps, cut its batches, compared its readers and recorded by the scripts in
+`~/projects/shekel-handoffs/planner-2026-12-23/`, for a run too large to do by hand.
 
 ## 3. Sort: one reader a batch
 
@@ -53,7 +55,8 @@ proof of a finished step, what a repeat asks that the step it repeats does not, 
 waits is waiting for.
 
 **A reader changes nothing.** Of `quill` it runs `show`, `goals`, `unsorted` and `spec-history`
-alone. It edits no file but its answers, commits nothing and starts no test suite.
+alone. It edits no file but its answers, deletes nothing it did not make, commits nothing and starts
+no test suite.
 
 **The verdict is the first of these that holds:**
 
@@ -109,10 +112,10 @@ full stop.
 ## 4. Check: a second reader, who has not seen the first's reasons
 
 A fresh subagent, with the same files and section 3 word for word, judges every step whose verdict
-is finished, repeat or the Backlog, and every step that would leave an active goal or go to a lower
-one. Tell it which steps to judge, and never what was decided or why. Compare the two. Where they
-agree, it stands. Where they differ, read the card and the goal's words yourself: the words settle
-it, and when they do not, section 3's rule for the unsure does.
+is finished, repeat or the Backlog, and every step that would leave the active goal it is in, for a
+higher one, a lower one or none. Tell it which steps to judge, and never what was decided or why.
+Compare the two. Where they agree, it stands. Where they differ, read the card and the goal's words
+yourself: the words settle it, and when they do not, section 3's rule for the unsure does.
 
 The other placings in a goal are not checked twice.
 
@@ -129,8 +132,10 @@ quill goal step#N --to G --why "..." --goals-version V
 **Then repeats and drops.** A drop is final: no command takes it back. So just before each, run the
 `diff` of section 1 on the card again, and judge again one that has changed.
 
-Gather the repeats of all the batches first, into groups. A finished step leaves its group before
-anything else is settled. Then see what each step of the group holds that a drop would lose:
+Gather the repeats of all the batches first, into groups, those the evidence names in other batches
+among them: one no reader held both cards of goes to a reader who does. A finished step leaves its
+group before anything else is settled. Then see what each step of the group holds that a drop would
+lose:
 
 - a claim, its own or a piece's (`claim:` in `quill show`), or work a released claim left behind
   (`git ls-remote --heads origin 'released/N/*'`);
@@ -140,7 +145,8 @@ anything else is settled. Then see what each step of the group holds that a drop
 
 Then one of these:
 
-- **None holds any.** The lowest number stays.
+- **None holds any.** The one that already asks all the others do stays; where none does, the lowest
+  number.
 - **One does.** That one stays.
 - **The one that stays is claimed, or a second one holds something too.** Nothing is dropped. Each
   of the others is made to need the one that stays (`quill block step#L --by step#S`), so it waits.
@@ -200,11 +206,11 @@ changed.
 you sort too. Write the report to `$D/finished`, and tell Josh the same, in plain words and few of
 them:
 
-- how many steps each goal gained and lost, and each one that left a goal he holds or went to a
-  lower one, with why;
+- how many steps each goal gained and lost, and each one that left the goal it was in, with why;
 - how many were dropped as finished and how many as repeats, how many wait behind the step they
   repeat, and how many are in the Backlog;
 - for each goal, the sessions left and how many of its steps have no estimate (`quill goals`);
+- each goal a ruling of his has ended, or that no open step serves: closing or rewording it is his;
 - each goal proposed, in a sentence, and that he accepts it or sets it aside on the board's Goals
   page;
 - the largest groups of steps that fit no goal, in one sentence;

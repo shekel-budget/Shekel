@@ -181,7 +181,7 @@ quill unsorted             # the open steps /planner has yet to sort
 quill decide step#N --says S --departs ruling#R --body-file B    # a decision (rule 8), on the
                            # card it was made for; --departs-none for one against no ruling
 quill by-hand step#N --says S --body-file B  # a step Josh does by hand, --after-release if it waits
-quill raise step#N --test T --why W       # Urgent, on the grounds in docs/plans/priority.md
+quill raise step#N --test T --why W       # Urgent, on the grounds in docs/plans/goals.md
 quill start task#T         # begin task T
 quill task-file task#T     # task T's file, committed with its last piece
 quill pr step#N --title T --body-file B   # N's pull request into dev

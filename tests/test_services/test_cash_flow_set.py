@@ -362,8 +362,8 @@ class TestOwnRowsClause:
             assert loaded == expected
 
 
-class TestOtherMember:
-    """``CashFlowSet.other_member``: which drawn items a screen's totals leave out.
+class TestIsOnBalanceAccount:
+    """``CashFlowSet.is_on_balance_account``: which drawn items a screen's totals count.
 
     ruling#3524 (task#3528): a screen draws every member's
     items behind one account's balance line and counts that account's own, so
@@ -385,10 +385,10 @@ class TestOtherMember:
             from_checking = resolve_cash_flow_set(seed_user["user"].id)
             from_card = from_checking.seen_from(card)
 
-            assert from_checking.other_member(rent) is None
-            assert from_checking.other_member(phone).id == card.id
-            assert from_card.other_member(phone) is None
-            assert from_card.other_member(rent).id == checking.id
+            assert from_checking.is_on_balance_account(rent) is True
+            assert from_checking.is_on_balance_account(phone) is False
+            assert from_card.is_on_balance_account(phone) is True
+            assert from_card.is_on_balance_account(rent) is False
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_payment_into_the_card_is_the_drawn_sides(
@@ -415,7 +415,7 @@ class TestOtherMember:
             for cash_flow, side in ((from_checking, checking), (from_card, card)):
                 (leg,) = set_transfer_legs(cash_flow, [payment])
                 assert leg.account_id == side.id
-                assert cash_flow.other_member(leg) is None
+                assert cash_flow.is_on_balance_account(leg) is True
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_item_on_no_member_is_refused(
@@ -431,7 +431,7 @@ class TestOtherMember:
             cash_flow = resolve_cash_flow_set(seed_user["user"].id)
 
             with pytest.raises(ValueError, match="not a member of the set"):
-                cash_flow.other_member(fee)
+                cash_flow.is_on_balance_account(fee)
 
 
 class TestRevolvingFilter:

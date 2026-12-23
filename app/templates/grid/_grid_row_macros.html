@@ -141,16 +141,6 @@
 {%- if value > 0 %}+{% endif %}{{ money(value, cents=cents) }}
 {%- endmacro %}
 
-{% macro account_chip(name, chip_class='ms-1') -%}
-{#- The ONE spelling of the chip naming the account an item's money is on
-    when that is not the balance line's, on the dashboard's due-soon street
-    and the analytics calendar (task#5096).  The shared
-    non-money marker's NEUTRAL variant (`.flag-chip--neutral`,
-    components.css), told apart by its text, never by colour; it emits no
-    whitespace of its own. -#}
-<span class="flag-chip flag-chip--neutral {{ chip_class }}" title="On {{ name }}">{{ name }}</span>
-{%- endmacro %}
-
 {% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, settled, retained, due_captions, credit_opens_popover, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end

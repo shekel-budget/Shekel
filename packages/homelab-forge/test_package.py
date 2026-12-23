@@ -230,19 +230,21 @@ def test_it_installs_beside_the_alert_and_the_lock_it_uses(packaged: Packaged) -
 
 
 def test_the_state_folder_is_roots_and_gitea_s_two_are_its_uids(packaged: Packaged) -> None:
-    """The folder the programs keep their state in is root's alone, a subvolume, and so are the
-    copies in it; Gitea's data and secrets are the uid's its container runs as, which is the one
-    the programs read them as."""
+    """The folder the programs keep their state in is root's, a subvolume, which only the group of
+    the uid Gitea's container runs as may pass through, and not list; the copies in it are root's
+    alone; and Gitea's data and secrets are that uid's, which is the one the programs read them
+    as."""
     entries = [line.split() for line in _text(packaged, TMPFILES).splitlines()
                if line and not line.startswith("#")]
     services = yaml.safe_load(_text(packaged, f"{SET}/docker-compose.yml"))["services"]
     runs_as = services["gitea"]["user"]
+    uid, gid = runs_as.split(":")
     common = _text(packaged, f"{LIB}/common.sh")
     assert re.findall(r"^state=(.*)$", common, re.MULTILINE) == [STATE]
     assert re.findall(r"--user (\d\S*)", common) == [runs_as]
-    assert entries == [["v", STATE, "0700", "root", "root", "-"],
-                       ["d", f"{STATE}/data", "0700", *runs_as.split(":"), "-"],
-                       ["d", f"{STATE}/secrets", "0700", *runs_as.split(":"), "-"],
+    assert entries == [["v", STATE, "0710", "root", gid, "-"],
+                       ["d", f"{STATE}/data", "0700", uid, gid, "-"],
+                       ["d", f"{STATE}/secrets", "0700", uid, gid, "-"],
                        ["d", f"{STATE}/copies", "0700", "root", "root", "-"]]
 
 

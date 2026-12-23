@@ -41,9 +41,9 @@ from terminal import visible_lines
 MAIN = "main"
 
 # Shekel's repository in Gitea's data folder, and the account Gitea runs as, by number
-# (``forge/gitea/docker-compose.yml`` and ``config/app.ini``, which ``test_agreement.py`` holds
-# this to).
-GITEA = Source("shekel", "/opt/docker/gitea/data/git/repositories/shekel-budget/shekel.git",
+# (``forge/gitea``'s compose files and ``config/app.ini``, which ``test_agreement.py`` holds this
+# to).
+GITEA = Source("shekel", "/var/lib/homelab-forge/data/git/repositories/shekel-budget/shekel.git",
                (Branch(MAIN, REACHABLE, ()),), 1100)
 
 # What the image's provenance record names as its builder: this program, on this host.

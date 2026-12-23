@@ -11,7 +11,7 @@
 # key (measured 2026-12-22). It runs from a frozen copy, sets/HASH below, made whole under another
 # name, named by what it holds, and never written again.
 #
-# The state folder, root's:
+# The state folder, root's, which uid 1100 may pass through and not list:
 #   data/, secrets/  Gitea's files and secrets, uid 1100's, 0700
 #   data.*           a data folder a copy replaced, and one not yet in place (put-back.sh)
 #   rehearsal/       the copy an upgrade is tried on (upgrade.sh)

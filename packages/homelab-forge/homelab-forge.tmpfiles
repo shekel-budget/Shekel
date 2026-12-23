@@ -14,7 +14,12 @@
 # one, as it does every account from 1000 up.  data is a plain folder, since
 # putting a copy back renames it.  copies holds the whole of Gitea, so root
 # alone reads it.
-v /var/lib/homelab-forge         0700 root root -
+#
+# The state folder is root's, and that uid, by its group, may pass through it
+# and not list it: root's build of production's image reads Gitea's main in
+# data as that uid, with no right of root's (forge/app-image/shekel_build.py).
+# No other account may.
+v /var/lib/homelab-forge         0710 root 1100 -
 d /var/lib/homelab-forge/data    0700 1100 1100 -
 d /var/lib/homelab-forge/secrets 0700 1100 1100 -
 d /var/lib/homelab-forge/copies  0700 root root -

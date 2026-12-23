@@ -63,7 +63,7 @@ sudo docker compose -f "$live/docker-compose.yml" -f "$live/docker-compose.live.
 | `/usr/lib/homelab-forge/` | The programs, and in `set/` the approved set | root, the package's |
 | `/usr/bin/homelab-forge-upgrade`, `/usr/bin/homelab-forge-put-back` | Links to the two programs Josh runs | root, the package's |
 | `/usr/lib/systemd/system/` | `homelab-forge.service`, and the service and timer of `gitea-backup` and `gitea-restore-check`, with the links that enable them | root, the package's |
-| `/var/lib/homelab-forge/` | The forge's state, a btrfs subvolume of its own. In it: | root, 0700 |
+| `/var/lib/homelab-forge/` | The forge's state, a btrfs subvolume of its own. In it: | root, group 1100, 0710 |
 | `data/` | Gitea's repositories, settings it stores, logs of its jobs | uid 1100, 0700 |
 | `secrets/` | `secret_key`, `internal_token`, `jwt_secret`, each 0400 | uid 1100, 0700 |
 | `copies/STAMP/` | The nightly copies ("Backups") | root, 0700 |
@@ -72,7 +72,9 @@ sudo docker compose -f "$live/docker-compose.yml" -f "$live/docker-compose.live.
 | Docker volume `gitea-pgdata` | The database's files | the image's `postgres` |
 | Docker volume `gitea-pgsocket` | The database's socket, the one door to it | the image's `postgres` |
 
-`programs/common.sh` names the rest. No account can list the state folder without `sudo`.
+`programs/common.sh` names the rest. No account can list the state folder without `sudo`. uid 1100
+may pass through it, since root's build of production's image reads `main` in `data/` as that uid
+(`forge/app-image/README.md`).
 
 Gitea runs as uid 1100, which no account on the host or in the image holds, so its files are not the
 sessions' user's, and `ls` shows them by that number. It is given no name on purpose: the login

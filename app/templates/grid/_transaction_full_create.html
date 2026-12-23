@@ -9,7 +9,7 @@
                             line's), the picker's default
      accounts            -- the owner's cash-flow set headed by that account
                             (plan step credit_card:CC-4-2, ruling R-CC16):
-                            checking and its cards, in picker order.  More
+                            checking and its cards.  More
                             than one renders the account picker after the
                             amount; exactly one renders the hidden input
                             this form always carried, byte for byte.
@@ -59,7 +59,7 @@
     <div class="mb-2">
       <label class="form-label mb-0 small" for="create_account_id">Account</label>
       <select id="create_account_id" name="account_id" class="form-select form-select-sm" required>
-        {% for acct in accounts %}
+        {% for acct in accounts|sort(attribute='name') %}
         <option value="{{ acct.id }}" {{ 'selected' if acct.id == account_id else '' }}>{{ acct.name }}</option>
         {% endfor %}
       </select>

@@ -45,8 +45,12 @@ from app.enums import (
     BusinessDayShiftEnum,
     CalcMethodEnum,
     EmployerContributionTypeEnum,
+    FilingStatusEnum,
     GoalModeEnum,
     IncomeUnitEnum,
+    PaycheckLineKindEnum,
+    PeriodPlacementEnum,
+    RaiseTypeEnum,
     StatusEnum,
     TxnTypeEnum,
 )
@@ -119,12 +123,24 @@ _REF_ID_GLOBALS: tuple[tuple[Callable[[Enum], int], dict[str, Enum]], ...] = (
         "ACCT_CAT_RETIREMENT": AcctCategoryEnum.RETIREMENT,
         "ACCT_CAT_INVESTMENT": AcctCategoryEnum.INVESTMENT,
     }),
-    # No ``LINE_KIND_*`` group since task#2715 (plan step salary:S11-e).
-    # The salary page's kind chip was the only template that read one, and it
-    # now reads which kinds are pre-tax from the kind vocabulary
-    # (``pre_tax_kind_ids``, on the lines section's context), so the template
-    # does not list the kinds itself.  ``LINE_KIND_POST_TAX_DEDUCTION`` never
-    # had a reader.  Both were deleted on the developer's word (2026-11-02).
+    # What a dropdown opens on where nothing is stored (step#6377): the lines
+    # are drawn A to Z, so the opening one is named here rather than left to
+    # whichever is drawn first.
+    (ref_cache.filing_status_id, {
+        "FILING_STATUS_SINGLE": FilingStatusEnum.SINGLE,
+    }),
+    (ref_cache.raise_type_id, {
+        "RAISE_TYPE_MERIT": RaiseTypeEnum.MERIT,
+    }),
+    (ref_cache.period_placement_id, {
+        "PLACEMENT_CONTAINING_DATE": PeriodPlacementEnum.CONTAINING_DATE,
+    }),
+    # The one ``LINE_KIND_*``.  Which kinds are pre-tax is the kind
+    # vocabulary's to say (``pre_tax_kind_ids``, on the lines section's
+    # context), so no template lists the kinds (task#2715).
+    (ref_cache.paycheck_line_kind_id, {
+        "LINE_KIND_TAXABLE_EARNING": PaycheckLineKindEnum.TAXABLE_EARNING,
+    }),
     (ref_cache.calc_method_id, {
         "CALC_PERCENTAGE": CalcMethodEnum.PERCENTAGE,
         "CALC_FLAT": CalcMethodEnum.FLAT,
@@ -145,8 +161,8 @@ _REF_ID_GLOBALS: tuple[tuple[Callable[[Enum], int], dict[str, Enum]], ...] = (
 )
 
 
-#: What each payday convention is CALLED on a form, in the order the four
-#: schedule forms offer them (plan step ``pay_calendar:C14-b``, ruling
+#: What each payday convention is CALLED on the four schedule forms, which
+#: draw them A to Z (plan step ``pay_calendar:C14-b``, ruling
 #: **R-PC56**: the question is asked wherever a cadence is).  Declared once
 #: here rather than spelled in each template, because four copies of an option
 #: list are four places for the wording to drift -- and the wording is the
@@ -224,7 +240,7 @@ def register_ref_id_globals(app: Flask) -> None:
     # The payday-convention picker's options, as ``(id, label)`` pairs the
     # ``render_select`` macro consumes directly.  Built here rather than in
     # ``_REF_ID_GLOBALS`` because that table maps ONE name to ONE id and this
-    # is an ordered list; built at all because four forms render the same
+    # is a list; built at all because four forms render the same
     # three choices (**R-PC56**).  ``SHIFT_NONE`` rides along as the selected
     # value a form falls back to when it has no schedule row to read a stored
     # answer off -- registration, and the standalone generate page.

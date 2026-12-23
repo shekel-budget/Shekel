@@ -402,7 +402,7 @@ class TestThePickerRendersOnEverySurface:
 
         The page shows Savings' rows behind Savings' balance line, and its
         ``cash_flow`` is the one-account view.  A Savings envelope's picker
-        still offers (Savings, Checking), because what a purchase may name is
+        still offers both, A to Z with its own selected, because what a purchase may name is
         read from the OWNER's accounts and the door admits exactly that --
         ``owner_accounts``, beside the view.  Rendered from the view instead,
         the control would vanish on this page and appear on the refresh.
@@ -422,8 +422,8 @@ class TestThePickerRendersOnEverySurface:
         select = _picker(_inline_list(html, row_id))
         assert select is not None
         assert _options(select) == [
-            (savings_id, True, "Rainy Day"),
             (checking_id, False, "Checking"),
+            (savings_id, True, "Rainy Day"),
         ]
 
     def test_the_mobile_card_fragment_carries_the_picker(

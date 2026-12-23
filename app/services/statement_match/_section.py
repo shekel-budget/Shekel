@@ -254,8 +254,8 @@ class MerchantSection:
             unexplained outflow for AND the owner has not answered for,
             ascending BY NAME.
         templates: The recurring definitions a rule on this account may name
-            (:func:`~._rules.offerable_templates`), as ``(id, name)``
-            ascending by name.  The option list, and the same set
+            (:func:`~._rules.offerable_templates`), as ``(id, name)``.
+            The option list, which sorts it, and the same set
             :func:`~._stating.state_rules` checks a submission against.
     """
 
@@ -445,7 +445,7 @@ def merchant_section(
 
 
 def offered_answers(view: RuleView) -> "tuple[tuple[int, str], ...]":
-    """Return the option list every merchant control renders, ascending by name.
+    """Return the option list every merchant control renders, which sorts it.
 
     One spelling, because the controls offer the same answers: what differs
     between them is which merchants are asked about, never what may be said.
@@ -461,6 +461,4 @@ def offered_answers(view: RuleView) -> "tuple[tuple[int, str], ...]":
     Returns:
         ``(template_id, name)`` pairs.
     """
-    return tuple(
-        sorted(view.template_names.items(), key=lambda pair: pair[1]),
-    )
+    return tuple(view.template_names.items())

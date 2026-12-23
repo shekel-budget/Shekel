@@ -150,7 +150,11 @@ def test_register_ref_id_globals_is_idempotent(app):
         # reader.  37 since step#1034 deleted ``STATUS_CREDIT`` with the status
         # it named (ruling#5810): the cell, the mobile card and the popover, its
         # readers, ask ``drawn_status``'s ``on_card`` instead.
-        assert len(registered_keys) == 37, (
+        # 41 since step#6377 drew every dropdown A to Z: ``FILING_STATUS_SINGLE``,
+        # ``RAISE_TYPE_MERIT``, ``LINE_KIND_TAXABLE_EARNING`` and
+        # ``PLACEMENT_CONTAINING_DATE`` name the line a new form opens on, which
+        # was whichever line came first.
+        assert len(registered_keys) == 41, (
             "the ID-derived globals changed count -- update this number "
             "deliberately, and check the template that reads the new or "
             "removed constant"

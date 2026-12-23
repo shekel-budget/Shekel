@@ -355,26 +355,25 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
 
 
 def list_active_accounts(user_id: int) -> list[Account]:
-    """Return a user's active accounts ordered for display dropdowns.
+    """Return a user's active accounts, for the account pickers.
 
-    Shared by every form route that renders an account picker (the
-    transaction-template, transfer-template, savings-goal, and settings
-    forms) so the option list is consistently ordered by
-    ``(sort_order, name)`` -- the arrangement the user set on the
-    accounts page.  Archived accounts (``is_active = False``) are
-    excluded because they are not selectable targets for new rows.
+    Shared by the form routes that offer every active account (the
+    transaction-template, transfer-template and savings-goal forms) and the
+    Reconcile page's transfer pane.  Archived accounts
+    (``is_active = False``) are excluded because they are not selectable
+    targets for new rows.  In no order: each picker sorts the names it draws
+    (step#6377), and an ``ORDER BY`` here could not, because the database
+    compares names by byte, every capital before every small letter.
 
     Args:
         user_id: ``auth.users.id`` of the owner whose accounts to list.
 
     Returns:
-        The owner's active :class:`Account` rows, ordered by
-        ``sort_order`` then ``name``.
+        The owner's active :class:`Account` rows.
     """
     return (
         db.session.query(Account)
         .filter_by(user_id=user_id, is_active=True)
-        .order_by(Account.sort_order, Account.name)
         .all()
     )
 
@@ -393,8 +392,8 @@ def active_accounts_query(
     behavior switch; both sides are the identical query shape, which is
     why one definition exists (the duplicate-code gate caught the
     copies).  Returns the UNORDERED query so each caller adds its own
-    tail -- the pickers order by ``(sort_order, name)``, the grid
-    resolver's fallback by ``(sort_order, id)`` -- the same
+    tail -- the grid resolver's fallback orders by ``(sort_order, id)``,
+    a picker not at all -- the same
     build-the-expression contract the reconcile readers follow (a caller
     completes the query with its own tail).
 

@@ -159,7 +159,7 @@
       <div class="mb-3">
         <label for="compounding_frequency_id" class="form-label">Compounding frequency</label>
         <select class="form-select" id="compounding_frequency_id" name="compounding_frequency_id">
-          {% for cf in compounding_frequencies %}
+          {% for cf in compounding_frequencies|sort(attribute='name') %}
           <option value="{{ cf.id }}" {% if params.compounding_frequency_id == cf.id %}selected{% endif %}>{{ cf.name|capitalize }}</option>
           {% endfor %}
         </select>

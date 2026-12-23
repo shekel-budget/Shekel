@@ -1,8 +1,8 @@
 """Plan step ``balance:X-bn``: the one service-level load of an owned transaction.
 
-:func:`app.services.owned_transaction.load_owned_transaction` is what five
-doors ask before they act on a row by id (Mark Credit and its undo, the
-purchase door, the purchase list and the payback sync); each of those doors
+:func:`app.services.owned_transaction.load_owned_transaction` is what the
+purchase door and the purchase list ask before they act on a row by id
+(``entry_service._doors``); each of those doors
 also grades its own foreign-owner and missing-id refusal in its own module.
 Graded here is the rule the loader itself states: one answer for "not found"
 and "not yours", and a deleted row handed back for its caller to refuse.

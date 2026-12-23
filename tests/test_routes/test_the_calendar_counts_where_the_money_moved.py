@@ -79,12 +79,6 @@ _CASES = [
     # The 100 from checking, then the 165 payment.  It read 430.
     _Case(money_moved.swiped_in_a_closed_envelope, ("0", "265.00"), 2,
           ("Groceries", "265.00", ("Visa",), "Paid")),
-    # 500 - 165 = 335, then the line's 165 payback.  It read 665.
-    _Case(money_moved.flagged, ("0", "500.00"), 2,
-          ("Groceries", "500.00", (), "Projected")),
-    # 0 for the flagged line, then its 165 payback.  It read 330.
-    _Case(money_moved.flagged_in_a_closed_envelope, ("0", "165.00"), 2,
-          ("Groceries", "165.00", (), "Paid")),
     # Savings paid it.  It read 120.
     _Case(money_moved.checking_bill_paid_from_savings, ("0", "0.00"), 7,
           ("Vet", "120.00", ("Savings",), "Paid")),
@@ -186,24 +180,6 @@ def test_a_savings_bill_whose_payment_was_undone_is_not_drawn(world):
 
     assert january.day_entries.get(7, []) == []
     assert january.total_expenses == _ZERO
-
-
-def test_an_old_cc_line_does_not_draw_its_savings_envelope(world):
-    """An old CC line made on checking, its envelope since moved to Savings.
-
-    The line still names checking (ruling R-CC36) and moves nothing there: its
-    $165.00 payback is what leaves checking, and is all January counts.
-    """
-    row = money_moved.flagged(world)
-    row.account_id = world.savings.id
-    db.session.commit()
-
-    january = _january(world)
-
-    assert "Groceries" not in {
-        entry.name for entries in january.day_entries.values() for entry in entries
-    }
-    assert january.total_expenses == Decimal("165.00")
 
 
 def test_the_year_counts_a_savings_bill_paid_from_checking(world):

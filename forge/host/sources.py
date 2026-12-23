@@ -13,7 +13,7 @@ repository, and each table under its ``branches`` one branch it installs from (r
 
     [shekel.branches.main]
     rule = "reachable from branch"
-    packages = ["shekel-prod"]
+    packages = ["homelab-shekel"]
 
     [homelab]
     url = "ssh://git@github.com/OWNER/homelab.git"
@@ -39,6 +39,11 @@ repository, and each table under its ``branches`` one branch it installs from (r
   rest (``convention.select``).  So the installed file, never the commit being applied, says what
   each branch installs: a ``dev`` commit never installs what only ``main`` may.  Each package is
   named once in the file, so no two branches install the same package.
+- A package's name begins ``homelab-`` (``PREFIX``), as no name in this host's repositories does
+  (measured 2026-12-22).  pacman knows a package by its name alone, and ranks a homelab version,
+  ``rCOUNT.ID``, below every numeric one.  So the next ``pacman -Syu`` would replace a homelab
+  package named ``restic`` with Arch's, with no apply, as it would one that a repository's package
+  ``replaces``, or needs a newer version of.
 
 A source's name also names its mirror and its key (``mirror.py``), so it is a word of lower-case
 letters, digits and hyphens.
@@ -58,8 +63,10 @@ _NAME = re.compile(r"[a-z][a-z0-9-]*")
 # A branch's name as a fetch's refspec takes it: no ``:``, ``+``, ``*`` or ``..`` to change what
 # the fetch means.
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
-# A package's name as makepkg takes it.
-_PACKAGE = re.compile(r"[A-Za-z0-9@_+][A-Za-z0-9@._+-]*")
+# How the name of each package homelab-apply installs begins, and no repository's package's does.
+PREFIX = "homelab-"
+# Such a package's name, as makepkg takes it.
+_PACKAGE = re.compile(rf"{PREFIX}[a-z0-9][a-z0-9@._+-]*")
 _SOURCE_KEYS = frozenset({"url", "branches"})
 _BRANCH_KEYS = frozenset({"rule", "packages"})
 
@@ -151,5 +158,7 @@ def _branch(where: str, name: str, table: object) -> Branch:
     packages = table["packages"]
     if not isinstance(packages, list) or not all(
             isinstance(package, str) and _PACKAGE.fullmatch(package) for package in packages):
-        raise Refusal(f"{where}: its packages are a list of packages' names, not {packages!r}")
+        raise Refusal(f"{where}: its packages are a list of names, each {PREFIX}NAME, which "
+                      f"no repository's package has, so that pacman never takes one for another: "
+                      f"not {packages!r}")
     return Branch(name, table["rule"], tuple(packages))

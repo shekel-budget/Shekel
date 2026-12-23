@@ -117,8 +117,12 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
   never something to route around.
 - **Never `pkill` shared tooling**: kill by PID after reading `/proc/<pid>/cwd` to confirm whose
   process it is.
-- **Data**: production data at `/opt/docker/shekel` may be read and copied, but production is never
-  written outside the deploy pipeline. Dev and throwaway databases take full CRUD.
+- **Data**: production data may be read and copied, from the database and from its dumps in
+  `/var/lib/shekel/dumps`, but production is never written outside the deploy pipeline. Dev and
+  throwaway databases take full CRUD.
+- **Production changes by two commands**, `sudo shekel-install` (its files) and `sudo shekel-deploy`
+  (its image). `sudo` asks a session for no password on either, and that is no permission: a session
+  runs one only on the developer's word for that run (ruling#5295).
 - **A security audit**, anything recording a security finding or production's security setup, is
   written in the private repository `/opt/docker/git/shekel-audits.git` on this machine
   (`~/projects/shekel-audits`), never in this tree, so an open finding is never public; cite one as

@@ -1,5 +1,5 @@
 """homelab-apply's own package, ``packages/homelab-apply``: built from this tree as an apply builds
-it, its two commands run from the links it installs, every module they import and no other, the
+it, its commands run from the links it installs, every module they import and no other, the
 sources file the program reads, and the check's nightly timer.
 
 The package is built once, from a throwaway commit of this tree's ``forge/host`` files and its
@@ -10,6 +10,7 @@ under a throwaway database would refuse its dependencies.
 
 import dataclasses
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -27,11 +28,11 @@ _NAME = "homelab-apply"
 _LIB = "usr/lib/homelab-apply"
 _UNITS = "usr/lib/systemd/system"
 
-# Run in the installed tree: the file of each module the two commands import from it, and the
+# Run in the installed tree: the file of each module the commands import from it, and the
 # sources file homelab-apply reads.
 _IMPORTED = """import json, sys
 sys.path.insert(0, sys.argv[1])
-import homelab_apply, root_inputs_check
+import alone, homelab_apply, root_inputs_check
 print(json.dumps({"imported": sorted(module.__file__ for module in list(sys.modules.values())
                                      if getattr(module, "__file__", None)
                                      and module.__file__.startswith(sys.argv[1] + "/")),
@@ -53,6 +54,8 @@ def _installed(tmp_path_factory: pytest.TempPathFactory) -> _Installed:
     written into a root folder."""
     folder = tmp_path_factory.mktemp("package")
     shekel = Repository(folder / "remote" / "shekel", "dev")
+    # main, which the sources file names too, before the commit: dev alone takes it.
+    shekel.git("branch", "main")
     files = {f"packages/{_NAME}/PKGBUILD": (_TREE / "packages" / _NAME / "PKGBUILD").read_text(
         encoding="utf-8")}
     files |= {f"forge/host/{path.name}": path.read_text(encoding="utf-8")
@@ -84,31 +87,45 @@ def _installed(tmp_path_factory: pytest.TempPathFactory) -> _Installed:
 
 
 def test_this_trees_sources_file_says_what_each_branch_installs() -> None:
-    """The sources file the package installs names it under Shekel's ``dev``, whose commits must
-    be reachable from it: only what landed in ``dev``, past CI, installs the door.  The homelab's
-    ``main`` installs its alert and its backups (ruling#5885), and an apply never undoes the one
-    before it."""
+    """The sources file the package installs names it under Shekel's ``dev``, and production's
+    package under its ``main``, each taking commits reachable from it: only what landed in
+    ``dev``, past CI, installs the door, and only what was released to ``main`` installs
+    production's files (ruling#5413).  The homelab's ``main`` installs its alert and its backups
+    (ruling#5885), and an apply never undoes the one before it."""
     assert read_sources(SOURCES) == [
         Source("shekel", "https://github.com/shekel-budget/Shekel.git",
-               (Branch("dev", REACHABLE, (_NAME,)),)),
+               (Branch("dev", REACHABLE, (_NAME,)),
+                Branch("main", REACHABLE, ("homelab-shekel",)))),
         Source("homelab", "ssh://git@github.com/SaltyReformed/homelab.git",
                (Branch("main", DESCENDS, ("homelab-notify", "homelab-backup")),))]
 
 
-@pytest.mark.parametrize("command", ["homelab-apply", "root-inputs-check"])
+@pytest.mark.parametrize("command", ["homelab-apply", "shekel-install", "root-inputs-check"])
 def test_each_command_runs_from_the_link_the_package_installs(
         installed: _Installed, command: str) -> None:
     """Each command, run by its link on the path as sudo runs it, reads its modules from the
-    folder the link leads to: it prints its usage."""
+    folder the link leads to: it prints its usage, under its own name."""
     ran = subprocess.run([str(installed.root / "usr/bin" / command), "--help"], check=False,
                          capture_output=True, text=True, env={"PATH": "/usr/bin"})
     assert (ran.returncode, ran.stderr) == (0, "")
     assert ran.stdout.startswith(f"usage: {command} ")
 
 
+def test_the_deploys_launcher_starts_it_by_a_command_the_package_installs(
+        installed: _Installed) -> None:
+    """What production's launcher hands ``systemd-run`` to start is this package's link to
+    ``alone.py``, a program: a launcher naming one no package installs would start no deploy."""
+    launcher = (_TREE / "deploy" / "shekel-deploy-launcher.sh").read_text(encoding="utf-8")
+    started = launcher.rpartition("\n    -- ")[2].split()[0]
+    assert started == "/usr/bin/homelab-apply-hold"
+    program = (installed.root / started.lstrip("/")).resolve()
+    assert program == (installed.root / _LIB / "alone.py").resolve()
+    assert os.access(program, os.X_OK)
+
+
 def test_the_package_holds_every_module_the_commands_import_and_no_other(
         installed: _Installed) -> None:
-    """Every Python file the package installs is one the two commands import, and each they
+    """Every Python file the package installs is one the commands import, and each they
     import from it is there: no test's file, and no module left out.  The sources file
     homelab-apply reads is the one installed beside it."""
     lib = installed.root / _LIB

@@ -16,11 +16,9 @@ its delete: the grid's delete of a row nothing regenerates
 (``pay_period_write``), whose cascade takes the rows filed in it, and an
 account's permanent delete (``routes/accounts/crud``), which takes the hidden
 rows left on it.  The others never reach a linked-into row: the recurrence
-maintain pass keeps one (``recurrence_engine._maintain``), a definition's
+maintain pass keeps one (``recurrence_engine._maintain``), and a definition's
 permanent delete is refused while any of its rows has settled, as a carry's
-source has (``archive_helpers.template_has_paid_history``), and a credit
-payback names no definition, so no link can name it
-(``ck_transactions_carry_names_a_definition``).
+source has (``archive_helpers.template_has_paid_history``).
 
 A row that is only HIDDEN keeps its incoming links.  It contributes nothing
 while it is hidden, and un-archiving its definition brings the carried money

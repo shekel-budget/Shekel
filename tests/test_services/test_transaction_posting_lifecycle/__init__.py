@@ -22,8 +22,8 @@ the store's sync held the first and third by running LAST and gated):
   * a metadata-only edit moves nothing;
   * an envelope books its debit-only effect (``effective - Sigma(credit)``), and
     an entry mutation on a posted envelope moves its ledger figure;
-  * every delete path (hard / soft, the settled-payback unmark, and a recursive
-    payback chain) leaves the accounts where they were before the settle;
+  * every delete path (hard / soft) leaves the accounts where they were before
+    the settle;
   * each envelope source that carry-forward settles books its confirmed effect.
 
 After each mutation the per-account reconciliation invariant is asserted in

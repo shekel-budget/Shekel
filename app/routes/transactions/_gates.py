@@ -8,8 +8,8 @@ a finalised-field lock or an FK error and the row is left untouched on
 rejection.  They share one error exit, which is what keeps the handler inside
 pylint's return-count limit as the arc adds refusals to it.
 
-**It holds TWO of the chain's three guards, and says which and why rather
-than claiming the set.**  The third, ``_helpers._finalised_edit_response``,
+**It holds THREE of the chain's four guards, and says which and why rather
+than claiming the set.**  The fourth, ``_helpers._finalised_edit_response``,
 stays where it is: it was shared with ``._shadow_mutations`` until leaf
 ``balance:X-bi-6-1`` deleted that module, and moving it here now would be a
 change with no caller asking for it.  A first draft of this docstring said
@@ -28,20 +28,15 @@ door, before ``_apply_regular_update`` -- and answers a 409 rather than a
 is this module's whole membership test.
 
 Boundary discipline: these read the request's already-schema-loaded ``data`` and
-the loaded row, and write nothing to the row.  Two rewrite the payload: the
-stale-form check pops its pins, and the status gate reads the posted status as
-the stored one it asks for (task#3054).
+the loaded row, and write nothing to the row.  One rewrites the payload: the
+stale-form check pops its pins.
 """
 
 import logging
 
 from app.exceptions import ValidationError
 from app.services.card_today import a_save_may_date
-from app.services.transaction_service import (
-    repays_card_spend,
-    requested_status_id,
-    verify_requested_status,
-)
+from app.services.transaction_service import verify_requested_status
 
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._helpers import _error_transaction_response
@@ -63,32 +58,15 @@ def _resolve_status_change(txn, data):
     single source of truth -- this early call exists purely for error
     precedence.
 
-    **It first reads the posted status as the stored one**
-    (task#3054, ``transaction_service.requested_status_id``), then verifies it
-    (``transaction_service.verify_requested_status``): the Status dropdown
-    speaks the status a row is DRAWN as, so on a row put on the card it
-    selects Credit and an untouched Save posts Credit, which means the row's
-    stored Paid, and a refusal is said in the drawn status
-    (task#3057).  Written back into *data* here because this gate
-    is the chain's first reader of it: the finalised-field lock, the
-    Credit-revert test, the lock-lifting order and the status verb all read
-    the stored status after it.
-
-    **It no longer has a Credit-on-tracked guard of its own**
-    (task#3057): no row enters the Credit status, so the state machine
-    refuses every such move first, for every row, and
-    ``verify_requested_status`` says so in a sentence for a row tracking its
-    purchases.  What the deleted guard alone reached was a Save posting
-    Credit for an OLD Credit row whose item tracks purchases -- Credit to
-    Credit, nothing moving -- which it refused.  A browser never posted one:
-    the dropdown drew that selected option disabled, and a disabled option
-    is not submitted, so such a Save carried no status at all.  The dropdown
-    now offers it there as on any old Credit row, and the Save passes.
+    **The posted status is a stored one**, for every row: the Status
+    dropdown's options are ``ref.statuses`` rows, and a row put on the card,
+    drawn Credit, posts the Paid it is stored as for staying as it is
+    (ruling#5810).  Only a refusal speaks as the row is drawn
+    (``transaction_service.verify_requested_status``, task#3057).
 
     Args:
         txn: The Transaction being edited.
-        data: The schema-loaded PATCH payload; its ``status_id``, when
-            present, is replaced by the stored status it asks for.
+        data: The schema-loaded PATCH payload, read for its ``status_id``.
 
     Returns:
         ``None`` when the status change is allowed (or absent), or a Flask
@@ -101,7 +79,6 @@ def _resolve_status_change(txn, data):
     # transition -- for example Cancelled -> Paid -- short-circuits the request
     # with a 400 and leaves the row untouched.  Audit reference: F-161 / commit
     # C-21 of the 2026-04-15 security remediation plan.
-    data["status_id"] = requested_status_id(txn, data["status_id"])
     try:
         verify_requested_status(txn, data["status_id"])
     except ValidationError as exc:
@@ -121,26 +98,27 @@ def _reject_generated_due_date_edit(txn, data):
     is routed away from that write, ``classify_maintain_work``, and keeps its date
     until "use" hands it back.)  What X-au-e added is that the same date now resolves the
     row's PRICE through amount rule 3, so the field has gone from an edit that
-    did not last to one that can leave a row no rule is able to price.
+    did not last to one that re-prices the row.
 
-    **Clearing it 500ed the whole grid**, and that is measured rather than
-    argued: ``routes/grid/page`` prices every row it loads with no status
-    predicate and no handler -- ``AmountUnresolvable`` has five handlers in
-    ``app/`` and none of them is on that path -- so ONE dateless derived row
-    takes out the grid, the dashboard and the companion until the row is
-    repaired in the database.  Reproduced on a clone of production: the
-    identical act leaves 926 rows pricing cleanly before the cutover and
-    raising after it.
+    **Clearing it 500ed the whole grid while the column was nullable**, and
+    that was measured rather than argued: ``routes/grid/page`` prices every row
+    it loads with no status predicate and no handler -- ``AmountUnresolvable``
+    had five handlers in ``app/`` and none of them on that path -- so ONE
+    dateless derived row took out the grid, the dashboard and the companion
+    until the row was repaired in the database.  Reproduced on a clone of
+    production: the identical act left 926 rows pricing cleanly before the
+    cutover and raising after it.  ``Transaction.due_date`` is NOT NULL since
+    step#1034, so no such row can be stored; this gate is what says why.
 
     The popover no longer renders the control for such a row (it shows the
     date as text and names where the edit belongs), so this is the
     crafted-request and stale-form backstop this module exists to be.
 
-    **Keyed on PRESENCE rather than on emptiness**, for the reason the payback
-    gate states one function down: what a generated row may not accept is the
-    FIELD.  Moving the date is refused as well as clearing it -- a moved date
-    re-prices the row against a different point in its definition's series,
-    silently, and on a row carrying no hold the next regeneration puts it back.
+    **Keyed on PRESENCE rather than on emptiness**: what a generated row may
+    not accept is the FIELD.  Moving the date is refused as well as clearing
+    it -- a moved date re-prices the row against a different point in its
+    definition's series, silently, and on a row carrying no hold the next
+    regeneration puts it back.
 
     **The exception is a repeating row a move re-dated on a card**
     (**ruling#2991**): its date box opens, so a real charge date can be typed
@@ -151,12 +129,10 @@ def _reject_generated_due_date_edit(txn, data):
     it, which the ruling names as a cost.
 
     **Which rows it refuses is keyed on ``Transaction.recurs`` since plan
-    step ``balance:X-bi-7a``, not on the link**, and the three shapes get
-    three answers.  A row a RULE generated: the FIELD is refused, above.  A
-    LINK-LESS row (ad-hoc, a CC payback, a transfer shadow): untouched -- it
-    owns its figure or is priced through its parent, so amount rule 1 or 5
-    answers it and nothing reads its date; the form still offers it,
-    clearable.  A RULE-LESS DEFINITION's row: the date is the OWNER's to
+    step ``balance:X-bi-7a``, not on the link**, and the two shapes get two
+    answers (every row names a definition: ``Transaction.recurs`` says why).
+    A row a RULE generated: the FIELD is refused, above.  A RULE-LESS
+    DEFINITION's row: the date is the OWNER's to
     state (ruling **R-BAL22** -- due on its placed paycheck's start, or on a
     card today once that paycheck has started, **ruling#2965**, unless
     the owner says otherwise), no cadence derives it and no regeneration puts
@@ -168,16 +144,18 @@ def _reject_generated_due_date_edit(txn, data):
     (``test_one_off_row_doors``); a one-off's series holds ONE version once
     the doors leaf mints it (**R-BAL21**), and then the move prices nothing
     differently.  CLEARING it is not allowed: the same rule 3 needs the day,
-    which is what ``ck_transactions_template_row_needs_due_date`` (plan step
-    X-bv-2) says in storage.  The CHECK would refuse the clear
-    anyway; this arm exists so the owner reads *why* rather than the generic
-    invalid-reference sentence a constraint hit renders, which is the
-    screens-stating-what-is-false defect this arc keeps closing.  The popover
+    which is what ``Transaction.due_date``'s NOT NULL says in storage.  The
+    column would refuse the clear anyway; this arm exists so the owner reads
+    *why* rather than the generic invalid-reference sentence a constraint hit
+    renders, which is the screens-stating-what-is-false defect this arc keeps
+    closing.  The popover
     renders the input ``required`` for such a row since leaf 7b-2 of
     ``X-bi-7b``, so this arm is the crafted-request and stale-form backstop
     every guard in this module is.  A MOVED date carries ``occurs_on`` with
     it at the field write (ruling **R-BAL25**), which is not this gate's to
-    do.
+    do.  So every date this gate lets through may move and none may clear:
+    a row past the first refusal is placed, or a repeating row whose box a
+    move opened.
 
     Args:
         txn: The Transaction being edited.
@@ -199,64 +177,13 @@ def _reject_generated_due_date_edit(txn, data):
             "transaction to move every instance, or type an amount here to make "
             "this month's figure its own.",
         )
-    if (txn.is_placed or date_box_open) and data["due_date"] is None:
+    if data["due_date"] is None:
         return _error_transaction_response(
             txn.id,
             "This item's due date can be moved but not cleared: its price is "
             "resolved on that day.",
         )
     return None
-
-
-def _reject_typed_payback_figure(txn, data):
-    """Reject a hand-typed figure on a CC PAYBACK.
-
-    **A payback's figure is not its own to state** (finding **N-252**): it
-    repays the card spend of the row it names, so the figure is a fact about
-    THAT row.  ``transaction_service.repays_card_spend``'s docstring carries
-    the rule and what it cost -- ``$58.40`` on production payback 2590, edited
-    to ``$123.18`` against ``$181.58`` of credit purchases and settled there,
-    with no screen reporting the difference.
-
-    Both render sites now withdraw the input (``budget_correctable`` on the
-    full-edit popover and the inline quick-edit), so this is the
-    crafted-request and stale-form BACKSTOP, which is what every guard in this
-    module is.
-
-    **It belongs HERE rather than beside the field writes, and an adversarial
-    review moved it**: it reads ``credit_payback_for_id``, a stored column
-    ``TransactionUpdateSchema`` cannot change, so nothing about it needs the
-    post-loop row -- exactly the property ``_reject_tracking_on_income`` states
-    for reading the stored type.  A first draft ran it after the ``setattr``
-    loop and relied on ``_error_transaction_response``'s rollback to unstage
-    the write; running it as a gate means the write is never staged at all.
-
-    **Keyed on PRESENCE, not on the value.**  That reads stricter than the
-    settled-actual refusal one module over (``data.get(...) is not None``) and
-    resolves to the same set today: ``estimated_amount`` is not ``allow_none``,
-    so ``_normalize_empty_inputs`` DROPS an empty submit instead of loading
-    ``None``, and the key is present exactly when a figure was typed.  Written
-    as a presence test anyway, because what this row may not accept is the
-    FIELD -- a value test would start admitting ``None`` the day the schema
-    gains ``allow_none``, and ``None`` on a source-less row is the state
-    ``ck_transactions_amount_ownership`` forbids.
-
-    Args:
-        txn: The Transaction being edited.
-        data: The schema-loaded PATCH payload.
-
-    Returns:
-        A designed 400 response tuple, or ``None`` when the edit may proceed.
-    """
-    if "estimated_amount" not in data or not repays_card_spend(txn):
-        return None
-    return _error_transaction_response(
-        txn.id,
-        "This row repays what went on the card, so its figure has to stay "
-        "equal to the card spend it repays. Change that instead -- a figure "
-        "typed here would either be overwritten the next time the spend "
-        "changes, or stay behind and stop matching the card.",
-    )
 
 
 def _reject_tracking_on_income(txn, data):

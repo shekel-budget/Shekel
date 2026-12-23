@@ -43,7 +43,7 @@ class TestCrossUserIsolation:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 
@@ -129,7 +129,7 @@ class TestNegativePaths:
         db.session.flush()
         state_template_price(template, amount)
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 
@@ -318,53 +318,4 @@ class TestNegativePaths:
                 f"during regeneration"
             )
             assert preserved.status.name == "Cancelled"
-            assert preserved.id == target_id
-
-    def test_credit_status_in_existing_is_immutable(
-        self, app, db, seed_user, seed_periods
-    ):
-        """Credit transactions must be preserved on regeneration.
-
-        Input: Generate for all periods, mark one as credit, regenerate.
-        Expected: The credit transaction persists with same ID and status.
-        Why: Credit items represent payments on a credit card and must not
-        be overwritten by the recurrence engine.
-        """
-        with app.app_context():
-            template = self._make_template_with_rule(
-                seed_user, EVERY_PERIOD
-            )
-
-            created = recurrence_engine.generate_for_template(
-                template, GenerationSchedule.for_period_ids(
-                    BalanceContext.build(template.user_id), {p.id for p in seed_periods},
-                ), seed_user["scenario"].id,
-            )
-            db.session.flush()
-            assert len(created) == len(seed_periods)
-
-            # Mark one as credit.
-            credit_status = (
-                db.session.query(Status).filter_by(name="Credit").one()
-            )
-            target_txn = created[6]
-            target_id = target_txn.id
-            target_txn.status_id = credit_status.id
-            db.session.flush()
-
-            # Regenerate.
-            recurrence_engine.regenerate_for_template(
-                template, GenerationSchedule.for_period_ids(
-                    BalanceContext.build(template.user_id), {p.id for p in seed_periods},
-                ), seed_user["scenario"].id,
-            )
-            db.session.flush()
-
-            # Credit transaction must still exist.
-            preserved = db.session.get(Transaction, target_id)
-            assert preserved is not None, (
-                f"Credit transaction {target_id} was deleted "
-                f"during regeneration"
-            )
-            assert preserved.status.name == "Credit"
             assert preserved.id == target_id

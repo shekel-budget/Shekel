@@ -105,7 +105,6 @@ class TestCanonicalProducerRouting:
                     user_id=seed_user["user"].id,
                     amount=amt,
                     is_settled=True,
-                    is_credit=False,
                 )
             db.session.commit()
 
@@ -221,7 +220,6 @@ class TestCanonicalProducerRouting:
                     user_id=seed_user["user"].id,
                     amount=amt,
                     is_settled=True,
-                    is_credit=False,
                 )
             db.session.commit()
 

@@ -110,13 +110,16 @@ class TestWhatAPaycheckMayHold:
                 "changed (Books, Groceries). Delete or move them first."
             )
 
-    @pytest.mark.parametrize("status", [
-        StatusEnum.DONE, StatusEnum.CREDIT, StatusEnum.CANCELLED,
-    ])
+    @pytest.mark.parametrize("status", [StatusEnum.DONE, StatusEnum.CANCELLED])
     def test_a_template_row_the_owner_marked_is_refused(
         self, app, db, seed_user, seed_periods, status,
     ):
-        """A template row paid, put on a card or cancelled is the owner's act."""
+        """A template row paid or cancelled is the owner's act.
+
+        A row put on a card is stored Paid, so the DONE case is it too: a
+        row stored in Credit stood beside them until step#1034, no row
+        storing Credit since (ruling#5552).
+        """
         with app.app_context():
             user_id = seed_user["user"].id
             _monthly_bill_from(seed_user, date(2025, 12, 20))

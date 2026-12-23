@@ -50,7 +50,10 @@ also `docs/runbook_secrets.md`.
 [PostgreSQL :5432]         -- Docker container, multi-schema, audit triggers
 ```
 
-### Key Paths on the Proxmox Host
+### Key Paths on the Host
+
+A self-hosted install keeps its files in one directory, `/opt/shekel` in this runbook. Production's
+are root's, in two (2.5): everything it runs in `/etc/shekel`, and its dumps in `/var/lib/shekel`.
 
 | Path | Purpose |
 |------|---------|
@@ -61,12 +64,16 @@ also `docs/runbook_secrets.md`.
 | `/opt/shekel/deploy/nginx-bundled/nginx.conf` | Bundled-Nginx config (committed copy) |
 | `/opt/shekel/deploy/nginx-shared/nginx.conf` | Shared-Nginx main config (committed copy) |
 | `/opt/shekel/deploy/nginx-shared/conf.d/shekel.conf` | Shared-Nginx vhost (committed copy) |
-| `/opt/docker/shekel/docker-compose.override.yml` | Runtime shared-mode override; mirrors `deploy/docker-compose.prod.yml` |
+| `/etc/shekel/docker-compose.yml`, `docker-compose.override.yml` | Production's compose files: the base file and `deploy/docker-compose.prod.yml`, installed by `shekel-install` |
+| `/etc/shekel/deploy/`, `/etc/shekel/scripts/` | Production's deploy, restore and certificate scripts, and the files its containers mount, installed the same way |
+| `/etc/shekel/.env` | Production's settings, the image pin among them |
+| `/etc/shekel/secrets/` | Production's secrets, one file each (`docs/runbook_secrets.md`) |
+| `/var/lib/shekel/checked-versions` | The versions a rollback or a restore may return to (2.1) |
+| `/var/lib/shekel/dumps/` | Production's dumps: the nightly `shekel-<stamp>.dump`, the newest three (Schedule, below), and the deploy's `shekel_prod_*.dump`. The group `shekel-dumps` reads them |
 | `/opt/docker/nginx/nginx.conf` | Runtime shared-Nginx main config; mirrors `deploy/nginx-shared/nginx.conf` |
 | `/opt/docker/nginx/conf.d/shekel.conf` | Runtime shared-Nginx vhost; mirrors `deploy/nginx-shared/conf.d/shekel.conf` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel configuration |
 | `/root/.cloudflared/` | Tunnel credentials (cert.pem, tunnel JSON) |
-| `/opt/docker/shekel/backups/` | The nightly dumps, `shekel-<stamp>.dump`, the newest three (Schedule, below) |
 
 ### Container Inventory
 
@@ -82,9 +89,11 @@ Measured against the running maintainer host 2026-08-08. The nginx row differs b
 
 ### Script Inventory
 
-Each Python script runs from `/opt/docker/shekel` in a one-shot container of the service that holds
-the login it needs, and only that one: `docker compose run --rm --no-deps --pull never <service>`.
-The migrate service logs in as the database owner, `shekel_owner`; the app service as the web login,
+Each Python script runs in a one-shot container of the service that holds the login it needs, and
+only that one: `docker compose run --rm --no-deps --pull never <service>`, from the directory that
+holds the compose files. In production that is `/etc/shekel`, whose `.env` only root reads, so
+`docker compose` takes `sudo` there: `cd /etc/shekel && sudo docker compose run ...`. The migrate
+service logs in as the database owner, `shekel_owner`; the app service as the web login,
 `shekel_app`, which reads and writes data and cannot delete an audit row or change the schema.
 `--no-deps` runs no deploy first, and `--pull never` keeps the run off the registry (the app
 service's `pull_policy: always` would otherwise pull). `docker exec shekel-prod-app` reaches neither
@@ -93,10 +102,14 @@ the secrets the entrypoint loaded.
 
 | Script | Purpose | Usage |
 |--------|---------|-------|
-| `shekel-deploy` | **Production deploy** (digest-pinned GHCR image + cosign) | `shekel-deploy [sha256:... ] [--dry-run] [--no-verify]`, `shekel-deploy --rollback <address>@sha256:... [--dry-run]`, or `shekel-deploy --dump-only` |
+| `shekel-install` | **Production's files**: installs its package from a commit of `main` (2.1) | `sudo shekel-install <commit>` |
+| `shekel-deploy` | **Production deploy** (digest-pinned GHCR image + cosign, 2.1) | `sudo shekel-deploy [sha256:...] [--dry-run]`, `sudo shekel-deploy --rollback <address>@sha256:... [--dry-run]`, or `sudo shekel-deploy --dump-only` |
+| `shekel-deploy-unchecked` | The emergency deploy: the same, with no signature check and no record (2.1) | `sudo shekel-deploy-unchecked`, with `shekel-deploy`'s arguments |
+| `shekel-restore` | Production's way back past a migration: the previous version and the dump, in one command (2.3) | `sudo shekel-restore <address>@sha256:... /var/lib/shekel/dumps/<dump>.dump` |
+| `shekel-restore-unchecked` | The same, to a version root's record does not hold (2.3) | `sudo shekel-restore-unchecked`, with `shekel-restore`'s arguments |
 | `deploy/verify_prod_deploy.sh` | Read-only check of production after a deploy | `deploy/verify_prod_deploy.sh [SINCE]` |
 | `scripts/backup.sh` | Create database backup | `./scripts/backup.sh [--no-nas] [--local-dir DIR]` |
-| `scripts/restore.sh` | Restore the database from a nightly backup or a pre-deploy dump (`.dump`) | `BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh <backup_file>`, the directory its safety dump goes in |
+| `scripts/restore.sh` | Restore the database from a nightly backup or a `pg_dump -Fc` dump (`.dump`), under the version that is running | `BACKUP_LOCAL_DIR=<directory> ./scripts/restore.sh <backup_file>`, the directory its safety dump goes in; in production 3.2's form |
 | `scripts/verify_backup.sh` | Verify backup integrity | `./scripts/verify_backup.sh <backup_file>` |
 | `scripts/backup_retention.sh` | Prune old backups | `./scripts/backup_retention.sh [--dry-run]` |
 | `scripts/integrity_check.py` | Validate database integrity (reads only) | `docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py [--verbose] [--category CAT]` |

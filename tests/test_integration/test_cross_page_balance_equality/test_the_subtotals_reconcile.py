@@ -151,8 +151,8 @@ class TestSubtotalReconciliation:
             expected_opening = sum(
                 (
                     amount
-                    for amount, is_credit, is_cleared in case["entries"]
-                    if is_cleared and not is_credit
+                    for amount, on_card, is_cleared in case["entries"]
+                    if is_cleared and not on_card
                 ),
                 Decimal("0.00"),
             )

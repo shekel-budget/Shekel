@@ -17,12 +17,13 @@
 - **Scripts:** every absolute path a script among the programs names, and the same of each
   script among those, in turn.
 
-What Arch installs is trusted (ruling#5526): a file a package of one of pacman's repositories
-holds, which ``pacman -Qkk`` finds unchanged, is itself listed, but what it names is not
-followed.  So a unit whose file and drop-ins are all Arch's, a hook file of Arch's and a script of
-Arch's are listed, and their commands, settings and the paths they name are not.  Everything the
-homelab adds is followed: a file no package holds, a package of its own, which no repository
-holds, and an Arch unit it changes with a drop-in.
+What Arch installs is trusted (ruling#5526): a file of a package whose signature pacman accepted
+when it installed it, which ``pacman -Qkk`` finds unchanged, is itself listed, but what it names is
+not followed.  So a unit whose file and drop-ins are all Arch's, a hook file of Arch's
+and a script of Arch's are listed, and their commands, settings and the paths they name are not.
+Everything else is followed: a file no package holds, a package nobody signed, as the homelab's
+own and one built on this host are, whatever name it has, and an Arch unit the homelab changes
+with a drop-in.
 
 A path a command line or a script names that is an executable file or a script is a program:
 root runs it.  A socket's, mount's or swap's command is read without its ``+`` or ``!``, which
@@ -81,13 +82,12 @@ def inputs(machine: Machine) -> list[Input]:
 
 
 class _Arch:
-    """Which files on a machine are Arch's: a package of one of pacman's repositories holds each,
-    unchanged."""
+    """Which files on a machine are Arch's: a package installed signed holds each, unchanged."""
 
     def __init__(self, machine: Machine) -> None:
-        """Read which of ``machine``'s installed packages its repositories hold."""
+        """Read which of ``machine``'s packages were signed when they were installed."""
         self.machine = machine
-        self.native = machine.native()
+        self.signed = machine.signed()
 
     def of(self, paths: list[str]) -> set[str]:
         """Those of ``paths`` that name, their links followed, a file that is Arch's.
@@ -99,7 +99,7 @@ class _Arch:
                  if end is not None and stat.S_ISREG(end.found.st_mode)}
         packaged = self.machine.packaged(sorted(set(files.values())))
         return {path for path, file in files.items() if file in packaged
-                and packaged[file][0] in self.native and not packaged[file][1]}
+                and packaged[file][0] in self.signed and not packaged[file][1]}
 
 
 def _units(machine: Machine, arch: _Arch) -> list[Input]:

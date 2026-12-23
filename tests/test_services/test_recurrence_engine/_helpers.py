@@ -356,7 +356,7 @@ class _TestRegenerateForTemplateMembers:
 
         Through ``entry_service`` rather than onto the model, because the door
         is where the behaviour under test actually comes from: it runs the
-        entry-capability guard and the payback sync, and until
+        entry-capability guard, and until
         task#3097 its closing ``_resync_after_entry_change`` booked the
         purchase's stored ledger legs.  A hand-built ``TransactionEntry``
         skipped all of that, so a suite written that way could assert nothing

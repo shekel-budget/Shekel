@@ -514,6 +514,49 @@ def load_migration_module(filename):
     return module
 
 
+#: Step#1034's revision dropping the old Credit shape's columns
+#: (``b7bf7238c785``), whose ``downgrade()`` is the one statement that puts
+#: them back.
+_OLD_CREDIT_DROP_REVISION_FILE = (
+    "b7bf7238c785_every_row_names_a_definition_and_a_due_date.py"
+)
+
+
+#: Step#1034's revision deleting Credit's ``ref.statuses`` row
+#: (``41dcb2a1f33f``), whose ``downgrade()`` puts it back under a new id.
+_CREDIT_STATUS_REVISION_FILE = "41dcb2a1f33f_credit_leaves_the_status_list.py"
+
+
+def step_down_through_the_old_credit_drop(db_session):
+    """Run the downgrades of ``41dcb2a1f33f`` and ``b7bf7238c785``: the old Credit shape back, empty.
+
+    **The ONE statement of what a migration case below step#1034's column drop
+    does first** (its task#5587).  The suite's database is built at head, where
+    ``budget.transactions`` has no ``credit_payback_for_id``,
+    ``budget.transaction_entries`` no ``is_credit`` or ``credit_payback_id``,
+    ``template_id`` and ``due_date`` are NOT NULL, and
+    ``ck_transactions_one_pricing_link``,
+    ``ck_transactions_template_row_needs_due_date`` and
+    ``ck_transactions_carry_names_a_definition`` are gone.  A lower revision
+    whose statements name one of those, or a case that plants a row a lower
+    revision held (a CC Payback, a flagged purchase, a row with no definition
+    or no date), fails at head; the downgrade puts each back as
+    ``078c307c3932`` left it, every column empty.  Credit's ``ref.statuses``
+    row goes back first (its task#5818), as ``flask db downgrade`` walks them:
+    those revisions' rows are stored in it, and no enum member names it, so a
+    case reads its id by name.
+
+    It does not come back up, for
+    :func:`step_down_through_the_transfer_column_drop`'s reason: each case's
+    database is its own.
+
+    Args:
+        db_session: The test ``db.session``.
+    """
+    for filename in (_CREDIT_STATUS_REVISION_FILE, _OLD_CREDIT_DROP_REVISION_FILE):
+        run_migration_callable(load_migration_module(filename).downgrade, db_session)
+
+
 def step_down_through_the_transfer_column_drop(db_session):
     """Run the downgrades of revisions ``93610f087ad4``, ``1712c506ee99`` and ``c956c1d83108``.
 
@@ -537,6 +580,10 @@ def step_down_through_the_transfer_column_drop(db_session):
        (ruling#1851), and ``82f7b7ed4332``'s downgrade reads a missing copy as an
        empty one.
 
+    Step#1034's drop goes first (:func:`step_down_through_the_old_credit_drop`):
+    ``c956c1d83108``'s downgrade re-cuts ``ck_transactions_one_pricing_link``
+    over ``credit_payback_for_id``, which only that downgrade puts back.
+
     The case then walks its own revisions exactly as it did before the drops.
     **It does not come back up**, deliberately: each case's database is its
     own and is dropped after it, and the upgrades would delete the legacy
@@ -546,6 +593,7 @@ def step_down_through_the_transfer_column_drop(db_session):
     Args:
         db_session: The test ``db.session``.
     """
+    step_down_through_the_old_credit_drop(db_session)
     for filename in (
         "93610f087ad4_the_stored_ledger_s_tables_go.py",
         "1712c506ee99_a_ledger_entry_links_only_its_movement.py",

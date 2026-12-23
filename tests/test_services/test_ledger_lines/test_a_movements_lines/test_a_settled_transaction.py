@@ -94,12 +94,11 @@ class TestTransactionSettleBooksTwoLines:
 
         Arithmetic (plan Section 1 worked example, re-expressed under ruling
         **R-BAL77** at plan step ``balance:X-bi-4a``): a $200 Groceries
-        envelope with entries $60 debit / $50 debit / $40 credit, marked Paid.
-        The close books NOTHING -- an un-dated purchase is in flight, not the
-        row's line.  Dating the two debit purchases books each: cash -60.00 /
-        Groceries +60.00 and cash -50.00 / Groceries +50.00, -110.00 of debit
-        spending over the family; the $40 credit purchase books nothing (its
-        CC Payback books when it settles), so there is no double-count.
+        envelope with entries $60 / $50 / $40, marked Paid.  The close books
+        NOTHING -- an un-dated purchase is in flight, not the row's line.
+        Dating the $60 and the $50 books each: cash -60.00 / Groceries +60.00
+        and cash -50.00 / Groceries +50.00, -110.00 of spending over the
+        family; the $40, still un-dated, books nothing.
         """
         with app.app_context():
             period = seed_user["bootstrap_period"]
@@ -107,9 +106,9 @@ class TestTransactionSettleBooksTwoLines:
                 seed_user, _db.session, period, "Groceries Env",
                 Decimal("200.00"),
             )
-            sixty = _add_txn_entry(seed_user, txn, "60.00", is_credit=False)
-            fifty = _add_txn_entry(seed_user, txn, "50.00", is_credit=False)
-            _add_txn_entry(seed_user, txn, "40.00", is_credit=True)
+            sixty = _add_txn_entry(seed_user, txn, "60.00")
+            fifty = _add_txn_entry(seed_user, txn, "50.00")
+            _add_txn_entry(seed_user, txn, "40.00")
             status_seam.apply_status_change(
                 txn, ref_cache.status_id(StatusEnum.DONE),
                 settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
@@ -130,74 +129,12 @@ class TestTransactionSettleBooksTwoLines:
             }
 
 
-class TestEnvelopeCreditDominatesKeepsExpenseSign:
-    """L10: a credit-dominated expense envelope stays an OUTFLOW -- no sign flip.
-
-    **What guarantees it is that the DEBIT total is positive, and that is a
-    narrower claim than this test used to make** (ruling **bank_import:R-II**,
-    developer 2026-08-31).  It read: *two structural invariants forbid a flip --
-    ``TransactionEntry.amount`` is ``CHECK (amount > 0)`` and a settled
-    envelope's figure is the sum of ALL entries, so ``effective -
-    Sigma(credit) = Sigma(debit) >= 0`` always*.  That CHECK is now
-    ``amount <> 0``, so ``Sigma(debit) >= 0`` is no longer given and the old
-    guarantee is genuinely gone.
-
-    **It was not merely weakened, it stopped being desirable.**  An envelope
-    whose refunds exceed its purchases really did net RECEIVE money, and
-    booking that as a cash inflow is correct rather than a regression --
-    :class:`TestEnvelopeRefundDominatesBooksAnInflow` is that case, asserted
-    beside this one so the pair states the whole rule.  What survives here is
-    the case this class was always about: a positive debit remainder, however
-    small, books as an outflow, because the sign follows the transaction TYPE
-    and never the relative size of the credit portion.
-    """
-
-    def test_credit_dominated_expense_still_posts_a_debit_outflow(
-        self, app, db, seed_user
-    ):
-        """debit $1 / credit $99 -> the dated $1 books -1.00; the $99 card never.
-
-        Arithmetic (ruling **R-BAL77**, plan step ``balance:X-bi-4a``): the
-        close books nothing; dating the $1 debit purchase books it, and the
-        expense sign makes the cash line -1.00 (a $1 checking outflow) and the
-        Groceries line +1.00.  The $99 card purchase leaves through its CC
-        Payback, so a credit-heavy split never turns the expense into an
-        inflow.
-        """
-        with app.app_context():
-            period = seed_user["bootstrap_period"]
-            txn = create_envelope_txn(
-                seed_user, _db.session, period, "Credit-Heavy Env",
-                Decimal("200.00"),
-            )
-            one = _add_txn_entry(seed_user, txn, "1.00", is_credit=False)
-            _add_txn_entry(seed_user, txn, "99.00", is_credit=True)
-            status_seam.apply_status_change(
-                txn, ref_cache.status_id(StatusEnum.DONE),
-                settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.DONE)),
-            )
-            _db.session.commit()
-
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {}
-            record_settle_day(one, an_entered_day(display_today()))
-            _db.session.commit()
-
-            # The $1 debit books as a proper outflow -- NOT a positive (inflow)
-            # line, which a credits-exceed-effective sign flip would produce.
-            assert budgeted_nets_by_period(_db.session, _scenario_id(seed_user)) == {
-                period.id: {
-                    linked_key(seed_user["account"]): Decimal("-1.00"),
-                    _groceries(seed_user): Decimal("1.00"),
-                },
-            }
-
-
 class TestEnvelopeRefundDominatesBooksAnInflow:
     """An envelope whose REFUNDS exceed its purchases books a cash INFLOW.
 
-    Ruling **bank_import:R-II**, plan step ``bank_import:X-gj-2b``.  The twin of
-    :class:`TestEnvelopeCreditDominatesKeepsExpenseSign`, and the case that
-    class's premise used to make unrepresentable.  A merchant credit files as a
+    Ruling **bank_import:R-II**, plan step ``bank_import:X-gj-2b``, which made
+    a purchase's figure ``amount <> 0`` where it was ``amount > 0``: the
+    premise that made this case unrepresentable.  A merchant credit files as a
     NEGATIVE purchase against the envelope its merchant rule names, so an
     envelope can genuinely net receive money -- and the ledger must say so.
 
@@ -230,8 +167,8 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
                 seed_user, _db.session, period, "Refund-Heavy Env",
                 Decimal("200.00"),
             )
-            one = _add_txn_entry(seed_user, txn, "1.00", is_credit=False)
-            refund = _add_txn_entry(seed_user, txn, "-50.00", is_credit=False)
+            one = _add_txn_entry(seed_user, txn, "1.00")
+            refund = _add_txn_entry(seed_user, txn, "-50.00")
             status_seam.apply_status_change(
                 txn, ref_cache.status_id(StatusEnum.DONE),
                 settlement=settlement_if_settling(

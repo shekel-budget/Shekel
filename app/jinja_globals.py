@@ -72,7 +72,6 @@ _REF_ID_GLOBALS: tuple[tuple[Callable[[Enum], int], dict[str, Enum]], ...] = (
         "STATUS_PROJECTED": StatusEnum.PROJECTED,
         "STATUS_DONE": StatusEnum.DONE,
         "STATUS_RECEIVED": StatusEnum.RECEIVED,
-        "STATUS_CREDIT": StatusEnum.CREDIT,
         "STATUS_CANCELLED": StatusEnum.CANCELLED,
     }),
     (ref_cache.txn_type_id, {

@@ -44,7 +44,6 @@ from tests._test_helpers import (
     create_transfer,
     generate_row_of,
     last_covered_day,
-    payback_row_of,
 )
 
 
@@ -75,31 +74,21 @@ def _settled_candidate(seed_user, txn):
     return _candidate(seed_user, movement.id, RowKind.SETTLEMENT)
 
 
-class TestEachRowSaysWhetherItsFigureIsItsOwn:
-    """``states_own_figure``, read off the row that produced it.
+class TestARowWorthItsPurchasesIsNeverOffered:
+    """No candidate's figure is anything but its own.
 
-    Plan step **bank_import:X-f6d-1**.  The accept door has always refused a
-    correction to a figure that is a fact about ANOTHER row (finding
-    **N-252**), and it re-derived the census per act; the near-miss proposer
-    needs the same answer and is pure, with no session to ask.  So the
-    constructor states it and both read it -- which means the census is graded
-    HERE, once, rather than only through the door's four sentences.
-
-    **The two members are load-bearing and one of them was missed once**:
-    ``transaction_service`` publishes ``settles_from_entries`` AND
-    ``repays_card_spend``, and the transaction door's own backstop refuses only
-    the first.
+    A row whose figure is its purchases (``settles_from_entries``) is worth
+    ``0`` to the offer and is dropped, its purchases being the candidates
+    (ruling **R-BAL81**).  That is what let step#1034's task#5717 delete the
+    candidate's census of rows whose figure was not their own
+    (``states_own_figure``, finding#5716), with the accept door's refusal,
+    the near tier's term and the match pane's caveat that read it: the CC
+    payback, its other member, went with the paybacks at task#5693
+    (ruling#5552).  The payment such a row KEPT, offered on the account it
+    sits on, is the route case
+    ``TestTheKeptPaymentOfAnEnvelopeHoldingAPurchaseIsOfferedNowhere`` in
+    ``tests/test_routes/test_cc5_4a5c2_statement_screen.py``.
     """
-
-    def test_an_ORDINARY_bill_states_its_own_figure(self, app, db, seed_user):
-        """The common shape, and the one a near miss may correct."""
-        txn = a_transaction(seed_user, name="Electricity", amount="180.00")
-        db.session.flush()
-
-        row = _candidate(seed_user, txn.id, RowKind.TRANSACTION)
-
-        assert row.states_own_figure is True
-        assert row.figure_is_correctable is True
 
     def test_an_ENVELOPE_HOLDING_PURCHASES_is_not_offered(
         self, app, db, seed_user,
@@ -107,12 +96,8 @@ class TestEachRowSaysWhetherItsFigureIsItsOwn:
         """Its figure IS its purchases, so the ROW is not a candidate at all.
 
         Through plan step ``balance:X-bi-4a``'s first cut the row was offered
-        at its un-dated purchases and this census said its figure was not its
-        own (``states_own_figure is False``); under ruling **R-BAL81** a row
-        that settles from its purchases is worth ``0`` to the offer and
-        ``transaction_candidate`` drops it, its purchases being the
-        candidates.  The census's remaining subject is the CC payback
-        (``test_a_CC_PAYBACK_does_not`` below).
+        at its un-dated purchases, as a figure not its own.  Its purchase is
+        what is offered instead, at its own `-$25.00`.
 
         **Both halves of ``settles_from_entries`` matter**: an envelope with
         NO entries derives nothing and keeps its own figure, which the case
@@ -129,11 +114,14 @@ class TestEachRowSaysWhetherItsFigureIsItsOwn:
         assert offered is not None
         assert offered.cash_amount == Decimal("-25.00")
 
-    def test_an_EMPTY_envelope_still_states_its_own(self, app, db, seed_user):
+    def test_an_EMPTY_envelope_is_offered_at_its_own_figure(
+        self, app, db, seed_user,
+    ):
         """Production's ``Kayla's Spending Money``: envelope-tracked, 0 entries.
 
-        ``tracks_purchases`` alone would claim it and settle it at `$0.00`;
-        the predicate asks for entries too, and this is what says so.
+        ``tracks_purchases`` alone would claim it and price it at `$0.00`,
+        dropping it; the predicate asks for entries too, so the row is
+        offered at its own `-$100.00`.
         """
         envelope = a_transaction(
             seed_user, name="Fuel", amount="100.00", is_envelope=True,
@@ -142,170 +130,8 @@ class TestEachRowSaysWhetherItsFigureIsItsOwn:
 
         row = _candidate(seed_user, envelope.id, RowKind.TRANSACTION)
 
-        assert row.states_own_figure is True
-
-    def test_a_CC_PAYBACK_does_not(self, app, db, seed_user):
-        """The member a first draft of the census MISSED.
-
-        A payback's figure is a fact about the row it repays, and
-        ``entry_credit_workflow.sync_entry_payback`` re-states it on every
-        entry mutation.
-        """
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        a_later_period(seed_user)
-        # Through the app's own producer: a payback carries the payback link
-        # as its ONE pricing link (``ck_transactions_one_pricing_link``) and
-        # is priced by the row it repays, in the paycheck after it.
-        payback = payback_row_of(
-            db.session, seed_user, envelope, Decimal("60.00"),
-            seed_user["bootstrap_period"].start_date,
-        )
-
-        row = _candidate(seed_user, payback.id, RowKind.TRANSACTION)
-
-        assert row.states_own_figure is False
-        assert row.figure_is_correctable is False
-
-    def test_a_PURCHASE_states_its_own_figure(self, app, db, seed_user):
-        """A purchase is what the derived rows are made OF."""
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        purchase = a_purchase(seed_user, envelope, amount="25.00")
-        db.session.flush()
-
-        row = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
-
-        assert row.states_own_figure is True
-        assert row.figure_is_correctable is True
-
-
-class TestWhichRowsTheBankNeverShowsByThemselves:
-    """``not_shown_alone``, the caveat the review panel prints per row.
-
-    Plan step **bank_import:X-gc**, finding **N-345**'s design half.  The panel
-    headed *Rows you recorded and the bank never showed* asserts that each of
-    its rows is *a payment your records claim happened and your bank did not
-    make*.  That inference needs the row's money to have been a bank line of
-    its OWN, and for two shapes it never is: a CC payback leaves inside one
-    lump payment to the card, and an envelope holding purchases is what the
-    bank showed the purchases of.
-
-    **The rows stay in the panel and only the CLAIM is withdrawn**, which
-    ``test_statement_reconcile.test_the_match_pane
-    .TestThePaneTagsARowTheBankNeverShowsAloneOnItsOwn`` pins on the render:
-    the MATCH pane's candidate list is what the owner assembles a group from,
-    and ruling **R-GJ** leaves the group match as a parked card payment's only
-    arm.  *That citation named ``test_statement_matches.py`` and was wrong when
-    written -- the render cases were the workbench's -- and plan step
-    ``bank_import:X-gi-2`` then deleted both modules, so the pair was rewritten
-    against the surviving pane in that same step rather than left uncovered.*
-
-    The class above grades ``states_own_figure`` itself; this grades that the
-    caveat is derived from it and from nothing else, so the two cannot drift.
-    """
-
-    def test_a_CC_PAYBACK_carries_the_caveat(self, app, db, seed_user):
-        """18 of the developer's own 67 panel rows, measured 2026-08-25."""
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        a_later_period(seed_user)
-        payback = payback_row_of(
-            db.session, seed_user, envelope, Decimal("60.00"),
-            seed_user["bootstrap_period"].start_date,
-        )
-
-        row = _candidate(seed_user, payback.id, RowKind.TRANSACTION)
-
-        assert row.not_shown_alone is not None
-        assert row.not_shown_alone.label == "not a line of its own"
-        assert "never shows it as a line by itself" in (
-            row.not_shown_alone.sentence
-        )
-        # It ends in the ACT, not the diagnosis: this row is what a parked
-        # Capital One line is grouped against, and the panel is where that
-        # group is built.
-        assert "Tick it here together with the line" in (
-            row.not_shown_alone.sentence
-        )
-
-    def test_an_ENVELOPE_HOLDING_PURCHASES_is_not_offered_at_all(
-        self, app, db, seed_user,
-    ):
-        """The other member cannot reach the caveat: it is never a candidate.
-
-        The bank showed the purchases inside this row, not the row.  Through
-        plan step ``balance:X-bi-4a``'s first cut the row was offered at its
-        un-dated purchases and carried this caveat, graded here rather than
-        left to the payback case because the two reached it through
-        DIFFERENT published predicates (``settles_from_entries`` and
-        ``repays_card_spend``).  Under ruling **R-BAL81** such a row is worth
-        ``0`` to the offer and is dropped, so the caveat has ONE live subject,
-        the payback above; this case pins the drop, and that the purchase
-        inside the row is what is offered instead.
-        """
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        purchase = a_purchase(seed_user, envelope, amount="25.00")
-        db.session.flush()
-
-        assert _candidate(seed_user, envelope.id, RowKind.TRANSACTION) is None
-        assert _candidate(seed_user, purchase.id, RowKind.PURCHASE) is not None
-
-    def test_an_ORDINARY_bill_carries_NONE(self, app, db, seed_user):
-        """The discriminating half: a bill IS a line of its own.
-
-        Without this the caveat could be returned unconditionally and every
-        assertion above would still pass -- which would withdraw the panel's
-        alarm from every row on it, including the payments the bank really did
-        fail to make.
-        """
-        txn = a_transaction(seed_user, name="Electricity", amount="180.00")
-        db.session.flush()
-
-        row = _candidate(seed_user, txn.id, RowKind.TRANSACTION)
-
-        assert row.not_shown_alone is None
-
-    def test_a_PURCHASE_carries_NONE(self, app, db, seed_user):
-        """A debit swipe is exactly what the statement shows line by line."""
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        purchase = a_purchase(seed_user, envelope, amount="25.00")
-        db.session.flush()
-
-        row = _candidate(seed_user, purchase.id, RowKind.PURCHASE)
-
-        assert row.not_shown_alone is None
-
-    def test_an_INCOME_ALLOWANCE_carries_NONE_and_that_is_deliberate(
-        self, app, db, seed_user,
-    ):
-        """The KNOWN GAP, pinned so it is a decision rather than a surprise.
-
-        The developer's ``Phone Allowance`` (`$39.54`) and ``Health Insurance
-        Allowance`` (`$100.00`) arrive INSIDE one payroll deposit, so the bank
-        never shows them separately either -- and no fact on the row says so.
-        The app therefore cannot prove it, and the caveat is not claimed: the
-        alternative was a list of row names, which is the allowlist this
-        project removes rather than writes.  They stay under the panel's alarm
-        caption, and the exception queue (``bank_import:X-gf``) is where being
-        buried among 67 rows is answered.
-        """
-        allowance = a_transaction(
-            seed_user, name="Phone Allowance", amount="39.54", income=True,
-        )
-        db.session.flush()
-
-        row = _candidate(seed_user, allowance.id, RowKind.TRANSACTION)
-
-        assert row.states_own_figure is True
-        assert row.not_shown_alone is None
+        assert row is not None
+        assert row.cash_amount == Decimal("-100.00")
 
 
 class TestTheWindowEachRowCarries:

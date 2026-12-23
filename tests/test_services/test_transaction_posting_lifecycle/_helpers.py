@@ -34,21 +34,24 @@ def _ledger_total(seed_user, key):
     return ledger_net(db.session, key, seed_user["scenario"].id)
 
 
-def _add_purchase(seed_user, txn, amount, *, is_credit=False):
-    """Attach one purchase entry (debit or credit) to *txn* directly and flush.
+def _add_purchase(seed_user, txn, amount, *, account_id=None):
+    """Attach one purchase entry to *txn* directly and flush.
 
     Bypasses ``entry_service`` so the envelope's pre-settle state can be built
-    without triggering the entry-level payback workflow; the tests that exercise
-    the entry-mutation hook call ``entry_service`` explicitly instead.
+    without its door; the tests that exercise the entry-mutation hook call
+    ``entry_service`` explicitly instead.  *account_id* is the account the
+    purchase's money moved on, the row's when ``None``; a card's puts it on
+    the card.
     """
     entry = TransactionEntry(
         **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+        transaction_id=txn.id,
+        account_id=txn.account_id if account_id is None else account_id,
+        owner_id=txn.user_id,
         user_id=seed_user["user"].id,
         amount=Decimal(amount),
         description="purchase",
         purchased_on=txn.pay_period.start_date,
-        is_credit=is_credit,
     )
     db.session.add(entry)
     db.session.flush()

@@ -1,5 +1,9 @@
 """What homelab-apply does once Josh approves the diff: the install, and what follows it.
 
+The first two are ``install``, which its caller makes holding the lock (``alone.py``), so it prints
+nothing; the rest is ``follow``, once the lock is let go, since a unit or the network may keep it
+waiting.
+
 1. **The install.**  Every package the apply built, in one ``pacman -U`` transaction, so a package
    pacman refuses, such as for a file on the machine no package owns, refuses them all.  Nothing
    below happens unless it succeeds.
@@ -15,8 +19,9 @@
    at the source, with root's key, so the repository holds what the machine runs (ruling#5336).
    The fetch took the commit only if it descends from the branch (``fetch.py``), so the move is a
    fast-forward, and git refuses it if another push moved the branch since.
-6. **The check.**  root-inputs-check runs (``root_inputs_check.py``): each file root acts on that
-   another account can write is a failure, and so is a check that cannot run.
+6. **The check.**  root-inputs-check runs (``root_inputs_check.py``): each thing it finds, as a
+   file root acts on that another account can write, is a failure, and so is a check that cannot
+   run.
 
 Once the install is done, each step after it runs, though one before it failed, and their failures
 are reported together (``Unfinished``).  The restart alone waits on what comes before it, the
@@ -25,6 +30,7 @@ install replaced.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from build import Built
 from diff import Diff
@@ -37,21 +43,44 @@ from sources import DESCENDS, Branch
 from terminal import visible, visible_lines
 
 
-def install(fetched: Fetched, built: list[Built], changes: Diff, machine: Machine) -> None:
-    """Install ``built``, the packages of ``fetched``'s commit, on ``machine``, then record the
-    commit, restart and start the units ``changes`` lists, move each branch root keeps and run the
-    check.
+@dataclass(frozen=True)
+class Installed:
+    """An install that is done: what pacman printed, nothing when there was no package, and why
+    its commit could not be recorded, None when it was."""
 
-    Raises Refusal when the install fails, and Unfinished when it is done but a step after it
-    fails.
+    printed: str
+    unrecorded: Refusal | None
+
+
+def install(fetched: Fetched, built: list[Built], machine: Machine) -> Installed:
+    """Install ``built``, the packages of ``fetched``'s commit, on ``machine``, then record the
+    commit.
+
+    Raises Refusal when the install fails.
+    """
+    printed = machine.install([package.path for package in built]) if built else ""
+    try:
+        record(fetched)
+    except Refusal as refusal:
+        return Installed(printed, refusal)
+    return Installed(printed, None)
+
+
+def follow(done: Installed, fetched: Fetched, changes: Diff, machine: Machine) -> None:
+    """Say what ``done``, the install of ``fetched``'s commit on ``machine``, did, then
+    restart and start the units ``changes`` lists, move each branch root keeps and run the check.
+
+    Raises Unfinished when the commit was not recorded, or a step after it fails.
     """
     commit = fetched.commit
-    if built:
-        print(visible_lines(machine.install([package.path for package in built])), end="")
+    print(visible_lines(done.printed), end="")
     failed: list[str] = []
-    _then(failed, f"{commit} is recorded as installed from "
-                  f"{', '.join(branch.name for branch in fetched.taking)}", record, fetched)
-    if built:
+    if done.unrecorded is None:
+        print(visible(f"{commit} is recorded as installed from "
+                      f"{', '.join(branch.name for branch in fetched.taking)}"))
+    else:
+        failed.append(str(done.unrecorded))
+    if changes.changes:
         restarted = changes.restarted()
         _then(failed, f"systemd reloaded its units; restarted if running: "
                       f"{', '.join(restarted) or 'no unit'}", machine.restart, restarted)

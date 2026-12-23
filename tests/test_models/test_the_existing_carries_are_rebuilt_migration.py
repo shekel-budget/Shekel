@@ -658,11 +658,14 @@ class TestWhatTheLogCannotRebuildStopsIt:
 class TestTheDowngradeFoldsEveryCarryBack:
     """Each row is worth what it was the moment before, stored as its own figure."""
 
+    @pytest.mark.usefixtures("below_the_old_credit_drop")
     def test_a_chain_folds_to_todays_totals(self, db, seed_user, seed_periods):
         """The chain of :class:`TestARebuiltCarryFollowsItsEnvelope`: `$150.00`, `$200.00`.
 
         Today's totals and not the `$180.00` and `$230.00` the old carries
-        wrote.  No link is left, so ``0ec92ce1634b`` downgrades behind it.
+        wrote.  No link is left, so ``0ec92ce1634b`` downgrades behind it,
+        below step#1034's drop, which took one of its CHECKs
+        (``below_the_old_credit_drop``).
         """
         template = _envelope(db.session, seed_user)
         first, second, third = (generate_row_of(template, p) for p in seed_periods[:3])

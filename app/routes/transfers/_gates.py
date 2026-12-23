@@ -80,7 +80,9 @@ def _reject_generated_due_date_edit(xfer, data):
     edit here never survived a later template save on a row carrying no hold.
     What X-au-f added is that the same date now resolves the transfer's PRICE
     through amount rule 3, so the field has gone from an edit that did not last
-    to one that can leave a row no rule is able to price.
+    to one that re-prices the transfer, and that could leave one no rule was
+    able to price until ``ck_transfers_template_row_needs_due_date`` refused a
+    transfer of a definition with no date.
 
     **The transaction side MEASURED what that costs**, and the measurement is
     the reason this exists rather than a symmetry argument:

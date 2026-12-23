@@ -324,7 +324,7 @@ def _the_windows_are_all_there(page, world, job):
         f"{lists}/lines": come,
         f"{lists}/agreement/day": come,
         f"{lists}/reconcile": {
-            "to_explain", "explained", "filed_by_rules", "transfers", "skipped",
+            "to_explain", "explained", "filed_at_import", "transfers", "skipped",
         },
         lists: {"page-1"},
         "salary": {f"job-{job}-{paycheck}" for paycheck in paychecks},

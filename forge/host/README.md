@@ -32,11 +32,19 @@ his phone (step#5226).
 3. Of the packages the commit holds (`packages/NAME/PKGBUILD`, `convention.py`), it builds those the
    branch taking the commit names, and says why it leaves out each other. Every chosen package is
    built and installed at every apply, so the machine matches the commit, not only where the commit
-   changed. The build runs as an account made for it alone (`systemd-run`, `DynamicUser=`), with no
-   network, for at most 10 minutes. Root then reads each package and writes it again itself, its
-   `.PKGINFO` too, from the fields it checked. It refuses one with an install script, a `backup=`
-   file, a field pacman would act on out of the diff's sight, such as `conflicts`, or a file another
-   account could write (`build.py`).
+   changed.
+   - **Their downloads.** It lists each file a chosen package names in `source`, prints its address
+     and sha256 (`homelab-forge downloads https://...`), and fetches it by `curl`, as an account
+     made for it alone, which has the network and is given the address and nothing else of the
+     commit's. It refuses an address that is not plain `https`, one with no sha256, and a file whose
+     sha256 is another (`downloads.py`). So an apply needs each address to answer. A commit whose
+     packages name none fetches none.
+   - **The build.** It runs as an account made for it alone (`systemd-run`, `DynamicUser=`), with no
+     network, for at most 10 minutes (`sandbox.py`), as the listing does.
+   - **The re-pack.** Root then reads each package and writes it again itself, its `.PKGINFO` too,
+     from the fields it checked. It refuses one with an install script, a `backup=` file, a field
+     pacman would act on out of the diff's sight, such as `conflicts`, or a file another account
+     could write (`build.py`).
 4. It shows the diff: each file and link the install adds, changes or removes, a text file line by
    line, the units it restarts if they are running, the units it starts if they are not, and any
    package pacman would add from Arch's repositories (`diff.py`). A template, such as
@@ -74,7 +82,9 @@ same commit again would not make, as it changes nothing: restart the units it li
 | `alone.py` | The lock one install holds, and `homelab-apply-hold`, by which production's deploy takes it. |
 | `fetch.py`, `mirror.py` | The fetch into root's mirror, and the one way it runs git. |
 | `convention.py` | The package convention: where packages are kept, which an apply installs, each version, and how a unit is enabled. |
-| `build.py` | The build as a throwaway account, and root's re-pack. |
+| `sandbox.py` | How a build, or a download, is run as a throwaway account. |
+| `downloads.py` | The files the packages name, fetched before the build. |
+| `build.py` | The build with no network, and root's re-pack. |
 | `diff.py`, `approval.py`, `terminal.py` | What Josh is shown, and his answer. |
 | `install.py` | The install and what follows it. |
 | `machine.py` | What both commands read of the machine and do to it. |
@@ -326,8 +336,9 @@ pytest forge/host -c /dev/null -q
 
 They build, re-pack and install packages into throwaway machines, as the test's account, each with a
 pacman database and repository of its own: they need `makepkg` and `strip`, `pacman`, `repo-add`,
-`gpg`, which pacman's own package depends on, `fakeroot`, `bsdtar`, `setfacl`, `/usr/bin/python3`,
-and a temporary folder that takes ACLs. Each machine's `systemctl` and `busctl` answer from the
-units its test gives it, so they need no systemd running. They read nothing of this host's pacman or
-systemd, so they run on any machine with those, whatever its umask. They took 72 seconds here on
-2026-12-21. CI's `tools` job runs them, with pacman and makepkg from Ubuntu's archive.
+`gpg`, which pacman's own package depends on, `fakeroot`, `bsdtar`, `setfacl`, `curl`, `openssl`,
+`/usr/bin/python3`, and a temporary folder that takes ACLs. What a package downloads there, the test
+serves itself, on this machine. Each machine's `systemctl` and `busctl` answer from the units its
+test gives it, so they need no systemd running. They read nothing of this host's pacman or systemd,
+so they run on any machine with those, whatever its umask. They took 72 seconds here on 2026-12-21.
+CI's `tools` job runs them, with pacman and makepkg from Ubuntu's archive.

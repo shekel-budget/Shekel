@@ -107,8 +107,9 @@ def test_a_commit_both_branches_take_installs_what_each_names(
 def test_an_apply_builds_and_shows_only_what_a_branch_taking_the_commit_names(
         shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """The whole apply of a commit only dev holds: the build is asked for alpha alone, Josh is
-    shown why beta is left out and alpha's diff alone, and nothing is installed."""
+    """The whole apply of a commit only dev holds: makepkg is run for alpha alone, to list what it
+    downloads and then to build it, Josh is shown why beta is left out and alpha's diff alone, and
+    nothing is installed."""
     shekel.git("branch", "main")
     commit = shekel.commit("packages", NAMED)
     sources = write_sources(f'[shekel]\nurl = "{shekel.path}"\n'
@@ -118,14 +119,14 @@ def test_an_apply_builds_and_shows_only_what_a_branch_taking_the_commit_names(
                             f'packages = ["homelab-beta"]\n')
     asked = []
 
-    def recording(command: list[str], environment: dict[str, str]) -> list[str]:
-        """The build run as the test, noting which packages it is asked to build."""
+    def recording(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
+        """The build run as the test, noting which packages makepkg is run for."""
         asked.append(command[command.index("homelab-apply-build") + 1:])
-        return directly(command, environment)
+        return directly(command, environment, network)
     with terminal(f"{'0' * 7}\n") as path:
         with pytest.raises(Refusal, match="is not the first 7 or more characters"):
             apply(commit, host(tmp_path, sources, machine, path, recording))
-    assert asked == [["homelab-alpha"]]
+    assert asked == [["homelab-alpha"], ["homelab-alpha"]]
     shown = capsys.readouterr().out.splitlines()
     assert shown[1:3] == ["homelab-beta: left out: only main installs it, and main does not "
                           "hold it", "homelab-alpha:"]

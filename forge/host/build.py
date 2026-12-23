@@ -5,15 +5,19 @@ every apply and installed, so each apply makes the machine match the commit.  Wh
 changes is then what each package installs, against the machine, never a guess from which folders
 the commit changed.
 
-1. **The build.**  The commit's tree, exported from root's mirror, goes to the standard input of
-   one ``systemd-run`` unit (``systemd_run``).  It runs as an account made for it alone
-   (``DynamicUser=``), with no network and no home folders, and is stopped after LIMIT.  It unpacks
-   the tree in a folder of its own, each file with the mode git records, 0755 or 0644, and each
-   folder 0755, whatever umask it was started with, so a ``package()`` that copies one keeps its
-   mode.  It runs ``makepkg`` in each package's folder with the commit's version, and writes the
-   packages it made to its standard output, as a tar archive.  Root reads nothing else the build
-   made.
-2. **The re-pack.**  Root reads each package and writes it again: each entry's path, kind, mode
+1. **The downloads.**  makepkg lists what each package's ``PKGBUILD`` names in ``source``, which
+   runs the ``PKGBUILD``, so it is run as the build is (2).  Root fetches each file it lists, with
+   the network, and checks its sha256 (``downloads.py``).  A commit whose packages name none
+   fetches nothing.
+2. **The build.**  The commit's tree, exported from root's mirror, and the downloads go to the
+   standard input of one ``systemd-run`` unit (``sandbox.py``).  It runs as an account made for it
+   alone, with no network and no home folders, for a limited time.  It unpacks the tree in a folder
+   of its own, each file with the mode git records, 0755 or 0644, and each folder 0755, whatever
+   umask it was started with, so a ``package()`` that copies one keeps its mode.  It runs
+   ``makepkg`` in each package's folder with the commit's version and the package's downloads as
+   its ``SRCDEST``, whose sha256 makepkg checks again, and writes the packages it made to its
+   standard output, as a tar archive.  Root reads nothing else the build made.
+3. **The re-pack.**  Root reads each package and writes it again: each entry's path, kind, mode
    and content, root's; a ``.PKGINFO`` of its own, from the fields of the build's that it checked
    (``_PKGINFO``); and the ``.MTREE`` that ``bsdtar`` writes for them, as makepkg writes its own.
    The build's ``.BUILDINFO``, which pacman reads nothing of at an install, is dropped.  pacman
@@ -43,34 +47,42 @@ import io
 import re
 import subprocess
 import tarfile
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import convention
+from downloads import downloaded
 from fetch import Fetched
 from refusal import Refusal
+from sandbox import Sandbox
 
-# How long the build may run before systemd stops it.
-LIMIT = "10min"
-
-# The build's script, run as the throwaway account with the names of the packages to build.
-# makepkg's own output goes to the standard error, so the standard output carries the packages
-# alone, ``NAME/FILE``.
+# The build's script, run as the throwaway account with the names of the packages, once to list
+# what each downloads and once to build each.  Its standard input is a tar archive of the commit's
+# tree, ``tree.tar``, itself one, and of each download, ``downloads/NAME/FILE``.  makepkg's own
+# messages go to the standard error, so the standard output carries alone what it made for each
+# package, ``NAME/FILE``.
 _SCRIPT = r"""
 set -eu
 umask 022
 work=$(mktemp -d)
-mkdir "$work/tree" "$work/packages"
-tar -x -f - -C "$work/tree"
+mkdir "$work/tree" "$work/made"
+tar -x -f - -C "$work"
+tar -x -f "$work/tree.tar" -C "$work/tree"
+export HOME="$work" SRCDEST PKGDEST PKGEXT=.pkg.tar
 for name in "$@"; do
-    mkdir "$work/packages/$name"
+    SRCDEST="$work/downloads/$name"
+    PKGDEST="$work/made/$name"
+    mkdir "$PKGDEST"
     cd "$work/tree/$FOLDER/$name"
-    HOME="$work" PKGDEST="$work/packages/$name" PKGEXT=.pkg.tar \
-        makepkg --nodeps --noconfirm --nocolor --noprogressbar >&2
+    makepkg {options}
 done
-tar -c -f - -C "$work/packages" .
+tar -c -f - -C "$work/made" .
 """
+
+# What the script makes for each package, and makepkg's options for it.
+_LISTING = ("listing", '--printsrcinfo >"$PKGDEST/SRCINFO"')
+_PACKAGE = ("package", "--nodeps --noconfirm --nocolor --noprogressbar >&2")
 
 # makepkg's ``.MTREE``: what ``pacman -Qkk`` checks each installed file against.
 _MTREE_OPTIONS = "!all,use-set,type,uid,gid,mode,time,size,sha256,link"
@@ -100,10 +112,6 @@ _DROPPED = frozenset({"builddate", "packager", "size", "xdata", "optdepend", "ma
 # The mode bits no entry may have: writable by its group or by others, setuid, setgid, sticky.
 _REFUSED_MODE = 0o7022
 
-# How the build's command is run: its command line and environment in, the command line to run
-# out.
-Sandbox = Callable[[list[str], dict[str, str]], list[str]]
-
 
 @dataclass(frozen=True)
 class Entry:
@@ -130,35 +138,53 @@ class Built:
     entries: dict[str, Entry]
 
 
-def systemd_run(command: list[str], environment: dict[str, str]) -> list[str]:
-    """The command line that runs ``command``, with ``environment``, as a throwaway account."""
-    return ["/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
-            "--service-type=exec", "--property=DynamicUser=yes", "--property=PrivateNetwork=yes",
-            "--property=ProtectHome=yes", f"--property=RuntimeMaxSec={LIMIT}",
-            *(f"--setenv={key}={value}" for key, value in environment.items()), *command]
-
-
 def build(fetched: Fetched, names: list[str], folder: Path, sandbox: Sandbox) -> list[Built]:
     """The packages ``names`` of ``fetched``'s commit, built in ``sandbox`` and re-packed into
     ``folder``, in that order.
 
-    An apply builds those ``convention.select`` chooses, and no other.  Raises Refusal when the
-    build fails or a package breaks the convention.
+    An apply builds those ``convention.select`` chooses, and no other.  Raises Refusal when a
+    download is refused, the build fails or a package breaks the convention.
     """
     if not names:
         return []
     mirror, commit = fetched.mirror, fetched.commit
     pkgver = convention.version(mirror, commit)
-    command = ["/bin/sh", "-c", _SCRIPT, "homelab-apply-build", *names]
-    environment = {"PATH": "/usr/bin", "FOLDER": convention.FOLDER,
-                   convention.VERSION_VARIABLE: pkgver}
-    ran = subprocess.run(sandbox(command, environment), input=mirror.export(commit),
-                         capture_output=True, check=False, env={"PATH": "/usr/bin"})
-    if ran.returncode != 0:
-        raise Refusal(f"the build of {commit}'s packages failed, exit {ran.returncode}:\n"
-                      f"{ran.stderr.decode('utf-8', 'replace').rstrip()}")
-    archives = _packages(ran.stdout, names)
+    makepkg = _Makepkg(commit, names, pkgver, sandbox)
+    given = {"tree.tar": Entry(FILE, 0o644, mirror.export(commit))}
+    listings = makepkg.each(_LISTING, given)
+    given |= {f"downloads/{path}": Entry(FILE, 0o644, content)
+              for path, content in downloaded(listings, sandbox).items()}
+    archives = makepkg.each(_PACKAGE, given)
     return [_repack(name, pkgver, archives[name], folder) for name in names]
+
+
+@dataclass(frozen=True)
+class _Makepkg:
+    """makepkg, run in ``sandbox`` with no network in the folder of each of ``commit``'s packages
+    ``names``, at the version ``pkgver``."""
+
+    commit: str
+    names: list[str]
+    pkgver: str
+    sandbox: Sandbox
+
+    def each(self, step: tuple[str, str], given: dict[str, Entry]) -> dict[str, bytes]:
+        """What it makes for each package in ``step``, ``_LISTING`` or ``_PACKAGE``, once the
+        script is given the files ``given``.
+
+        Raises Refusal when it fails, or does not make one file for each.
+        """
+        made, options = step
+        command = ["/bin/sh", "-c", _SCRIPT.format(options=options), "homelab-apply-build",
+                   *self.names]
+        environment = {"PATH": "/usr/bin", "FOLDER": convention.FOLDER,
+                       convention.VERSION_VARIABLE: self.pkgver}
+        ran = subprocess.run(self.sandbox(command, environment, False), input=_tar(given, 0),
+                             capture_output=True, check=False, env={"PATH": "/usr/bin"})
+        if ran.returncode != 0:
+            raise Refusal(f"the build of {self.commit}'s packages failed, exit "
+                          f"{ran.returncode}:\n{ran.stderr.decode('utf-8', 'replace').rstrip()}")
+        return _one_each(ran.stdout, self.names, made)
 
 
 def _members(archive: bytes, what: str) -> Iterator[tuple[tarfile.TarInfo, bytes]]:
@@ -175,8 +201,9 @@ def _members(archive: bytes, what: str) -> Iterator[tuple[tarfile.TarInfo, bytes
         raise Refusal(f"{what} is not a tar archive: {error}") from error
 
 
-def _packages(archive: bytes, names: list[str]) -> dict[str, bytes]:
-    """The package the build made for each of ``names``, from its output ``archive``.
+def _one_each(archive: bytes, names: list[str], what: str) -> dict[str, bytes]:
+    """The ``what``, a listing or a package, the build made for each of ``names``, in their order,
+    from its output ``archive``.
 
     Raises Refusal unless it holds one file, ``NAME/FILE``, for each name, and nothing else.
     """
@@ -186,15 +213,15 @@ def _packages(archive: bytes, names: list[str]) -> dict[str, bytes]:
         if member.isdir() and len(parts) < 2 and (not parts or parts[0] in names):
             continue
         if not member.isreg() or len(parts) != 2 or parts[0] not in names:
-            raise Refusal(f"the build's output holds {member.name!r}, which is not the package "
+            raise Refusal(f"the build's output holds {member.name!r}, which is not the {what} "
                           f"of a folder it built")
         if parts[0] in made:
             raise Refusal(f"the build of {convention.FOLDER}/{parts[0]} made more than one "
-                          f"package")
+                          f"{what}")
         made[parts[0]] = content
     if missing := [name for name in names if name not in made]:
-        raise Refusal(f"the build made no package for {', '.join(missing)}")
-    return made
+        raise Refusal(f"the build made no {what} for {', '.join(missing)}")
+    return {name: made[name] for name in names}
 
 
 def _repack(name: str, pkgver: str, archive: bytes, folder: Path) -> Built:

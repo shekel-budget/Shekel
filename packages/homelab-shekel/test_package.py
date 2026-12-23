@@ -28,7 +28,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from build import FILE, FOLDER, LINK, Built, Entry, Sandbox, build
+from build import FILE, FOLDER, LINK, Built, Entry, build
 from convention import UNITS, select
 from fetch import Fetched, fetch
 from homelab_apply import PRODUCTION, SOURCES
@@ -165,11 +165,11 @@ def _fields(package: Built) -> dict[str, list[str]]:
 
 def _under(umask: int) -> Sandbox:
     """The build run as the test's own account (``throwaway.directly``), under ``umask``."""
-    def sandbox(command: list[str], environment: dict[str, str]) -> list[str]:
+    def sandbox(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
         """The command line that runs a build's ``command``, with ``environment`` alone, under
         the umask."""
         return ["/bin/sh", "-c", f'umask {umask:03o} && exec "$@"', "sh",
-                *directly(command, environment)]
+                *directly(command, environment, network)]
     return sandbox
 
 

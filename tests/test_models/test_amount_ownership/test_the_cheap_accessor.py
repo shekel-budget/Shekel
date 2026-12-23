@@ -144,7 +144,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             )
 
             with pytest.raises(
-                AmountUnresolvable, match="price series is EMPTY",
+                AmountUnresolvable, match="price series holds NO FIRST PRICE",
             ):
                 _ = priced_alone(
                     amounts_by_key, xfer,

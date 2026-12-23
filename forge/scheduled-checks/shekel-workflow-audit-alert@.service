@@ -8,7 +8,7 @@
 # reports it.
 [Unit]
 Description=Shekel's workflow audit: the failure of %i told to the plan
-# When the plan takes nothing, the push reaches Josh instead (/opt/docker/scripts/notify-failure@).
+# When the plan takes nothing, the push reaches Josh instead (the homelab's own alert).
 OnFailure=notify-failure@%n.service
 After=network-online.target
 Wants=network-online.target

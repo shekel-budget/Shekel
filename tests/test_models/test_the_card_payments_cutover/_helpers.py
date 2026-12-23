@@ -149,10 +149,9 @@ class Statements:
 def a_twin(statements: Statements, period, lines, name: str) -> Transfer:
     """The payment *lines* show, made through the doors; return its transfer, committed.
 
-    The one-time definition, priced at the card line's figure from the
-    database's today, the day the migration prices from, and its transfer, due
-    on the paying line's day in *period* (``place_one_time_transfer``); then
-    the paying line matched to its side on
+    The one-time definition, its first price the card line's figure with no
+    date, and its transfer, due on the paying line's day in *period*
+    (``place_one_time_transfer``); then the paying line matched to its side on
     the paying account's statement, which settles it, and the card's line to
     its side on the card's (``accept_match``).
 
@@ -174,7 +173,6 @@ def a_twin(statements: Statements, period, lines, name: str) -> Transfer:
         ),
         calendar_for(seed_user["user"].id).period_by_id(period.id),
         scenario_id=seed_user["scenario"].id,
-        today=database_today(),
         due_date=paying_line.posted_on,
     )
     db.session.commit()

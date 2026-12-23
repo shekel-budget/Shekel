@@ -29,10 +29,10 @@ class TestTheRestate:
         """R-BAL29's own walk: date moved 05-07 -> 05-10, then `$170.00` typed.
 
         ``set_amount(effective_on=row.due_date)`` would APPEND a 05-10
-        version and leave the 05-07 one at `$162.25`, so moving the date
+        version and leave the first price at `$162.25`, so moving the date
         back would silently re-read the old price.  The restate corrects the
-        version the row's date READS, so the series stays one version --
-        dated where it was born, saying the new figure.
+        version the row's date READS, so the series stays one version, its
+        first price, saying the new figure.
         """
         with app.app_context():
             row = _placed(seed_user, seed_periods_today[0])
@@ -48,7 +48,7 @@ class TestTheRestate:
             db.session.refresh(row)
             versions = amount_versions(row.template)
             assert [(v.effective_date, v.amount) for v in versions] == [
-                (born_on, Decimal("170.00")),
+                (None, Decimal("170.00")),
             ]
             assert resolved_amount(row) == Decimal("170.00")
 

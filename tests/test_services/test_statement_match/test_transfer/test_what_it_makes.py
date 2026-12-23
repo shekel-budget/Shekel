@@ -19,7 +19,6 @@ from app.services import statement_match
 from app.services.amount_ownership import derived_ownership
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.template_amount_service import amount_versions
-from app.utils.dates import display_today
 from tests._test_helpers import transfer_amount
 
 from .._builders import a_scope, a_submission, an_assertion
@@ -103,23 +102,21 @@ class TestTheTransferItMakes:
             AmountSourceEnum.TEMPLATE,
         )
 
-    def test_its_price_is_stated_from_the_day_of_the_PRESS(
+    def test_its_price_is_its_definitions_first_price_with_no_date(
         self, app, db, seed_user,
     ):
-        """``place_one_time_transfer``'s today: the day the owner pressed, not the bank's."""
+        """Neither the day of the press nor the bank's: a first price names no day."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
-        pressed = display_today()
 
-        make(seed_user, line, savings, made_on=pressed)
+        make(seed_user, line, savings)
         db.session.commit()
 
         (definition,) = definitions_of(seed_user)
         assert [
             (version.effective_date, Decimal(str(version.amount)))
             for version in amount_versions(definition)
-        ] == [(pressed, Decimal("500.00"))]
-        assert pressed != line.posted_on
+        ] == [(None, Decimal("500.00"))]
 
     def test_it_is_DUE_on_the_banks_day_in_the_paycheck_holding_it(
         self, app, db, seed_user,

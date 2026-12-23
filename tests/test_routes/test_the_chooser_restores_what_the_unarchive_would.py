@@ -21,7 +21,6 @@ Every act runs through its ROUTE -- the edit, the chooser it renders, and the
 Apply that page posts, built from the controls the page renders -- and every
 outcome is graded by re-reading the rows after the request ended.
 """
-from datetime import timedelta
 from decimal import Decimal
 from html.parser import HTMLParser
 
@@ -29,7 +28,6 @@ from sqlalchemy import text
 
 from app.extensions import db as _db
 from app.models.transaction import Transaction
-from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext, cash_balance_at
@@ -69,9 +67,6 @@ class TestADeletedTransferItsBooksHoldStaysDeleted:
             assert auth_client.delete(
                 f"/transfers/instance/{first_id}",
             ).status_code == 200
-            _priced_before_its_first_paycheck(
-                TemplateAmountVersion.transfer_template_id, template_id, seed_periods,
-            )
             others = {row.id for row in _transfers(template_id, deleted=False)}
             # Nine live $50.00 transfers into Savings; Checking opened at
             # $1,000.00 pays them.
@@ -128,9 +123,6 @@ class TestADeletedBillItsBooksHoldStaysDeleted:
             others = {row.id for row in rows} - {first_id}
             assert auth_client.delete(f"/transactions/{first_id}").status_code == 200
             _restate_directly(account, first_due)
-            _priced_before_its_first_paycheck(
-                TemplateAmountVersion.transaction_template_id, template_id, seed_periods,
-            )
             edit = _transaction_update_payload(
                 _db.session.get(TransactionTemplate, template_id),
                 amount="12.00",
@@ -167,9 +159,6 @@ class TestADeletedBillItsBooksHoldStaysDeleted:
             first_id, first_due, template_id = first.id, first.due_date, first.template_id
             assert auth_client.delete(f"/transactions/{first_id}").status_code == 200
             _restate_directly(account, first_due)
-            _priced_before_its_first_paycheck(
-                TemplateAmountVersion.transaction_template_id, template_id, seed_periods,
-            )
             edit = _transaction_update_payload(
                 _db.session.get(TransactionTemplate, template_id),
                 amount="12.00",
@@ -204,9 +193,6 @@ class TestOnlyTheRowsTheBooksHoldStay:
             for row_id in ids:
                 assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
             _restate_directly(account, second_due)
-            _priced_before_its_first_paycheck(
-                TemplateAmountVersion.transaction_template_id, template_id, seed_periods,
-            )
             edit = _transaction_update_payload(
                 _db.session.get(TransactionTemplate, template_id),
                 amount="12.00",
@@ -269,29 +255,6 @@ def _on_the_last_saved_payday(seed_user, seed_periods, account):
         BalanceContext.build(seed_user["user"].id, as_of=seed_periods[0].start_date),
         seed_periods[-1].start_date,
     )
-
-
-def _priced_before_its_first_paycheck(column, template_id, seed_periods):
-    """Date the definition's one price version the day before its first paycheck.
-
-    The fixtures price a definition on the owner's today, which a back-dated
-    edit cannot supersede: the edit then states an OLDER version, the current
-    price stays where it was, and the chooser -- which asks only when the
-    current price moved -- never renders.  A real definition is priced on the
-    day it is made, before the paychecks it fills, and that state is stated
-    here directly (a state, not a door under test).  It is the only version,
-    and the series holds flat before its earliest, so no row's price moves.
-
-    Args:
-        column: ``TemplateAmountVersion``'s column naming the definition.
-        template_id: The definition's id.
-        seed_periods: The owner's paychecks.
-    """
-    version = _db.session.query(TemplateAmountVersion).filter(
-        column == template_id,
-    ).one()
-    version.effective_date = seed_periods[0].start_date - timedelta(days=1)
-    _db.session.commit()
 
 
 def _transfer_as_stored(transfer_id):

@@ -11,7 +11,8 @@ waiting.
    mirror's ref ``installed(BRANCH)`` (``mirror.py``).  A branch that does not take it keeps its
    record.
 3. **The restart.**  systemd reads its units again, then restarts each unit the diff listed, those
-   of each package the install changes, that is running (``Diff.restarted``).
+   of each package the install changes, that is running, and each running instance of a template it
+   listed (``Diff.restarted``).
 4. **The start.**  systemd starts each unit the diff listed as enabled by a package the install
    changes (``Diff.started``), as a boot would.  A unit running already stays as it is.
 5. **The branch.**  Each branch that takes the commit by ``descends from installed`` is moved to it

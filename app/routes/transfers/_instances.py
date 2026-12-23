@@ -51,7 +51,6 @@ from app.services.card_today import today_on_a_card
 from app.services.one_off import due_date_for
 from app.services.scenario_resolver import require_baseline_scenario
 from app.utils.balance_predicates import is_projected_clause
-from app.utils.dates import display_today
 from app.routes._retained_notice import flash_retained_notice
 from app.routes._transfer_creation_helpers import (
     generate_transfers_for_all_periods,
@@ -150,10 +149,6 @@ def create_one_time_transfer(data, amount, start_period):
     a card is refused as a source
     (``transfer_service._validation._reject_unmodeled_source``).
 
-    **The price is stated from today**, the day the Transfers page has
-    stated it from since plan step X-au-a; the producer's module docstring
-    works out why that day and not the due date.
-
     Three refusals, each rolled back, though only the last follows a write:
 
     * no period: the transfer has nowhere to land
@@ -222,7 +217,6 @@ def create_one_time_transfer(data, amount, start_period):
             ),
             start_period,
             scenario_id=scenario.id,
-            today=display_today(),
             due_date=due,
         )
     except ConflictError:

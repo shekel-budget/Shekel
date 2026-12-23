@@ -5,9 +5,9 @@ Description=Weekly restore check of Shekel's forge (Sundays 05:30 local)
 Documentation=file:///opt/docker/gitea/shekel/forge/gitea/backup/restore-check.sh
 
 [Timer]
-# After the night's chain it checks: the copy at 01:40, restic at 02:00, the offsite snapshot at
-# 02:45, which it restores from; and after the tracker's own restore check (05:00, up to 10 min
-# late). Persistent=true runs a missed Sunday at the next boot.
+# After the night's chain it checks: the copy at 01:40, then the restic snapshots from 02:00, of
+# which it restores from the offsite one; and after the tracker's own restore check (05:00, up to
+# 10 min late). Persistent=true runs a missed Sunday at the next boot.
 OnCalendar=Sun *-*-* 05:30:00
 Persistent=true
 RandomizedDelaySec=10min

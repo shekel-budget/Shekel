@@ -8,25 +8,27 @@ earliest row (the series did not exist yet).  Escrow line versions
 (:mod:`app.services.escrow_calculator`) and a card's APR rows
 (:mod:`app.services.card_apr`) both resolve through it; it was spelled in
 each until plan step credit_card:CC-3's review found the second copy (rule 14:
-one walk).  Five more spellings of the family remain, three with a fallback of their
-own and two with this leaf's ``None`` -- two in
+one walk).  Four more spellings of the family remain, three with a fallback of their
+own and one with this leaf's ``None`` -- two in
 :mod:`app.services.loan_ledger._periods` (``_rate_at_date``,
 ``_recorded_pi_at_date``), one in :mod:`app.services.rate_period_engine`
-(``period_for_date``) and two in
-:mod:`app.services.template_amount_service` (``_version_in_effect``,
-``build_amount_history``) -- and folding them onto this leaf is ledger row
+(``period_for_date``) and one in
+:mod:`app.services.template_amount_service` (``_version_in_effect``) -- and
+folding them onto this leaf is ledger row
 **BAL-524**'s, owned by plan step ``balance:X-ct`` (filed 2026-09-18; the row
-lists each with its fallback).  *A sixth, with a fallback of its own, was the
-amortization engine's ``_governing_terms``, until plan step recurrence:R16-f
-deleted it with the contract's forward projection it served.*
+lists each with its fallback).  **The last of them cannot fold onto this leaf as
+it stands**: a definition's first price carries no ``effective_date``
+(step#5313), and every walk here compares dates.  *Two more are gone: the
+amortization engine's ``_governing_terms``, which plan step recurrence:R16-f
+deleted with the contract's forward projection it served, and
+``template_amount_service.build_amount_history``'s own copy, which reads
+``_version_in_effect`` since step#5313.*
 
 **A series that HOLDS FLAT before its first row** has its walk here too,
 :func:`in_effect_or_earliest`, built on :func:`in_effect_on` rather than beside
 it, and the span of days it gives each row, :func:`span_in_effect_or_earliest`,
 built on that: a card's dated terms read through both (step#2331,
-ruling#2333), and
-``template_amount_service._version_in_effect`` is the same shape still spelled
-in its own module, one of BAL-524's.
+ruling#2333).
 
 A leaf: the standard library only.
 """

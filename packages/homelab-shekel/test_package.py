@@ -31,7 +31,7 @@ import pytest
 from build import FILE, FOLDER, LINK, Built, Entry, Sandbox, build
 from convention import UNITS, select
 from fetch import Fetched, fetch
-from homelab_apply import SOURCES
+from homelab_apply import PRODUCTION, SOURCES
 from sources import read_sources
 from throwaway import Repository, directly
 
@@ -192,9 +192,10 @@ def _released(tmp_path_factory: pytest.TempPathFactory) -> Released:
     shekel.git("add", "--all", "--force")
     shekel.git("commit", "--quiet", "--message", "this checkout's tree")
     commit = shekel.git("rev-parse", "HEAD").strip()
-    # This tree's sources file, but fetching from the throwaway repository.
+    # This tree's sources file, Shekel's source alone as shekel-install reads it, but fetching from
+    # the throwaway repository.
     sources = [dataclasses.replace(source, url=str(shekel.path))
-               for source in read_sources(SOURCES)]
+               for source in read_sources(SOURCES) if source.name == PRODUCTION[0]]
     fetched = fetch(sources, commit, folder / "mirrors")
     assert select(fetched).chosen == [NAME]
     return Released(fetched, int(shekel.git("rev-list", "--count", commit)))

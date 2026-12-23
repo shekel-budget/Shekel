@@ -315,7 +315,6 @@ class TestTheGoverningRowIsWhatIsGraded:
                 # ``ck_transaction_entries_settled_not_before_purchase``
                 # refuses first and this case would grade that instead.
                 purchased_on=opened_on - _ONE_DAY,
-                is_credit=False,
                 **settle_day_columns(opened_on + timedelta(days=5)),
             )
             db.session.add(entry)

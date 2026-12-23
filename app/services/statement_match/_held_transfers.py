@@ -31,18 +31,12 @@ was drawn, or one the page showed and the owner has edited since, is asked
 about rather than passed.  A row this press's own MATCH claimed is no longer
 held, and so no longer asked about.
 
-**Its two misses, stated.**  A card payback is not asked about: ADD's
-question leaves out a row worth another row's spending
-(:attr:`~._subjects.CandidateRow.states_own_figure`).  The card's release
-runbook (step#1243) marks every payback paid before the card's books open,
-and this door refuses a line on or before that day, but a payment the bank
-posts a day later passes, and made a transfer to the card it counts the
-money twice beside the paybacks: finding#5475, owned by step#1034, the
-cutover that retires paybacks.  And a transfer only
-PLANNED is held only where this account's statement could have shown it
-(ruling#4889, ``_reads._could_have_been_shown``): one planned in the next
-paycheck is not asked about when the line is the newest the file holds,
-which is step#5198's question for a deposit.
+**Its one miss, stated.**  A transfer only PLANNED is held only where this
+account's statement could have shown it (ruling#4889,
+``_reads._could_have_been_shown``): one planned in the next paycheck is not
+asked about when the line is the newest the file holds, which is step#5198's
+question for a deposit.  A card payback was a second (finding#5475) until
+step#1034 retired the paybacks.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, no
 Flask import, no query.  It READS and never writes.

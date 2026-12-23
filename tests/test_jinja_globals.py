@@ -147,8 +147,10 @@ def test_register_ref_id_globals_is_idempotent(app):
         # and ``LINE_KIND_POST_TAX_DEDUCTION`` on the developer's word: the
         # salary page's kind chip, the one template that read the first, reads
         # the kind vocabulary's pre-tax ids instead, and the second never had a
-        # reader.
-        assert len(registered_keys) == 38, (
+        # reader.  37 since step#1034 deleted ``STATUS_CREDIT`` with the status
+        # it named (ruling#5810): the cell, the mobile card and the popover, its
+        # readers, ask ``drawn_status``'s ``on_card`` instead.
+        assert len(registered_keys) == 37, (
             "the ID-derived globals changed count -- update this number "
             "deliberately, and check the template that reads the new or "
             "removed constant"

@@ -326,7 +326,6 @@ class TestDailySeriesEdges:
                 amount=Decimal("300.00"),
                 description="Confirmed purchase",
                 purchased_on=date(2026, 3, 19),
-                is_credit=False,
             )
             db.session.add(entry)
             # The user read their bank balance on Mar 19 and it still showed

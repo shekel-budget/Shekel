@@ -61,19 +61,6 @@ def _on_account(account_id: int) -> ColumnElement[bool]:
     return TransactionEntry.account_id == account_id
 
 
-def _moves_cash() -> ColumnElement[bool]:
-    """Return the clause leaving out a purchase the old CC flag marks.
-
-    A flagged purchase never touches the account it is filed on: it leaves
-    later through its own CC Payback sibling (the card arc retires the flag
-    at CC-7, when a card purchase is a movement on the card).
-
-    Returns:
-        The clause over ``TransactionEntry``.
-    """
-    return TransactionEntry.is_credit.is_(False)
-
-
 def _dated() -> ColumnElement[bool]:
     """Return the SETTLED tier's narrowing: the bank was seen to take the money.
 
@@ -153,7 +140,7 @@ def rows_moving_money_on(account_id: int) -> ColumnElement[bool]:
         A SQLAlchemy boolean clause over :class:`Transaction`.
     """
     return Transaction.entries.any(
-        and_(_on_account(account_id), _moves_cash(), or_(_dated(), _in_flight())),
+        and_(_on_account(account_id), or_(_dated(), _in_flight())),
     )
 
 
@@ -170,7 +157,9 @@ def _movements_of(
     (:func:`~._events.in_flight_movements`, the
     un-dated ones) so the two are a PARTITION of the same set rather than two
     filters that could disagree about which movements exist at all (plan step
-    ``balance:X-bi-4a``).  Four clauses, each load-bearing:
+    ``balance:X-bi-4a``).  Four clauses, each load-bearing (a fifth, leaving
+    out a purchase the old CC flag marked, went at step#1034, which put each
+    on the card it was bought on: ruling#5552, finding#2975):
 
     * *scope* -- WHOSE movements: one account's for the fold
       (:func:`_on_account`), or every account one owner holds for the
@@ -182,7 +171,7 @@ def _movements_of(
       read through ``transaction_id`` and never copied (ruling **R-BAL35**).
     * the parent is BALANCE-CONTRIBUTING -- the shared
       :func:`~app.utils.balance_predicates.balance_contributing_clause`, so a
-      soft-deleted or Credit / Cancelled parent's movements are worth nothing
+      soft-deleted or Cancelled parent's movements are worth nothing
       here, and the worked-out ledger, which books this same load, holds no
       line for one.
     * the parent is a PLAN ROW, by the join on ``transaction_id``: a
@@ -222,7 +211,6 @@ def _movements_of(
             scope,
             Transaction.scenario_id == scenario_id,
             balance_contributing_clause(),
-            _moves_cash(),
             *narrowing,
         )
         .all()
@@ -247,15 +235,13 @@ def _dated_arms(
     :func:`~._cash_leg.movement_cash_leg`, which values a movement for the
     walk and the worked-out ledger alike, still asks the leg's gate.
 
-    **Three narrowings, each load-bearing** (:func:`_movements_of` holds the
+    **Two narrowings, each load-bearing** (:func:`_movements_of` holds the
     scope, scenario and contributing gate):
 
     * ``settled_on IS NOT NULL`` -- the day the bank was seen to take the
       money (:func:`_dated`).
-    * ``is_credit IS FALSE`` -- a purchase the old CC flag marks never
-      touches this account (:func:`_moves_cash`).
-    * the parent is BALANCE-CONTRIBUTING -- a soft-deleted or Credit /
-      Cancelled parent's movements are worth nothing, as they post nothing.
+    * the parent is BALANCE-CONTRIBUTING -- a soft-deleted or Cancelled
+      parent's movements are worth nothing, as they post nothing.
 
     These were :func:`~._events.settled_cash_facts`' own two queries until
     task#2526 gave the worked-out ledger the same two.
@@ -275,7 +261,6 @@ def _dated_arms(
         recorded_transfer_legs(
             scope,
             Transfer.scenario_id == scenario_id,
-            _moves_cash(),
             _dated(),
         ),
     )

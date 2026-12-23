@@ -15,18 +15,11 @@ from app.services import transfer_service
 from app.services.statement_match import RowKind, accept_match, matched_subjects, release_match
 from app.services.statement_match._candidates import unmatched_rows
 from app.services.transaction_service import settle_transaction
-from tests._test_helpers import (
-    create_account_of_type,
-    create_transfer,
-    on_both_sides,
-    payback_row_of,
-)
+from tests._test_helpers import create_account_of_type, create_transfer, on_both_sides
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_later_period,
     a_scope,
     a_submission,
-    a_transaction,
     accepted_acts,
     an_import,
     shown_by_the_other_statement,
@@ -47,35 +40,6 @@ from ._helpers import (
 
 class TestTheRowsRefusalsApplyToItsPayment:
     """A SETTLEMENT is the row's record, so the row's refusals are its own."""
-
-    def test_a_settled_paybacks_payment_refuses_the_banks_differing_figure(
-        self, app, seed_user,
-    ):
-        """Finding N-252's class on the third kind: no figure of its own to state."""
-        with app.app_context():
-            checking = seed_user["account"]
-            bank_day = _first_day(seed_user)
-            envelope = a_transaction(
-                seed_user, name="Card Spend", amount="300.00", is_envelope=True,
-            )
-            a_later_period(seed_user)
-            payback = payback_row_of(
-                db.session, seed_user, envelope, Decimal("60.00"), bank_day,
-            )
-            settle_transaction(payback, settle_day=_entered(bank_day))
-            db.session.commit()
-            line = a_bank_line(
-                seed_user, an_import(seed_user), amount="-55.00", posted_on=bank_day,
-            )
-            db.session.commit()
-            scope = a_scope(seed_user, checking)
-            submission = a_submission(scope, lines=[line], transactions=[payback])
-            assert {row.kind for row in submission.rows} == {RowKind.SETTLEMENT}
-
-            with pytest.raises(ValidationError, match="no figure of its own"):
-                accept_match(submission, scope)
-            db.session.rollback()
-            assert db.session.query(StatementMatch).count() == 0
 
     def test_a_settled_transfer_sides_payment_refuses_a_correction(
         self, app, seed_user,

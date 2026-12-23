@@ -82,9 +82,16 @@ require_db_container() {
 }
 
 # ── The compose project a container was made from ────────────────
-# Print one command for the operator to paste, each word shell-quoted.
+# Print one command for the operator to paste, each word shell-quoted.  A
+# script run as root prints it with sudo: root's stack is one its operator's
+# own account cannot read (production's .env and secrets are root's), so the
+# command without it would fail as pasted (step#5223).
 print_command() {
-    local quoted
+    local quoted uid
+    uid=$(id -u)
+    if [[ "${uid}" -eq 0 ]]; then
+        set -- sudo "$@"
+    fi
     printf -v quoted '%q ' "$@"
     echo "      ${quoted% }"
 }

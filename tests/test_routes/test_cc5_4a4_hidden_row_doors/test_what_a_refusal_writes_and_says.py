@@ -1,12 +1,14 @@
-"""A settle verb refusing a deleted row writes no staged state (reviews 7 and 8), a refused
-purchase removal is the list's banner and not a 500 (CC-376), and the payback sentences name the
-payback and its dollars.
+"""A settle verb refusing a deleted row writes no staged state (reviews 7 and 8), and a refused
+purchase removal is the list's banner and not a 500 (CC-376).
+
+The card payback's refusals of a purchase write, and the sentences naming the payback in dollars
+(review 6's M3, review 7's L4, review 8's L5), were graded here until the payback sync they belonged
+to went at step#1034's task#5585 (ruling#5552).
 """
 
 from __future__ import annotations
 
 from datetime import timedelta
-from decimal import Decimal
 
 import pytest
 from sqlalchemy import event
@@ -16,14 +18,11 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import entry_service
 from app.services.transaction_service import (
     settle_amounts_by_key, settle_from_entries, settle_transaction,
 )
-from app.utils.dates import display_today
 from app.utils.hidden_row import HiddenRow
-from tests._legacy_credit import plant_old_flagged_purchase
-from tests._test_helpers import amount_basis_for, typed
+from tests._test_helpers import amount_basis_for
 from tests.test_services.test_statement_match._builders import a_purchase, a_transaction
 
 from ._helpers import _occurrence, _settle
@@ -202,50 +201,6 @@ class TestARefusedRemovalIsTheListsBanner:
             db.session.expire_all()
             assert db.session.get(TransactionEntry, purchase_id) is not None
 
-    def test_a_paid_payback_is_named_with_its_dollars(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
-        """Review 6's M3, an ordinary flow: pay the card, then remove the card purchase.
-
-        A made-up $50.00 card purchase on a $120.00 Groceries envelope creates
-        its payback, the payback is marked Paid, and the purchase's delete is
-        refused.  Before: "Payback 2 has settled at 50.00 ..." -- an id, and a
-        figure with no dollar sign (ruling R-CC98).
-        """
-        with app.app_context():
-            _template, envelope = _occurrence(
-                seed_user, seed_periods_today[3], name="Groceries",
-                amount="120.00", is_envelope=True,
-            )
-            envelope_id = envelope.id
-            purchase = plant_old_flagged_purchase(
-                envelope_id, seed_user["user"].id, entry_service.EntryDetails(
-                    figure=typed(Decimal("50.00")), description="Made-up store",
-                    purchased_on=display_today(),
-                ),
-            )
-            db.session.commit()
-            purchase_id = purchase.id
-            payback = db.session.query(Transaction).filter_by(
-                credit_payback_for_id=envelope_id,
-            ).one()
-            payback_id = payback.id
-            settle_transaction(payback)
-            db.session.commit()
-
-            response = auth_client.delete(
-                f"/transactions/{envelope_id}/entries/{purchase_id}",
-            )
-
-            body = response.get_data(as_text=True)
-            assert response.status_code == 400
-            assert response.headers.get("Shekel-Designed-Fragment") == "1"
-            assert "CC Payback: Groceries" in body
-            assert "has settled at $50.00, so it cannot be removed" in body
-            assert f"Payback {payback_id}" not in body
-            db.session.expire_all()
-            assert db.session.get(TransactionEntry, purchase_id) is not None
-
     def test_a_payment_record_is_named_by_its_row(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
@@ -278,118 +233,3 @@ class TestARefusedRemovalIsTheListsBanner:
             assert "record of transaction" not in body
             db.session.expire_all()
             assert db.session.get(TransactionEntry, record_id) is not None
-
-
-def _card_purchase(envelope_id, user_id, amount, description):
-    """Record a made-up card purchase (a negative *amount* is a refund) on *envelope_id*."""
-    return plant_old_flagged_purchase(
-        envelope_id, user_id, entry_service.EntryDetails(
-            figure=typed(Decimal(amount)), description=description,
-            purchased_on=display_today(),
-        ),
-    )
-
-
-class TestThePaybackSentencesSayDollars:
-    """Review 7's L4: review 6's M3 sentences name the payback and its dollars.
-
-    Review 6 made two more of the card payback's refusals name the row and
-    print its figures in dollars (ruling R-CC98); no test read either
-    sentence past "has settled at", so reverting one to "Payback 2 has
-    settled at 1200.00" or dropping a "$" passed the suite (review 7's R1
-    and R2).  The figures carry a thousands separator, so the format is
-    graded too.
-    """
-
-    def test_a_later_card_purchase_names_the_payback_in_dollars(
-        self, app, db, seed_user, seed_periods_today,
-    ):
-        """The $1,200.00 card purchase's payback is Paid, then a $50.00 one is added."""
-        with app.app_context():
-            _template, envelope = _occurrence(
-                seed_user, seed_periods_today[3], name="Groceries",
-                amount="1500.00", is_envelope=True,
-            )
-            envelope_id, user_id = envelope.id, seed_user["user"].id
-            _card_purchase(envelope_id, user_id, "1200.00", "Made-up store")
-            db.session.commit()
-            payback = db.session.query(Transaction).filter_by(
-                credit_payback_for_id=envelope_id,
-            ).one()
-            payback_id = payback.id
-            settle_transaction(payback)
-            db.session.commit()
-
-            with pytest.raises(ValidationError) as refused:
-                _card_purchase(envelope_id, user_id, "50.00", "Made-up store")
-            db.session.rollback()
-
-            assert str(refused.value) == (
-                "The payback 'CC Payback: Groceries' has settled at "
-                "$1,200.00, so it cannot be re-derived to $1,250.00: a "
-                "settled row records what MOVED. Set the payback back to "
-                "Projected, then record this purchase -- the figure it "
-                "recorded is kept, and marking it paid again books the new "
-                "total."
-            )
-            assert f"Payback {payback_id}" not in str(refused.value)
-
-    def test_a_refund_past_the_card_purchases_says_its_dollars(
-        self, app, db, seed_user, seed_periods_today,
-    ):
-        """A $100.00 card purchase, then a $1,334.56 card refund: $1,234.56 over."""
-        with app.app_context():
-            _template, envelope = _occurrence(
-                seed_user, seed_periods_today[3], name="Groceries",
-                amount="300.00", is_envelope=True,
-            )
-            envelope_id, user_id = envelope.id, seed_user["user"].id
-            _card_purchase(envelope_id, user_id, "100.00", "Made-up store")
-            db.session.commit()
-
-            with pytest.raises(ValidationError) as refused:
-                _card_purchase(
-                    envelope_id, user_id, "-1334.56", "Made-up refund",
-                )
-            db.session.rollback()
-
-            assert str(refused.value).startswith(
-                "The card refunds on 'Groceries' now exceed its card "
-                "purchases by $1,234.56, which would mean the card owes YOU "
-                "rather than the other way round."
-            )
-
-    def test_a_removed_card_purchase_names_the_payback_in_dollars(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
-        """The $1,200.00 card purchase's payback is Paid, then the purchase is removed.
-
-        Review 8's L5: the third sentence, graded only at $50.00 (by
-        :meth:`TestARefusedRemovalIsTheListsBanner.test_a_paid_payback_is_named_with_its_dollars`),
-        so a lost thousands separator passed.
-        """
-        with app.app_context():
-            _template, envelope = _occurrence(
-                seed_user, seed_periods_today[3], name="Groceries",
-                amount="1500.00", is_envelope=True,
-            )
-            envelope_id, user_id = envelope.id, seed_user["user"].id
-            purchase_id = _card_purchase(
-                envelope_id, user_id, "1200.00", "Made-up store",
-            ).id
-            db.session.commit()
-            settle_transaction(db.session.query(Transaction).filter_by(
-                credit_payback_for_id=envelope_id,
-            ).one())
-            db.session.commit()
-
-            response = auth_client.delete(
-                f"/transactions/{envelope_id}/entries/{purchase_id}",
-            )
-
-            assert response.status_code == 400
-            assert "has settled at $1,200.00, so it cannot be removed" in (
-                response.get_data(as_text=True)
-            )
-            db.session.expire_all()
-            assert db.session.get(TransactionEntry, purchase_id) is not None

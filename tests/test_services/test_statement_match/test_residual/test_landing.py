@@ -26,7 +26,7 @@ from tests.test_services.test_statement_match._builders import (
 )
 from tests._test_helpers import resolved_amount
 
-from ._helpers import _submit, _minted, _ALine, a_named_row, _a_cc_payback
+from ._helpers import _submit, _minted, _ALine, a_named_row
 
 
 class TestALoneRowsLandingIsTheOldAnswerEXACTLY:
@@ -489,47 +489,6 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         assert "reviewed against a difference of +0.04" in str(caught.value)
         assert "now comes to +0.05" in str(caught.value)
         assert status_seam.recorded_settlement(salary) is None
-        assert not _minted(seed_user)
-
-    def test_an_UNNAMED_member_with_no_figure_of_its_own_still_refuses(
-        self, app, db, seed_user,
-    ):
-        """``_reject_uncorrectable_row`` is asked of EVERY member, still.
-
-        A CC payback's figure is a fact about the card spend it repays, so a
-        difference on a group holding one is a different repair on a
-        different row, and one this door must not paper over.  (Through plan
-        step ``balance:X-bi-4a``'s first cut the member was an envelope
-        holding a purchase, whose figure is its purchases; ruling **R-BAL81**
-        keeps such a row out of the offer altogether, so the payback is the
-        census's one member the matcher still offers.)
-
-        **The attribution here points at the OTHER member**, which is what
-        makes this a firing control for the widening rather than a restatement
-        of the refusal: narrowing the census to *the member that absorbs the
-        gap* -- the obvious simplification once one member is named -- passes
-        every case that attributes to the bad row and drops this one, booking
-        `$0.06` to Uncategorized beside an envelope whose own sentence says
-        what to fix.  Plan step ``bank_import:X-f6d-4`` measured that
-        substitution at `$180.00` when the dispatch was on ``len(rows) == 1``.
-        """
-        statement = an_import(seed_user)
-        line = a_bank_line(
-            seed_user, statement, amount="-280.06",
-            posted_on=seed_user["bootstrap_period"].start_date,
-        )
-        payback = _a_cc_payback(seed_user, amount="180.00")
-        priced = a_transaction(seed_user, name="Electricity", amount="100.00")
-
-        with pytest.raises(ValidationError) as caught:
-            _submit(
-                seed_user, lines=[line], transactions=[payback, priced],
-                residual="-0.06",
-                attributed=(RowKind.TRANSACTION, priced),
-            )
-
-        assert "no figure of its own" in str(caught.value)
-        assert status_seam.recorded_settlement(priced) is None
         assert not _minted(seed_user)
 
     def test_the_UNDO_of_an_attributed_group_removes_NOTHING(

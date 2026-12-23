@@ -140,8 +140,8 @@ def settle_from_entries(
          a programming error and surfaces as a ``ValidationError``.
       3. ``txn.status`` is mutable (``status.is_immutable`` is False).
          The only mutable status in the current schema is ``Projected``;
-         settling a row that is already Paid, Received, Cancelled or
-         Credit is meaningless and indicates a caller bug.
+         settling a row that is already Paid, Received or Cancelled is
+         meaningless and indicates a caller bug.
 
     Args:
         txn: The Transaction to settle.  Must be attached to the
@@ -184,9 +184,7 @@ def settle_from_entries(
     reject_unsettleable(txn)
     # Resolved purchase-tracking check: the DEFINITION's ``is_envelope``
     # (``tracks_purchases`` accesses the template exactly as the prior guard
-    # did; a row naming no definition answers False off its own
-    # ``template_id``, so the cheap-first / autoflush-safe ordering holds for
-    # it).
+    # did).
     if not txn.tracks_purchases:
         raise ValidationError(
             f"Transaction {txn.id} is not envelope-tracked; "

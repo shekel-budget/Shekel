@@ -29,6 +29,7 @@ from app.services import card_payoff, cash_ledger, recurrence_engine, reconcile_
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.grid_view_service import DrawnStatus
 from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
     create_account_of_type,
@@ -37,6 +38,12 @@ from tests._test_helpers import (
     one_off_row_of,
     outstanding_set_of,
 )
+
+#: What the screen shows of a row Paid on a card, and of one Paid from cash
+#: (``grid_view_service.drawn_status``): Credit is a label and no status
+#: (ruling#5810), so a test compares the whole drawn value.
+DRAWN_CREDIT = DrawnStatus(name="Credit", is_settled=False, on_card=True)
+DRAWN_PAID = DrawnStatus(name="Paid", is_settled=True, on_card=False)
 
 
 def add_card(seed_user, name: str = "Visa") -> Account:

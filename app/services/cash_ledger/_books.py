@@ -76,7 +76,7 @@ same pairing ``ck_transaction_entries_positive_amount`` has with
 Each opening-side predicate has to refuse exactly what its trigger refuses, or a
 submission passes here and aborts at COMMIT with a message no surface can
 render -- and the trigger's row set is deliberately WIDER than the balance
-fold's: it counts SOFT-DELETED rows and the Credit / Cancelled statuses, so a
+fold's: it counts SOFT-DELETED rows and Cancelled ones, so a
 row the owner cannot see still bounds how far back their books may be restated
 (see :data:`app.opening_infrastructure.SETTLED_MOVEMENTS_SQL` for why narrowing
 it opens a hole on RESTORE).  Interpolating that one SQL statement is what
@@ -374,7 +374,7 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
 
     **The row set is deliberately WIDER than the balance fold's**, so this
     answers a day the fold ignores.  ``balance_contributing_clause`` excludes
-    ``is_deleted`` rows and the Credit / Cancelled statuses; this counts them,
+    ``is_deleted`` rows and Cancelled ones; this counts them,
     because un-deleting a row is an ``UPDATE`` of ``is_deleted`` alone and the
     movement trigger fires ``UPDATE OF settled_on, account_id`` -- so a
     restored pre-books row would pass every tier untouched.  The cost is

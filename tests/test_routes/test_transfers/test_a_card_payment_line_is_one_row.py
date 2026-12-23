@@ -1,8 +1,8 @@
 """A bank's card-payment line is one row on the card's payment: N-311 re-measured.
 
 Plan step **credit_card:CC-6**, its task#4120, finding#1311 (**N-311**).
-The finding was measured on 2026-08-16, on the old Credit workflow: it books one
-payback row per card purchase and settles them in batches, while the bank shows one
+The finding was measured on 2026-08-16, on the old Credit workflow: it booked one
+payback row per card purchase and settled them in batches, while the bank shows one
 ACH per real payment, so only 1 of 9 bank card payments had a set of rows summing
 to it.  On the card's payment each real payment is one row: the payoff row each
 payday at the card's worked-out figure, that row typed over, or an extra payment

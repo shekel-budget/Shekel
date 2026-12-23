@@ -18,9 +18,10 @@ rules was measured to be load-bearing on the developer's own production clone
   ``CC Payback: Mint Mobile`` row 0.106% away and an `Amazon` swipe with a
   ``Kayla`` envelope 0.339% away, while the genuine `Geico` pairs sit 0.180%
   out, so no distance separates them;
-* the row's own FIGURE -- 2 of those 4 wrong candidates are CC paybacks the
-  accept door refuses by name, so offering one renders an Accept that cannot
-  succeed;
+* the row's own FIGURE -- 2 of those 4 wrong candidates were CC paybacks the
+  accept door refused by name, so offering one rendered an Accept that could
+  not succeed.  Its one member since step#1034's task#5717 is a transfer's
+  side, whose figure is its transfer's;
 * the DAY WINDOW, shared with the exact tier rather than re-derived;
 * being the ONLY candidate on both sides, because two rows that both name the
   merchant have exhausted the evidence and separating them by two basis points
@@ -69,11 +70,11 @@ def _line(line_id, amount, posted_on=_DAY, merchant="Geico"):
 
 def _row(  # pylint: disable=too-many-arguments
     row_id, amount, settled_on=_DAY, label="Geico",
-    states_own_figure=True, transfer_id=None, kind=RowKind.TRANSACTION,
+    transfer_id=None, kind=RowKind.TRANSACTION,
 ):
     """Return one SETTLED candidate row whose window is its settle day.
 
-    Pylint: too-many-arguments (7/5) -- **each names one admission rule this
+    Pylint: too-many-arguments (6/5) -- **each names one admission rule this
     tier applies**, and a case that could not vary them one at a time could not
     show which rule refused.  A parameter object here would be a value with no
     consumer but this file.
@@ -83,7 +84,7 @@ def _row(  # pylint: disable=too-many-arguments
         kind=kind, row_id=row_id, label=label,
         cash_amount=Decimal(amount), settled_on=settled_on,
         is_settled=settled_on is not None,
-        states_own_figure=states_own_figure, transfer_id=transfer_id,
+        transfer_id=transfer_id,
         period=_PERIOD,
         # A purchase's budget clock is its own day; the period start stands
         # in for it here exactly as ``expected_on`` did before X-gz, and a
@@ -106,7 +107,7 @@ def _reconciled(row_id, amount, made, asserted):
         version_id=1,
         kind=RowKind.PURCHASE, row_id=row_id, label="Groceries: Walmart",
         cash_amount=Decimal(amount), settled_on=asserted, is_settled=True,
-        states_own_figure=True, parent_id=900,
+        parent_id=900,
         purchased_on=made, period=_PERIOD,
         settle_day_basis=SettledDayBasisEnum.ASSERTED,
     )
@@ -364,37 +365,17 @@ class TestItOffersNothingTheDoorWouldREFUSE:
     :attr:`~._subjects.CandidateRow.figure_is_correctable` exists for.
     """
 
-    def test_a_row_whose_FIGURE_IS_NOT_ITS_OWN_is_not_offered(self):
-        """An envelope worth its purchases, a payback worth what it repays.
-
-        Measured live: 2 of the 4 wrong near candidates on the developer's own
-        clone are CC paybacks, and the door refuses both by name -- so without
-        this clause the screen offers an Accept button that always fails.
-        """
-        proposals, undecided = _offered(
-            [_line(1, "-178.29")],
-            [_row(1, "-178.32", states_own_figure=False)],
-        )
-
-        assert proposals == []
-        # **...and the tier does NOT report it**, which is a measured decision
-        # rather than an oversight (plan step ``bank_import:X-ge-1``).  A row
-        # whose figure is whatever its contents come to is the ordinary shape
-        # here -- every envelope is one -- so publishing it as *the pass
-        # declined a candidate* withheld the very Groceries filing ruling
-        # R-GU exists to perform.  The two refusals this tier DOES publish are
-        # about evidence for the pairing; this one is about the row's own
-        # model.  See ``_near._FIGURE_ADMITTED``.
-        assert set(undecided) == set()
-
     def test_a_TRANSFER_side_another_statement_showed_is_not_offered(self):
         """A transfer's two halves move its ONE figure, and the other bank has stated it.
 
         The two statements disagree about the transfer, and the door refuses
         to choose between them, so the pairing is never put in front of the
         owner as an accept.
+        It is the refusal's one member since step#1034's task#5717
+        (finding#5716): a row whose figure was its purchases or the card
+        spend it repaid reached it until then, and its case went with it.
         """
-        proposals, _ = _offered(
+        proposals, undecided = _offered(
             [_line(1, "-178.29")],
             [replace(
                 _row(1, "-178.32", transfer_id=77, kind=RowKind.LEG),
@@ -403,6 +384,11 @@ class TestItOffersNothingTheDoorWouldREFUSE:
         )
 
         assert proposals == []
+        # **...and the tier does NOT report it**, a decision rather than an
+        # oversight (plan step ``bank_import:X-ge-1``): the two refusals this
+        # tier DOES publish are about evidence for the pairing, and this one
+        # is about the row's own model.  See ``_near._FIGURE_ADMITTED``.
+        assert set(undecided) == set()
 
     def test_a_SIGN_disagreement_cannot_reach_the_bound(self):
         """Arithmetic rather than a clause, and asserted so it stays true.
@@ -436,7 +422,7 @@ class TestItOffersNothingTheDoorWouldREFUSE:
 class TestTheCorrectableAccessorItself:
     """:attr:`~._subjects.CandidateRow.figure_is_correctable` in its own right.
 
-    The composite BOTH the proposer and the accept door ask, reached only
+    The one term BOTH the proposer and the accept door ask, reached only
     through :func:`~._near.near_misses` above.  It is asserted directly too
     because it is the one statement of *could the door take a variance here*,
     and a shape it got wrong would show up on this screen as an Accept button
@@ -445,17 +431,11 @@ class TestTheCorrectableAccessorItself:
     """
 
     def test_an_ordinary_row_and_a_purchase_are_correctable(self):
-        """Both store a figure of their own and belong to no transfer."""
+        """Neither belongs to a transfer."""
         assert _row(1, "-25.00").figure_is_correctable is True
         assert _row(
             1, "-25.00", kind=RowKind.PURCHASE,
         ).figure_is_correctable is True
-
-    def test_a_DERIVED_figure_is_not(self):
-        """An envelope worth its purchases, a payback worth what it repays."""
-        assert _row(
-            1, "-25.00", states_own_figure=False,
-        ).figure_is_correctable is False
 
     def test_a_TRANSFER_side_another_statement_showed_is_not(self):
         """A transfer's two halves move its ONE figure, and the other bank has stated it.

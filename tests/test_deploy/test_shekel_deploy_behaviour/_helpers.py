@@ -8,19 +8,18 @@ import hashlib
 import os
 import pathlib
 import shlex
+import shutil
 import subprocess
-import textwrap
 
 from tests._repo_root import REPO_ROOT
-# The script and the functions it sources, from the one module that reads the repository the
-# script names.
+# The script, the functions it sources and the address it pulls from, from the one module that
+# reads the repository the script names.
 from tests.test_deploy._repository import (
     DEPLOY_LIB as _DEPLOY_LIB, DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
 )
+from tests.test_deploy.installed_tree import TREE_FILES, TREE_LINKS
 
-
-#: The restore a refusal names, in the script's own checkout (ruling#3675).
-_RESTORE_SCRIPT = REPO_ROOT / "scripts" / "restore.sh"
+from ._stub_programs import _FAKE_ANSWERS, _write_fake_docker, _write_fake_pacman
 
 
 #: The digest of the image the stack runs before a deploy.
@@ -47,6 +46,14 @@ _OLD = f"{_EARLIER_HOME}@{_OLD_DIGEST}"
 _NEW = f"{image_address()}@{_NEW_DIGEST}"
 
 
+#: The images the stack's compose files pin beside the app's, the database's and Valkey's, as
+#: ``docker compose config --images`` prints them.
+_STACK_IMAGES = (
+    "postgres:18-alpine@sha256:" + "d" * 64,
+    "valkey/valkey:9-alpine@sha256:" + "e" * 64,
+)
+
+
 def _image_id(reference: str) -> str:
     """Return the local image ID the stub reports for the image at *reference*.
 
@@ -66,255 +73,89 @@ def _image_id(reference: str) -> str:
     return "sha256:" + hashlib.sha256(reference.encode("ascii")).hexdigest()
 
 
-#: What a readable ``pg_dump -Fc`` archive starts with.  The stub writes it and
-#: the stub's ``pg_restore -l`` requires it, so "the dump is validated before
-#: it is renamed into place" becomes an observable fact rather than a claim.
-_DUMP_MAGIC = "PGDMP-FAKE"
+def _commit(reference: str) -> str:
+    """Return the commit the stub says the image at *reference* was built from, its label.
 
-
-#: The terminator only a COMPLETE archive carries.
-_DUMP_END = "ENDOFARCHIVE"
-
-
-def _write_fake_docker(bin_dir: pathlib.Path) -> None:
-    """Install a scripted ``docker`` stub onto a PATH directory.
+    Derived from the reference, as the stub ``docker`` derives it, and unlike both the reference
+    and its image ID, so a script that compared a commit with either would be seen.
 
     Args:
-        bin_dir: Directory placed first on ``PATH`` for the run.
+        reference: An image's full reference, ``<address>@sha256:...``.
+
+    Returns:
+        A whole commit id, 40 hex digits.
     """
-    stub = bin_dir / "docker"
-    stub.write_text(textwrap.dedent(f"""\
-        #!/usr/bin/env bash
-        # Scripted stand-in for the docker CLI.  Every invocation is logged so
-        # the test can assert ORDER; behaviour is driven by FAKE_* env vars.
-        # `compose config` reads the compose files and starts nothing, so it is
-        # logged apart: a line that begins `compose` can start a container.
-        if [ "$1 ${{2-}}" = "compose config" ]; then
-            printf 'files-read: %s\\n' "$*" >>"$FAKE_LOG"
-            [ "$FAKE_CONFIG_RC" != "0" ] && {{
-                printf 'fake compose: %s\\n' "$FAKE_CONFIG_ERR" >&2
-                exit "$FAKE_CONFIG_RC"
-            }}
-            printf 'files-read-in: %s\\n' "$PWD" >>"$FAKE_LOG"
-            printf '%s' "$FAKE_SERVICES"
-            exit 0
-        fi
-        printf '%s\\n' "$*" >>"$FAKE_LOG"
+    return hashlib.sha256(f"commit:{reference}".encode("ascii")).hexdigest()[:40]
 
-        # An image is named by its full reference, and the daemon tells the
-        # images it HOLDS (FAKE_HELD_FILE, one reference a line) from those a
-        # registry SERVES (FAKE_SERVED_FILE).  The pin's image is held and, at
-        # an address that serves it no longer, not served.
-        named() {{
-            # The reference a call names: its one argument holding a digest.
-            local arg
-            for arg in "$@"; do
-                case "$arg" in *@sha256:*) printf '%s\\n' "$arg"; return 0 ;; esac
-            done
-            return 1
-        }}
-        held() {{ grep -qxF -- "$1" "$FAKE_HELD_FILE"; }}
-        served() {{ grep -qxF -- "$1" "$FAKE_SERVED_FILE"; }}
 
-        case "$1" in
-        info) exit 0 ;;
-        pull)
-            # `docker pull -q <ref>`: only a reference a registry serves
-            # pulls, and pulling it puts it among the images held.
-            ref="${{!#}}"
-            if ! served "$ref"; then
-                printf 'Error response from daemon: %s: denied\\n' "$ref" >&2
-                exit 1
-            fi
-            printf '%s\\n' "$ref" >>"$FAKE_HELD_FILE"
-            exit 0
-            ;;
-        image)
-            # `docker image inspect --format {{{{.Id}}}} <ref>`: the target's
-            # image ID once it is held (an empty FAKE_TARGET_IMAGE_ID models
-            # one that cannot be read), refused in docker's words for one
-            # the daemon does not hold, or resolving :latest to its digests.
-            for arg in "$@"; do
-                if [ "$arg" = '{{{{.Id}}}}' ]; then
-                    ref=$(named "$@") || exit 1
-                    if ! held "$ref"; then
-                        printf 'Error response from daemon: No such image: %s\\n' "$ref" >&2
-                        exit 1
-                    fi
-                    [ "$ref" = "$FAKE_NEW_REF" ] || exit 1
-                    [ -z "$FAKE_TARGET_IMAGE_ID" ] && exit 1
-                    printf '%s\\n' "$FAKE_TARGET_IMAGE_ID"
-                    exit 0
-                fi
-            done
-            # :latest's RepoDigests, from a FILE like the listings: the
-            # regression's list outgrows an environment string.
-            # FAKE_IMAGE_INSPECT_RC models an inspect that fails.
-            [ "$FAKE_IMAGE_INSPECT_RC" != "0" ] && exit "$FAKE_IMAGE_INSPECT_RC"
-            cat "$FAKE_REPO_DIGESTS_FILE"
-            exit 0
-            ;;
-        run)
-            # The pre-flight's two questions of the image the WHOLE
-            # reference names: whether it holds the migrate service's
-            # entrypoint, and its migrations, one line per file, read from a
-            # FILE, since the regression's listing is larger than one
-            # environment string may be (128 KiB, MAX_ARG_STRLEN).  docker
-            # runs the copy it holds, pulls one a registry serves, and finds
-            # nothing else.
-            ref=$(named "$@") || exit 125
-            if ! held "$ref"; then
-                if ! served "$ref"; then
-                    printf "Unable to find image '%s' locally: denied\\n" "$ref" >&2
-                    exit 125
-                fi
-                printf '%s\\n' "$ref" >>"$FAKE_HELD_FILE"
-            fi
-            # Whether the image holds the migrate service's entrypoint
-            # (FAKE_OLD_LAYOUT_RC, FAKE_NEW_LAYOUT_RC: 0 it does, 1 it does
-            # not, else docker failing).
-            case "$*" in
-            *owner_entrypoint*)
-                case "$ref" in
-                "$FAKE_OLD_REF") exit "$FAKE_OLD_LAYOUT_RC" ;;
-                "$FAKE_NEW_REF") exit "$FAKE_NEW_LAYOUT_RC" ;;
-                esac
-                printf 'stub: no layout for %s\\n' "$ref" >&2
-                exit 125
-                ;;
-            esac
-            case "$ref" in
-            "$FAKE_OLD_REF") cat "$FAKE_OLD_MIGRATIONS_FILE" ;;
-            "$FAKE_NEW_REF") cat "$FAKE_NEW_MIGRATIONS_FILE" ;;
-            *)
-                printf 'stub: no listing for %s\\n' "$ref" >&2
-                exit 1
-                ;;
-            esac
-            exit 0
-            ;;
-        inspect)
-            # The db running-check, the health poll, and the app container's
-            # image ID (an empty FAKE_CONTAINER_IMAGE_ID models no container).
-            for arg in "$@"; do
-                case "$arg" in
-                *State.Running*)
-                    # The migrate container's running-check: whether a
-                    # deploy is still running there.
-                    if [ "${{@: -1}}" = "$FAKE_MIGRATE_CONTAINER" ]; then
-                        printf '%s\\n' "$FAKE_MIGRATE_RUNNING"
-                        exit 0
-                    fi
-                    # FAKE_DB_INSPECT_RC models a container docker cannot find.
-                    [ "$FAKE_DB_INSPECT_RC" != "0" ] && exit "$FAKE_DB_INSPECT_RC"
-                    printf '%s\\n' "$FAKE_DB_RUNNING"
-                    exit 0
-                    ;;
-                *State.Health*)  printf '%s\\n' "$FAKE_HEALTH";     exit 0 ;;
-                '{{{{.Image}}}}')
-                    [ -z "$FAKE_CONTAINER_IMAGE_ID" ] && exit 1
-                    printf '%s\\n' "$FAKE_CONTAINER_IMAGE_ID"
-                    exit 0
-                    ;;
-                esac
-            done
-            exit 0
-            ;;
-        stop)
-            # Stopping the failed container before the stamp is re-read
-            # (plan step balance:X-cv).  FAKE_STOP_RC models a daemon that
-            # refuses, and FAKE_MIGRATE_STOP_RC one that refuses the migrate
-            # container.
-            [ "$2" = "$FAKE_MIGRATE_CONTAINER" ] && exit "$FAKE_MIGRATE_STOP_RC"
-            exit "$FAKE_STOP_RC"
-            ;;
-        exec)
-            for arg in "$@"; do
-                case "$arg" in
-                psql)
-                    # public.alembic_version.  The stamp ADVANCES once the
-                    # deploy has run, which is what a migration at the
-                    # deploy's step 3 does and what makes the post-failure
-                    # re-read mean something.  FAKE_STAMP_REREAD_RC models a
-                    # re-read that fails (finding BAL-535).
-                    if grep -q '^compose' "$FAKE_LOG"; then
-                        [ "$FAKE_STAMP_REREAD_RC" != "0" ] && exit "$FAKE_STAMP_REREAD_RC"
-                        printf '%s\\n' "$FAKE_STAMPED_AFTER"
-                    else
-                        printf '%s\\n' "$FAKE_STAMPED"
-                    fi
-                    exit 0
-                    ;;
-                pg_dump)
-                    [ "$FAKE_PGDUMP_RC" != "0" ] && {{
-                        printf 'fake pg_dump: %s\\n' "$FAKE_PGDUMP_ERR" >&2
-                        exit "$FAKE_PGDUMP_RC"
-                    }}
-                    # What the backup directory holds while the archive is
-                    # written: only a .part file, or a Ctrl-C here would
-                    # leave a truncated dump wearing a valid name.
-                    saw=$(ls -A "$FAKE_BACKUP_DIR")
-                    printf 'pg_dump-saw %s\\n' "${{saw//$'\\n'/ }}" >>"$FAKE_LOG"
-                    # A truncated archive keeps the header (so a TOC-only
-                    # read still succeeds) and loses the terminator.
-                    if [ "$FAKE_DUMP_TRUNCATED" = "1" ]; then
-                        printf '{_DUMP_MAGIC}|payl'
-                    else
-                        printf '{_DUMP_MAGIC}|payload|{_DUMP_END}'
-                    fi
-                    exit 0
-                    ;;
-                pg_restore)
-                    # -l reads only the table of contents; -f decodes every
-                    # data block.  Modelled separately ON PURPOSE: measured on
-                    # a real archive, -l accepts a 99%-truncated dump, so a
-                    # script that validated with -l would rename a corrupt
-                    # artifact into place and the test must be able to see it.
-                    body=$(cat)
-                    for a in "$@"; do
-                        if [ "$a" = "-l" ]; then
-                            case "$body" in
-                            {_DUMP_MAGIC}*) exit 0 ;;
-                            *) exit 1 ;;
-                            esac
-                        fi
-                    done
-                    case "$body" in
-                    *{_DUMP_END}) exit 0 ;;
-                    *) exit 1 ;;
-                    esac
-                    ;;
-                esac
-            done
-            exit 0
-            ;;
-        logs)
-            # The failed containers' logs, which the script saves beside the
-            # dump before a re-pin recreates them (plan step balance:X-cv).
-            # FAKE_LOGS_RC and FAKE_MIGRATE_LOGS_RC model a container with
-            # none.
-            if [ "$2" = "$FAKE_MIGRATE_CONTAINER" ]; then
-                [ "$FAKE_MIGRATE_LOGS_RC" != "0" ] && exit "$FAKE_MIGRATE_LOGS_RC"
-                printf '%s\\n' "$FAKE_MIGRATE_LOG"
-                exit 0
-            fi
-            [ "$FAKE_LOGS_RC" != "0" ] && exit "$FAKE_LOGS_RC"
-            printf '%s\\n' "$FAKE_CONTAINER_LOG"
-            exit 0
-            ;;
-        compose)
-            # Record whether a dump already existed when the deploy ran.
-            if compgen -G "$FAKE_BACKUP_DIR/*.dump" >/dev/null; then
-                printf 'compose-saw-dump\\n' >>"$FAKE_LOG"
-            else
-                printf 'compose-saw-NO-dump\\n' >>"$FAKE_LOG"
-            fi
-            exit "$FAKE_COMPOSE_RC"
-            ;;
-        esac
-        exit 0
-        """), encoding="utf-8")
-    stub.chmod(0o755)
+def _version(commit: str) -> str:
+    """Return the version of production's package built from *commit*, as ``pacman -Q`` prints
+    it: ``rCOUNT.COMMIT-REL``, the whole commit (ruling#5434).
+
+    Args:
+        commit: The commit the package was built from.
+
+    Returns:
+        The version.
+    """
+    return f"r8641.{commit}-1"
+
+
+def _write_tree(root: pathlib.Path, *, leave_out: tuple[pathlib.Path, ...] = ()) -> pathlib.Path:
+    """Copy the deploy's files and links into a tree at *root*, laid out as production's package
+    installs them (``installed_tree``, which ``packages/homelab-shekel``'s test holds the package
+    to).  The stack writes its settings file beside the script.
+
+    Args:
+        root: The tree's folder, made here.
+        leave_out: The files, as ``TREE_FILES`` names them, the tree does not get.
+
+    Returns:
+        The tree's copy of the script.
+    """
+    for relative, source in TREE_FILES.items():
+        if relative in leave_out:
+            continue
+        copy = root / relative
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, copy)
+    for relative, target in TREE_LINKS.items():
+        (root / relative).symlink_to(target)
+    return root / "deploy" / "shekel-deploy.sh"
+
+
+def _write_settings(script: pathlib.Path, settings: dict[str, str]) -> pathlib.Path:
+    """Write *settings*, one ``KEY=value`` line each, as the settings file beside *script*.
+
+    Args:
+        script: The tree's script; the file is written beside the file it resolves to.
+        settings: The settings, by key.
+
+    Returns:
+        The file written.
+    """
+    path = script.resolve().parent / "shekel-deploy.conf"
+    assert not path.is_relative_to(REPO_ROOT), (
+        f"{script} resolves into the repository, whose settings file is production's: a "
+        "test writes settings only into a tree of its own")
+    path.write_text("".join(f"{key}={value}\n" for key, value in settings.items()),
+                    encoding="utf-8")
+    return path
+
+
+def _marker_program(folder: pathlib.Path, name: str, marker: pathlib.Path) -> None:
+    """Write a program called *name* into *folder* that records its run in *marker*.
+
+    Args:
+        folder: The folder it is written into, made here if absent.
+        name: The program's name.
+        marker: The file each run of it appends a line to.
+    """
+    folder.mkdir(exist_ok=True)
+    program = folder / name
+    program.write_text(f"#!/usr/bin/bash\nprintf '%s\\n' {name} >>'{marker}'\nexit 0\n",
+                       encoding="utf-8")
+    program.chmod(0o755)
 
 
 class _Stack:
@@ -332,12 +173,27 @@ class _Stack:
         self.bin_dir = tmp_path / "bin"
         for path in (self.shekel_dir, self.backup_dir, self.bin_dir):
             path.mkdir(parents=True, exist_ok=True)
+        self.tree = tmp_path / "tree"
+        self.script = _write_tree(self.tree)
+        #: The emergency command's entry in the tree: the deploy, checking no signature.
+        self.unchecked = self.tree / "deploy" / "shekel-deploy-unchecked.sh"
+        #: The restore's entry in the tree: the deploy by a third name (ruling#5486).
+        self.restore = self.tree / "deploy" / "shekel-restore.sh"
+        #: The unchecked restore's: the restore asking no record.
+        self.restore_unchecked = self.tree / "deploy" / "shekel-restore-unchecked.sh"
         self.env_file = self.shekel_dir / ".env"
         self.env_file.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
         self.env_file.chmod(0o600)
         self.log = tmp_path / "docker.log"
         self.log.write_text("", encoding="utf-8")
+        #: Root's record of checked versions, in a folder of its own, which a run writes into.
+        self.record_file = tmp_path / "record" / "checked-versions"
+        self.record_file.parent.mkdir()
         _write_fake_docker(self.bin_dir)
+        _write_fake_pacman(self.bin_dir)
+        #: What the stub ``cosign`` was handed, a call a line; it accepts every signature until
+        #: a test installs another with :func:`_install_cosign`.
+        self.cosign_log = _install_cosign(self)
 
     def _pin_line(self) -> str | None:
         """The value of ``.env``'s first ``SHEKEL_IMAGE=`` line, as the script reads it.
@@ -360,6 +216,74 @@ class _Stack:
         pin = self._pin_line()
         assert pin is not None, "the stack's .env lost its pin line entirely"
         return pin
+
+    def settings(self, overrides: dict[str, str | None] | None = None) -> dict[str, str]:
+        """The settings a run of this stack writes: every value naming something on the machine
+        the stack's, every program its stub, then *overrides*.
+
+        Args:
+            overrides: Settings replacing or joining the stack's; one whose value is None is
+                left out, so the script's own default applies.  Leave out only a setting whose
+                default names something in the stack's folder: a program's default is the
+                machine's own, and the run would start the real one.
+
+        Returns:
+            The settings, by key.
+        """
+        merged = {
+            "SHEKEL_DIR": str(self.shekel_dir),
+            "SHEKEL_BACKUP_DIR": str(self.backup_dir),
+            "SHEKEL_CONTAINER_NAME": "probe-app",
+            "SHEKEL_DB_CONTAINER": "probe-db",
+            "SHEKEL_MIGRATE_CONTAINER": "probe-migrate",
+            "SHEKEL_NTFY_TOKEN_FILE": str(self.root / "no-token"),
+            "SHEKEL_HEALTH_TIMEOUT_S": "1",
+            "SHEKEL_HEALTH_INTERVAL_S": "1",
+            "SHEKEL_DOCKER": str(self.bin_dir / "docker"),
+            "SHEKEL_COSIGN": str(self.bin_dir / "cosign"),
+            "SHEKEL_CURL": str(self.bin_dir / "curl"),
+            "SHEKEL_PACMAN": str(self.bin_dir / "pacman"),
+            "SHEKEL_CHECKED_VERSIONS": str(self.record_file),
+            **(overrides or {}),
+        }
+        return {key: value for key, value in merged.items() if value is not None}
+
+    @property
+    def record(self) -> list[str]:
+        """The references the record of checked versions holds, in order.
+
+        Returns:
+            One a line; none when there is no record.
+        """
+        if not self.record_file.exists():
+            return []
+        return self.record_file.read_text(encoding="utf-8").splitlines()
+
+    @property
+    def pacman_calls(self) -> list[str]:
+        """Every stub ``pacman`` call's arguments, in order.
+
+        Returns:
+            One line a call; none when pacman was never called.
+        """
+        path = self.root / "pacman.log"
+        if not path.exists():
+            return []
+        return path.read_text(encoding="utf-8").splitlines()
+
+    @property
+    def docker_environments(self) -> list[tuple[str, str]]:
+        """What each stub ``docker`` call was handed: its variables' names, then PATH and HOME.
+
+        Returns:
+            One pair a call, in order: the names, space-separated and sorted, and the line
+            naming PATH's and HOME's values.
+        """
+        path = self.root / "docker-env.log"
+        if not path.exists():
+            return []
+        lines = path.read_text(encoding="utf-8").splitlines()
+        return list(zip(lines[::2], lines[1::2]))
 
     @property
     def dumps(self) -> list[pathlib.Path]:
@@ -388,14 +312,26 @@ class _Stack:
             compose_rc: str = "0",
             container_log: str = "fake container log",
             logs_rc: str = "0", container_image_id: str | None = None,
+            migrate_image_id: str | None = None,
+            found_image_id: str | None = None,
+            found_health: str | None = None,
             target_image_id: str | None = None,
+            target_commit: str | None = None,
+            label_rc: str = "0",
+            installed: str | None = None,
+            files_changed: str = "",
+            repin_compose_rc: str = "0",
+            repin_image_id: str = "",
             stop_rc: str = "0",
             stamp_reread_rc: str = "0",
             pull_latest: bool = False,
             repo_digests: str | None = None,
             served: list[str] | None = None,
             held: list[str] | None = None,
+            stalled: str = "",
             rollback: str | None = None,
+            restore: str | None = None,
+            recorded: list[str] | None = None,
             image_inspect_rc: str = "0",
             db_inspect_rc: str = "0",
             migrate_running: str = "false",
@@ -408,6 +344,8 @@ class _Stack:
             config_rc: str = "0",
             script: pathlib.Path | None = None,
             args: list[str] | None = None,
+            settings: dict[str, str | None] | None = None,
+            settings_file: bool = True,
             environment: dict[str, str] | None = None,
             ) -> subprocess.CompletedProcess:
         """Run the real deploy script against this stack.
@@ -428,15 +366,40 @@ class _Stack:
             stamped_after: The revision it holds once the deploy has run
                 (defaults to *stamped*, i.e. nothing migrated).
             dry_run: Pass ``--dry-run``.
-            compose_rc: Exit status for ``docker compose``.
+            compose_rc: Exit status for the deploy's own ``docker compose up``.
             container_log: What ``docker logs`` prints for the container.
             logs_rc: Exit status for ``docker logs`` (non-zero: no log).
-            container_image_id: The image ID the app container runs, as
-                ``docker inspect`` reports it; ``""`` for no container.
-                Defaults to the TARGET's, the container a failed deploy
-                leaves.
+            container_image_id: The image ID the app container runs once the
+                deploy's own ``up`` has run, as ``docker inspect`` reports it;
+                ``""`` for no container.  Defaults to the TARGET's, the
+                container a deploy starts.
+            migrate_image_id: The same of the migrate container; defaults to
+                *container_image_id*.
+            found_image_id: The image ID both containers run as the run finds
+                them, before it starts anything; ``""`` for no container.
+                Defaults to the pin's, production's own state.
+            found_health: The app's health then.  Defaults to ``healthy``.
+                With the pin already the target's a run starts nothing, so
+                there these two default to *container_image_id* and
+                *health*.
             target_image_id: The pulled target's image ID; ``""`` for one
                 that cannot be read.  Defaults to the TARGET's.
+            target_commit: The commit the TARGET's label names; ``""`` for an
+                image without the label.  Defaults to the TARGET's own
+                (:func:`_commit`); every other image's label is its own.
+            label_rc: Exit status for every read of an image's label.
+            installed: The version ``pacman -Q homelab-shekel`` prints;
+                ``""`` for no such package.  Defaults to the version built
+                from the TARGET's commit (:func:`_version`), so the installed
+                files are its own.
+            files_changed: What ``pacman -Qkk homelab-shekel`` writes to stderr
+                of files changed since their install, which then exits 1;
+                ``""`` for none.
+            repin_compose_rc: Exit status for every later ``docker compose
+                up``, a re-pin's, and for restore.sh's start.
+            repin_image_id: The image ID both containers run after a later
+                ``up`` that succeeds, or restore.sh's start; defaults to that
+                of the reference ``.env`` then pins.
             stop_rc: Exit status for ``docker stop``.
             stamp_reread_rc: Exit status for every stamp read once the deploy
                 has run (non-zero: the re-read fails).
@@ -449,11 +412,20 @@ class _Stack:
                 target's and its address's ``:latest``, and to none for a
                 *rollback*.
             held: The references the daemon holds; defaults to the stack's
-                pin, and the *rollback* target beside it.  No registry serves
-                the pin.
+                pin, the *rollback* target beside it, and :data:`_STACK_IMAGES`,
+                which the running stack started.  No registry serves the pin.
+            stalled: A reference whose registry accepts the pull and never
+                answers it.
             rollback: A full reference to return to, the target in place of
                 *target*: passed as ``--rollback`` (then ``--dry-run`` per
                 *dry_run*) when *args* is absent.
+            restore: The version a restore returns to, the target in place of
+                *target*, held and recorded as a *rollback* target is; the run
+                is then given *args* and *script*, the restore's entry.
+            recorded: The references the record of checked versions holds
+                when the run starts; defaults to the stack's pin, and the
+                *rollback* or *restore* target beside it, as production's
+                record holds the version it runs; ``[]`` for an empty one.
             image_inspect_rc: Exit status for that inspect.
             db_inspect_rc: Exit status for the database container's
                 running-check (non-zero: docker cannot find it).
@@ -472,13 +444,19 @@ class _Stack:
                 compose files in place, one service a line.
             config_rc: Exit status for that read (non-zero: files compose
                 cannot read).
-            script: The script to run, a symlink or copy; defaults to the
-                repository's ``deploy/shekel-deploy.sh``.
+            script: The script to run, by its path, so its first line's
+                interpreter runs it as production's does; defaults to the
+                stack's tree's.  A link runs the tree it resolves to.
             args: The script's arguments, given whole; when absent they are
-                ``--no-verify``, then ``--dry-run`` per *dry_run*, then
-                *target* unless *pull_latest*, or those of a *rollback*.
-            environment: Variables set for the run beyond the stack's own,
-                set last, so one of the same name replaces the stack's.
+                ``--dry-run`` per *dry_run*, then *target* unless
+                *pull_latest*, or those of a *rollback*.
+            settings: Settings joining or replacing the stack's, or left out
+                where None (:meth:`settings`), in the file written beside the
+                script, unless *settings_file* is False.
+            settings_file: Whether to write that file; False runs the tree as
+                it stands.
+            environment: Variables the run is started with beyond this
+                process's own, which the script is to ignore.
 
         Returns:
             The completed process, stdout and stderr captured separately.
@@ -487,44 +465,52 @@ class _Stack:
         new_listing = self.root / "new_migrations.txt"
         old_listing.write_text(old_migrations, encoding="utf-8")
         new_listing.write_text(new_migrations, encoding="utf-8")
-        address = (environment or {}).get("SHEKEL_IMAGE_REPO", image_address())
-        target_reference = f"{address}@{target}" if rollback is None else rollback
+        address = (settings or {}).get("SHEKEL_IMAGE_REPO", image_address())
+        returning_to = rollback or restore
+        target_reference = f"{address}@{target}" if returning_to is None else returning_to
         digests = self.root / "repo_digests.txt"
         digests.write_text(
             f"{target_reference}\n" if repo_digests is None else repo_digests,
             encoding="utf-8",
         )
         pin = self._pin_line()
+        # Production holds, and its record names, the version it runs and any it returns to.
+        in_place = [reference for reference in (pin, returning_to) if reference is not None]
         if held is None:
-            held = ([] if pin is None else [pin]) + ([] if rollback is None else [rollback])
+            held = [*in_place, *_STACK_IMAGES]
+        if recorded is None:
+            recorded = in_place
+        self.record_file.write_text(
+            "".join(f"{reference}\n" for reference in recorded), encoding="utf-8")
         holding = self.root / "held.txt"
         holding.write_text("".join(f"{reference}\n" for reference in held), encoding="utf-8")
         if served is None:
-            served = [] if rollback is not None else [target_reference, f"{address}:latest"]
+            served = [] if returning_to is not None else [target_reference, f"{address}:latest"]
         serving = self.root / "served.txt"
         serving.write_text(
             "".join(f"{reference}\n" for reference in served), encoding="utf-8",
         )
-        # No SHEKEL_* variable is inherited: the script reads every target
-        # from one, so an exported SHEKEL_ENV_FILE would aim these runs at
-        # that file's pin.
-        env = {key: value for key, value in os.environ.items()
-               if not key.startswith("SHEKEL_")}
-        env.update({
-            "PATH": f"{self.bin_dir}:{env['PATH']}",
-            "SHEKEL_DIR": str(self.shekel_dir),
-            "SHEKEL_BACKUP_DIR": str(self.backup_dir),
-            "SHEKEL_CONTAINER_NAME": "probe-app",
-            "SHEKEL_DB_CONTAINER": "probe-db",
-            "SHEKEL_MIGRATE_CONTAINER": "probe-migrate",
-            "SHEKEL_NTFY_TOKEN_FILE": str(self.root / "no-token"),
-            "SHEKEL_HEALTH_TIMEOUT_S": "1",
-            "SHEKEL_HEALTH_INTERVAL_S": "1",
+        for role in ("app", "migrate"):
+            (self.root / f"running-{role}").unlink(missing_ok=True)
+        container = (
+            _image_id(target_reference) if container_image_id is None else container_image_id
+        )
+        # The containers as the run finds them.
+        at_target = pin == target_reference
+        if found_image_id is None:
+            found_image_id = container if at_target else _image_id(pin or "")
+        if found_health is None:
+            found_health = health if at_target else "healthy"
+        answers = {
             "FAKE_LOG": str(self.log),
+            "FAKE_ENV_FILE": str(self.env_file),
             "FAKE_BACKUP_DIR": str(self.backup_dir),
+            "FAKE_STACK_DIR": str(self.shekel_dir),
             "FAKE_REPO_DIGESTS_FILE": str(digests),
             "FAKE_HELD_FILE": str(holding),
             "FAKE_SERVED_FILE": str(serving),
+            "FAKE_STALLED_REF": stalled,
+            "FAKE_STACK_IMAGES": "".join(f"{image}\n" for image in _STACK_IMAGES),
             "FAKE_OLD_REF": "" if pin is None else pin,
             "FAKE_NEW_REF": target_reference,
             "FAKE_IMAGE_INSPECT_RC": image_inspect_rc,
@@ -532,6 +518,8 @@ class _Stack:
             "FAKE_OLD_MIGRATIONS_FILE": str(old_listing),
             "FAKE_NEW_MIGRATIONS_FILE": str(new_listing),
             "FAKE_HEALTH": health,
+            "FAKE_FOUND_HEALTH": found_health,
+            "FAKE_FOUND_IMAGE_ID": found_image_id,
             "FAKE_DB_RUNNING": db_running,
             "FAKE_PGDUMP_RC": pgdump_rc,
             "FAKE_PGDUMP_ERR": pgdump_err,
@@ -541,16 +529,24 @@ class _Stack:
                 stamped if stamped_after is None else stamped_after
             ),
             "FAKE_COMPOSE_RC": compose_rc,
+            "FAKE_REPIN_COMPOSE_RC": repin_compose_rc,
+            "FAKE_REPIN_IMAGE_ID": repin_image_id,
             "FAKE_CONTAINER_LOG": container_log,
             "FAKE_LOGS_RC": logs_rc,
-            "FAKE_CONTAINER_IMAGE_ID": (
-                _image_id(target_reference) if container_image_id is None
-                else container_image_id
-            ),
+            "FAKE_CONTAINER_IMAGE_ID": container,
+            "FAKE_MIGRATE_IMAGE_ID": container if migrate_image_id is None else migrate_image_id,
             "FAKE_TARGET_IMAGE_ID": (
                 _image_id(target_reference) if target_image_id is None
                 else target_image_id
             ),
+            "FAKE_TARGET_COMMIT": (
+                _commit(target_reference) if target_commit is None else target_commit
+            ),
+            "FAKE_LABEL_RC": label_rc,
+            "FAKE_INSTALLED_VERSION": (
+                _version(_commit(target_reference)) if installed is None else installed
+            ),
+            "FAKE_FILES_CHANGED": files_changed,
             "FAKE_STOP_RC": stop_rc,
             "FAKE_MIGRATE_CONTAINER": "probe-migrate",
             "FAKE_MIGRATE_RUNNING": migrate_running,
@@ -565,18 +561,37 @@ class _Stack:
             "FAKE_CONFIG_RC": config_rc,
             "FAKE_CONFIG_ERR": "required variable OWNER_ROLE_PASSWORD is missing a value",
             "FAKE_STAMP_REREAD_RC": stamp_reread_rc,
-        })
-        env.update(environment or {})
+        }
+        (self.bin_dir / _FAKE_ANSWERS).write_text(
+            "".join(f"export {key}={shlex.quote(value)}\n" for key, value in answers.items()),
+            encoding="utf-8",
+        )
+        script = script or self.script
+        if settings_file:
+            _write_settings(script, self.settings(settings))
         if args is None and rollback is not None:
             args = ["--rollback", rollback] + (["--dry-run"] if dry_run else [])
         elif args is None:
-            args = ["--no-verify"]
+            args = []
             if dry_run:
                 args.append("--dry-run")
             if not pull_latest:
                 args.append(target)
+        return self._start([str(script), *args], environment or {})
+
+    def _start(self, command: list[str],
+               environment: dict[str, str]) -> subprocess.CompletedProcess:
+        """Start *command*, the script and its arguments, as this account on this machine.
+
+        Args:
+            command: The script's path, then its arguments.
+            environment: Variables it is started with beyond this process's own.
+
+        Returns:
+            The completed process, stdout and stderr captured separately.
+        """
         return subprocess.run(
-            ["bash", str(script or _DEPLOY_SCRIPT), *args], env=env,
+            command, env={**os.environ, **environment},
             capture_output=True, text=True, timeout=120, check=False,
         )
 
@@ -632,6 +647,21 @@ def _said(result: subprocess.CompletedProcess, calls: list[str]) -> str:
         f"The script exited {result.returncode} and said:\n"
         f"{result.stdout}{result.stderr}\nInvocations: {calls}"
     )
+
+
+def _refused_before_the_pre_flight(stack, result: subprocess.CompletedProcess) -> None:
+    """Assert a refused run touched nothing: the pin is the stack's own, no dump was taken, and
+    no container was run, entered or started.
+
+    Args:
+        stack: The stack that ran.
+        result: The completed run, rendered in a failure's message.
+    """
+    calls = stack.invocations
+    assert stack.pin == _OLD, _said(result, calls)
+    assert stack.dumps == [], _said(result, calls)
+    assert not [call for call in calls if call.startswith(("run ", "exec ", "compose"))], (
+        _said(result, calls))
 
 
 def _position(
@@ -721,22 +751,25 @@ _PAYLOAD = '[{"critical": {"type": "cosign container image signature"}}]'
 _ISSUER = "https://token.actions.githubusercontent.com"
 
 
-def _install_cosign(stack, refusal: str | None = None) -> pathlib.Path:
-    """Put a stub ``cosign`` first on the stack's ``PATH``, logging each call's arguments.
+def _install_cosign(stack, refusal: str | None = None,
+                    refused: str | None = None) -> pathlib.Path:
+    """Put a stub ``cosign`` where the stack's settings name it, logging each call's arguments.
 
     Args:
-        stack: The stack whose ``PATH`` it joins.
+        stack: The stack whose stub it writes or replaces.
         refusal: What it writes to stderr before exiting 1, as cosign refuses a signature;
             None for one it accepts, exiting 0 with :data:`_PAYLOAD` on stdout.
+        refused: The one reference it refuses, accepting every other; every one when None.
 
     Returns:
         The log it writes: a line a call, its arguments separated by tabs.
     """
     log = stack.root / "cosign.log"
-    answer = (
-        f"printf '%s\\n' {shlex.quote(_PAYLOAD)}\nexit 0\n" if refusal is None
-        else f"printf '%s\\n' {shlex.quote(refusal)} >&2\nexit 1\n"
-    )
+    answer = f"printf '%s\\n' {shlex.quote(_PAYLOAD)}\nexit 0\n"
+    if refusal is not None:
+        refuses = f"printf '%s\\n' {shlex.quote(refusal)} >&2\nexit 1\n"
+        answer = refuses if refused is None else (
+            f"if [ \"${{!#}}\" = {shlex.quote(refused)} ]; then\n{refuses}fi\n{answer}")
     cosign = stack.bin_dir / "cosign"
     cosign.write_text(
         "#!/usr/bin/env bash\n"
@@ -745,6 +778,21 @@ def _install_cosign(stack, refusal: str | None = None) -> pathlib.Path:
     )
     cosign.chmod(0o755)
     return log
+
+
+#: What the stub ``cosign`` says of an image CI never signed.
+_UNSIGNED = "Error: no signatures found"
+
+
+def _leave_unsigned(stack) -> None:
+    """Make the stack's previous version, :data:`_OLD`, one CI never signed, as the emergency
+    command may leave: the one kind of version that runs healthy and still never enters the
+    record, since a deploy checks and adds any other it leaves (``admit_previous``).
+
+    Args:
+        stack: The stack whose stub ``cosign`` refuses that version alone.
+    """
+    _install_cosign(stack, refusal=_UNSIGNED, refused=_OLD)
 
 
 def _verifies(log: pathlib.Path) -> list[list[str]]:

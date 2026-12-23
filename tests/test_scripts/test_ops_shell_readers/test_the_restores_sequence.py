@@ -4,8 +4,11 @@ dump in one transaction.
 
 from __future__ import annotations
 
+import pytest
+
 from ._helpers import (
     _START,
+    _STARTED_AS,
     _PROVISION_ROLES,
     _HOOK_CHECK,
     _HAND_OVER,
@@ -76,6 +79,29 @@ class TestRestoreSaysWhereAFailureLeftIt:
         assert "      docker " + logs in lines, result.stderr
         assert "      docker " + _START in lines, result.stderr
         assert calls.index(_HAND_OVER) < calls.index(_START), calls
+
+    @pytest.mark.parametrize("failing, commands", [
+        ("restore", [f"{_STARTED_AS} --skip-safety-dump {{dump}}"]),
+        ("hand-over", [
+            f"docker exec --env POSTGRES_DB=shekel probe-db {_PROVISION_ROLES}",
+            f"docker {_START}"]),
+        ("up", ["docker " + _START.replace("up --pull never -d app", "logs"),
+                f"docker {_START}"]),
+    ])
+    def test_a_root_run_prints_each_command_with_sudo(self, tmp_path, failing, commands):
+        """Production's restore runs as root, over a stack whose ``.env`` root alone can read,
+        and its operator types what it prints from their own account: each command begins with
+        ``sudo``, and none is printed without it."""
+        result, _ = _restore_main(
+            tmp_path, safety_dump=True, failing=frozenset({failing}), as_root=True,
+        )
+        assert result.returncode == 1, result.stdout + result.stderr
+        dumps = list((tmp_path / "dumps").glob("pre_restore_safety_*.sql.gz"))
+        assert len(dumps) == 1, dumps
+        printed = [line.strip() for line in result.stderr.splitlines()
+                   if line.startswith("      ") and ("docker " in line or _STARTED_AS in line)]
+        assert printed == ["sudo " + command.format(dump=dumps[0]) for command in commands], (
+            result.stderr)
 
     def test_a_refusal_before_the_drop_prints_no_guidance(self, tmp_path):
         """Nothing was changed, so there is no state to report: no banner, and

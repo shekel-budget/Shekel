@@ -10,3 +10,9 @@ url = "https://github.com/shekel-budget/Shekel.git"
 [shekel.branches.dev]
 rule = "reachable from branch"
 packages = ["homelab-apply"]
+
+# Production's files, which shekel-install installs from a commit main holds (ruling#5413); a
+# commit only dev holds never installs them.
+[shekel.branches.main]
+rule = "reachable from branch"
+packages = ["homelab-shekel"]

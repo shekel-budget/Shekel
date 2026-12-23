@@ -93,25 +93,16 @@ It is keyed by :class:`~app.enums.StatementSourceEnum` here so that each
 adapter costs one entry rather than a rewrite, as it does in
 ``statement_import._adapters``.
 
-**THE SECOND BAR IS INTERIM AND THE SEAM IS CLEAN.**  Paying a credit card is a
-transfer between two accounts the owner holds, and from scratch there is no
-card-payment code in this layer at all: the card account exists, the payment is
-a transfer, and the checking line matches the transfer's checking-side shadow
-1:1 on the ordinary exact tier like any other transfer.  That is the card arc's
-ruled model -- finding **N-337**, owner ``credit_card:CC3b`` -- and when it
-ships such a line is MATCHED before it ever reaches the creatable list, at
-which point :attr:`CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD`,
-the words behind it (:attr:`~._vocabulary.SourceWords
-.account_payment_categories`) delete whole.  **R-GJ closes
-nothing of N-337**; it removes the wrong answer until the right one ships, and
-it writes no data and teaches the owner no decision that has to be un-taught on
-the way out.
-
-:attr:`CreationBar.NEVER_A_PURCHASE` is NOT interim and does not go with it: a
-stated decision the money door honours is correct whatever the card arc does.
-Nor are :attr:`CreationBar.PAYS_THIS_ACCOUNT` and
-:attr:`CreationBar.PAYMENT_RETURNED`: a card's payment is a transfer under the
-card arc's model as well, and that is what they say.
+**ALL FOUR BARS ARE PERMANENT.**  Ruling **R-GJ** called the second one interim,
+to go once a card was an account of its own; step#1034, which finished that
+arc, keeps it (its Decision on question#2424, 2026-12-22).  R-GJ expected such a
+line to be MATCHED before it reaches the creatable list, because its transfer
+would be in the books.  A payment the app holds no transfer for still reaches
+it, and waits on the Transfers tab, where TRANSFER makes the transfer
+(ruling#5257, step#5047).  With ADD open there, a card holding `$600.00` of
+purchases and the `$612.40` payment that paid it would read `$1,212.40` of
+spending, and the card would still show the payment as owed.  It is the same
+movement :attr:`CreationBar.PAYS_THIS_ACCOUNT` says from the card's end.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no clock read.  It READS and never
@@ -503,16 +494,13 @@ class BarredLine:
 
     Ruling **R-GJ**'s other arm: a line the create door is closed for is not
     hidden, it is LISTED -- with the reason, and still tickable on the
-    hand-build surface, which is where a card payment meets the payback rows
-    it repays.  *It said PARKED until plan step ``bank_import:X-gj-4c``*, which
+    hand-build surface, which is where a card payment meets its
+    transfer.  *It said PARKED until plan step ``bank_import:X-gj-4c``*, which
     is now true of only one of the two lists this value lands in
     (:attr:`~._reads.ReviewSet.parked`); the other is the inbox, and *listed
-    with the reason* is what both have in common.  Measured: the one Capital
-    One line handled that way
-    (`-$466.47`, 2026-06-17) is grouped with four ``CC Payback`` rows whose
-    RECORDED figures sum to exactly `$466.47`, so that one needed no difference
-    at all.  Naming one where a group does leave it is ruling **R-FN**'s
-    machinery, already built at ``X-f6d-4``.
+    with the reason* is what both have in common.  A group that leaves a
+    difference names it, which is ruling **R-FN**'s machinery, already built at
+    ``X-f6d-4``.
 
     **It is NOT a** :class:`~._leftovers.CreatableLine` **with the controls turned
     off.**  That value carries the destinations a line may be recorded into and

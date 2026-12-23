@@ -109,8 +109,8 @@ def is_infrequent(
     :data:`_INFREQUENT_BELOW_PER_YEAR` times a year -- the three the retired
     enumeration listed, and the two shapes of today's closed set it got wrong;
     see that constant's comment.  False for a transaction that does not
-    ``recurs`` -- no template, or a template with no recurrence rule, the
-    last of which is how a non-recurring definition is modelled (plan step
+    ``recurs`` -- its template has no recurrence rule, which is how a
+    non-recurring definition is modelled (plan step
     R2e-3); the one accessor since plan step balance:X-bi-7a, where this
     function and :func:`badge_cadence` each spelled it inline.
 

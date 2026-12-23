@@ -34,7 +34,6 @@ from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.services import (
-    credit_workflow,
     entry_service,
     match_press,
     match_withdrawal,
@@ -60,13 +59,11 @@ from tests._test_helpers import (
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_later_period,
     a_scope,
     a_submission,
     a_transaction,
     an_import,
 )
-from tests._legacy_credit import plant_old_credit, plant_old_flagged_purchase
 
 
 def _day(seed_user):
@@ -432,40 +429,9 @@ class TestEveryDoorWithdrawsTheActItself:
             # The X posts the lines its confirmation named (plan step
             # CC-5-4a-5, ruling R-CC127), read through the list's own twin.
             shown = entry_service.purchase_removals([envelope])[purchase.id]
-            with match_press.Press(match_press.Shown(shown.delete.line_ids)) as press:
+            with match_press.Press(match_press.Shown(shown.line_ids)) as press:
                 entry_service.delete_entry(
                     purchase.id, seed_user["user"].id,
-                    press=press,
-                )
-            db.session.commit()
-
-            assert db.session.get(StatementMatch, accepted.match_id) is None
-            assert db.session.query(StatementMatchMember).count() == 0
-
-    def test_undo_cc_withdraws_the_act_naming_the_payback(
-        self, app, seed_user,
-    ):
-        """``credit_workflow.delete_payback_on_credit_revert``."""
-        with app.app_context():
-            source = a_transaction(
-                seed_user, name="Rogue Equipment", amount="200.00",
-                template=False,
-            )
-            db.session.flush()
-            a_later_period(seed_user)
-            plant_old_credit(source)
-            db.session.commit()
-            payback = credit_workflow.get_active_payback(source.id)
-            line = _line(seed_user, "-200.00", "CARD PAYMENT")
-            accepted = _match(seed_user, line, payback)
-
-            # Undo CC posts the lines its caption named (plan step
-            # CC-5-4a-5, ruling R-CC127), read through the card's own twin.
-            with match_press.Press(match_press.Shown(
-                    credit_workflow.pending_for_credit_revert(source).line_ids,
-                )) as press:
-                credit_workflow.delete_payback_on_credit_revert(
-                    source, seed_user["user"].id,
                     press=press,
                 )
             db.session.commit()
@@ -505,60 +471,6 @@ class TestEveryDoorWithdrawsTheActItself:
 
             assert db.session.get(StatementMatch, accepted.match_id) is None
             assert db.session.query(StatementMatchMember).count() == 0
-
-    def test_removing_the_last_card_purchase_withdraws_the_act_naming_its_payback(
-        self, app, seed_user,
-    ):
-        """``entry_credit_workflow.sync_entry_payback``'s DELETE branch.
-
-        An envelope's card purchase makes an entry-level payback; the payback
-        is matched (settled, its payment the member), reverted -- its payment
-        kept un-dated and the act kept on it (ruling R-BAL61), the branch
-        refusing a settled payback -- and then the card purchase is deleted,
-        so no credit entry remains and the payback goes, its payment through
-        the act.
-        """
-        with app.app_context():
-            template = make_expense_template(
-                db.session, seed_user, amount="100.00", name="Groceries",
-                category_key="Groceries", is_envelope=True,
-            )
-            envelope = generate_row_of(template, seed_user["bootstrap_period"])
-            db.session.commit()
-            a_later_period(seed_user)
-            db.session.commit()
-            purchase = plant_old_flagged_purchase(
-                envelope.id, seed_user["user"].id, entry_service.EntryDetails(
-                    figure=typed(Decimal("60.00")), description="Kroger",
-                    purchased_on=_day(seed_user),
-                ),
-            )
-            db.session.commit()
-            payback = credit_workflow.get_active_payback(envelope.id)
-            assert payback is not None
-            line = _line(seed_user, "-60.00", "CARD PAYMENT")
-            accepted = _match(seed_user, line, payback)
-            transaction_service.apply_requested_status(
-                payback, ref_cache.status_id(StatusEnum.PROJECTED),
-            )
-            db.session.commit()
-            assert db.session.get(StatementMatch, accepted.match_id) is not None
-
-            # The X posts the lines its confirmation named -- here the
-            # payback's, which the press deletes (plan step CC-5-4a-5, ruling
-            # R-CC80) -- read through the list's own twin.
-            shown = entry_service.purchase_removals([envelope])[purchase.id]
-            with match_press.Press(match_press.Shown(shown.delete.line_ids)) as press:
-                entry_service.delete_entry(
-                    purchase.id, seed_user["user"].id,
-                    press=press,
-                )
-            db.session.commit()
-
-            assert credit_workflow.get_active_payback(envelope.id) is None
-            assert db.session.get(StatementMatch, accepted.match_id) is None
-            assert db.session.query(StatementMatchMember).count() == 0
-
 
 class TestTheEventFilesATransfersPaymentUnderItsTransfer:
     """Plan step ``balance:X-bi-6-4c-4`` (ruling **R-BAL160**): the event's parents.

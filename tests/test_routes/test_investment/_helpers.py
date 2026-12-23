@@ -321,7 +321,6 @@ def _add_envelope_expense_with_cleared_entries_inv(
             amount=amt,
             description="Cleared purchase",
             purchased_on=date(2026, 5, 15),
-            is_credit=False,
             **settle_day_columns(date(2026, 5, 15)),
         ))
     db_session.flush()

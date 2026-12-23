@@ -604,7 +604,7 @@ def _accepted_row(
 
     **The valuation is the cash ledger's, and it is what makes a soft-deleted
     member visible.**  ``covered_cash_leg`` answers ``0.00`` for a row that
-    contributes nothing -- soft-deleted, Credit or Cancelled -- and for one
+    contributes nothing -- soft-deleted or Cancelled -- and for one
     whose covering movement is un-dated (REVERTED since the match was
     accepted, plan step ``X-bi-3e-2``), so a member that has quietly left
     the balance shows up in :func:`_still_holds`'s sum even though its
@@ -665,19 +665,17 @@ def _accepted_row(
             cash_amount=status_seam.covered_cash_leg(parent, account_id),
             agrees=entry.settled_on == posts_on,
         )
-    # **A CARD purchase moves no cash through THIS account at all** -- it
-    # leaves later through its own CC Payback sibling, which is why
-    # ``credit_entry_sum`` removes it from its parent's leg and the posted
-    # walk filters it out.  ``update_entry`` supports that flip, and the
-    # purchase keeps its ``settled_on`` through it, so a valuation reading the
-    # magnitude alone reported a match as still explaining money that had
-    # stopped being on this statement.  Found by adversarial financial review
-    # 2026-08-17.
+    # **A purchase is valued, never read by its magnitude**: one under a
+    # parent that stopped contributing moves no cash, so a match naming it
+    # explains none.  (A purchase flipped to the old CC flag was a second such
+    # case, found by adversarial financial review 2026-08-17, until step#1034
+    # deleted the flag's arm, finding#2975; the CC tick MOVES a matched
+    # purchase off this account and out of its match since task#3142.)
     return AcceptedRow(
         label=entry.description, settled_on=entry.settled_on,
         # The ONE valuation of a movement (plan step X-bi-3b): its figure in
-        # its parent's direction, ``0.00`` for a card purchase or one under a
-        # non-contributing parent -- the three clauses this spelled inline.
+        # its parent's direction, ``0.00`` under a non-contributing parent --
+        # the clauses this spelled inline.
         cash_amount=cash_ledger.movement_cash_leg(entry.transaction, entry),
         agrees=entry.settled_on == posts_on,
     )

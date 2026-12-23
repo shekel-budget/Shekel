@@ -345,7 +345,7 @@ EVT_TRANSFER_RESTORE_REFUSED_ARCHIVED_ACCOUNT = _register(
 )
 
 
-# ── Business events: credit (legacy per-transaction) workflow ──────
+# ── Business events: credit (a whole row put on a card) ────────────
 
 EVT_CREDIT_MARKED = _register(
     "credit_marked", BUSINESS,
@@ -353,28 +353,7 @@ EVT_CREDIT_MARKED = _register(
 )
 EVT_CREDIT_UNMARKED = _register(
     "credit_unmarked", BUSINESS,
-    "Credit undone: an old Credit row's payback deleted, or a row's payment "
-    "taken off the card onto its own account.",
-)
-EVT_PAYBACK_DELETED_WITH_SOURCE = _register(
-    "payback_deleted_with_source", BUSINESS,
-    "Live CC Payback deleted because its source transaction was deleted.",
-)
-
-
-# ── Business events: per-entry credit workflow ─────────────────────
-
-EVT_ENTRY_PAYBACK_CREATED = _register(
-    "entry_payback_created", BUSINESS,
-    "Aggregated CC Payback created from credit entries on a transaction.",
-)
-EVT_ENTRY_PAYBACK_UPDATED = _register(
-    "entry_payback_updated", BUSINESS,
-    "Aggregated CC Payback amount adjusted as credit entries changed.",
-)
-EVT_ENTRY_PAYBACK_DELETED = _register(
-    "entry_payback_deleted", BUSINESS,
-    "Aggregated CC Payback removed when its credit entries went to zero.",
+    "Credit undone: a row's payment taken off the card onto its own account.",
 )
 
 

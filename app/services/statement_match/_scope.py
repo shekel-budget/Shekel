@@ -37,8 +37,9 @@ was.**  The argument was that a candidate's figure is
 (:func:`app.services.cash_ledger.cash_leg_of`), so only a parent and its own
 child could move each other -- which the accept door's guard against an
 envelope named beside its own purchase refused.  **Measured FALSE on
-2026-08-19**: settling a matched purchase writes a SIBLING CC Payback's
-``estimated_amount``, which that guard could not see.  *(The guard itself is
+2026-08-19**: settling a matched purchase wrote a SIBLING CC Payback's
+``estimated_amount`` (until step#1034 deleted the paybacks), which that guard
+could not see.  *(The guard itself is
 deleted since plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, as
 unreachable: a row holding a purchase is worth ``$0.00`` to the offer,
 ruling **R-BAL81**; finding **CC-386**, ruling **R-CC144**.)*
@@ -279,12 +280,10 @@ class ReviewScope:
             still protects**: three reads of one fact in one request is this
             project's DRY violation rather than a cost, and the doors it
             protects are the ones that MOVE MONEY.
-            **It is not one per REQUEST, and saying
-            so would be false**: ``entry_credit_workflow._create_payback``
-            reads its own, and a creation filing a purchase into an envelope
-            whose payback was soft-deleted reaches it.  Narrowing the claim
-            rather than widening the parameter, because that module is another
-            arc's.
+            **It was not one per REQUEST** while the envelope purchases'
+            payback sync read its own (``entry_credit_workflow._create_payback``,
+            deleted at step#1034), which a creation filing a purchase into an
+            envelope whose payback was soft-deleted reached.
         basis: The owner's :class:`~app.services.cash_ledger.AmountBasis`.
             ONE per pass, for the reason ``calendar`` above it is one (plan
             step X-au-j, finding **N-309**): every producer under a read pass

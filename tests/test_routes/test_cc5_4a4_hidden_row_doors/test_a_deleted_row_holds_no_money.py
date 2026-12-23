@@ -201,7 +201,9 @@ class TestADeletedRowIsNotFound:
 
         Before: 200, the hidden row turned Credit and a LIVE $80.00 card
         payback appeared in the next period, an expense the owner would see
-        and could never trace to its source.
+        and could never trace to its source.  Since task#2929 the press puts
+        the row's money on the card, so what a stale press would write is
+        that movement: refused, the row holds none.
         """
         with app.app_context():
             period = seed_periods_today[3]
@@ -218,8 +220,8 @@ class TestADeletedRowIsNotFound:
             assert response.status_code == 404
             db.session.expire_all()
             assert db.session.get(Transaction, row_id).status_id == projected
-            assert db.session.query(Transaction).filter_by(
-                credit_payback_for_id=row_id,
+            assert db.session.query(TransactionEntry).filter_by(
+                transaction_id=row_id,
             ).count() == 0
 
     def test_the_live_rows_mark_credit_puts_it_on_the_card(
@@ -227,9 +229,8 @@ class TestADeletedRowIsNotFound:
     ):
         """The control: the same press on the live $80.00 row puts it on the card.
 
-        It created one payback until task#2929; the press writes
-        none now (ruling#2887 / ruling#2888), and the $80.00 moves on the
-        card instead.
+        It created one payback until task#2929; the $80.00 moves on the card
+        instead (ruling#2887 / ruling#2888).
         """
         with app.app_context():
             card = add_card(seed_user)
@@ -245,9 +246,6 @@ class TestADeletedRowIsNotFound:
             row = db.session.get(Transaction, row.id)
             movement = status_seam.covering_movement_of(row)
             assert (movement.account_id, movement.amount) == (card.id, Decimal("80.00"))
-            assert db.session.query(Transaction).filter_by(
-                credit_payback_for_id=row.id,
-            ).count() == 0
 
 
 class TestTheSeamRefusesADeletedRow:

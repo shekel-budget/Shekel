@@ -62,8 +62,7 @@ def fetch(sources: Sequence[Source], commit: str, mirrors: Path) -> Fetched:
         raise Refusal(f"the commit {commit} is held by more than one source: "
                       f"{', '.join(holder.source.name for holder in held)}")
     mirror = held[0]
-    declining = {branch.name: why for branch in mirror.source.branches
-                 if (why := _declines(mirror, branch, commit)) is not None}
+    declining = declines(mirror, mirror.source.branches, commit)
     if len(declining) == len(mirror.source.branches):
         raise Refusal(f"the commit {commit} is {mirror.source.name}'s, but none of its branches "
                       f"takes it:\n" + "\n".join(declining.values()))
@@ -101,6 +100,17 @@ def _fetch_into(mirror: Mirror, commit: str) -> str | None:
 def _holds(mirror: Mirror, commit: str) -> bool:
     """Whether ``mirror`` holds ``commit``, as a commit."""
     return mirror.run("cat-file", "-e", f"{commit}^{{commit}}").returncode == 0
+
+
+def declines(mirror: Mirror, branches: Sequence[Branch], commit: str) -> dict[str, str]:
+    """Why each of ``branches``, of the source whose mirror is ``mirror``, that does not take
+    ``commit`` does not, by its name.
+
+    It reads the mirror as it is now, fetching nothing: a later apply may have moved a branch in
+    it, or recorded another commit as installed.
+    """
+    return {branch.name: why for branch in branches
+            if (why := _declines(mirror, branch, commit)) is not None}
 
 
 def _declines(mirror: Mirror, branch: Branch, commit: str) -> str | None:

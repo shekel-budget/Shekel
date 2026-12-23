@@ -316,7 +316,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
     card is usually about needs no round trip.  The SEARCH is over every
     unexplained row on the account, because a bound that cannot be widened is
     the cap finding **N-374** refused -- and all 9 of the developer's 9 card
-    payments have payback rows their own period does NOT hold.
+    payments had CC Payback rows (until step#1034) their own period did NOT hold.
     """
 
     def _a_deposit_and_two_rows(self, seed_user, db):
@@ -377,7 +377,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         is not on its card; the search finds it, because the alternative is
         the cap finding **N-374** refused -- *the row that explains a line may
         be number 51*.  Measured 2026-08-30 on the developer's own account:
-        all 9 of his 9 card payments have payback rows their own period does
+        all 9 of his 9 card payments had CC Payback rows their own period did
         not hold.
 
         **The second bank line is what makes the case real rather than

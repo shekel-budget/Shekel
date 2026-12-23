@@ -8,9 +8,11 @@ Every piece root runs is a local Arch package (ruling#5333), built from the comm
   and refuses any other.  Its ``package()`` installs files from its folder, or from elsewhere in
   the commit's tree, which the build unpacks whole (``build.py``), so a file the repository keeps
   for another use is installed from where it is kept.
-- **A download** is named in ``source`` by a plain ``https`` address, and in ``sha256sums`` by its
-  sha256, as makepkg takes both.  The build has no network, so homelab-apply fetches it first and
-  checks it (``downloads.py``), and makepkg finds it in ``SRCDEST``.
+- **A download** is named in the file ``downloads`` of the package's folder, by a list in the
+  commit's tree and a name in it, whose line there gives its sha256 and its ``https`` address
+  (``downloads.py``).  The build has no network, so homelab-apply fetches it first and checks it,
+  and ``package()`` finds it in the folder ``HOMELAB_APPLY_DOWNLOADS``, by that name.  One a
+  ``PKGBUILD`` names in ``source`` is fetched by nobody, and fails the build.
 - **An upgrade leaves it alone:** ``/etc/pacman.conf`` has the line ``IgnorePkg = homelab-*``
   (``IGNORED``).  No repository has such a name, but the AUR takes any, from anyone, and
   ``yay -Syu`` would offer the AUR's package of the name over the approved one, whose version

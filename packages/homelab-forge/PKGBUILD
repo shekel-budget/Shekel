@@ -12,8 +12,10 @@
 # it from there with the mode git records.
 #
 # gitleaks, which the secret check runs in Gitea's container, is the one
-# download.  Its address and sha256 are read from forge/ci-inputs/tools.txt,
-# where CI's are, so the check a push meets and the tests of it run one build.
+# download.  No source= names it: the file downloads, beside this one, does, by
+# its line in forge/ci-inputs/tools.txt, where CI's tools are, so the check a
+# push meets and the tests of it run one build.  homelab-apply fetches it,
+# checks its sha256 and gives package() the archive (forge/host/downloads.py).
 # It is the release's own, which is static: Gitea's image is Alpine, and Arch's
 # gitleaks is linked against glibc.  makepkg's strip would change its bytes, so
 # it is off.
@@ -53,11 +55,6 @@ depends=(bash coreutils diffutils docker docker-compose findutils grep homelab-a
     homelab-notify jq pacman restic systemd util-linux)
 options=(!strip !debug)
 
-_pin="$(awk '$1 == "gitleaks" { print $2, $3 }' "${startdir}/../../forge/ci-inputs/tools.txt")"
-read -r _sha256 _address <<<"${_pin}"
-source=("${_address:?forge/ci-inputs/tools.txt lists no gitleaks}")
-sha256sums=("${_sha256}")
-
 package() {
     local gitea="${startdir}/../../forge/gitea" lib="${pkgdir}/usr/lib/homelab-forge"
     local units="${pkgdir}/usr/lib/systemd/system" command timer
@@ -68,6 +65,9 @@ package() {
     cp --no-dereference "${gitea}"/programs/*.sh "${lib}/"
     cp --no-dereference "${gitea}"/docker-compose*.yml "${lib}/set/"
     cp --recursive --no-dereference "${gitea}/config" "${gitea}/secret-check" "${lib}/set/"
+    # Its bytes alone: run under fakeroot, as package() is, bsdtar would give a
+    # file it unpacked the owner the archive names.
+    bsdtar -x -O -f "${HOMELAB_APPLY_DOWNLOADS}/gitleaks" gitleaks >"${srcdir}/gitleaks"
     install -m 0755 "${srcdir}/gitleaks" "${lib}/set/secret-check/gitleaks"
 
     for command in put-back upgrade; do

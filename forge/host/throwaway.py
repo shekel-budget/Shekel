@@ -98,16 +98,6 @@ def directly(command: list[str], environment: dict[str, str], network: bool) -> 
             *command]
 
 
-def building(crafted: Sandbox) -> Sandbox:
-    """A sandbox in which ``crafted`` stands in for the build of the packages alone: what each
-    downloads is listed and fetched ``directly``."""
-    def sandbox(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
-        """The command line that runs ``command``: ``crafted``'s for the build of the packages."""
-        lists = any("--printsrcinfo" in argument for argument in command)
-        return (directly if network or lists else crafted)(command, environment, network)
-    return sandbox
-
-
 def host(folder: Path, sources: Path, machine: Machine, typed_at: Path,
          sandbox: Sandbox = directly) -> Host:
     """Where a test's apply runs: its mirrors, builds and lock in ``folder``, the sources file

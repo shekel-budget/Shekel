@@ -20,7 +20,7 @@ from machine import Machine
 from refusal import Refusal
 from sandbox import Sandbox
 from sources import Source
-from throwaway import BOTH, Build, Repository, building, directly, pkgbuild
+from throwaway import BOTH, Build, Repository, directly, pkgbuild
 
 
 def _pacman(machine: Machine, *arguments: str) -> str:
@@ -236,7 +236,7 @@ def test_a_build_output_root_did_not_ask_for_is_refused(
         del command, environment, network
         return ["/usr/bin/cat", str(crafted)]
     with pytest.raises(Refusal, match=refused):
-        built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true")}, building(crafting))
+        built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true")}, crafting)
 
 
 def _sending(crafted: Path, fields: bytes) -> Sandbox:
@@ -249,7 +249,7 @@ def _sending(crafted: Path, fields: bytes) -> Sandbox:
         package = _tar([(_info(".PKGINFO"), pkginfo + fields), (_info("etc/alpha"), b"")])
         crafted.write_bytes(_output({"alpha/alpha.pkg.tar": package}))
         return ["/usr/bin/cat", str(crafted)]
-    return building(crafting)
+    return crafting
 
 
 @pytest.mark.parametrize(("fields", "refused"), [
@@ -327,8 +327,7 @@ def test_the_repack_carries_nothing_root_did_not_read(built: Build, tmp_path: Pa
         package = _tar([(_info(".PKGINFO"), pkginfo), (program, b"echo alpha\n")])
         crafted.write_bytes(_output({"alpha/alpha.pkg.tar": package}))
         return ["/usr/bin/cat", str(crafted)]
-    alpha = built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true")},
-                  building(crafting))[0]
+    alpha = built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true")}, crafting)[0]
     assert alpha.entries == {"usr/bin/alpha": Entry(FILE, 0o755, b"echo alpha\n")}
     with tarfile.open(crafted) as output, tarfile.open(
             fileobj=output.extractfile("./alpha/alpha.pkg.tar")) as sent:

@@ -45,8 +45,10 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    proposal, and the root cause decides. What Josh cannot see yet, an unreleased screen or an edge
    case, is decided the same way, and any text he reads is in clear plain language (R-BAL207). A
    coordinator or planner session never decides design (R-BAL335). Each decision is recorded on its
-   card by `quill decide` (the problem, the options, the choice, why) before the work that rests on
-   it, and the card's adversarial review grades it. Only four kinds of question reach Josh
+   card by `quill decide`, one choice a run, before the work that rests on it: the choice in one
+   plain sentence, since Josh reads each week's decisions on the board and may reopen one; each
+   ruling of his it departs from, or that it departs from none; and the problem, the options, the
+   choice and why. The card's adversarial review grades it. Only four kinds of question reach Josh
    (ruling#5774): (1) facts only he has: his bank, accounts and documents, what his money means, and
    where his real balances or payments would come out differently than they do today; (2) a change
    to a screen he uses today; (3) risk and cost: release timing, production data and config, a
@@ -110,6 +112,10 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
 - **The plan is sorted by a session of its own**, `/planner`: each open step into the goal it serves
   or the Backlog, with its reason. A session filing a step names its goal as it sees it, and the
   planner judges it again.
+- **A step only Josh can do for a card's work to count** (a figure he enters, a button he presses on
+  production) is recorded by `quill by-hand` before the card lands, never in a memory or a note: the
+  board shows it under Needs you, from the release that frees it for one that waits, until his Done
+  or a session's `quill by-hand-done` names the record that shows it.
 - **A stop leaves its note on the task the next session starts** (`/handoff`), and that session's
   whole prompt is `Resume task#T`.
 - **A card's id names its kind**: `step#N`, `finding#N`, `ruling#N`, `question#N` or `task#N`, one
@@ -172,7 +178,9 @@ quill show ruling#N        # a card of any kind, its comments and its git histor
 quill file step|finding|ruling|question|task ...
 quill goals                # Josh's goals: a top-level step is filed --goal G, or --backlog
 quill unsorted             # the open steps /planner has yet to sort
-quill decide step#N --body-file B         # a decision, on the card it was made for (rule 8)
+quill decide step#N --says S --departs ruling#R --body-file B    # a decision (rule 8), on the
+                           # card it was made for; --departs-none for one against no ruling
+quill by-hand step#N --says S --body-file B  # a step Josh does by hand, --after-release if it waits
 quill raise step#N --test T --why W       # Urgent, on the grounds in docs/plans/priority.md
 quill start task#T         # begin task T
 quill task-file task#T     # task T's file, committed with its last piece

@@ -714,7 +714,10 @@ docker inspect "$C" --format '{{.Config.Image}} {{.State.Health.Status}} {{.Rest
   RESTART (not a fresh deploy) it reads VERIFY FAILED on gunicorn's `Control server error: [Errno
   13]` line (BAL-628): read the ERROR line before treating a failure as real.
 - The image reference ends in `$DIGEST`; health `healthy`; restarts 0.
-- Then tell Josh to reload and log back in, in one plain sentence of what changed.
+- Then tell Josh to reload and log back in, in one plain sentence of what changed. A step he does by
+  hand that waited for this release (`quill by-hand --after-release`) is now on the board's Direction
+  page, under Needs you, and nothing told his phone: when the release carries one, say that it is
+  there. `quill show step#N` of each card it carries prints them.
 - Main's CI (trap v): `gh run list --workflow ci.yml --branch main --json
   databaseId,headSha,attempt`; watch the run for `$M` into `$R/main_ci_<run>.txt` as step 6
   watches its queue run, its verdict the run's own line, read as step 0 says. `gh run list` hides

@@ -3,10 +3,11 @@
 **One copy of how a new card's Priority is suggested.** A session filing a step at the top level or
 a question suggests a Priority for it and gives one sentence of reason
 (`quill file step|question ... --suggest PRIORITY --why SENTENCE`): High, Medium or Low. The card
-holds no Priority until the developer sets one, which the board's Now page asks him for
-(ruling#2800, ruling#3224). The suggestion follows this rubric, which step#2797's triage of the open
-board drafted and the developer's rulings on it left as it stands here. Until he sets one,
-`quill next` takes the card after every one a Priority ranks, whatever was suggested.
+holds no Priority until the developer sets one, on its row of the board's Plan, which shows the
+suggestion, or on its page (ruling#2800, ruling#3224). The suggestion follows this rubric, which
+step#2797's triage of the open board drafted and the developer's rulings on it left as it stands
+here. Until he sets one, `quill next` takes the card after every one a Priority ranks, whatever was
+suggested.
 
 **Urgent is never suggested, and a session never sets it as a Priority** (ruling#5774). A session
 raises a step as Urgent on one of the three tests below, or because the developer told it to

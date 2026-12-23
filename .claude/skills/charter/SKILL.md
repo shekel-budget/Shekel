@@ -88,8 +88,10 @@ session has not. Then hold the work to this brief:
    every edit since the work started: `quill spec-history step#N --since-claim` is handed to the
    reviewer, and a spec change the code does not answer is a finding. The reviewer is handed the
    card's decisions too (`: a decision` after the comment's heading) and grades each (CLAUDE.md rule
-   8): a decision that was one of rule 8's four kinds is a finding, asked of Josh, and one less
-   correct than another option is a finding, decided again. The review is the card's task
+   8): a decision that was one of rule 8's four kinds is a finding, asked of Josh; one less correct
+   than another option is a finding, decided again; and one whose sentence is not plain or not what
+   was built, or that names no ruling it departs from while it departs from one, is a finding,
+   recorded again. The review is the card's task
    "Adversarial review", and it grades a "Release kit" done before it as that task's text says
    (ruling#3201): each finding to fix in this pull request is filed as a task, which `quill file
    task` places above "Full suite and pull request".
@@ -111,7 +113,8 @@ session has not. Then hold the work to this brief:
    is fine. Suite runs need no slot -- each gets its own cluster -- but the wrapper names any peer
    run it can see, and a gating run of yours slows theirs.
 7. **Decide, or ask one of the four kinds.** A design choice is decided and recorded by CLAUDE.md
-   rule 8, to the `/design-forks` standard. A question of rule 8's four kinds is always asked, a
+   rule 8, to the `/design-forks` standard, and so is a task a decision Josh reopened filed
+   (`/design-forks` item 6). A question of rule 8's four kinds is always asked, a
    STOP for its step alone, sorted, asked and held as `/design-forks` says; never a fork taken
    alone, and never a question no step holds.
 8. **Read and answer Josh's comments.** He leaves a comment on a card for the session working it.

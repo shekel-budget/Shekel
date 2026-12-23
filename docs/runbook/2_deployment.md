@@ -749,8 +749,11 @@ commands.
   with every row, Shekel down for 5 to 22 seconds, and the alert said so.
 - **Too little room**: with 62 MB free, the dry run and the deploy refused, asking for 332, and the
   app stayed up. Once there was room the same deploy moved it.
-- **A disk that fills during the copy**: Shekel stayed down, with `NOT everything came back`. Once
-  space was freed, the command printed under it brought everything back, every row as it was.
+- **A disk that something else fills**: during the copy, Shekel stayed down, with
+  `NOT everything came back`. Once space was freed, the command printed under it brought everything
+  back, every row as it was, and the next deploy finished the move, though docker still held the
+  container that had made the copy. During the load, 18 and the app came back by themselves, and the
+  next deploy was refused for room.
 - **A power cut** during the load, during the copy, with 19 in place and 18's files not yet deleted,
   and once they were: Shekel started with every row, and the next deploy finished. In the last three
   the command was the one that `sudo ls` called for, and that deploy left 19's files alone in the

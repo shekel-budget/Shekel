@@ -20,6 +20,11 @@ each reads the records of the version just before its own step, so two steps are
 turn, one merge at a time.  So is one that changes no figure, and one that imported any of
 ``app``, which would agree with whatever the changed function answers.
 
+AND EVERY FAMILY IS SHOWN ABLE TO MOVE, on every run: base's tree plants its own changes on
+copies of its own, and each must read exactly as it says (:mod:`.planted`).  A run where one does
+not measured nothing, whatever the comparison printed before it found.  The counts later steps
+rest on are asked of base's copy by the same run (:mod:`.counts`).
+
 THE READINGS ARE THE OWNER'S OWN FIGURES, so they are written into ``--out`` alone, which is
 refused inside a git tree.  What is printed of them holds counts and paths: what a version that
 fails says can quote a figure, so it is in ``--out`` too, and the line printed names the file.
@@ -31,8 +36,10 @@ Usage, which brings a bench up (:mod:`.bench`), deploys, reads, compares and tea
         [--head <revision>] --out <a directory that does not exist yet>
 
 It writes into ``--out``: ``<side>_<day>.json``, each reading; ``expected_<day>.json`` where a
-module said what moves; ``differences_<day>.txt``, a line a figure, where any differ; each
-reading process's log; and the words of a deploy that refused.
+module said what moves; ``differences_<day>.txt``, a line a figure, where any differ;
+``counts_<question>.txt``; for each planted change ``planted_<change>.json``, what was read, and
+``planted_<change>_must.json``, what it says, with ``planted_<change>.txt``, a line a figure,
+where they part; each process's log; and the words of a deploy that refused.
 
 Exit status: 0 every figure as it must be; 1 a figure differs; 2 nothing was measured, whatever
 the run failed at.
@@ -46,7 +53,7 @@ import sys
 import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -59,16 +66,14 @@ from tools.ci import exit_status
 
 exit_status.arm(__name__)
 
-from tools.rehearsal import bench, differences, sides
+from tools.rehearsal import bench, counts, differences, planted, readings, sides
 
 import psycopg
 # pylint: enable=wrong-import-position,wrong-import-order
 
-_FIGURES = Path("tests") / "figures"
-_READER = _FIGURES / "read.py"
-_EXPECT = _FIGURES / "expect.py"
+_EXPECT = readings.FIGURES / "expect.py"
 #: Where a step says what it means to move, one module a step (its own docstring).
-_MOVES = _FIGURES / "moves"
+_MOVES = readings.FIGURES / "moves"
 #: The two versions, as the bench names its states.
 _SIDES = ("base", "head")
 #: How far on the second day read is: longer than any month, so whatever is planned within the
@@ -97,17 +102,6 @@ NOT_MEASURED = (
     "not measured: anything an owner does after the deploy (every figure is read on a copy "
     "nobody has used since), and the pages the reader leaves out, each with its reason in "
     "tests/figures/addresses.py")
-
-
-@dataclass(frozen=True)
-class Reading:
-    """One version's figures on one day: the figures by name, the file holding them, the copy
-    they were read from, and every file of its tree that read them."""
-
-    figures: dict[str, str]
-    written: Path
-    copy: sides.Copy
-    ran: frozenset[Path]
 
 
 def refuse_in_git(out: Path) -> None:
@@ -141,7 +135,8 @@ def statement(base: Path, head: Path) -> Path | None:
     return _MOVES / found[0] if found else None
 
 
-def read_every(made: bench.Bench, copy: sides.Copy, out: Path) -> dict[tuple[str, str], Reading]:
+def read_every(made: bench.Bench, copy: sides.Copy, out: Path
+               ) -> dict[tuple[str, str], readings.Reading]:
     """Each side's figures on each of :data:`DAYS`, by ``(side, day)``, each process on a clone
     of its side's deployed copy; ``copy`` gives the run's key and pinned moment.  Each reading
     is written to ``out``, and what each took is printed.
@@ -160,7 +155,7 @@ def read_every(made: bench.Bench, copy: sides.Copy, out: Path) -> dict[tuple[str
                     copy, state=state, moment=copy.moment + timedelta(days=day.ahead),
                     url=made.clone(state.database, f"rehearsal_{side}_{word}_{share}"))
     with ThreadPoolExecutor(_AT_ONCE) as pool:
-        running = {name: pool.submit(_read, on, families, out / "_".join(name))
+        running = {name: pool.submit(readings.read, on, families, out / "_".join(name))
                    for name, (families, on) in asked.items()}
     parts = {name: future.result() for name, future in running.items()}
     return {(side, word): _joined([parts[side, word, share] for share in day.shares],
@@ -168,23 +163,7 @@ def read_every(made: bench.Bench, copy: sides.Copy, out: Path) -> dict[tuple[str
             for side in _SIDES for word, day in DAYS.items()}
 
 
-def _read(copy: sides.Copy, families: tuple[str, ...], named: Path) -> Reading:
-    """Run the side's own reader on ``copy`` for ``families``; its reading, in ``named`` with
-    ``.json``, its log beside it.
-
-    Raises:
-        bench.BenchError: when it failed, or the ``app`` it read is not the side's.
-    """
-    written, began = named.with_suffix(".json"), time.monotonic()
-    ran = sides.script(copy, [str(_READER), str(written), *families], named.with_suffix(".log"))
-    if Path("app") / "__init__.py" not in ran:
-        raise bench.BenchError(f"{copy.state.name}'s reader imported no app, so it read none")
-    figures = json.loads(written.read_text(encoding="utf-8"))
-    print(f"read {named.name}: {time.monotonic() - began:.0f} s, {len(figures)} figures")
-    return Reading(figures, written, copy, ran)
-
-
-def _joined(parts: list[Reading], written: Path) -> Reading:
+def _joined(parts: list[readings.Reading], written: Path) -> readings.Reading:
     """The one reading ``parts`` make, each part's file replaced by ``written``.  Its copy is
     the last part's.
 
@@ -202,11 +181,11 @@ def _joined(parts: list[Reading], written: Path) -> Reading:
         part.written.unlink()
     written.write_text(json.dumps(figures, ensure_ascii=False, indent=0, sort_keys=True),
                        encoding="utf-8")
-    return Reading(figures, written, parts[-1].copy,
-                   frozenset().union(*(part.ran for part in parts)))
+    return readings.Reading(figures, written, parts[-1].copy,
+                            frozenset().union(*(part.ran for part in parts)))
 
 
-def expected(says: Path, head: bench.State, base: dict[str, Reading], out: Path
+def expected(says: Path, head: bench.State, base: dict[str, readings.Reading], out: Path
              ) -> dict[str, dict[str, str]]:
     """What ``says``, a module of ``head``'s tree, makes of each day's reading of ``base``, by
     day: the script :data:`_EXPECT` of head's tree, on the copy that reading was taken from.
@@ -220,60 +199,55 @@ def expected(says: Path, head: bench.State, base: dict[str, Reading], out: Path
         ran = sides.script(replace(reading.copy, state=head),
                            [str(_EXPECT), str(says), str(reading.written), str(written)],
                            written.with_suffix(".log"))
-        of_the_app = sorted(str(file) for file in ran if file.parts[0] == "app")
-        if of_the_app:
-            raise bench.BenchError(f"{says} imported {', '.join(of_the_app)}, so it would agree "
-                                   "with whatever the changed function answers")
+        readings.refuse_the_app(says, ran)
         becomes[word] = json.loads(written.read_text(encoding="utf-8"))
     if all(becomes[word] == reading.figures for word, reading in base.items()):
         raise bench.BenchError(f"{says} changes no figure of base's, so it says nothing moves")
     return becomes
 
 
-def readers_differ(readings: dict[tuple[str, str], Reading]) -> list[str]:
+def readers_differ(taken: dict[tuple[str, str], readings.Reading]) -> list[str]:
     """Every file outside ``app`` that either side's reading ran and the two trees do not hold
     alike."""
-    trees = [readings[side, "pinned"].copy.state.worktree for side in _SIDES]
-    ran = {file for reading in readings.values() for file in reading.ran
+    trees = [taken[side, "pinned"].copy.state.worktree for side in _SIDES]
+    ran = {file for reading in taken.values() for file in reading.ran
            if file.parts[0] != "app"}
     held = {file: [(tree / file).read_bytes() if (tree / file).is_file() else None
                    for tree in trees] for file in ran}
     return sorted(str(file) for file, (base, head) in held.items() if base != head)
 
 
-def compare(must: dict[str, dict[str, str]], readings: dict[tuple[str, str], Reading],
+def compare(must: dict[str, dict[str, str]], taken: dict[tuple[str, str], readings.Reading],
             out: Path) -> int:
     """Compare head's reading of each day with what it ``must`` be; the exit status.  Each
     figure that differs is written to ``out``, and how many of each family is printed."""
     status = 0
     for word, figures in must.items():
-        found = differences.parted(figures, readings["head", word].figures)
+        found = differences.parted(figures, taken["head", word].figures)
         print(f"{word} day: {len(found)} of {len(figures)} figures differ")
         if found:
             status = 1
-            lines = out / f"differences_{word}.txt"
-            lines.write_text("".join(f"{line}\n" for line in differences.said(found)),
-                             encoding="utf-8")
-            print("\n".join(differences.summary(found)))
-            print(f"  each is a line of {lines}")
+            differences.write(found, out / f"differences_{word}.txt")
     return status
 
 
 def rehearse(made: bench.Bench, out: Path) -> int:
-    """Deploy both versions on the bench, read each, and compare head's figures with what they
-    must be; the exit status.
+    """Deploy both versions on the bench, ask base's copy for the counts, read each version,
+    compare head's figures with what they must be, and show that base's could have moved; the
+    exit status.
 
     Raises:
-        bench.BenchError: when a tree holds no reader, a deploy refused the dump, or a reading
-            or what moves could not be had (:func:`statement`, :func:`read_every`,
-            :func:`expected`).
+        bench.BenchError: when a tree holds no reader, a deploy refused the dump, a count, a
+            reading or what moves could not be had (:func:`.counts.count`, :func:`statement`,
+            :func:`read_every`, :func:`expected`), or a family was not shown able to move
+            (:func:`.planted.prove`).
         psycopg.Error: when a copy cannot be cloned.
     """
     base, head = (made.made[side] for side in _SIDES)
     for state in (base, head):
-        if not (state.worktree / _READER).is_file():
+        if not (state.worktree / readings.READER).is_file():
             raise bench.BenchError(f"{state.name} ({state.commit}) holds no figure reader "
-                                   f"({_READER}), so nothing of it can be measured")
+                                   f"({readings.READER}), so nothing of it can be measured")
     says = statement(base.worktree, head.worktree)
     copy = sides.Copy(base, base.url, secrets.token_hex(32), sides.pinned_instant(made))
     print(f"clock pinned at {copy.moment.isoformat()}, and read again {LATER_DAYS} days on")
@@ -284,17 +258,20 @@ def rehearse(made: bench.Bench, out: Path) -> int:
             log.write_text(f"{refused}\n", encoding="utf-8")
             raise bench.BenchError(f"{state.name}'s deploy refused the dump: {log} says why")
         print(f"deploy {state.name} ({state.commit}): exit 0")
-    readings = read_every(made, copy, out)
-    must = {word: readings["base", word].figures for word in DAYS}
+    print(f"counts asked of base's copy: {counts.count(made, base, out)}")
+    taken = read_every(made, copy, out)
+    must = {word: taken["base", word].figures for word in DAYS}
     if says is None:
         print("head says nothing moves: every figure must be base's")
     else:
-        must = expected(says, head, {word: readings["base", word] for word in DAYS}, out)
+        must = expected(says, head, {word: taken["base", word] for word in DAYS}, out)
         print(f"head says what moves in {says}")
-    print("files of the two readers that differ: " + (", ".join(readers_differ(readings))
+    print("files of the two readers that differ: " + (", ".join(readers_differ(taken))
                                                       or "none"))
     print(NOT_MEASURED)
-    return compare(must, readings, out)
+    status = compare(must, taken, out)
+    planted.prove(made, taken["base", "pinned"], out)
+    return status
 
 
 def main(argv: list[str] | None = None) -> int:

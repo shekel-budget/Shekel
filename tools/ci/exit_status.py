@@ -2,9 +2,10 @@
 
 Every measurement of a production copy ends with one exit status, each arming this module: the
 runner ``run_statements_on_dump.py`` and the probe ``measure_worked_out_read.py`` in
-``tests/manual/``, the figure reader's two scripts (``tests/figures/read.py``, ``expect.py``) and
-the runner that compares two versions by them (``tools/rehearsal/figures.py``).  It is in this
-layer because the kit may import nothing of ``tests`` (task#6260).  Two more runners and the
+``tests/manual/``, the figure reader's scripts (``read.py``, ``expect.py`` and ``plant.py`` in
+``tests/figures/``) and the runner that compares two versions by them
+(``tools/rehearsal/figures.py``).  It is in this layer because the kit may import nothing of
+``tests`` (task#6260).  Two more runners and the
 harness one ran went with the stored ledger they measured:
 ``run_worked_out_ledger_on_dump.py`` and ``verify_worked_out_ledger.py`` at task#3077,
 and ``run_deploy_rewrites_on_dump.py``, which ran the probe on each copy it deployed, at

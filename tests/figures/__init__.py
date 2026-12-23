@@ -6,7 +6,9 @@ This package is one version's half of that: it reads the database it is pointed 
 ``app`` of its own tree and writes one file of names and values.  The runner,
 ``tools/rehearsal/figures.py``, runs each version's own reader on a copy of one dump and
 compares the two files by name.  A step that means to move figures says which in
-:mod:`tests.figures.moves`, and any other that moves fails the run.
+:mod:`tests.figures.moves`, and any other that moves fails the run.  Each run also plants the
+changes of :mod:`tests.figures.controls`, so every family is shown able to move, and asks the
+questions of ``counts/``, how many records there are of each shape later steps rest on.
 
 **A name is the contract between two versions**, so it is built only from what outlives a
 change of tables: an account, a plan (a row of ``budget.transactions`` or

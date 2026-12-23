@@ -1,0 +1,37 @@
+"""A pay stub's gross for the year to date is a dollar more.
+
+Its own page says it and no other does, where a later stub of the year is there: the year's tax
+is worked from the latest.
+"""
+
+from decimal import Decimal
+
+from tests.figures.names import figure_text
+from tests.figures.readings import of_families, replace_one
+
+_DOLLAR = Decimal(1)
+
+#: Every stub that has its year to date and a later stub of its job and year that has it too: its
+#: id and its gross, the newest first.
+_STUBS = """
+SELECT s.id, s.ytd_gross FROM salary.pay_stubs s
+WHERE s.ytd_gross IS NOT NULL AND EXISTS (
+    SELECT 1 FROM salary.pay_stubs l
+    WHERE l.salary_profile_id = s.salary_profile_id AND l.payday > s.payday
+    AND extract(year FROM l.payday) = extract(year FROM s.payday) AND l.ytd_gross IS NOT NULL)
+ORDER BY s.payday DESC, s.id DESC
+"""
+_GROSS = "UPDATE salary.pay_stubs SET ytd_gross = ytd_gross + %s WHERE id = %s"
+
+
+def planted(figures, records):
+    """Raise the gross of the newest such stub whose page says it once."""
+    for stub, gross in records.execute(_STUBS):
+        page, said = f"page/salary/stubs/{stub}", figure_text(gross)
+        if figures[page].split(", ").count(said) != 1:
+            continue
+        becomes = of_families(figures, "page")
+        replace_one(becomes, page, said, figure_text(gross + _DOLLAR))
+        records.execute(_GROSS, (_DOLLAR, stub))
+        return becomes
+    return None

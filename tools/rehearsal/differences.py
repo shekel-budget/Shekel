@@ -11,6 +11,7 @@ from __future__ import annotations
 import difflib
 from collections import Counter
 from collections.abc import Iterator
+from pathlib import Path
 from typing import NamedTuple
 
 #: What separates the amounts of a figure made of several (``tests/figures/names.py``).
@@ -33,6 +34,11 @@ def parted(before: dict[str, str], after: dict[str, str]) -> list[Parted]:
             if before.get(name) != after.get(name)]
 
 
+def by_family(found: list[Parted]) -> dict[str, int]:
+    """How many of ``found`` each family holds."""
+    return dict(Counter(figure.name.partition("/")[0] for figure in found))
+
+
 def summary(found: list[Parted]) -> list[str]:
     """How many of ``found`` each family holds, a line a family: how many changed, how many
     are gone and how many are new.  It holds no figure and no name."""
@@ -44,6 +50,14 @@ def summary(found: list[Parted]) -> list[str]:
     return [f"  {family}: " + ", ".join(f"{of[kind]} {kind}" for kind in
                                         ("changed", "gone", "new") if of[kind])
             for family, of in counts.items()]
+
+
+def write(found: list[Parted], lines: Path) -> None:
+    """Write each of ``found`` to the file ``lines``, as :func:`said` has it, and print how
+    many each family holds and where they are."""
+    lines.write_text("".join(f"{line}\n" for line in said(found)), encoding="utf-8")
+    print("\n".join(summary(found)))
+    print(f"  each is a line of {lines}")
 
 
 def said(found: list[Parted]) -> Iterator[str]:

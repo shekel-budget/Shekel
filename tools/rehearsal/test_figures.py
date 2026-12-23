@@ -1,5 +1,6 @@
 """The figures (task#6260): two versions each read by its own reader on two days, compared by
-name, and head's held to what it says it moves.
+name, and head's held to what it says it moves; and base's planted changes (task#6261), each read
+as it says or nothing measured.
 
 Every case but the last plants two trees whose reader gives the figures of a table written into
 it, on a bench that is a stand-in: each process is real, run by the side probe under this
@@ -24,7 +25,8 @@ from tools.rehearsal import bench, figures
 #: What a planted reader reads: a figure of each of four families.  ``cash`` holds the day.
 _HELD = {"balance/1": "10.00", "page/grid": "1.00, 2.00", "plan/7": "5.00"}
 
-_READER = """import datetime, json, sys
+#: It reads what a planted change made of its copy over what it holds.
+_READER = """import datetime, json, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import app
@@ -33,6 +35,8 @@ written, *words = sys.argv[1:]
 but, named = words[0] == "--but", words
 today = datetime.date.today()
 held = {**HELD, "cash/today": str(today), **(LATER if today.month == 12 else {})}
+changed = Path(os.environ["DATABASE_URL"].rpartition("/")[2] + ".json")
+held |= json.loads(changed.read_text()) if changed.exists() else {}
 Path(written).write_text(json.dumps({"owner/1": "held", **{
     name: value for name, value in held.items() if (name.partition("/")[0] in named) != but}}))
 """
@@ -43,6 +47,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 moves, reading, written = map(Path, sys.argv[1:])
 expected = runpy.run_path(str(moves))["expected"]
 written.write_text(json.dumps(expected(json.loads(reading.read_text()), None)))
+"""
+
+#: Its ``records`` are what the change makes of the copy, by the figure the reader then reads.
+_PLANT = """import json, os, runpy, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+control, reading, written = map(Path, sys.argv[1:])
+records = {}
+must = runpy.run_path(str(control))["planted"](json.loads(reading.read_text()), records)
+Path(os.environ["DATABASE_URL"].rpartition("/")[2] + ".json").write_text(json.dumps(records))
+written.write_text(json.dumps(must))
+"""
+
+#: A planted change that moves every figure there is, and says so.
+_EVERY_FIGURE = """
+def planted(figures, records):
+    records |= {name: "9.99" for name in figures if name != "owner/1"}
+    return figures | records
 """
 
 #: A module saying the plan's figure becomes 6.00, on each day.
@@ -58,6 +80,9 @@ def _tree(root: Path, held: dict[str, str], later: dict[str, str] | None = None)
             "tests/figures/__init__.py": "", "tests/figures/read.py": _READER,
             "tests/figures/held.py": f"HELD = {held!r}\nLATER = {later or {}!r}\n",
             "tests/figures/expect.py": _EXPECT, "tests/figures/moves/__init__.py": "",
+            "tests/figures/plant.py": _PLANT, "tests/figures/controls/__init__.py": "",
+            "tests/figures/controls/every.py": _EVERY_FIGURE,
+            "tests/figures/counts/shapes.sql": "SELECT 1;",
     }.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(source, encoding="utf-8")
@@ -67,6 +92,23 @@ def _tree(root: Path, held: dict[str, str], later: dict[str, str] | None = None)
 def _moves(tree: Path, name: str, source: str) -> None:
     """Plant in ``tree`` a module of what a step means to move."""
     (tree / "tests" / "figures" / "moves" / name).write_text(source, encoding="utf-8")
+
+
+def _controls(tree: Path, **sources: str) -> None:
+    """Give ``tree`` these planted changes alone, each a module's source by its name."""
+    (tree / "tests" / "figures" / "controls" / "every.py").unlink()
+    for name, source in sources.items():
+        (tree / "tests" / "figures" / "controls" / f"{name}.py").write_text(
+            source, encoding="utf-8")
+
+
+def _change(families: str, does: str, says: str | None = None) -> str:
+    """The source of a change speaking for ``families``: what it ``does`` to the copy and what
+    it ``says`` moves, the same unless given, each a dict of figures as written."""
+    return (f"def planted(figures, records):\n    records |= {does}\n"
+            "    return {name: value for name, value in figures.items()\n"
+            f"            if name.partition('/')[0] in 'owner {families}'.split()"
+            f"}} | {says or does}\n")
 
 
 @pytest.fixture(name="planted")
@@ -80,8 +122,9 @@ def _planted(tmp_path: Path) -> SimpleNamespace:
                                 f"postgresql:///rehearsal_{side}", Path(sys.executable))
               for side, tree in trees.items()},
         listing=bench.Listing(18, datetime(2026, 10, 20, 16, tzinfo=ZoneInfo("UTC"))),
-        clones=[])
+        clones=[], asked=[])
     made.clone = lambda source, name: made.clones.append((source, name)) or f"postgresql:///{name}"
+    made.ask = lambda *asked: made.asked.append(asked)
     return SimpleNamespace(**trees, made=made, out=out)
 
 
@@ -95,20 +138,98 @@ def test_two_versions_that_read_alike_exit_0_having_read_every_family_on_both_da
     later = {**pinned, "cash/today": "2026-12-04"}
     del later["balance/1"]
     assert {path.name: json.loads(path.read_text(encoding="utf-8"))
-            for path in planted.out.glob("*.json")} == {
+            for path in planted.out.glob("*.json") if not path.name.startswith("planted_")} == {
         "base_pinned.json": pinned, "base_later.json": later,
         "head_pinned.json": pinned, "head_later.json": later}
-    assert sorted(planted.made.clones) == sorted(
-        (f"rehearsal_{side}", f"rehearsal_{side}_{day}_{share}") for side in ("base", "head")
-        for day in ("pinned", "later") for share in ("pages", "rest"))
+    assert sorted(planted.made.clones) == sorted([
+        *((f"rehearsal_{side}", f"rehearsal_{side}_{day}_{share}") for side in ("base", "head")
+          for day in ("pinned", "later") for share in ("pages", "rest")),
+        ("rehearsal_base", "rehearsal_planted_every")])
     printed = capsys.readouterr().out
     assert "clock pinned at 2026-10-20T12:00:00-04:00, and read again 45 days on\n" in printed
     assert "head says nothing moves: every figure must be base's\n" in printed
     assert "files of the two readers that differ: none\n" in printed
     assert figures.NOT_MEASURED + "\n" in printed
-    assert printed.endswith("pinned day: 0 of 5 figures differ\nlater day: 0 of 4 figures "
-                            "differ\n")
-    assert "10.00" not in printed and "plan/7" not in printed
+    assert "pinned day: 0 of 5 figures differ\nlater day: 0 of 4 figures differ\n" in printed
+    assert printed.endswith("planted every: read as it says, moving 1 of balance, 1 of cash, "
+                            "1 of page, 1 of plan\n")
+    assert "10.00" not in printed and "9.99" not in printed and "plan/7" not in printed
+
+
+def test_base_s_deployed_copy_is_asked_the_counts_of_its_own_tree(planted, capsys):
+    """Each question once, its answer a file of its own, before any copy of it is made."""
+    (planted.head / "tests" / "figures" / "counts" / "new.sql").write_text("SELECT 2;")
+    planted.made.ask = lambda *asked: planted.made.asked.append((asked, [*planted.made.clones]))
+    assert figures.rehearse(planted.made, planted.out) == 0
+    assert planted.made.asked == [(
+        ("rehearsal_base", planted.base / "tests" / "figures" / "counts" / "shapes.sql",
+         planted.out / "counts_shapes.txt"), [])]
+    assert "counts asked of base's copy: 1\n" in capsys.readouterr().out
+
+
+def test_every_planted_change_is_base_s_and_each_moves_what_it_speaks_for(planted, capsys):
+    """Between them they move every family, each on a copy of its own; one the dump cannot take
+    is said and is not read, and head's are not planted."""
+    _controls(planted.base,
+              money=_change("balance cash", "{'balance/1': '10.01', 'cash/today': 'later'}"),
+              page=_change("page", "{'page/grid': '1.00, 2.01'}"),
+              plan=_change("plan", "{'plan/7': '5.01'}"),
+              terms="def planted(figures, records):\n    return None\n")
+    _controls(planted.head, broken="raise RuntimeError('head was asked')\n")
+    assert figures.rehearse(planted.made, planted.out) == 0
+    printed = capsys.readouterr().out
+    assert printed.endswith(
+        "planted money: read as it says, moving 1 of balance, 1 of cash\n"
+        "planted page: read as it says, moving 1 of page\n"
+        "planted plan: read as it says, moving 1 of plan\n"
+        "planted terms: not planted, since the dump holds no record for it\n")
+    assert json.loads((planted.out / "planted_page.json").read_text(encoding="utf-8")) == {
+        "owner/1": "held", "page/grid": "1.00, 2.01"}
+    assert not (planted.out / "planted_terms.json").exists()
+
+
+@pytest.mark.parametrize("source, line", [
+    (_change("plan page", "{'plan/7': '5.01', 'page/grid': '1.00, 2.01'}", "{'plan/7': '5.01'}"),
+     "page/grid: [from 2 of 2] 2.00 -> 2.01"),
+    (_change("plan page", "{'plan/7': '5.01'}", "{'plan/7': '5.01', 'page/grid': '1.00, 2.50'}"),
+     "page/grid: [from 2 of 2] 2.50 -> 2.00"),
+    (_change("plan", "{'plan/7': '5.02'}", "{'plan/7': '5.01'}"), "plan/7: 5.01 -> 5.02"),
+    (_change("plan", "{'plan/8': '1.00'}", "{'plan/7': '5.01'}"),
+     "plan/7: 5.01 -> 5.00\nplan/8: (no such figure) -> 1.00"),
+], ids=["another moves beside it", "one it states does not move", "it moves otherwise",
+        "a new one in its place"])
+def test_a_planted_change_not_read_as_it_says_measures_nothing(planted, capsys, source, line):
+    """Refused by name once every other was read, whatever the two versions' comparison said:
+    the figures it missed are in its own file, and none is printed."""
+    (planted.base / "tests" / "figures" / "controls" / "odd.py").write_text(source)
+    with pytest.raises(bench.BenchError, match=r"not read as it says.*: odd$"):
+        figures.rehearse(planted.made, planted.out)
+    assert (planted.out / "planted_odd.txt").read_text(encoding="utf-8") == f"{line}\n"
+    printed = capsys.readouterr().out
+    assert "pinned day: 0 of 5 figures differ\n" in printed
+    assert "planted every: read as it says" in printed
+    assert f"planted odd: {line.count(chr(10)) + 1} figures NOT read as it says\n" in printed
+    assert "5.01" not in printed and "2.01" not in printed
+
+
+@pytest.mark.parametrize("sources, why", [
+    ({"plan": _change("plan", "{'plan/7': '5.01'}")},
+     r"^no planted change moved balance, cash, page, so nothing shows"),
+    ({}, r"^no planted change moved balance, cash, page, plan, so nothing shows"),
+    ({"every": _EVERY_FIGURE, "idle": _change("plan", "{'plan/7': '5.00'}")},
+     r"controls/idle\.py changes no figure of base's, so it shows nothing$"),
+    ({"asks": "import app\n" + _EVERY_FIGURE},
+     r"controls/asks\.py imported app/__init__\.py, so it would agree"),
+    ({"broken": "def planted(figures, records):\n    raise ValueError('planted')\n"},
+     r"^base's tests/figures/plant\.py exited 1: \S+/out/planted_broken_must\.log says why$"),
+], ids=["families none moves", "none at all", "one that changes nothing", "one that asks the app",
+        "one that raises"])
+def test_a_run_whose_families_are_not_all_shown_able_to_move_measures_nothing(
+        planted, sources, why):
+    """Every family of base's reading, by the changes of base's own tree."""
+    _controls(planted.base, **sources)
+    with pytest.raises(bench.BenchError, match=why):
+        figures.rehearse(planted.made, planted.out)
 
 
 @pytest.mark.parametrize("held, later, says", [

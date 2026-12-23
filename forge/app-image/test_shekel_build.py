@@ -171,6 +171,24 @@ def test_a_machine_that_cannot_be_made_or_run_stops_the_build(
     _nothing_is_left(host, docker)
 
 
+@pytest.mark.parametrize("gone", ["the record's folder", "the slots' script"])
+def test_what_this_host_lacks_is_said_as_any_other_failure_is(
+        host: Host, tmp_path: Path, docker: FakeDocker, capsys: pytest.CaptureFixture[str],
+        gone: str) -> None:
+    """An error of this host's own, as a full disk is, says that nothing was built and why, not
+    where in the program it happened."""
+    nowhere = tmp_path / "nowhere"
+    lacking = {
+        "the record's folder": {"record": dataclasses.replace(host.record, folder=nowhere)},
+        "the slots' script": {"commands": dataclasses.replace(host.commands,
+                                                              slot=(str(nowhere),))}}[gone]
+    assert main(dataclasses.replace(host, **lacking)) == 1
+    said = capsys.readouterr().err
+    assert said.startswith("shekel-build: nothing was built: [Errno 2] No such file or directory")
+    assert str(nowhere) in said and "Traceback" not in said
+    _nothing_is_left(host, docker)
+
+
 def test_an_image_docker_reads_as_another_commit_s_is_not_recorded(
         host: Host, docker: FakeDocker) -> None:
     """What a deploy runs is what Docker holds, so its own answer decides: an image it reads

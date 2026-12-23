@@ -153,7 +153,6 @@ def build(host: Host, stamp: str) -> Path:
     print(f"building {name} from {commit}, {MAIN}'s newest commit", flush=True)
     source = host.work / "source.tar"
     source.write_bytes(mirror.export(commit))
-    host.record.clear()
     try:
         archive = host.record.begin(stamp) / ARCHIVE
         digest = _made(Machine(host.slot, f"shekel-build-{stamp}", host.commands), source, name,
@@ -187,9 +186,10 @@ def main(host: Host) -> int:
     """Build ``main`` on ``host``, saying what was built, or why nothing was; the exit status."""
     try:
         built = build(host, new_stamp())
-    except Refusal as refusal:
-        # What it quotes, git's message or the machine's console, others wrote.
-        print(f"shekel-build: nothing was built: {visible_lines(str(refusal))}", file=sys.stderr)
+    except (Refusal, OSError) as why:
+        # An OSError is this host's: a full disk, or a command that is not installed.  What a
+        # Refusal quotes, git's message or the machine's console, others wrote.
+        print(f"shekel-build: nothing was built: {visible_lines(str(why))}", file=sys.stderr)
         return 1
     print(f"built {(built / 'reference').read_text(encoding='utf-8').strip()}, kept in {built}")
     return 0

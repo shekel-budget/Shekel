@@ -250,7 +250,10 @@ amortization-fix.patch
 #                 and tools/release read: developer and CI only.
 # scripts/check_tax_law.py
 #                 The tax-law alarm's command line, run by CI's and
-#                 the image publish's tax-law jobs on the runner.
+#                 the image publish's tax-law jobs on the runner, and
+#                 by a CI machine that built this image, which gives
+#                 the image the script from the source
+#                 (forge/ci-runner/app-image.sh).
 scripts/audit/
 scripts/hooks/
 scripts/vendor_google_fonts.py

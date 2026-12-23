@@ -19,7 +19,7 @@
 # (docs/runbook/2_deployment.md, 2.6).
 #
 # The build's command is named with "", which lets it be given no argument
-# (sudoers(5)): it can have nothing built but main's newest commit (step#4380).
+# (sudoers(5)): whoever runs it chooses nothing about what is built (step#4380).
 #
 # The rule arrives and leaves in the install that holds the link it names, so
 # it never names a file another package or account put at that path.

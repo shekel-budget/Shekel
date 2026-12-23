@@ -1,13 +1,16 @@
 # The build of production's image on this host
 
 `sudo shekel-build` builds production's image from the newest commit of `main` in this host's Gitea,
-and puts it in root's record of builds (step#4380, ruling#6094). Whoever may run it can have nothing
-built but `main`, and nobody but root can put an image in the record, so an image in the record
-needs no signature, key or registry to say where it came from.
+and puts it in root's record of builds (step#4380, ruling#6094). Whoever runs it chooses nothing
+about what is built, and nobody but root can put an image in the record. So an image there needs no
+signature, key or registry to say where it came from: it is as good as the `main` that Gitea's
+folder held.
 
 **It changes nothing that runs, and no deploy runs its images yet.** Releases ship from GitHub, and
-the deploy takes an image CI signed there, until the switch-over: step#6096 makes the deploy take
-one from this record instead.
+the deploy takes an image CI signed there, until the switch-over. Until then the `main` in Gitea is
+a copy's, kept for trials: nothing keeps it in step with GitHub's, and it may hold commits that
+never landed. step#6096 makes the deploy take an image from this record instead, which is emptied
+first, once the real `main` is in Gitea (step#4383).
 
 ## Building
 
@@ -30,6 +33,14 @@ One that did not work prints `nothing was built:` and why, with the end of the b
 console once there was a machine, and exits 1. It has changed nothing: the record holds what it
 held, and its image is out of Docker. Put right what it names and run it again.
 
+**One that hangs** is ended after 20 minutes. systemd says `start operation timed out`, nothing says
+why, and the console is in CI's journal, by the STAMP in the line
+`building shekel.invalid/app:STAMP`:
+
+```bash
+sudo journalctl --namespace=shekel-ci --identifier=shekel-build-STAMP
+```
+
 **To stop one**, `sudo systemctl stop shekel-build`. That ends its machine and takes away the
 machine's disks and network, the record keeps what it held, and the next build deletes what the
 stopped one had written.
@@ -41,13 +52,14 @@ from Debian. That is the rebuild by hand of ruling#4501.
 
 1. **It reads `main`** from Gitea's own folder on this host, by a git that runs as Gitea's account,
    into a mirror of root's (`forge/host/mirror.py`). It never asks the port Gitea answers on, which
-   any program here could take while Gitea is down. No other branch, pull request or tag is read.
+   any program here could take while Gitea is down. No other branch, pull request or tag is read. Of
+   the folder itself root asks only that `main` moved forward since the last build.
 2. **A sealed machine builds it**, one of CI's, on a slot of its own, with no internet, no secret
    and no runner (`forge/ci-runner/README.md`, "Building the app image"). There next year's tax law
    is checked in the image itself, from December 1.
-3. **Root checks what the machine left**, and trusts none of it: the archive must hold the one image
-   asked for, built from that commit, each part matching its digest. Root writes the archive again
-   from those parts, and Docker loads root's (`image_archive.py`).
+3. **Root checks what the machine left**, and trusts none of it: the archive must name the one image
+   asked for and no other, labelled with that commit, each part matching its digest. Root writes the
+   archive again from those parts, and Docker loads root's (`image_archive.py`).
 4. **Docker is asked** for the image by its digest, and must name that commit.
 5. **The build goes in the record.** Then the oldest builds past the newest five go, their images
    with them, but for one a container still uses. A deploy, a restore or an install holds the lock
@@ -84,8 +96,17 @@ The second line prints the build's `commit`.
   commit root last built, so its history was replaced. Find out who did that and why before anything
   else. Once the new history is known to be right, root forgets the old one with
   `sudo rm -r /var/cache/shekel-build`.
-- **`shekel-ci-slot prepare`:** CI's machines are not set up here, or `/var/lib/shekel-ci/images`
-  does not hold one kernel and one root disk (`forge/ci-runner/README.md`, "Upgrading").
+- **`branch main cannot be fetched`, with `it has no refs/heads/main`:** Gitea's `main` is gone. A
+  branch or a tag of a name like it is never built in its place.
+- **`Unit shekel-ci-network.service not found`,** or another unit of CI's, and exit 5: CI's machines
+  are not set up here (`forge/ci-runner/README.md`), and systemd did not start the build.
+- **`shekel-ci-slot prepare`:** `/var/lib/shekel-ci/images` does not hold one kernel and one root
+  disk (`forge/ci-runner/README.md`, "Upgrading").
+- **`shekel-ci-slot source`, or a build that hangs:** CI's machines may be set up from an older
+  commit than the builder. An older script has no `source`, and an older root disk knows no build
+  and waits at a shell.
+- **`No space left on device`,** or another error of this host's own, comes after
+  `nothing was built:` with the file it names.
 - **A download that fails in the machine:** CI's inputs hold what a pushed commit pins, and the
   filler fetches it when the commit reaches Gitea (`forge/ci-inputs/README.md`).
 - **The tax law:** the console says which year is missing. The law is added in `main`, never here.
@@ -104,4 +125,5 @@ The second line prints the build's `commit`.
 
 Production's package, `homelab-shekel`, installs them, so they come from the same commit of `main`
 as the deploy, by `sudo shekel-install` (`packages/homelab-shekel/PKGBUILD`). CI's machines they run
-on are set up by `forge/ci-runner/README.md`, from `dev`.
+on are set up by `forge/ci-runner/README.md`, from `dev`, and by hand. So a change to what the two
+ask of each other is applied to CI's machines before the release that needs it is installed.

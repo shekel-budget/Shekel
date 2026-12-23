@@ -4,16 +4,18 @@
 #
 # Usage: sudo shekel-build
 #
-# It takes no argument, so an account the sudo rule lets run it can have nothing
-# built but main (packages/homelab-shekel/homelab-shekel.sudoers).  It changes
+# It takes no argument, so an account the sudo rule lets run it chooses nothing
+# about what is built (packages/homelab-shekel/homelab-shekel.sudoers).  It changes
 # nothing that runs: a deploy does.
 #
 # The build is a unit, shekel-build.service, so none of the caller's environment,
 # limits or terminal reaches it, and a caller that goes away stops only the
 # output it was shown.  --verbose shows the unit's lines from root's system log as
-# they are written, and the exit status is the build's: 0 when it is in the
-# record, 1 when it is not, and 2 when this was given an argument (measured
-# 2026-12-23 on systemd 262).
+# they are written.  The exit status is systemctl's, but for 2, when this was
+# given an argument (measured 2026-12-23 on systemd 262): 0 when the build is in
+# the record; 5 when systemd could not start it, as where CI's machines are not
+# set up; and 1 when it failed, or when it is in the record, as a line that
+# begins "built" says, and what its machine left could not be cleared away.
 
 set -euo pipefail
 

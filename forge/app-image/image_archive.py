@@ -13,18 +13,23 @@ its provenance record.  Each manifest names its config and its layers.
 
 It is refused unless:
 
-- it holds those files alone, each once, and each part is one the image leads to, so it holds no
-  second image;
-- its one image has the name expected, is this machine's kind, and has a commit label naming the
-  commit built;
-- each document that says what Docker runs holds the fields the build writes and no other, and
-  leads to parts of the kinds expected.  Docker acts on a field it knows: ``urls``, for one, has
-  it fetch a layer;
+- it holds those files alone, each once, and names one image, which leads to each part it holds;
+- that image has the name expected, its index says it is for this machine's kind, and its config
+  has a commit label naming the commit built;
+- each index and the image's manifest hold the fields the build writes and no other, and lead to
+  parts of the kinds expected.  Docker acts on a field it knows: ``urls``, for one, has it fetch
+  a layer;
 - each part's content has the digest it is named by.
 
-The provenance record is held to less: that it is for no machine, so Docker never runs it, and
-that the archive holds its parts.  Its own fields are BuildKit's to choose, and the one that built
-GitHub's release of 2026-12-23 wrote fewer than the machine's does.
+Two documents are held to less, since more would refuse the machine nothing it cannot do already:
+
+- the image's config, of which the commit label alone is read.  It says what runs, as whom and
+  with what settings, and the machine chooses those as it chooses the files in the layers;
+- the provenance record: that it is for no machine, so Docker never runs it, and that the archive
+  holds its parts.  Its own fields are BuildKit's to choose, and the one that built GitHub's
+  release of 2026-12-23 wrote fewer than the machine's does.  What a part of it holds is not
+  looked at, so it could be anything, a part of another image too: nothing names that image, so
+  nothing runs it.
 
 Root then writes ``oci-layout`` and ``index.json`` itself, and copies the parts, each hashed as it
 is copied.  The image's digest is its index's, which the copy keeps.

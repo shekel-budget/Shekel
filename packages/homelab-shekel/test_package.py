@@ -331,12 +331,16 @@ def test_the_builds_programs_import_what_the_package_installs_and_no_other(
 
 
 def test_the_builds_unit_runs_what_the_package_installs(built: Built) -> None:
-    """Each program of the package's that the build's unit runs is there, executable; the command
-    the sudo rule names starts that unit; and nothing enables it, so only that command does."""
+    """Each program of the package's that the build's unit runs is there, executable; old builds
+    are removed under the lock a deploy holds, and a removal that is refused fails no build; the
+    command the sudo rule names starts that unit; and nothing enables it, so only that command
+    does."""
     unit = built.entries[BUILD_UNIT].content.decode("utf-8")
     run = re.findall(rf"^Exec\w+=.*?(/{BUILD_LIB}/\S+)", unit, re.MULTILINE)
     assert run == [f"/{BUILD_LIB}/shekel_build.py", f"/{BUILD_LIB}/remove_old_builds.py"]
     assert {built.entries[path.lstrip("/")].mode for path in run} == {0o755}
+    assert (f"ExecStartPost=-/usr/bin/homelab-apply-hold /{BUILD_LIB}/remove_old_builds.py"
+            in unit.splitlines())
     command = built.entries[BUILD].content.decode("utf-8")
     assert command.rstrip().endswith(f" {PurePosixPath(BUILD_UNIT).name}")
     assert "[Install]" not in unit.splitlines()

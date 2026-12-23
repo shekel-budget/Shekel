@@ -12,11 +12,13 @@ facts are translated here and no other:
   the card's own statement;
 * a line is CASH BACK the card gave, said the same way.
 
-**The first two are the two ends of one movement and they are told apart
-because the app proposes the match for one of them.**  A card's payment is a
-transfer whose card side is proposed to the card's line, so that line is work in
-the inbox; checking's line is proposed nothing, so it is held on the Transfers
-tab, where the owner can still match it by hand (finding#1292).
+**The first two are the two ends of one movement, told apart because a line
+with no transfer to match means something different at each end.**  A card's
+payment line is offered the card side of its transfer among the card's other
+rows, and stays in the inbox without one.  Checking's line is suggested only a
+transfer into a card or a loan (ruling#5793), and without one it waits on the
+Transfers tab, off the inbox's count, because the account it paid may not be in
+the app yet (ruling#5257).
 
 **Several modules ask it and none may import another**, which is why it is a
 leaf.  :mod:`._bars` asks it of a LINE, to decide which act could record it;
@@ -28,8 +30,15 @@ afford.
 **It would live beside the adapter if it could.**  ``statement_import`` is
 where a source's own words are read, and that package imports this one
 (``_reads`` takes ``removals_by_match``), so the edge back would be a cycle.
-The layering is inverted there rather than here; recorded as an improvement
-worth making, not worked around by a private import.
+The layering is inverted there rather than here; step#5952 moves the adapters
+below both packages and the words onto them, not worked around by a private
+import.
+
+**It is CODE and not a table** (step#1034's Decision on question#2424,
+2026-12-22).  The words are how one bank writes its file, which the adapter
+that reads the file knows, and no screen edits them: a table would be filled
+from here, a second home for each word, and would compare text with the bank's
+text as this does.
 
 **It is READ from the words and never stored beside them.**  The words are
 stored, on the sighting, so a word added here answers for every line already
@@ -249,10 +258,7 @@ def filed_merchants(account_id: int) -> FiledMerchants:
         ))
         .filter(
             BankStatementLine.account_id == account_id,
-            # Pylint: ``no-member`` -- a false positive on a hybrid: pylint
-            # infers the getter function, where at class level this is the
-            # sealed ``column_property``'s own expression (R-BI16).
-            BankStatementLine.merchant_id.isnot(None),  # pylint: disable=no-member
+            BankStatementLine.merchant_id.isnot(None),
             db.or_(pays_another, received, cash_back),
         )
         .distinct()

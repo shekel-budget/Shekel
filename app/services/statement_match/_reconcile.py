@@ -35,8 +35,9 @@ Explained            :func:`~._accepted_view.accepted_register`, acts a person
 Filed by rules       :func:`~._accepted_view.accepted_register` narrowed to
                      the acts a standing rule performed (**R-GT**)
 Transfers            the pass's ``parked`` lines, which a source files as
-                     paying an account the owner holds -- a HOLDING state
-                     (**R-HQ**), never inbox work
+                     paying an account the owner holds and the app suggests
+                     no transfer for -- a HOLDING state (**R-HQ**,
+                     ruling#5257), never inbox work
 Skipped              :func:`~._skipping.skipped_acts` over
                      ``budget.statement_line_skips`` -- the owner's own
                      decision that a line explains nothing (**R-JG**,
@@ -103,6 +104,7 @@ from ._opened import (
 from ._reads import review_set
 from ._skipping import skipped_acts, skipped_count
 from ._submission import as_reviewed_line
+from ._transfer import transfers_came_back
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from datetime import date
@@ -196,10 +198,10 @@ SWEEP_LABELS: "tuple[tuple[str, str], ...]" = (
 class HoldingChip:
     """One count of lines that are NOT work, in the hero's quiet row.
 
-    Ruling **bank_import:R-HQ**.  A card payment with no card account to pair
-    with, and a line older than the pay calendar, are states rather than
-    tasks; the chip says how many and how much, and the tab that owns them is
-    one click away.
+    Ruling **bank_import:R-HQ**.  A payment to another account with no
+    transfer the app could suggest for it (ruling#5257), and a line older than
+    the pay calendar, are states rather than tasks; the chip says how many and
+    how much, and the tab that owns them is one click away.
 
     Attributes:
         label: What these lines are, in the reader's words.
@@ -209,7 +211,7 @@ class HoldingChip:
             every parked line is an outflow and
             :attr:`~._offers.BankLine.amount` is signed positive INTO the
             account, so carrying the raw sum would print `-$7,412.94` under
-            the words *waiting for the account they paid* --
+            the words *payments to your other accounts* --
             :attr:`~app.services.bank_agreement.BankAgreement.bank_ahead` was
             corrected for exactly that, one module over, after two reviews
             found `-$15,028.03` on screen under *ran ahead*.
@@ -470,7 +472,13 @@ def _chips(
     chips = []
     if transfers:
         chips.append(HoldingChip(
-            label="waiting for the account they paid",
+            # *It read "waiting for the account they paid" while TRANSFER had
+            # no door* (task#5274): the tab's cards make their transfer now.
+            # *Then "with no transfer yet" (task#5701)*, false wherever the
+            # app holds a transfer the proposer did not pair a line with: a
+            # line is parked because none was SUGGESTED (ruling#5257), and
+            # only a transfer into a card or a loan is (ruling#5793).
+            label="payments to your other accounts with no transfer suggested",
             count=len(transfers),
             amount=sum(
                 (abs(card.line.amount) for card in transfers),
@@ -494,19 +502,19 @@ def _chips(
 def _unexamined(review: "ReviewSet") -> "tuple[str, ...]":
     """Return what this pass did NOT look at, one sentence each.
 
-    **Two of the four bounds, and the partition is decided HERE.**  The
+    **Three of the five bounds, and the partition is decided HERE.**  The
     other two are stated elsewhere on the page and stating either twice is
     the clutter this rebuild removed:
     :attr:`~._gaps.ReviewBounds.before_calendar_count` is a
     :class:`HoldingChip` above the fold, and
     :attr:`~._gaps.ReviewBounds.books` is
     :attr:`ReconcilePage.books_bound`, which carries an ACT and so cannot
-    be one of these plain sentences.  A template picking two of four
+    be one of these plain sentences.  A template picking three of five
     would be the *second place for a partition to be wrong* this package
     refuses everywhere else.
 
-    **It said THREE of FIVE until plan step ``bank_import:X-gm``**, which
-    deleted ``ReviewBounds.impossible_day_count`` rather than reworded its
+    **``ReviewBounds.impossible_day_count`` was one more until plan step
+    ``bank_import:X-gm``**, which deleted it rather than reworded its
     sentence here: the lines it counted are inbox cards now, each carrying its
     own refusal, so a sentence in this panel would be announcing work the page
     is already showing.  :class:`~._gaps.ReviewBounds` carries the argument.
@@ -531,6 +539,12 @@ def _unexamined(review: "ReviewSet") -> "tuple[str, ...]":
             f"{bounds.unpriceable_count} of your rows could not be priced, "
             f"so nothing here was offered against them."
         )
+    if bounds.unpriceable_elsewhere_count:
+        said.append(
+            f"{bounds.unpriceable_elsewhere_count} of the rows on your other "
+            f"accounts could not be priced, so the app could not check "
+            f"whether a line here is one of them."
+        )
     return tuple(said)
 
 
@@ -553,10 +567,8 @@ def _opened_pane(
     because the SEARCH widens it and 67 rows a keystroke is what finding
     **N-374** is about; this render has no search at all, so the period would
     be a bound the owner cannot widen -- which is the cap **N-374** refused --
-    and :mod:`._panel` measures the class it would strand: all 9 of the 9 card
-    payments on the developer's own Checking have payback rows their own
-    period does NOT hold (2026-08-30), and a hand-built group against those
-    paybacks is the ONLY act ruling **R-GJ** leaves such a line.
+    and :mod:`._panel` measured the class it would strand (2026-08-30): a line
+    whose rows its own period does NOT hold.
 
     **Nothing is derived unless THIS RENDER holds that card**, and the test is
     membership of the sections actually built rather than the tab's KIND
@@ -677,9 +689,10 @@ def reconcile_page(
             dropping it would put them out of reach rather than merely
             unlisted.
         echo: What the request's form holds for the cards this draws
-            (:class:`~._came_back.FormEcho`).  Its refused ADDs are drawn again
-            as they were left.  Its ``opened`` is the bank line whose MATCH
-            pane renders IN the document
+            (:class:`~._came_back.FormEcho`).  Its refused ADDs and TRANSFERs
+            are drawn again as they were left, a TRANSFER with what its account
+            asks, which this asks of the pass (task#5524).  Its ``opened`` is
+            the bank line whose MATCH pane renders IN the document
             rather than behind a fetch, with what the request's form holds
             for it (:class:`~._opened.OpenedAsk`), or ``None``.  Ruling
             **bank_import:R-KA**, plan step ``bank_import:X-gi-1``: the pane is
@@ -750,7 +763,11 @@ def reconcile_page(
     # the plan: the tab reads the store
     # (:func:`~._skipping.skipped_acts`), so whatever a door records, the tab
     # renders.  Named by adversarial design review 2026-09-03 and closed here.
-    transfers = tuple(parked_card(review, one) for one in review.parked)
+    came_back = transfers_came_back(scope, review, echo.refused_transfers)
+    transfers = tuple(
+        parked_card(review, one, came_back.get(one.line.line_id))
+        for one in review.parked
+    )
     counts = accepted_counts(scope.owner_id, scope.account_id)
     # **A COUNT and not a list**, on every render whichever tab is open, which
     # is the rule the two settled tabs' counts already keep: this page builds
@@ -798,7 +815,7 @@ def reconcile_page(
     # that was a REPORT rather than a caption over cards; it went with the
     # queue at ``bank_import:X-gi-3``, and the premise is recorded here
     # because THIS figure still turns on it.
-    inbox = to_explain_sections(review, echo)
+    inbox = to_explain_sections(review, echo, came_back)
     to_explain = sum(len(section.cards) for section in inbox)
 
     kind, sections = _tab_sections(scope, tab, transfers, inbox, limit)

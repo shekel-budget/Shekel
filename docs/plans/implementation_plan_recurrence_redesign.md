@@ -296,7 +296,7 @@ refusal left reading rows would refuse nothing.
 | An orphan, a row its rule no longer names (R-PC98), and a row left on an account its definition moved off (R-PC99), each judged by its own day where it sits | Deleted for occurrences a schedule names: no unpaid copy is stored to be orphaned or left behind, each set of terms is bounded by its own accounts' books, and an account change takes every unpaid occurrence with it (ruling#5375). Kept, as R-PC96's check, for stored rows no schedule names | as R-PC96 | their own text: "which R22 deletes with the rest" (R-PC98), "R22 deletes it with the rest" (R-PC99) |
 | Setting a row the books hold back to unpaid is refused (R-PC97, narrowed by R-BAL248) | Deleted. A revert removes the settlement and the walk says what is owed. A cancelled occurrence inside the books then moves $0, its measured case. A paid one whose payment cleared after the opening of books that hold its due day loses that payment and is owed nothing, where R-PC86 placed such an occurrence (its own example: a payment due on its loan's opening day and cleared the next day is not planned, and is added by hand or the books opened a day earlier). Five paid recurring rows were in that position on 2026-09-23, by R-PC97's count, beside one cancelled | nowhere: step#5222 deletes it | its own text, "deleted by the from-scratch step", and R-PC86 |
 | The conflict chooser's "use the template" restores only what an un-archive would (R-BAL253) | Deleted with the chooser, which exists to keep copies | nowhere | ruling#5205 |
-| A row no rule names is bounded by the books at no door but the un-archive (PC-519) | Narrowed, not closed. A row a rule left before an edit cleared it becomes an occurrence of the earlier terms (ruling#5374), walked against the books. A row added by hand and a one-time item stay stored, and stay its case | open, question#1682; an answer reads R-PC96's check | not ruled |
+| A row no rule names is bounded by the books at no door but the un-archive (PC-519) | Narrowed, not closed. A row a rule left before an edit cleared it becomes an occurrence of the earlier terms (ruling#5374), walked against the books. A row added by hand and a one-time item stay stored, and stay its case | open, finding#5971 on step#4601; its fix reads R-PC96's check | not ruled |
 
 **A transfer's one row (`balance:X-bi-6`, step#1170, shipped by step#1175).** X-bi-6 deleted a
 transfer's two shadow rows, so its status, its settled figure and both sides' payments hang on the
@@ -328,6 +328,6 @@ changeover keep the copies and compare them with what is worked out.
 
 **What this does not cover.** A one-off item stays stored, since placing it is the owner's act, and
 keeps its own-day check against the books at its un-archive (R-PC96); whether any other door bounds
-it is PC-519's open question (above). A paycheck line's rule shares the `recurrence_rules` table;
-whether its schedule is dated too is for the step that dates the terms to trace, and it changes no
-unpaid occurrence of its own.
+it is finding#5971's, open on step#4601 (above). A paycheck line's rule shares the
+`recurrence_rules` table; whether its schedule is dated too is for the step that dates the terms to
+trace, and it changes no unpaid occurrence of its own.

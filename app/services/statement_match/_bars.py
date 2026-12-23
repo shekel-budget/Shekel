@@ -39,14 +39,14 @@ fourth is that movement undone.**
   income, and no answer lifts this one either.  **It is not a holding state**,
   which is what parts it from the bar above: the transfer's card side is
   offered to the card's statement, so the line is matched like any other, and
-  where the books hold no such transfer the owner can add one.
+  where the books hold no such transfer TRANSFER makes it (step#5047).
 * :attr:`CreationBar.PAYMENT_RETURNED` -- money going back OUT of the card under
   the name its statement gives a payment (task#5115).  It bought nothing, so
   recording it as a purchase would count it as spending, and no answer lifts it.
-  It has a bar of its own because the one above tells the owner to add a
-  transfer to the card, which this line is not; the app refuses a transfer going
-  out of a card, so no sentence may offer that either.  No real file holds one
-  yet (0 of 378 lines, 2026-12-21).
+  It has a bar of its own because the one above tells the owner to match or
+  make a transfer to the card, which this line is not; the app refuses a
+  transfer going out of a card, so no act records it, and its sentence says so
+  (task#5274).  No real file holds one yet (0 of 378 lines, 2026-12-21).
 
 **What the source's opinion is read FOR, and the correction that got it
 right.**  ``source_category`` is the bank's own words, and
@@ -93,25 +93,16 @@ It is keyed by :class:`~app.enums.StatementSourceEnum` here so that each
 adapter costs one entry rather than a rewrite, as it does in
 ``statement_import._adapters``.
 
-**THE SECOND BAR IS INTERIM AND THE SEAM IS CLEAN.**  Paying a credit card is a
-transfer between two accounts the owner holds, and from scratch there is no
-card-payment code in this layer at all: the card account exists, the payment is
-a transfer, and the checking line matches the transfer's checking-side shadow
-1:1 on the ordinary exact tier like any other transfer.  That is the card arc's
-ruled model -- finding **N-337**, owner ``credit_card:CC3b`` -- and when it
-ships such a line is MATCHED before it ever reaches the creatable list, at
-which point :attr:`CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD`,
-the words behind it (:attr:`~._vocabulary.SourceWords
-.account_payment_categories`) delete whole.  **R-GJ closes
-nothing of N-337**; it removes the wrong answer until the right one ships, and
-it writes no data and teaches the owner no decision that has to be un-taught on
-the way out.
-
-:attr:`CreationBar.NEVER_A_PURCHASE` is NOT interim and does not go with it: a
-stated decision the money door honours is correct whatever the card arc does.
-Nor are :attr:`CreationBar.PAYS_THIS_ACCOUNT` and
-:attr:`CreationBar.PAYMENT_RETURNED`: a card's payment is a transfer under the
-card arc's model as well, and that is what they say.
+**ALL FOUR BARS ARE PERMANENT.**  Ruling **R-GJ** called the second one interim,
+to go once a card was an account of its own; step#1034, which finished that
+arc, keeps it (its Decision on question#2424, 2026-12-22).  R-GJ expected such a
+line to be MATCHED before it reaches the creatable list, because its transfer
+would be in the books.  A payment the app holds no transfer for still reaches
+it, and waits on the Transfers tab, where TRANSFER makes the transfer
+(ruling#5257, step#5047).  With ADD open there, a card holding `$600.00` of
+purchases and the `$612.40` payment that paid it would read `$1,212.40` of
+spending, and the card would still show the payment as owed.  It is the same
+movement :attr:`CreationBar.PAYS_THIS_ACCOUNT` says from the card's end.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no clock read.  It READS and never
@@ -222,21 +213,22 @@ def _core_sentence(
         # **What to do is part of the CLAIM here**, where the other two leave
         # it to the door: the line is the transfer that paid the card, so
         # naming the transfer is naming what the line is, and the screen has to
-        # say it too -- a payment with no transfer in the books waits on the
-        # owner adding one (ruling#5048).
+        # say it too -- a payment with no transfer in the books is made one by
+        # TRANSFER (step#5047).  *It told the owner to add the transfer by
+        # hand first, while TRANSFER had no door* (ruling#5048).
         return (
             f"This statement calls {merchant} a payment to this card, so it "
             f"is the transfer that paid the card and not a purchase, a refund "
-            f"or income.  Match it to that transfer.  If your records have no "
-            f"such transfer, add it first, from the account the money came "
-            f"from to this card, and then match this line to it."
+            f"or income.  Match it to that transfer, or, if your records have "
+            f"none, press Transfer and pick the account it came from."
         )
     if barred_by is CreationBar.PAYMENT_RETURNED:
         return (
             f"{merchant} is what this statement calls a payment to this card, "
             f"and on this line the money went back out, so it is a payment that "
-            f"was returned.  It bought nothing, so recording it here would "
-            f"count it as spending."
+            f"was returned.  The app cannot record that yet: it bought "
+            f"nothing, so recording it here would count it as spending, and no "
+            f"transfer may leave a card."
         )
     return (
         f"Your bank files {merchant} as a payment to an account you hold "
@@ -502,16 +494,13 @@ class BarredLine:
 
     Ruling **R-GJ**'s other arm: a line the create door is closed for is not
     hidden, it is LISTED -- with the reason, and still tickable on the
-    hand-build surface, which is where a card payment meets the payback rows
-    it repays.  *It said PARKED until plan step ``bank_import:X-gj-4c``*, which
+    hand-build surface, which is where a card payment meets its
+    transfer.  *It said PARKED until plan step ``bank_import:X-gj-4c``*, which
     is now true of only one of the two lists this value lands in
     (:attr:`~._reads.ReviewSet.parked`); the other is the inbox, and *listed
-    with the reason* is what both have in common.  Measured: the one Capital
-    One line handled that way
-    (`-$466.47`, 2026-06-17) is grouped with four ``CC Payback`` rows whose
-    RECORDED figures sum to exactly `$466.47`, so that one needed no difference
-    at all.  Naming one where a group does leave it is ruling **R-FN**'s
-    machinery, already built at ``X-f6d-4``.
+    with the reason* is what both have in common.  A group that leaves a
+    difference names it, which is ruling **R-FN**'s machinery, already built at
+    ``X-f6d-4``.
 
     **It is NOT a** :class:`~._leftovers.CreatableLine` **with the controls turned
     off.**  That value carries the destinations a line may be recorded into and
@@ -767,13 +756,13 @@ def is_a_holding_state(
     rules: "dict[int, StandingRule]",
     bars: CreationBars,
 ) -> bool:
-    """Return whether a line is WAITING ON THE APP rather than on the owner.
+    """Return whether the bank files a line as paying another account the owner holds.
 
     Ruling **bank_import:R-HQ**, plan step ``bank_import:X-gm``.  **The one
-    statement of which lines the Reconcile inbox does NOT hold**, and it is one
-    statement because two readers ask it: the membership walk
-    (:func:`~._undisposed.inbox_partition`), which is what the grid's badge
-    counts and what the proposer is given, and
+    statement of which lines the Reconcile inbox holds only when suggested
+    their transfer**, and it is one statement because two readers ask it: the
+    membership walk (:func:`~._undisposed.inbox_partition`), which is what the
+    grid's badge counts and what the proposer is given, and
     :func:`~._leftovers._creatable_lines`, which is what puts the line on the
     Transfers tab.  Those two used to answer it separately -- the badge not at
     all, and the pass through :attr:`BarredLine.also_pays_an_account` -- and
@@ -781,10 +770,19 @@ def is_a_holding_state(
     what that cost.
 
     **Money the SOURCE says moved between two accounts the owner holds is a
-    STATE, not a task.**  The verb it ends on is TRANSFER, which has no door in
-    this build (:data:`~._verbs.TRANSFER_WAITS`, finding **N-337**, owner
-    ``credit_card:CC3b``), so there is nothing the owner can do about it and
-    counting it as outstanding work asks a question they cannot answer.
+    transfer.**  The walk proposes such a line against this account's sides
+    of a transfer into a card or a loan alone (ruling#5704, ruling#5793), and
+    where the proposer pairs it with one, the walk suggests that side and the
+    line is work the owner finishes with MATCH (task#5273, ruling#5257).
+    Where the proposer pairs it with none, because the app holds no such
+    transfer it could be or holds one the proposer does not pair it with,
+    the line is a STATE, not a task: it sits on the Transfers
+    tab, where the owner matches it by hand or makes its transfer
+    (step#5047), and is not counted as outstanding work, because the account
+    it paid may not exist in the app yet (ruling#5257 kept the owner's 17
+    card payments out of the inbox for that reason).
+    *Until task#5273 every such line was a state, while TRANSFER had no
+    door.*
 
     **A payment to THIS account is not one** (task#5052): the
     transfer that made it has a side here to match, so the line is offered to
@@ -819,10 +817,10 @@ def is_a_holding_state(
 
     Args:
         amount: The line's own figure, on the bank's convention.  **The two
-            columns rather than a view model**, because the membership walk
-            reads ORM rows and building a :class:`~._offers.BankLine` for each
-            would need :func:`~._reads.as_bank_line`, whose module imports the
-            walk's.
+            columns rather than a view model**, so the membership walk asks it
+            of the ORM rows it loads (:class:`~._undisposed.HoldingTest`) and
+            the pass of its :class:`~._offers.BankLine` values, neither built
+            from the other for the asking.
         merchant_id: The line's merchant row, or ``None`` where the source
             names none -- which is never a holding state, through
             :meth:`CreationBars.pays_an_account`'s own totality rather than a

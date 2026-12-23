@@ -12,12 +12,7 @@ a test until now:
   ``scripts/_backup_lib.sh`` and by the deploy script (whose own module
   grades its side);
 * ``scripts/restore.sh``'s ``start_app``, whose wait for the app container
-  asks it through that same check;
-* ``scripts/reconcile_prod_to_canonical.sh``'s ``extract_env_value``.
-
-The reconcile's ``.env`` is graded here too, by its text: it holds every
-variable the compose files it copies in require (task#4390, when the pin
-became ``SHEKEL_IMAGE``).
+  asks it through that same check.
 
 The restore script is graded further here, for task#3609
 (ruling#3534): it hands the restored database to the owner login with the
@@ -32,16 +27,12 @@ in ``tests/test_deploy/test_provision_roles.py``, which starts a cluster.
 And for task#4713 (finding#4251): it refuses a safety dump
 directory it cannot write by name, before it asks to confirm.
 
-**Neither the reconcile script nor the restore script is run here.**  One
-writes production's ``/opt/docker/shekel`` (a hardcoded ``PROD_ROOT``), the
-other drops a database, so each test reads functions' text out of its script
-and runs that, against a temporary tree or a stub ``docker``.  The restore's
+**The restore script is not run here.**  It drops a database, so each test
+reads functions' text out of it and runs that, against a temporary tree or a
+stub ``docker``.  The restore's
 whole sequence is graded the same way: its configuration block, every
 function and its exit trap, read from its text, run ``main`` with probe
 container names, and a stubbed run's ``DOCKER_HOST`` names a socket that
 does not exist, so a ``docker`` that is not the stub reaches no daemon.  The
-expected values are worked by hand from what the old spellings printed.  The
-reconcile's pipeline keeps grep, now ending in a reader that drains, and
-carries ``|| true``, so its race only ever cost a status nobody read: these
-tests grade the meaning, not a race.
+expected values are worked by hand from what the old spellings printed.
 """

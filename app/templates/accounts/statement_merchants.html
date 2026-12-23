@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_acct_macros.html" import acct_glyph %}
+{% from "_acct_macros.html" import acct_glyph, detail_endpoint %}
 {% from "_nav_macros.html" import back_link %}
 {% block title %}{{ account.name }} -- Where your merchants go -- Shekel{% endblock title %}
 
@@ -39,7 +39,7 @@
        href="{{ url_for('accounts.statements', account_id=account.id) }}">
       <i class="bi bi-upload"></i> Import a statement
     </a>
-    {{ back_link(url_for('accounts.cash_detail', account_id=account.id), 'Account') }}
+    {{ back_link(url_for(detail_endpoint(account) | trim, account_id=account.id), 'Account') }}
   </div>
 </div>
 

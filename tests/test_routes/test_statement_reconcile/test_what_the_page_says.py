@@ -5,6 +5,10 @@ holding chip's link, the books bound, and the two sentences above an ADD's OK.
 import re
 from datetime import date, datetime, timezone
 
+from app.enums import SettledDayBasisEnum
+from app.services.settle_day import SettleDay
+from app.services.transaction_service import settle_transaction
+from tests._cards import add_savings
 from tests.test_services.test_outstanding_difference import _opened_on, _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 from tests.test_services.test_statement_match._builders import (
@@ -19,7 +23,7 @@ from tests.test_services.test_statement_match._builders import (
     filed_by,
 )
 
-from ._helpers import _CARD_PAYMENT, _url, _page
+from ._helpers import _CARD_PAYMENT, _card_markup, _open, _page, _url
 
 
 def _provenance(page):
@@ -299,7 +303,13 @@ class TestAHoldingChipLeadsToTheTabThatHoldsItsLines:
         href, count, label = (
             chip.group(1).replace("&amp;", "&"), chip.group(2), chip.group(3)
         )
-        assert label == "waiting for the account they paid"
+        # *"waiting for the account they paid" while TRANSFER had no door*
+        # (task#5274 of step#5047, the developer's word 2026-12-21), then
+        # "with no transfer yet" until task#5701 (the developer's word
+        # 2026-12-22): a parked line is one the app suggests no transfer for.
+        assert label == (
+            "payments to your other accounts with no transfer suggested"
+        )
         landed = auth_client.get(href)
 
         assert landed.status_code == 200
@@ -525,6 +535,52 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
                 "bank line explains, named for this merchant or inside its "
                 "envelope."
             ) in page, "the glyph's title is the value's, not a fixed string"
+
+    def test_a_payment_says_which_account_its_bill_is_on_and_is_named_by_the_bill(
+        self, app, db, auth_client, seed_user,
+    ):
+        """finding#6072: the page keeps the words, and only a bill's own name asks.
+
+        Two bills planned on an account called Amazon Savings are paid from
+        Checking: a `$120.00` hotel and `$15.00` of Amazon Prime.  A `$54.12`
+        Amazon charge asks about the second alone, and the MATCH pane lists
+        both with the account each is planned on.
+        """
+        with app.app_context():
+            savings = add_savings(seed_user, "Amazon Savings")
+            day = seed_user["bootstrap_period"].start_date
+            for name, amount in (("Hotel", "120.00"), ("Amazon Prime", "15.00")):
+                settle_transaction(
+                    a_transaction(
+                        seed_user, name=name, amount=amount, account=savings,
+                    ),
+                    tender_account_id=seed_user["account"].id,
+                    settle_day=SettleDay(
+                        day=day, basis=SettledDayBasisEnum.ENTERED,
+                    ),
+                )
+            line = a_bank_line(
+                seed_user, an_import(seed_user), amount="-54.12",
+                posted_on=day, merchant="Amazon",
+                description="POINT OF SALE DEBIT L340 (Amazon)",
+            )
+            db.session.commit()
+
+            page = _open(auth_client, seed_user, line.id)
+
+            assert (
+                "Your records already hold 1 row(s) totalling -$15.00 leaving "
+                "that no bank line explains: Amazon Prime (budgeted on Amazon "
+                "Savings) -$15.00. If this line is those, match it against "
+                "them instead of recording it here."
+            ) in " ".join(page.split())
+            assert sorted(re.findall(
+                r'<span class="rec-row-name">([^<]+)</span>',
+                _card_markup(page, line.id),
+            )) == [
+                "Amazon Prime (budgeted on Amazon Savings)",
+                "Hotel (budgeted on Amazon Savings)",
+            ]
 
     def test_a_row_SUGGESTED_for_another_line_says_which_line(
         self, app, db, auth_client, seed_user,

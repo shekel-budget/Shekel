@@ -11,12 +11,12 @@ into the repo. These tests guarantee that:
 3. The shared-mode compose override parses correctly when merged with
    the base ``docker-compose.yml`` (parsed by ``docker compose config``).
 
-Both subprocess-based tests are skipped when Docker is not available on
-the test host (e.g., CI sandboxes that do not expose the Docker socket).
+Both subprocess-based tests are ``docker``-marked: the package's conftest
+says whether a run may use its daemon, and once admitted they never skip
+(finding#4712).
 """
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -43,30 +43,6 @@ DEPLOY_README = DEPLOY_DIR / "README.md"
 # initial image pull on a fresh CI host can take 10-20 seconds, but
 # bounded so a stuck docker daemon does not hang the test suite.
 DOCKER_SUBPROCESS_TIMEOUT_S = 60
-
-
-def _docker_available() -> bool:
-    """Return True when the ``docker`` CLI is on PATH and the daemon
-    answers ``docker info``.
-
-    The test plan calls for nginx and compose validation via subprocess.
-    Hosts without a working Docker daemon (typical of locked-down CI
-    sandboxes) should skip rather than fail -- the lint/unit suite must
-    not depend on container infrastructure.
-    """
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = subprocess.run(
-            ["docker", "info"],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        return False
-    return result.returncode == 0
 
 
 class TestDeployFilesExist:
@@ -182,9 +158,6 @@ class TestDeployNginxConfigParses:
         exit 0 inside an ephemeral container of the compose's bundled
         nginx image (``NGINX_TEST_IMAGE``).
         """
-        if not _docker_available():
-            pytest.skip("docker not available; cannot run nginx -t in container")
-
         # Run an ephemeral container with the repo nginx.conf mounted
         # read-only at the same path used by the bundled service.
         # ``--rm`` ensures cleanup; ``--entrypoint`` overrides the
@@ -250,9 +223,6 @@ class TestDeployComposeParses:
         nginx service in the ``disabled`` profile while joining app to
         the ``homelab`` network.
         """
-        if not _docker_available():
-            pytest.skip("docker not available; cannot run docker compose config")
-
         # Placeholders for the required variables, and no .env:
         # tests/test_deploy/_compose.py's production_compose_environment says why each.
         merged = rendered_text(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE)

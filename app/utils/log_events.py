@@ -345,7 +345,7 @@ EVT_TRANSFER_RESTORE_REFUSED_ARCHIVED_ACCOUNT = _register(
 )
 
 
-# ── Business events: credit (legacy per-transaction) workflow ──────
+# ── Business events: credit (a whole row put on a card) ────────────
 
 EVT_CREDIT_MARKED = _register(
     "credit_marked", BUSINESS,
@@ -353,28 +353,7 @@ EVT_CREDIT_MARKED = _register(
 )
 EVT_CREDIT_UNMARKED = _register(
     "credit_unmarked", BUSINESS,
-    "Credit undone: an old Credit row's payback deleted, or a row's payment "
-    "taken off the card onto its own account.",
-)
-EVT_PAYBACK_DELETED_WITH_SOURCE = _register(
-    "payback_deleted_with_source", BUSINESS,
-    "Live CC Payback deleted because its source transaction was deleted.",
-)
-
-
-# ── Business events: per-entry credit workflow ─────────────────────
-
-EVT_ENTRY_PAYBACK_CREATED = _register(
-    "entry_payback_created", BUSINESS,
-    "Aggregated CC Payback created from credit entries on a transaction.",
-)
-EVT_ENTRY_PAYBACK_UPDATED = _register(
-    "entry_payback_updated", BUSINESS,
-    "Aggregated CC Payback amount adjusted as credit entries changed.",
-)
-EVT_ENTRY_PAYBACK_DELETED = _register(
-    "entry_payback_deleted", BUSINESS,
-    "Aggregated CC Payback removed when its credit entries went to zero.",
+    "Credit undone: a row's payment taken off the card onto its own account.",
 )
 
 
@@ -609,6 +588,16 @@ EVT_STATEMENT_INCOME_RECORDED = _register(
     "DIRECTIONS of movement into different shapes -- a purchase against a "
     "container that reserves for it, and a top-level row that reserves "
     "nothing -- so one event covering both would name neither.",
+)
+
+EVT_STATEMENT_TRANSFER_MADE = _register(
+    "statement_transfer_made", BUSINESS,
+    "A bank line of money moving between two of the owner's own accounts, "
+    "which no transfer in the app explained, became a one-time transfer "
+    "settled on the bank's day and matched to the line (step#5047).  It "
+    "MOVES MONEY on BOTH accounts: the line's side takes the bank's day and "
+    "the other side borrows it, so its own event beside the purchase and "
+    "income ones, which each move one account.",
 )
 
 EVT_STATEMENT_RESIDUAL_RECORDED = _register(

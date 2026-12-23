@@ -81,11 +81,12 @@ class TestWhatTheScreenShowsInstead:
     ):
         """The arm ruling R-GJ leaves open, which is the whole remedy.
 
-        A card payment meets the payback rows it repays by being ticked beside
+        A card payment meets the rows it covers by being ticked beside
         them and matched, with any difference NAMED (**R-FN**).  The one
         Capital One line handled that way on the developer's own data --
-        `-$466.47` on 2026-06-17 -- is grouped with four ``CC Payback`` rows
-        whose recorded figures sum to exactly `$466.47`, so that one needed no
+        `-$466.47` on 2026-06-17 -- was grouped with four ``CC Payback`` rows
+        (until step#1034 deleted them)
+        whose recorded figures summed to exactly `$466.47`, so that one needed no
         difference at all.  If the bar removed the line from ``unmatched`` as
         well, the whole arm would be unreachable.
         """
@@ -110,9 +111,10 @@ class TestWhatTheScreenShowsInstead:
         by its own advertisement is an arm nobody has shown works.  Named by an
         adversarial review 2026-08-24.
 
-        The shape is the one measured on the developer's own data: one card
+        The shape is the one measured on the developer's own data then: one card
         payment against several of the owner's rows whose figures sum to it
-        exactly, so no difference is left to name.
+        exactly, so no difference is left to name.  The two rows are plain ones
+        named for the CC Paybacks they stood for.
         """
         first = a_transaction(
             seed_user, name="CC Payback: Groceries", amount="500.00",
@@ -128,6 +130,7 @@ class TestWhatTheScreenShowsInstead:
 
         outcome = statement_match.apply_reviewed(
             ReviewedBatch(
+                transfers=(),
                 skips=(),
                 consent=Consent.TICKED,
                 incomes=(),

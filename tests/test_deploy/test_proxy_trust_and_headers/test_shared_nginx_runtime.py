@@ -20,7 +20,6 @@ from tests.test_deploy._dockerfile import python_base_image
 from ._echo_upstream import SAW_FORWARDED_FOR
 from ._helpers import (
     SECURITY_HEADERS,
-    _docker_available,
     run_captured,
     shared_nginx_mounts,
     stage_synthetic_cert,
@@ -35,13 +34,17 @@ _ECHO_UPSTREAM = Path(__file__).with_name("_echo_upstream.py")
 _FORGED_CLIENT = "203.0.113.66"
 
 
-def _docker_or_skip(what: str, *args: str) -> subprocess.CompletedProcess[str]:
+def _docker_or_fail(what: str, *args: str) -> subprocess.CompletedProcess[str]:
     """Run ``docker *args`` and return its result; when it exits non-zero,
-    skip the test, saying ``what`` failed and quoting docker's stderr.
+    fail the test, saying ``what`` failed and quoting docker's stderr.
+
+    Never a skip: a run the conftest admitted must run these tests, so a
+    container that will not start or an image that cannot be had is a
+    failure (finding#4712).
     """
     result = run_captured(["docker", *args])
     if result.returncode != 0:
-        pytest.skip(f"{what}: {result.stderr}")
+        pytest.fail(f"{what}: {result.stderr}")
     return result
 
 
@@ -106,7 +109,8 @@ class TestSharedNginxRuntimeHeaders:
     out on CI's Docker network.  This also faithfully models the
     real failure (gunicorn process dies, container stays up).
 
-    Skipped when Docker is not available on the test host.
+    Whether these tests run at all is the conftest's to say; once they
+    run, a stack that cannot be stood up fails them.
     """
 
     @pytest.fixture(scope="class")
@@ -129,11 +133,6 @@ class TestSharedNginxRuntimeHeaders:
         so parallel test runs (or a stale leftover from a previous
         crash) do not collide.
         """
-        if not _docker_available():
-            pytest.skip(
-                "docker not available; cannot run the stack"
-            )
-
         suffix = f"c33-{os.getpid()}"
         net_name = f"shekel-test-net-{suffix}"
         # The shared shekel.conf vhost resolves the upstream
@@ -151,7 +150,7 @@ class TestSharedNginxRuntimeHeaders:
         try:
             # 1. Create the user-defined network so the
             #    127.0.0.11 resolver works.
-            _docker_or_skip(
+            _docker_or_fail(
                 "docker network create failed", "network", "create", net_name,
             )
 
@@ -174,7 +173,7 @@ class TestSharedNginxRuntimeHeaders:
             #    resolver cache pointing at an unrouted IP, which
             #    hangs with no RST until proxy_connect_timeout and
             #    timed curl out on CI's Docker network.
-            _docker_or_skip(
+            _docker_or_fail(
                 "stub upstream container failed to start",
                 "run", "-d", "--rm",
                 "--name", stub_name,
@@ -190,7 +189,7 @@ class TestSharedNginxRuntimeHeaders:
 
             # 3. Start Nginx on the same network with the shared
             #    config + synthetic certs.
-            _docker_or_skip(
+            _docker_or_fail(
                 "nginx container failed to start",
                 "run", "-d", "--rm",
                 "--name", nginx_name,
@@ -201,7 +200,7 @@ class TestSharedNginxRuntimeHeaders:
             )
 
             # 4. Resolve the host-side port docker chose for 443.
-            published = _docker_or_skip(
+            published = _docker_or_fail(
                 "docker port resolution failed", "port", nginx_name, "443/tcp",
             )
             first_line = published.stdout.strip().splitlines()[0]
@@ -211,7 +210,7 @@ class TestSharedNginxRuntimeHeaders:
             #    answer (``_answers_200``).
             if not _answers_200(host_port):
                 logs = run_captured(["docker", "logs", nginx_name]).stdout
-                pytest.skip(
+                pytest.fail(
                     "stack did not become ready within 10s; "
                     f"nginx logs:\n{logs[:1500]}"
                 )

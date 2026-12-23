@@ -54,6 +54,7 @@ from app.enums import AcctCategoryEnum, AcctTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.services import account_service
+from app.services.account_projection import is_revolving
 from app.services.cash_flow_set import CashFlowSet
 
 
@@ -73,14 +74,13 @@ def is_cash_flow_account(account: Account) -> bool:
     ``grid_balance_view``, which renders the MODELLED balance with the accrual
     and contribution rows that explain it (ruling R-W).  Both are cash-flow
     surfaces in the sense this gate cares about, and the gate itself is
-    unchanged by that split: a LOAN is refused from all of them.  The remaining
-    consumer, the cash detail page, carries its own wider gate
-    (``routes.accounts._cash_page.cash_detail_wrong_type``, which also
-    refuses appreciating and retirement / investment kinds), so it is
-    not routed through here.  An AMORTIZING loan's balance is not
-    a transaction sum -- payment transfers INTO the loan read as inflows,
-    so the grid rendered the real Mortgage RISING by the full PITI every
-    month (plan-of-record finding B-3, ruling D4: the grid refuses an
+    unchanged by that split: a LOAN is refused from all of them.  The
+    anchored-cash surfaces carry their own wider gate
+    (:func:`holds_anchored_cash`, which also refuses appreciating and
+    retirement / investment kinds), so they are not routed through here.  An
+    AMORTIZING loan's balance is not a transaction sum -- payment transfers
+    INTO the loan read as inflows, so the grid rendered the real Mortgage
+    RISING by the full PITI every month (plan-of-record finding B-3, ruling D4: the grid refuses an
     amortizing account; step A1).  Branches on the ``has_amortization``
     boolean column, never a type-name string, matching
     :func:`app.services.account_projection.classify_account`.
@@ -111,22 +111,27 @@ def is_cash_flow_account(account: Account) -> bool:
     return acct_type is None or not acct_type.has_amortization
 
 
-def serves_cash_detail(account: Account) -> bool:
-    """Return True when the CASH DETAIL page may render *account*.
+def holds_anchored_cash(account: Account) -> bool:
+    """Return True when *account*'s balance is an ANCHORED CASH FOLD.
 
-    The wider gate :func:`is_cash_flow_account`'s docstring names.  A cash
-    detail surface refuses an amortizing loan like every cash-flow surface
-    does, and ALSO refuses appreciating physical assets and retirement /
-    investment accounts, which keep their own screens.
+    The wider gate :func:`is_cash_flow_account`'s docstring names, asked by
+    every surface that reads or writes such a balance against the owner's
+    assertions and the bank's lines: the reconcile panel, the Outstanding
+    difference and Balance history cards, the statements pages and the grid's
+    bank statement control.  It refuses an amortizing loan like every
+    cash-flow surface does, and ALSO refuses appreciating physical assets and
+    retirement / investment accounts, which keep their own screens and whose
+    balances carry a modelled tier.  A credit card is such a fold (its balance
+    is ``opening + SUM(movements)``, design 3.1), so it is held here though its
+    PAGE is its own (:func:`serves_cash_detail`, step#1035).
 
-    **It lives here rather than beside the page it gates because a SECOND
-    surface now asks it**: the grid's bank statement control links into that
-    page, so a control rendered for an account the page 404s is a door onto
-    an error.  ``routes.accounts._cash_page`` is a private module of another
-    route package (``shekel-private-module-import``), so restating the rule
-    in the grid was the only alternative to sharing it -- and a rule stated
-    twice is a rule that drifts once.  One predicate, because it is one
-    question: the reason :func:`is_cash_flow_account` is one.
+    **It lives here rather than beside the pages it gates because a surface in
+    another route package asks it**: the grid's bank statement control links
+    into the statements page, so a control rendered for an account that page
+    404s is a door onto an error.  ``routes.accounts._cash_page`` is a private
+    module of another route package (``shekel-private-module-import``), so
+    restating the rule in the grid was the only alternative to sharing it --
+    and a rule stated twice is a rule that drifts once.
 
     Branches on the type row's boolean columns and integer category id only,
     never a ref-table ``name`` string (the IDs-for-logic invariant).
@@ -138,10 +143,10 @@ def serves_cash_detail(account: Account) -> bool:
 
     Returns:
         True for Checking, the ``has_interest`` kinds (HYSA / Money Market /
-        CD / HSA) and plain cash kinds (Savings, Credit Card, plain custom);
+        CD / HSA), plain cash kinds (Savings, plain custom) and Credit Cards;
         False for loans, physical assets and retirement / investment
         accounts.  An account with no ``account_type`` (degenerate /
-        partially loaded) is served, matching
+        partially loaded) is held, matching
         :func:`~app.services.account_projection.classify_account`'s
         None-is-PLAIN branch.
     """
@@ -156,6 +161,28 @@ def serves_cash_detail(account: Account) -> bool:
             ref_cache.acct_category_id(AcctCategoryEnum.INVESTMENT),
         )
     )
+
+
+def serves_cash_detail(account: Account) -> bool:
+    """Return True when the CASH DETAIL page renders *account*.
+
+    Every :func:`holds_anchored_cash` account but a credit card, which has a
+    page of its own (``card.dashboard``, step#1035, ruling#5671): the cash
+    page sends a card there.  The two questions were one predicate until that
+    page existed, so the reconcile panel and the other anchored-cash surfaces
+    a card's page hosts ask :func:`holds_anchored_cash`, and only the cash
+    page, its band and its hero ask this.  The card is decided by
+    :func:`~app.services.account_projection.is_revolving`, the ONE predicate
+    every card feature gates on (CC-1).
+
+    Args:
+        account: An :class:`Account` with its ``account_type`` relationship
+            reachable.
+
+    Returns:
+        :func:`holds_anchored_cash`'s answer, and False for a credit card.
+    """
+    return holds_anchored_cash(account) and not is_revolving(account)
 
 
 def list_grid_accounts(user_id: int) -> list[Account]:

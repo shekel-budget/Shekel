@@ -253,7 +253,7 @@ class TransactionType(db.Model):
 class Status(db.Model):
     """Transaction status reference.
 
-    Values: Projected, Paid, Received, Credit, Cancelled.
+    Values: Projected, Paid, Received, Cancelled.
 
     Boolean columns capture logical groupings so that application code
     can branch on a single column instead of comparing against sets of
@@ -265,11 +265,10 @@ class Status(db.Model):
                                rather than the row's plan (plan step X-au-c3;
                                it read actual_amount until then).
         is_immutable        -- The recurrence engine must not overwrite
-                               this transaction (Paid, Received, Credit,
+                               this transaction (Paid, Received,
                                Cancelled).
         excludes_from_balance -- This status contributes zero to the
-                               projected checking balance (Credit,
-                               Cancelled).
+                               projected checking balance (Cancelled).
     """
 
     __tablename__ = "statuses"
@@ -542,9 +541,8 @@ class AmountSource(db.Model):
     One value: ``template`` (the recurring definition that generated the row
     states its price).  ``parent_transfer`` (a shadow was worth exactly what
     its parent transfer was) went with the shadows' link at plan step
-    ``balance:X-bi-6-5`` (migration ``c956c1d83108``).  Later steps INSERT
-    additional relations -- plan step X-au-i's CC payback would add the row
-    it repays -- and new values are data, never schema.
+    ``balance:X-bi-6-5`` (migration ``c956c1d83108``).  A new relation is
+    INSERTed: new values are data, never schema.
 
     **They name the RELATION, not the RULE**, which is a developer ruling of
     2026-08-12 amending R-FI's own five-value enumeration; the evidence (two

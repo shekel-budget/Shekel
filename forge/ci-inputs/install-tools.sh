@@ -8,10 +8,10 @@
 # as DIR/NAME, replacing an older one in a single rename.  A download that is an archive holds one
 # file of the tool's name, wherever in it that is.
 #
-# Callers: CI (.github/workflows/ci.yml), whose test job runs the forge's secret check with the
-# gitleaks here and whose polyglot-lint job lints with all six; and the host, for the gitleaks
-# Gitea's container runs (forge/gitea/README.md).  That build is static, which Gitea's Alpine image
-# needs: the host's own gitleaks is linked against glibc.
+# Callers: CI, whose jobs that run the suite (.github/actions/suite-tools) run the forge's secret
+# check with the gitleaks here, and whose polyglot-lint job lints with all six; and the host, for
+# the gitleaks Gitea's container runs (forge/gitea/README.md).  That build is static, which Gitea's
+# Alpine image needs: the host's own gitleaks is linked against glibc.
 
 set -euo pipefail
 shopt -s inherit_errexit

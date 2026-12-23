@@ -174,7 +174,8 @@ class TestTheJobsGrossSetting:
     def test_the_line_under_the_gross_box_says_what_this_job_counts(self, auth_client, world):
         """"no": the taxable earnings; "yes": taxed and untaxed; both link the setting.
 
-        Worded by R-SAL114 (the approved list, R-SAL115).
+        Worded by R-SAL114 (the approved list, R-SAL115); either adds any
+        amounts taxed but not paid to you (ruling#5392, which changed it).
         """
         url = f"/salary/{world['profile_id']}/stubs/new?payday={_PAYDAY}"
         link = _setting_link(world, "change that")
@@ -190,10 +191,13 @@ class TestTheJobsGrossSetting:
             f"stub's Gross Pay includes ({link})."
         )
         page = auth_client.get(url).data.decode()
-        assert help_line(page) == f"{opening}taxable earnings{closing}"
+        not_paid = " and any amounts taxed but not paid to you"
+        assert help_line(page) == f"{opening}taxable earnings{not_paid}{closing}"
         _say_yes(world)
         page = auth_client.get(url).data.decode()
-        assert help_line(page) == f"{opening}earnings, taxable and untaxed,{closing}"
+        assert help_line(page) == (
+            f"{opening}earnings, taxable and untaxed,{not_paid}{closing}"
+        )
 
     def test_the_link_lands_on_the_setting(self, auth_client, world):
         """The profile page carries the control the link's fragment names."""

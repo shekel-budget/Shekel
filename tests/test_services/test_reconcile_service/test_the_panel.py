@@ -27,54 +27,34 @@ class TestTheCashFigureBesideTheBookedOne:
     """Finding **N-226**: what a tick BOOKS is not always what a statement shows.
 
     An envelope settles at ``sum(entries)`` over EVERY entry it holds, and a
-    card purchase is one of those -- but a card purchase never touches
-    checking, which is exactly why the purchase arm refuses to OFFER one.  So a
-    `$40` debit plus a `$60` card purchase is offered at `$100.00` on a screen
-    captioned "tick everything your statement shows", against a statement
-    showing `$40`.
+    purchase on the card is one of those -- but it is a movement ON the card,
+    which is exactly why checking's purchase arm offers it on the card's
+    statement instead.  So a `$40` debit plus a `$60` card purchase is offered
+    at `$100.00` on a screen captioned "tick everything your statement
+    shows", against a statement showing `$40`.
 
-    **The LEDGER was right either way** -- a card purchase moves nothing
-    through checking (``cash_ledger.movement_cash_leg``), as the row's own leg
-    of the time subtracted the credit sum -- so the fix prints both figures
-    rather than changing what a tick books: ``actual_amount`` legitimately IS
-    total spend, and moving it would make the panel disagree with the grid
-    and the analytics.
-
-    Production carries 18 card entries in history and ZERO on a Projected
-    envelope today, so this is latent rather than live.
+    **The LEDGER was right either way** -- the card purchase moves nothing
+    through checking, its movement being the card's -- so the fix prints both
+    figures rather than changing what a tick books: ``actual_amount``
+    legitimately IS total spend, and moving it would make the panel disagree
+    with the grid and the analytics.  (The card purchase was one carrying the
+    old CC flag until step#1034's task#5586 deleted the flag's readers.)
     """
 
     _bill = staticmethod(_transaction_arm_bill)
     _offered = staticmethod(_transaction_arm_offered)
 
-    def test_an_envelope_holding_a_CARD_purchase_publishes_both_figures(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-    ):
-        """`$40` debit + `$60` card: booked `$100.00`, statement `$40.00`."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                description="Amazon", is_credit=True,
-            )
-            db.session.commit()
-
-            offer = self._offered(seed_user)[txn.id]
-            assert offer.amount == Decimal("100.00")
-            assert offer.cash_amount == Decimal("40.00")
-
     def test_a_swipe_on_the_CARD_is_off_the_checking_statement_and_counted_ONCE(
         self, app, db, seed_user, seed_periods, seed_entry_template,
     ):
-        """Plan step ``credit_card:CC-5-2``: the third term, and the partition.
+        """Plan step ``credit_card:CC-5-2``: the account term, and the partition.
 
         `$40` debit on checking + `$60` swipe ON the card (no flag) + `$25`
         swipe on the card ALREADY POSTED: booked `$125.00`; checking's
         statement shows `$40.00`.  The posted card swipe sits in exactly one
         term -- the account's, not the posted-purchase one -- or the cash
         figure would read `$15.00`, a purchase taken out twice.  Graded on the
-        panel's own figure and on the three terms directly, so a term that
+        panel's own figure and on the two terms directly, so a term that
         stopped partitioning would fail here and not only downstream.
         """
         with app.app_context():
@@ -99,44 +79,9 @@ class TestTheCashFigureBesideTheBookedOne:
             assert offer.amount == Decimal("125.00")
             assert offer.cash_amount == Decimal("40.00")
 
-            assert cash_ledger.credit_entry_sum(txn) == Decimal("0")
             assert cash_ledger.elsewhere_purchase_sum(txn) == Decimal("85.00")
             assert cash_ledger.posted_purchase_sum(txn) == Decimal("0")
             assert cash_ledger.off_statement_sum(txn) == Decimal("85.00")
-
-    def test_a_flagged_line_on_another_account_is_counted_ONCE_around_the_doors(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
-    ):
-        """The partition holds for a row NO door writes: flag AND another account.
-
-        No purchase door writes the combination (the add door refuses it,
-        ``entry_service._refusals._reject_flag_beside_another_account``, and
-        the edit door writes no flag since task#3142), so
-        this plants it on the model directly -- the state the doors exist to
-        keep out, graded here so the sum's partition rests on the terms
-        themselves and not on the doors: `$60` flagged on the card is the
-        FLAG's term alone, and `off_statement_sum` reads `$60.00`, never
-        `$120.00`.  Deleting ``not entry.is_credit`` from
-        ``elsewhere_purchase_sum`` doubles it.
-        """
-        with app.app_context():
-            card = create_account_of_type(
-                seed_user, db.session, "Credit Card", "Rewards Card",
-                anchor_balance=Decimal("-500.00"),
-            )
-            txn = seed_entry_template["transaction"]
-            _make_entry(txn, seed_user["user"], amount="40.00")
-            _make_entry(
-                txn, seed_user["user"], amount="60.00",
-                description="Target", is_credit=True, account_id=card.id,
-            )
-            db.session.commit()
-
-            assert cash_ledger.credit_entry_sum(txn) == Decimal("60.00")
-            assert cash_ledger.elsewhere_purchase_sum(txn) == Decimal("0")
-            assert cash_ledger.posted_purchase_sum(txn) == Decimal("0")
-            assert cash_ledger.off_statement_sum(txn) == Decimal("60.00")
-            assert self._offered(seed_user)[txn.id].cash_amount == Decimal("40.00")
 
     def test_an_envelope_of_DEBITS_publishes_no_second_figure(
         self, app, db, seed_user, seed_periods, seed_entry_template,
@@ -191,12 +136,13 @@ class TestTheCashFigureBesideTheBookedOne:
     ):
         """The panel's second figure IS the posted one, not a lookalike.
 
-        Both come from ``cash_ledger.credit_entry_sum``, and this grades that
-        by settling the row and comparing against what its family's
-        movements move through this account -- ``movement_cash_leg``, the one
-        valuation the worked-out ledger and the cash walk book through (ruling
-        **R-BAL80**): the debit purchase its own `$40.00`, the card purchase
-        nothing, and the row itself nothing (a ``purchases`` close has no
+        The panel's comes from ``cash_ledger.off_statement_sum``, and this
+        grades that by settling the row and comparing against what its
+        family's movements move through this account -- ``movement_cash_leg``
+        over the movements ON checking, the one valuation the worked-out ledger
+        and the cash walk book through (ruling **R-BAL80**): the debit purchase
+        its own `$40.00`, the card purchase nothing here (its movement is the
+        card's), and the row itself nothing (a ``purchases`` close has no
         covering movement, ruling **R-BAL81**).  Two numbers that agree by
         construction rather than by coincidence is the whole reason the term
         was published instead of re-summed.  (Through plan step
@@ -204,11 +150,15 @@ class TestTheCashFigureBesideTheBookedOne:
         leg, ``settled_cash_leg``, which R-BAL81 deleted.)
         """
         with app.app_context():
+            card = create_account_of_type(
+                seed_user, db.session, "Credit Card", "Rewards Card",
+                anchor_balance=Decimal("-500.00"),
+            )
             txn = seed_entry_template["transaction"]
             _make_entry(txn, seed_user["user"], amount="40.00")
             _make_entry(
                 txn, seed_user["user"], amount="60.00",
-                description="Amazon", is_credit=True,
+                description="Amazon", account_id=card.id,
             )
             db.session.commit()
 
@@ -232,6 +182,7 @@ class TestTheCashFigureBesideTheBookedOne:
                 (
                     cash_ledger.movement_cash_leg(settled, entry)
                     for entry in settled.entries
+                    if entry.account_id == settled.account_id
                 ),
                 Decimal("0.00"),
             ) == -offered_cash

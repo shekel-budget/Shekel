@@ -26,6 +26,7 @@ For trying visual directions on a screen before touching real templates.
 1. Create a self-contained mockup HTML in a scratch dir, e.g. `/tmp/grid_explore.html`. Inline
    `<style>`/`<script>` are fine here because the file is opened directly, not served through the
    app, so the app CSP does not apply.
+
 2. Shoot it:
 
    ```text
@@ -36,6 +37,7 @@ For trying visual directions on a screen before touching real templates.
 
 3. `Read` the PNGs in `/tmp/grid_shots` (the Read tool renders images). Compare against the design
    language and the audit. Edit the mockup, re-shoot, repeat.
+
 4. Once a direction is chosen, move to Loop B to build it for real, then delete the scratch files.
 
 ### Loop B: real-app implementation (truer, needs the app plus a login session)
@@ -43,9 +45,11 @@ For trying visual directions on a screen before touching real templates.
 For building the chosen direction into the real grid.
 
 1. Dev database: `docker compose -f docker-compose.dev.yml up -d db`.
+
 2. Start the dev app the way the manual harness expects it. The harness base URL is
    `http://172.32.0.1:5000` (see `tests/manual/save_dev_session.py`); the app must be reachable
    there. Confirm your normal dev-run command serves on that address.
+
 3. One-time login capture (re-run when the cookie expires or after logout):
 
    ```text
@@ -57,10 +61,12 @@ For building the chosen direction into the real grid.
    dev copy's account needs the dev key first: set `SHEKEL_DEV_TOTP_SECRET` in `.env` and run
    `.venv/bin/python -m tools.dev_two_factor <email>` against the copy (`tools/dev_two_factor.py`
    says how).
+
 4. Edit the real templates (`app/templates/grid/`) and the matching stylesheet under
    `app/static/css/` (`grid.css` for the grid; layout in `css_architecture_audit.md`). Honor the
    hard constraints: no inline `<style>`/`<script>` (CSP), tokens not raw hex, both themes via
    `data-bs-theme`, money computed in services not templates.
+
 5. Shoot the running grid:
 
    ```text
@@ -70,6 +76,7 @@ For building the chosen direction into the real grid.
    ```
 
    (Default `--out` is `tests/manual/screenshots/`, which is gitignored.)
+
 6. `Read` the PNGs, compare, iterate.
 
 ## shoot.py reference

@@ -112,10 +112,9 @@ class Transfer(
             name="ck_transfers_settled_figure_source_pairing",
         ),
         # A TRANSFER OF A DEFINITION IS DATED (plan step **X-bv-2**, ruling
-        # **R-BAL17**, finding **BAL-463**): the twin of
-        # ``ck_transactions_template_row_needs_due_date`` in
-        # :mod:`app.models._transaction_table_args`, which carries the full
-        # argument.  Amount rule 3 prices a derived transfer from its
+        # **R-BAL17**, finding **BAL-463**): what ``Transaction.due_date``'s
+        # NOT NULL says of a row, every one of which names a definition where a
+        # transfer need not.  Amount rule 3 prices a derived transfer from its
         # definition's series *as of its own due date*, and ruling **D5**
         # forbids the pay period's bounds as a substitute -- so a linked
         # transfer with no date is unpriceable, and the arm of
@@ -124,9 +123,10 @@ class Transfer(
         # constructor that sets ``transfer_template_id`` dates the row: the
         # recurrence engine splats ``DerivedTransferFields`` (whose date is
         # ``compute_due_date``'s answer, never ``None``) and the one-time
-        # branch of ``routes/transfers/_instances`` writes the chosen
-        # paycheck's start.  The one PATCH door left that could clear the date
-        # on a linked transfer refuses it first
+        # transfer's producer (``one_time_transfer.place_one_time_transfer``)
+        # writes the day its caller states or its paycheck's start.  The one
+        # PATCH door left that could clear the date on a linked transfer
+        # refuses it first
         # (``routes/transfers/_gates._reject_generated_due_date_edit``,
         # reading ``recurs`` and ``is_placed`` since plan step X-ci-1); this is
         # its backstop for a writer that is not the application.
@@ -203,6 +203,11 @@ class Transfer(
         db.UniqueConstraint(
             "id", "to_account_id", name="uq_transfers_id_to_account",
         ),
+        # The superkey a bank-line act's record of the transfer it MADE names
+        # to hold that transfer to the act's owner
+        # (``fk_statement_match_creations_transfer_owner``, task#5267 under
+        # step#5047), as ``uq_transactions_id_user`` serves a created row.
+        db.UniqueConstraint("id", "user_id", name="uq_transfers_id_user"),
         # **A TRANSFER'S ACCOUNTS ARE ITS OWNER'S** (plan step
         # ``balance:X-bi-6-4d-2``, ruling **R-BAL107**): each endpoint keys,
         # with ``user_id``, onto ``uq_accounts_id_user``, exactly as
@@ -255,8 +260,7 @@ class Transfer(
         # are protected by the index above and may legitimately repeat
         # across periods.  ``is_deleted = FALSE`` keeps soft-deleted
         # rows out of the index so a delete-and-recreate workflow
-        # remains legal, mirroring the predicate on
-        # ``uq_transactions_credit_payback_unique``.  scenario_id is
+        # remains legal.  scenario_id is
         # included so an ad-hoc transfer in the baseline scenario
         # does not block the same transfer in a what-if scenario.
         db.Index(
@@ -341,8 +345,9 @@ class Transfer(
     # (migration ``b7e4c1f38a20``), and both creators of a transfer of a
     # definition write it derived since
     # (``transfer_recurrence._create_from_definition``, from
-    # ``DerivedTransferFields``, and the one-time branch of
-    # ``routes/transfers/_instances``); an ad-hoc transfer owns its figure.
+    # ``DerivedTransferFields``, and the one-time transfer's producer
+    # ``one_time_transfer.place_one_time_transfer``); an ad-hoc transfer owns
+    # its figure.
     #
     # **PRIVATE since plan step X-au-k**, with the SQL name unchanged: read it
     # through :attr:`amount`, write it through :attr:`amount_ownership`.  The
@@ -422,10 +427,10 @@ class Transfer(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
     )
     notes = db.Column(db.Text)
-    # Calendar date the transfer is due.  Nullable, matching
-    # ``Transaction.due_date`` (ad-hoc transfers may omit it; a generated
-    # transfer's is ``recurrence.compute_due_date``'s answer, until a move into a
-    # card re-dates it, ruling#2991).  Each side's leg reads
+    # Calendar date the transfer is due.  Nullable, where ``Transaction.due_date``
+    # is not, because an ad-hoc transfer names no definition and may omit it; a
+    # generated transfer's is ``recurrence.compute_due_date``'s answer, until a
+    # move into a card re-dates it (ruling#2991).  Each side's leg reads
     # it here (``TransferLeg.due_date``, :mod:`app.services.transfer_legs`).
     # Until plan step ``balance:X-bi-6-4d-2`` deleted the shadows, the
     # transfer service mirrored it to both shadow transactions, and the
@@ -450,7 +455,7 @@ class Transfer(
     # ``PlannedOccurrence.occurrence`` and the shared skip predicate reads it
     # identically, so a divergence here would be the drift
     # ``_recurrence_common`` exists to prevent (plan step **R17**).  A transfer
-    # the one-time branch of ``routes/transfers/_instances`` PLACES answers its
+    # the one-time transfer's producer (``one_time_transfer``) PLACES answers its
     # own due date: it writes the two equal at birth, and ``transfer_service``
     # writes ``occurs_on`` beside a placed transfer's due date whenever that
     # date moves (ruling **R-BAL94**).  Two placed shapes differ until their
@@ -654,8 +659,8 @@ class Transfer(
         **The ONE accessor for "is this a one-time transfer"** (plan step
         ``balance:X-ci-1``, the twin of :attr:`Transaction.is_placed`): a
         definition with no recurrence rule PLACES its one transfer
-        (``routes/transfers/_instances._materialize_one_time_transfer``, in
-        the paycheck the owner chose, due on its start) where a definition
+        (``one_time_transfer.place_one_time_transfer``, in the paycheck its
+        caller chose, due on its start unless the caller states a day) where a definition
         with a rule GENERATES them, and an ad-hoc transfer names no
         definition at all.  Three doors fork on exactly this until ``X-ci-3``
         deletes the ad-hoc shape: the PATCH's due-date gate lets such a

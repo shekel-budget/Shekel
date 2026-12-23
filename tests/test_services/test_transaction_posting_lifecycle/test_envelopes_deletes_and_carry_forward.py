@@ -13,9 +13,9 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.balance_at import BalanceContext
-from app.services import carry_forward_service, credit_workflow, entry_service
+from app.services import carry_forward_service, entry_service
 from app.services.entry_service import EntryDetails
-from app.services.ledger_lines import category_key, linked_key
+from app.services.ledger_lines import linked_key
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_day,
@@ -23,7 +23,6 @@ from tests._ledger_reads import (
     scenario_lines,
 )
 from tests._cards import add_card
-from tests._legacy_credit import plant_old_credit
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -42,12 +41,6 @@ from ._helpers import (
 )
 
 
-def _cc_payback_chart_key(seed_user):
-    """Return the chart key of the Expense account of the user's CC Payback category."""
-    cc_category = credit_workflow.get_or_create_cc_category(seed_user["user"].id)
-    return category_key(cc_category.id, LedgerAccountClassEnum.EXPENSE)
-
-
 # ---------------------------------------------------------------------------
 # Envelopes: debit-only effect + what an entry change moves; toggle_cleared no-op
 # ---------------------------------------------------------------------------
@@ -59,14 +52,14 @@ class TestEnvelopePostingLifecycle:
     def test_envelope_mark_done_posts_debit_only(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """A 60 debit + 40 credit envelope: the dated $60 posts -60 / +60, the close nothing.
+        """A 60 dated + 40 un-dated envelope: the dated $60 posts -60 / +60, the close nothing.
 
         Arithmetic (plan Section 1 / Decision D2, re-expressed under ruling
         **R-BAL77** at plan step ``balance:X-bi-4a``): the $60 debit purchase
         the bank took posts its own leg when it is dated -- cash -60.00 /
         Groceries-Expense +60.00 -- and the close books NOTHING: an un-dated
         purchase is in flight, not the row's leg, and a plan row posts nothing
-        of its own (ruling **R-BAL80**).  The $40 credit posts nothing here.
+        of its own (ruling **R-BAL80**).  The un-dated $40 posts nothing here.
         Through ``X-bi-3e`` the close booked ``sum(entries) - credit = 60``
         as the row's leg; the same family net, one writer fewer.
         """
@@ -76,7 +69,7 @@ class TestEnvelopePostingLifecycle:
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
             self._posted_purchase(seed_user, txn, "60.00")
-            _add_purchase(seed_user, txn, "40.00", is_credit=True)
+            _add_purchase(seed_user, txn, "40.00")
             db.session.commit()
             txn_id = txn.id
 
@@ -110,13 +103,13 @@ class TestEnvelopePostingLifecycle:
     # make every total read $1,000.00 and grade nothing.
 
     @staticmethod
-    def _posted_purchase(seed_user, txn, amount, *, is_credit=False):
+    def _posted_purchase(seed_user, txn, amount):
         """Attach a purchase the bank has TAKEN, and return it.
 
         Two acts because the entry doors are two: the purchase is recorded, then
         the day it posted is.  Both move what the case grades.
         """
-        entry = _add_purchase(seed_user, txn, amount, is_credit=is_credit)
+        entry = _add_purchase(seed_user, txn, amount)
         db.session.flush()
         return entry_service.update_entry(
             entry.id, seed_user["user"].id,
@@ -305,7 +298,7 @@ class TestEnvelopePostingLifecycle:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            entry = _add_purchase(seed_user, txn, "40.00", is_credit=False)
+            entry = _add_purchase(seed_user, txn, "40.00")
             db.session.commit()
             entry_id = entry.id
             purchased_on = entry.purchased_on
@@ -351,7 +344,7 @@ class TestEnvelopePostingLifecycle:
 
 
 class TestDeleteReversesPostings:
-    """Deleting a posted transaction (or a posted payback) takes its money off the ledger."""
+    """Deleting a posted transaction takes its money off the ledger."""
 
     def test_hard_delete_adhoc_settled_reverses(
         self, app, auth_client, seed_user, seed_periods,
@@ -430,83 +423,6 @@ class TestDeleteReversesPostings:
                 transaction_id=txn_id,
             ).count() == 0
             assert _ledger_total(seed_user, groceries_ledger) == Decimal("0.00")
-            assert account_net(
-                db.session, checking.id, scenario_id,
-            ) == Decimal("1000.00")
-            _assert_reconciles(scenario_id, checking)
-
-    def test_settled_payback_reversed_on_unmark_credit(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """Un-marking credit takes off a payback that was already settled.
-
-        Mark an $80 expense Credit (creating a Projected payback), settle that
-        payback (posting -80 / +80 on the CC Payback account), then un-mark the
-        source: the CC Payback ledger nets to zero.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            checking = seed_user["account"]
-            scenario_id = seed_user["scenario"].id
-            source = add_txn(
-                db.session, seed_user, seed_periods[0], "Dinner", "80.00",
-                category_key="Groceries",
-            )
-            db.session.commit()
-            source_id = source.id
-
-            payback = plant_old_credit(db.session.get(Transaction, source_id))
-            db.session.commit()
-            payback_id = payback.id
-            auth_client.post(f"/transactions/{payback_id}/mark-done")
-            cc_ledger = _cc_payback_chart_key(seed_user)
-            assert _ledger_total(seed_user, cc_ledger) == Decimal("80.00")
-
-            credit_workflow.unmark_credit(source_id, user_id)
-            db.session.commit()
-
-            # Payback gone, and the CC Payback account back to zero.
-            assert db.session.get(Transaction, payback_id) is None
-            assert _ledger_total(seed_user, cc_ledger) == Decimal("0.00")
-            assert account_net(
-                db.session, checking.id, scenario_id,
-            ) == Decimal("1000.00")
-            _assert_reconciles(scenario_id, checking)
-
-    def test_recursive_payback_chain_reverses_on_source_delete(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """Deleting a source takes off a settled payback DEEP in the credit chain.
-
-        source -> payback1 -> payback2, with payback2 settled (posted -100 /
-        +100 on CC Payback).  Deleting the source recurses through the chain, and
-        the CC Payback ledger nets to zero.
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            scenario_id = seed_user["scenario"].id
-            source = add_txn(
-                db.session, seed_user, seed_periods[0], "Chain", "100.00",
-                category_key="Groceries",
-            )
-            db.session.commit()
-            source_id = source.id
-
-            payback1 = plant_old_credit(db.session.get(Transaction, source_id))
-            db.session.commit()
-            payback2 = plant_old_credit(payback1)
-            db.session.commit()
-            payback2_id = payback2.id
-            auth_client.post(f"/transactions/{payback2_id}/mark-done")
-            cc_ledger = _cc_payback_chart_key(seed_user)
-            assert _ledger_total(seed_user, cc_ledger) == Decimal("100.00")
-
-            resp = auth_client.delete(f"/transactions/{source_id}")
-            assert resp.status_code == 200
-
-            # Whole chain gone; the CC Payback account back to zero.
-            assert db.session.get(Transaction, payback2_id) is None
-            assert _ledger_total(seed_user, cc_ledger) == Decimal("0.00")
             assert account_net(
                 db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")

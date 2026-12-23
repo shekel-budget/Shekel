@@ -25,12 +25,18 @@ from tests._test_helpers import (
     load_migration_module,
     make_flat_paycheck_line,
     make_salary_profile,
+    paycheck_line_kind_names as _kind_names,
     run_migration_callable as _run,
 )
 
 _M_S11E = load_migration_module("47beea2b628a_pre_tax_splits_in_two.py")
 
 _BELOW = {"taxable_earning", "pre_tax_deduction", "post_tax_deduction", "after_tax_earning"}
+
+#: The kinds a LATER revision adds, which this one neither seeds nor deletes:
+#: ``imputed_income`` (``0def88754ef5``, step#2638).  Head carries them, so
+#: every head-state assertion here names them too (the R18-b test's shape).
+_LATER_KINDS = {"imputed_income"}
 
 #: A stub's four printed taxes (made-up figures; none is read here).
 _TAXES = {
@@ -39,11 +45,6 @@ _TAXES = {
     WithholdingKindEnum.SOCIAL_SECURITY: "150.00",
     WithholdingKindEnum.MEDICARE: "35.00",
 }
-
-
-def _kind_names() -> set[str]:
-    """The ref table's row names, read from the database."""
-    return {row[0] for row in db.session.execute(text("SELECT name FROM ref.paycheck_line_kinds"))}
 
 
 def _profile(seed_user):
@@ -57,16 +58,16 @@ def _profile(seed_user):
 
 
 class TestTheKindAndItsRoundTrip:
-    """Head carries five kinds; down leaves four; up restores five; the enum matches."""
+    """Head carries this revision's kind; down removes it; up restores it; the enum matches."""
 
-    def test_head_carries_the_five_kinds_and_the_enum_names_them(self, app, db):
-        """The rows and the enum spell the same five names, the new one among them."""
+    def test_head_carries_the_kind_and_the_enum_names_them(self, app):
+        """The rows and the enum spell the same names: this revision's, those below and later."""
         with app.app_context():
-            assert _kind_names() == _BELOW | {_M_S11E.KIND}
-            assert {member.value for member in PaycheckLineKindEnum} == _kind_names()
+            assert _kind_names(db.session) == _BELOW | {_M_S11E.KIND} | _LATER_KINDS
+            assert {member.value for member in PaycheckLineKindEnum} == _kind_names(db.session)
             assert _M_S11E.KIND == PaycheckLineKindEnum.PRE_FICA_DEDUCTION.value
 
-    def test_down_then_up_restores_the_row_and_the_upgrade_is_idempotent(self, app, db):
+    def test_down_then_up_restores_the_row_and_the_upgrade_is_idempotent(self, app):
         """With nothing of the kind the downgrade deletes exactly its row; up seeds it once."""
         with app.app_context():
             before = dict(db.session.execute(text(
@@ -74,22 +75,22 @@ class TestTheKindAndItsRoundTrip:
             )).all())
 
             _run(_M_S11E.downgrade, db.session)
-            assert _kind_names() == _BELOW
+            assert _kind_names(db.session) == _BELOW | _LATER_KINDS
 
             _run(_M_S11E.upgrade, db.session)
-            assert _kind_names() == _BELOW | {_M_S11E.KIND}
+            assert _kind_names(db.session) == _BELOW | {_M_S11E.KIND} | _LATER_KINDS
             after = dict(db.session.execute(text(
                 "SELECT name, id FROM ref.paycheck_line_kinds"
             )).all())
-            # The four rows below kept their ids (nothing touched them).
-            for name in _BELOW:
+            # The rows below and above kept their ids (nothing touched them).
+            for name in _BELOW | _LATER_KINDS:
                 assert after[name] == before[name]
 
             # A second upgrade seeds nothing twice.
             _run(_M_S11E.upgrade, db.session)
             assert db.session.execute(text(
                 "SELECT count(*) FROM ref.paycheck_line_kinds"
-            )).scalar() == 5
+            )).scalar() == len(_BELOW) + 1 + len(_LATER_KINDS)
 
 
 class TestTheDowngradeRefusesWhileTheKindIsHeld:
@@ -100,10 +101,10 @@ class TestTheDowngradeRefusesWhileTheKindIsHeld:
         with pytest.raises(RuntimeError) as excinfo:
             _run(_M_S11E.downgrade, db.session)
         db.session.rollback()
-        assert _kind_names() == _BELOW | {_M_S11E.KIND}
+        assert _kind_names(db.session) == _BELOW | {_M_S11E.KIND} | _LATER_KINDS
         return str(excinfo.value)
 
-    def test_a_payroll_line_of_the_kind_is_named(self, app, db, seed_user):
+    def test_a_payroll_line_of_the_kind_is_named(self, app, seed_user):
         """A Health line re-picked to the kind stops it, and the refusal names the line."""
         with app.app_context():
             health = make_flat_paycheck_line(
@@ -119,8 +120,8 @@ class TestTheDowngradeRefusesWhileTheKindIsHeld:
                 PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
             )
 
-    def test_a_stub_line_amount_of_the_kind_is_named(self, app, db, seed_user):
-        """A stub that records Health under the kind stops it, though the line is income-tax only."""
+    def test_a_stub_line_amount_of_the_kind_is_named(self, app, seed_user):
+        """A stub recording Health under the kind stops it, though the line is income-tax only."""
         with app.app_context():
             profile = _profile(seed_user)
             health = make_flat_paycheck_line(
@@ -136,7 +137,7 @@ class TestTheDowngradeRefusesWhileTheKindIsHeld:
             message = self._refusal()
             assert f"pay stub line amount {amount_id} ('2026-01-16 Health')" in message
 
-    def test_a_stub_one_off_of_the_kind_is_named(self, app, db, seed_user):
+    def test_a_stub_one_off_of_the_kind_is_named(self, app, seed_user):
         """A one-off recorded under the kind stops it, named by its stub's payday and its name."""
         with app.app_context():
             profile = _profile(seed_user)

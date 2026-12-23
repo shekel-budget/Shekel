@@ -15,9 +15,14 @@ measured claim, which findings **N-152**, **N-156** and **N-201** rule against.
 
 Services boundary: this module owns the HTTP-shaped concerns (the ownership
 check, choosing which rows are shown by default, fragment rendering) and reads
-every figure from :func:`app.services.balance_at.cash_anchor_history`.  No money
-arithmetic happens here or in the template.
+every figure from :func:`app.services.balance_at.cash_anchor_history`, stating
+each in the page's words through :mod:`app.services.liability_sign` (ruling#5542).
+No money arithmetic happens here or in the template.
 """
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 
 from flask import render_template
 from flask_login import current_user
@@ -25,7 +30,7 @@ from flask_login import current_user
 from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
-from app.services import balance_at
+from app.services import balance_at, liability_sign
 from app.utils.auth_helpers import require_owner
 
 #: How many assertions the card shows before the disclosure (developer ruling
@@ -56,6 +61,69 @@ def _panel_id(account_id: int) -> str:
         The DOM id string.
     """
     return f"balance-history-{account_id}"
+
+
+@dataclass(frozen=True)
+class _StatedRow:
+    """One recorded balance as the card prints it, in the page's words (ruling#5542).
+
+    The :class:`~app.services.balance_at.CashAnchorRow`'s figures, crossed once:
+    on a card's page every balance is what it owes ("$640.00 owed") and the
+    correction keeps its sign in owed terms, positive where the owner recorded
+    more owed than the ledger held.  On every other page each is what it always
+    was, a custom debt's held as its band states it
+    (:func:`~app.services.liability_sign.page_speaks_owed`).
+
+    Attributes:
+        observed_on: The day the balance was declared true for.
+        recorded_on: The day it was entered.
+        recorded: The balance recorded.
+        ledger: What the ledger held just before it, or ``None`` where the card
+            shows no ledger column.
+        correction: The jump it booked, or ``None`` alongside :attr:`ledger`.
+    """
+
+    observed_on: date
+    recorded_on: date
+    recorded: liability_sign.WordedBalance
+    ledger: liability_sign.WordedBalance | None
+    correction: Decimal | None
+
+
+def _stated(
+    account: Account, rows: "list[balance_at.CashAnchorRow]",
+) -> "list[_StatedRow]":
+    """Return *rows* as *account*'s own page states them.
+
+    Each balance through :func:`app.services.liability_sign.worded_balance`, and
+    the correction, a difference, through
+    :func:`~app.services.liability_sign.page_figure`.  Crossed after the rows
+    are split, which ranks on the producer's own rows.
+
+    Args:
+        account: The account the rows are about.
+        rows: The producer's rows, in the order they are shown.
+
+    Returns:
+        One :class:`_StatedRow` per row, in the same order.
+    """
+    account_type = account.account_type
+    return [
+        _StatedRow(
+            observed_on=row.observed_on,
+            recorded_on=row.recorded_on,
+            recorded=liability_sign.worded_balance(account_type, row.recorded),
+            ledger=(
+                None if row.ledger is None
+                else liability_sign.worded_balance(account_type, row.ledger)
+            ),
+            correction=(
+                None if row.correction is None
+                else liability_sign.page_figure(account_type, row.correction)
+            ),
+        )
+        for row in rows
+    ]
 
 
 def _split_by_recording(
@@ -141,9 +209,14 @@ def balance_history_context(
             resolves ONE read pass instead of two.
 
     Returns:
-        The card's context: ``recent`` / ``earlier`` rows,
+        The card's context: ``recent`` / ``earlier`` rows, each a
+        :class:`_StatedRow` in the page's words (ruling#5542),
         ``opening`` (the :class:`app.services.balance_at.CashOpeningRow` the
-        card pins as its oldest row -- see below),
+        card pins as its oldest row -- see below) and ``opening_equity`` (its
+        figure, stated the same way), ``owes`` (whether the figures are what
+        the account owes, so the footer says what a correction's sign means
+        there: on a card's page alone,
+        :func:`app.services.liability_sign.page_speaks_owed`),
         ``total`` (every assertion the account carries, so the header can name
         what is NOT shown), ``reconcilable`` (whether the ledger / correction
         columns mean anything for this account -- see
@@ -161,8 +234,8 @@ def balance_history_context(
     history = balance_at.cash_anchor_history(account, ctx)
     recent, earlier = _split_by_recording(history.rows, RECENT_ASSERTIONS)
     return {
-        "recent": recent,
-        "earlier": earlier,
+        "recent": _stated(account, recent),
+        "earlier": _stated(account, earlier),
         # Outside the recent/earlier split ON PURPOSE: the opening is the
         # foundation every row above rests on, so it is pinned visible rather
         # than filed behind a disclosure whose whole content is assertions.
@@ -170,6 +243,10 @@ def balance_history_context(
         # "always shown, below everything" is expressible without duplicating
         # the row for the collapsed and the expanded state.
         "opening": history.opening,
+        "opening_equity": liability_sign.worded_balance(
+            account.account_type, history.opening.equity,
+        ),
+        "owes": liability_sign.page_speaks_owed(account.account_type),
         "total": len(history.rows),
         "reconcilable": history.reconcilable,
         "panel_id": _panel_id(account.id),

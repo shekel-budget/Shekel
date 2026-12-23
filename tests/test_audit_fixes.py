@@ -131,33 +131,15 @@ def _create_savings_account(user_id):
 class TestEffectiveAmountDecimal:
     """A row's settled contribution and a transfer's resolved amount are ``Decimal``.
 
-    Over a Credit and a Cancelled row and a Cancelled and a Projected transfer.
+    Over a Cancelled row and a Cancelled and a Projected transfer: a Credit
+    row's case stood here until step#1034, no row storing Credit since
+    (ruling#5552).
     Named for the ``effective_amount`` properties, which are deleted: a row is
     valued by ``row_valuation.settled_contribution`` and a transfer's amount is
     resolved by ``cash_ledger._amount_source._resolve_transfer_amount``, asked through the set
     door, ``amounts_by_key``, with the transfer a set of one since
     step#4093 (ruling#4123: callers price a set).
     """
-
-    def test_transaction_credit_returns_decimal(self, app, db, seed_user, seed_periods):
-        """A Credit row's settled contribution is a ``Decimal`` zero."""
-        credit_status = db.session.query(Status).filter_by(name="Credit").one()
-        expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-        txn = one_off_row_of(
-            seed_periods[0],
-            name="Test Credit",
-            amount=Decimal("100.00"),
-            user_id=seed_periods[0].user_id,
-            account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=expense_type.id,
-            category_id=seed_user["categories"]["Rent"].id,
-        )
-        txn.status_id = credit_status.id
-        db.session.flush()
-
-        assert isinstance(settled_contribution(txn), Decimal)
-        assert settled_contribution(txn) == Decimal("0")
 
     def test_transaction_cancelled_returns_decimal(self, app, db, seed_user, seed_periods):
         """A Cancelled row's settled contribution is a ``Decimal`` zero."""

@@ -27,10 +27,11 @@ from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import credit_workflow, movement_account, status_seam, transaction_service
+from app.services import movement_account, status_seam, transaction_service
 from app.services.cash_ledger import account_opening_fact
+from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
-from tests._cards import add_card
+from tests._cards import DRAWN_CREDIT, add_card
 from tests._test_helpers import (
     add_txn,
     create_account_via_service,
@@ -86,27 +87,25 @@ def _press(row, **kwargs):
 
 
 def _assert_untouched(row_id):
-    """Assert the row is still Projected, holds no movement, and has no payback."""
+    """Assert the row is still Projected and holds no movement."""
     db.session.rollback()
     db.session.expire_all()
     row = db.session.get(Transaction, row_id)
     assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
     assert not row.entries
-    assert credit_workflow.get_active_payback(row_id) is None
 
 
 class TestThePressPutsTheRowOnTheCard:
     """The row settles with its money moved on the card, and nothing else."""
 
     def test_the_row_is_paid_on_the_card_from_its_date(self, seed_user, seed_periods):
-        """$800 dated Jan 3: Paid, ONE movement of $800.00 on the card, dated Jan 3, no payback."""
+        """$800 dated Jan 3: Paid, ONE movement of $800.00 on the card, dated Jan 3."""
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
 
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert row.settled_on == _JAN_3
         assert [(m.account_id, m.amount) for m in row.entries] == [(card.id, _EIGHT_HUNDRED)]
-        assert credit_workflow.get_active_payback(row.id) is None
 
     def test_the_card_owes_it_from_its_date_and_checking_does_not_move(
         self, seed_user, seed_periods,
@@ -144,7 +143,7 @@ class TestThePressPutsTheRowOnTheCard:
         assert _balances(seed_user, card, _JAN_10, _JAN_16) == (Decimal("200.00"), _ZERO)
 
     def test_a_second_press_changes_nothing(self, seed_user, seed_periods):
-        """A double click: the same one movement, the same day, no payback."""
+        """A double click: the same one movement, the same day."""
         _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
         movement_id = row.entries[0].id
@@ -153,7 +152,6 @@ class TestThePressPutsTheRowOnTheCard:
 
         assert [m.id for m in row.entries] == [movement_id]
         assert row.settled_on == _JAN_3
-        assert credit_workflow.get_active_payback(row.id) is None
 
     def test_a_reverted_rows_kept_payment_goes_on_the_card(self, seed_user, seed_periods):
         """Paid on checking, reverted, then Credit: its one kept movement moves to the card."""
@@ -175,28 +173,13 @@ class TestThePressPutsTheRowOnTheCard:
 
 
 class TestTheDay:
-    """The row's own date; today if it has not come; its paycheck's first day if it has none."""
+    """The row's own date; today if it has not come."""
 
     def test_a_date_that_has_not_come_is_today(self, seed_user, seed_periods):
         """Dated ten days ahead: put on the card today, since money cannot move in the future."""
         _card(seed_user)
         ahead = display_today() + timedelta(days=10)
         row = _press(_groceries(seed_user, seed_periods[0], due_date=ahead))
-
-        assert row.settled_on == display_today()
-
-    def test_an_undated_row_takes_its_paycheck_s_first_day(self, seed_user, seed_periods):
-        """No date, in Jan 16's paycheck: Jan 16, or today if that has not come."""
-        _card(seed_user)
-        row = _press(_groceries(seed_user, seed_periods[1], due_date=None))
-
-        assert row.settled_on == min(_JAN_16, display_today())
-
-    def test_an_undated_row_in_a_paycheck_not_started_is_today(self, seed_user, seed_periods):
-        """No date, in the last paycheck, which has not started: put on the card today."""
-        _card(seed_user)
-        assert seed_periods[-1].start_date > display_today(), "precondition: not started"
-        row = _press(_groceries(seed_user, seed_periods[-1], due_date=None))
 
         assert row.settled_on == display_today()
 
@@ -286,6 +269,25 @@ class TestTheDayTyped:
         assert [m.account_id for m in row.entries] == [card.id]
 
 
+class TestARowTrackingItsPurchases:
+    """The press refuses a row whose purchases are tracked: Credit is per purchase there."""
+
+    def test_legacy_credit_blocked_on_tracked(
+        self, app, db, seed_user, seed_periods, seed_entry_template,
+    ):
+        """4.9: mark_as_credit raises ValidationError on tracked transactions.
+
+        Entry-capable transactions put each purchase on the card (its CC
+        tick), not the whole row.  Moved here from the deleted
+        ``test_entry_credit_workflow`` (step#1034), its assertion unchanged.
+        """
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+
+            with pytest.raises(ValidationError, match="individual purchase tracking"):
+                transaction_service.mark_as_credit(txn)
+
+
 class TestNothingToPutOnTheCard:
     """A row whose settle records $0.00 moves nothing onto the card."""
 
@@ -343,7 +345,7 @@ class TestWhichCard:
         row = _press(_groceries(seed_user, seed_periods[0], account=amex))
 
         assert [(m.account_id, m.amount) for m in row.entries] == [(visa.id, _EIGHT_HUNDRED)]
-        assert status_seam.drawn_status_id(row) == ref_cache.status_id(StatusEnum.CREDIT)
+        assert drawn_status(row) == DRAWN_CREDIT
 
     def test_a_row_on_the_only_card_is_refused_in_words(self, seed_user, seed_periods):
         """The Visa alone, the row living on it: no other card to put it on, nothing written."""
@@ -493,26 +495,6 @@ class TestTheCardsAPressCouldMean:
         db.session.commit()
 
         assert transaction_service.credit_moves_payment(row, self._cards(row))
-
-
-class TestWhatIsAlreadyCredit:
-    """An old Credit row holding its payback is a press made; a bare Credit status is not."""
-
-    def test_a_credit_status_with_no_payback_is_refused(self, seed_user, seed_periods):
-        """Status Credit, no payback (finding#2133's shape): refused, as the old press did.
-
-        Written as the column: no door writes the shape since
-        task#3057, where the Status dropdown's Save did.
-        """
-        _card(seed_user)
-        row = _groceries(seed_user, seed_periods[0])
-        row.status_id = ref_cache.status_id(StatusEnum.CREDIT)
-        db.session.commit()
-
-        with pytest.raises(ValidationError, match="Only projected transactions"):
-            transaction_service.mark_as_credit(row)
-        db.session.rollback()
-        assert not db.session.get(Transaction, row.id).entries
 
 
 class TestTheDoor:

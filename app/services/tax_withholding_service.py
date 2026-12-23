@@ -9,8 +9,8 @@ liability``.
 
 The audit's rule (analytics_audit.md, "Tax refund estimate"):
 **withholding-to-date = measured year to date + modeled remainder.**  The
-MEASURED side is the year-to-date column a real pay stub prints -- the gross
-and the federal / state / Social Security / Medicare withholding through
+MEASURED side is the year-to-date column a real pay stub prints -- the Gross
+Pay and the federal / state / Social Security / Medicare withholding through
 that stub's paycheck -- read off the latest switched-on stub of the year that
 records it; only the paydays after that stub are MODELED, through the same
 pricer the paycheck engine prices every paycheck with.  With no such stub
@@ -65,14 +65,24 @@ ZERO = Decimal("0")
 
 @dataclass(frozen=True)
 class WithholdingComponents:
-    """The five year-to-date figures: gross plus the four withholding lines.
+    """The five year-to-date figures: the wages plus the four withholding lines.
 
     The same five-field shape carried by both the MEASURED year to date and
     the MODELED remainder, so the T-P4 card renders either side (and their
     sum) without knowing which is which.
+
+    ``wages`` is what the taxes were charged on before any pre-tax line left
+    it, so it holds every amount taxed and never paid to you (step#2638,
+    task#5279): on the measured side the year-to-date Gross Pay the stub
+    prints (step#2637), which counts such an amount, and on the modeled side
+    each paycheck's
+    :attr:`~app.services.paycheck_calculator.Earnings.taxed_gross`.  It was
+    ``gross`` until then and summed the modeled paychecks' gross, the money
+    paid (ruling#5262), so W-2 boxes 1, 3, 5 and 16 and the liability left
+    the modeled part of such an amount out.
     """
 
-    gross: Decimal
+    wages: Decimal
     federal: Decimal
     state: Decimal
     social_security: Decimal
@@ -232,7 +242,7 @@ def compute_withholding_to_date(
     )
 
     total = WithholdingComponents(
-        gross=measured.gross + projected.gross,
+        wages=measured.wages + projected.wages,
         federal=measured.federal + projected.federal,
         state=measured.state + projected.state,
         social_security=measured.social_security + projected.social_security,
@@ -250,11 +260,14 @@ def compute_withholding_to_date(
 def _measured_components(stub: "PayStub | None") -> WithholdingComponents:
     """Return the year to date *stub* prints, as the measured components, or all zeros.
 
-    The gross is the stub's ``ytd_gross``, and each tax the year to date
+    The wages are the stub's ``ytd_gross``, and each tax the year to date
     printed beside it
     (:func:`~app.services.paycheck_calculator.printed_year_to_date`).  The
-    columns are ``Numeric(12, 2)`` and load as ``Decimal``, so they feed the
-    component sums directly.
+    year-to-date Gross Pay counts every amount taxed and never paid to you,
+    as the Gross Pay the stub prints does (step#2638; the stub door checks
+    the year to date against that gross), and so as the modeled side's
+    taxed gross does.  The columns are ``Numeric(12, 2)`` and load as
+    ``Decimal``, so they feed the component sums directly.
 
     Args:
         stub: The stub measured from, one recording its year to date, or
@@ -268,7 +281,7 @@ def _measured_components(stub: "PayStub | None") -> WithholdingComponents:
         return _ZERO_COMPONENTS
     taxes = printed_year_to_date(stub)
     return WithholdingComponents(
-        gross=stub.ytd_gross,
+        wages=stub.ytd_gross,
         federal=taxes[WithholdingKindEnum.FEDERAL_INCOME],
         state=taxes[WithholdingKindEnum.STATE_INCOME],
         social_security=taxes[WithholdingKindEnum.SOCIAL_SECURITY],
@@ -334,13 +347,14 @@ def _project_remainder(
 
     Returns:
         The summed modeled remainder as a :class:`WithholdingComponents`,
-        and, off the same breakdowns, what priced each paycheck's taxes
+        its wages each paycheck's taxed gross (step#2638), and, off the same
+        breakdowns, what priced each paycheck's taxes
         (``taxes.stub_payday``: a stub's payday, or ``None`` for the tax
         formulas), in payday order -- :attr:`WithholdingToDate.priced_from`.
     """
     breakdowns = pricer.over(remainder)
     components = WithholdingComponents(
-        gross=sum((bd.earnings.gross_biweekly for bd in breakdowns), ZERO),
+        wages=sum((bd.earnings.taxed_gross for bd in breakdowns), ZERO),
         federal=sum((bd.taxes.federal for bd in breakdowns), ZERO),
         state=sum((bd.taxes.state for bd in breakdowns), ZERO),
         social_security=sum(

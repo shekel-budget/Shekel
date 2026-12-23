@@ -19,11 +19,16 @@
 {# WHAT THE BOOKS ALREADY HOLD for one line, whichever way its money moves
    (AlreadyHeld, rulings 5150 and 5151).
 
-   THE VALUE SUPPLIES ITS OWN WORDS (`held.who_holds`, `held.which`) AND THIS
-   MACRO SUPPLIES THE NUMBERS.  A macro choosing the words with `{% if %}`
-   would be the template restating a partition the service already owns -- the
-   shape CreatableLine.warning's docstring refuses.  The service composes the
-   words; the money macro formats the figures; neither does the other's job.
+   THE VALUE SUPPLIES ITS OWN WORDS (`held.who_holds`, `held.which`,
+   `held.what_to_do`) AND THIS MACRO SUPPLIES THE NUMBERS AROUND THEM.  A macro
+   choosing the words with `{% if %}` would be the template restating a
+   partition the service already owns -- the shape CreatableLine.warning's
+   docstring refuses.
+
+   WHERE A ROW IS ON ANOTHER ACCOUNT THE LIST HERE IS EMPTY (`held.listed_rows`)
+   and `held.what_to_do` names the rows, account by account, each account's
+   followed by what to do about them (task#6030).  The refusals print the same
+   sentences, where no money macro reaches, so they carry their own figures.
 
    A ROW THE APP HAS SUGGESTED FOR ANOTHER LINE SAYS WHICH LINE, because
    matching it here ends that suggestion and the owner is the one who knows
@@ -40,20 +45,15 @@
    at plan step bank_import:X-gj-2b and these two had not, which is exactly the
    drift one composer prevents.
 
-   IT IS A TEMPLATE MACRO AND NOT A SERVICE STRING, and that is the same
-   distinction the value's own docstring draws: this NAMES ROWS and states
-   figures, and money is formatted by the `money` macro rather than by a
-   service.
-
    ONE LINE in the source on purpose, the rule the receipt's own sentences
    follow: Jinja keeps the newlines and indentation it is given, so a sentence
    wrapped here is a sentence no test can assert as a sentence.
 
-   Server-derived and NAMED, so the owner can find the rows in the card's own
-   MATCH pane rather than being told to go looking (it said *on the workbench*
-   until plan step bank_import:X-gi-2 deleted that page).  It is not a suggestion that this line
-   IS them. #}
-{{ held.who_holds }} {{ held.rows | length }} row(s) totalling {{ money(held.total) }} {{ held.which }}{% for row in held.rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% set other = held.suggested_for(row) %}{% if other %} (suggested for {{ other.merchant_label }} {{ other.posted_on }}){% endif %}{% endfor %}. If this line is those, match it against them instead of recording it here.
+   Server-derived and NAMED, so the owner can find the rows rather than being
+   told to go looking: one on this account in the card's own MATCH pane, and one
+   on another account, which no pane here ever lists, on the grid (step#5197).
+   It is not a suggestion that this line IS them. #}
+{{ held.who_holds }} {{ held.rows | length }} row(s) totalling {{ money(held.total) }} {{ held.which }}{% for row in held.listed_rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% set other = held.suggested_for(row) %}{% if other %} (suggested for {{ other.merchant_label }} {{ other.posted_on }}){% endif %}{% endfor %}. {{ held.what_to_do }}
 {%- endmacro %}
 
 {% macro held_alert(held) %}
@@ -69,13 +69,18 @@
 </div>
 {%- endmacro %}
 
-{% macro held_answer(line, add, held, separate_from) %}
+{% macro held_answer(line, words, held, separate_from, prefix="separate-") %}
 {# THE ROWS A LINE COULD ALREADY BE, AND THE ONE BOX THAT SAYS IT IS NONE OF
    THEM (ruling#5151).
 
    Every ADD pane draws it, and `accounts.statement_reconcile_held` draws it
    again when another envelope is picked.  `separate_from` is the rows the owner
    has already answered for: empty on a page they have not answered on.
+
+   THE TRANSFER PANE DRAWS IT TOO (ruling#5461, task#5274), under its own
+   `prefix`: one card renders both panes, and a browser submits every box in
+   the card, so the two answers are two names.  `words` opens the box's label,
+   the act's own (`AddTab.separate_words`, or "This is a separate transfer").
 
    THE BOX CARRIES THE ROWS THEMSELVES, each as this page shows it, so ticking
    it says something about these rows and nothing about one that arrives later.
@@ -84,11 +89,11 @@
 {{ held_alert(held) }}
 <div class="form-check mb-2">
   <input class="form-check-input" type="checkbox" autocomplete="off"
-         id="separate-{{ line.line_id }}" name="separate-{{ line.line_id }}"
+         id="{{ prefix }}{{ line.line_id }}" name="{{ prefix }}{{ line.line_id }}"
          value="{{ held.rows | reviewed_rows_token }}"
          {% if held.is_answered_by(separate_from) %}checked{% endif %}>
-  <label class="form-check-label small" for="separate-{{ line.line_id }}">
-    {{ add.separate_words }}, not any of those rows.
+  <label class="form-check-label small" for="{{ prefix }}{{ line.line_id }}">
+    {{ words }}, not any of those rows.
   </label>
 </div>
 {%- endmacro %}

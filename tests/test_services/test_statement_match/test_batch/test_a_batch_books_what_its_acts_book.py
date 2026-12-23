@@ -81,7 +81,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
         )).all()
         entries = app_db.session.execute(_db.text(
             "SELECT t.name, e.description, e.amount, e.purchased_on,"
-            "       e.settled_on, e.is_credit"
+            "       e.settled_on"
             "  FROM budget.transaction_entries e"
             "  JOIN budget.transactions t ON t.id = e.transaction_id"
             " ORDER BY t.name, e.description, e.amount"
@@ -177,6 +177,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             scope = a_scope(seed_user)
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     consent=Consent.TICKED,
                     incomes=(),
                     skips=(),

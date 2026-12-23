@@ -25,8 +25,8 @@ not.
 **The order, and why each step is where it is** -- the ruling's own: out of
 every match, then delete.  It reversed the stored ledger first, and by
 **ruling#2564** (developer 2026-11-01) re-checked the anchor corrections once
-after the deletes, until task#3097 deleted both: the row deletes,
-the payback teardowns and the transfer delete hand this act every movement
+after the deletes, until task#3097 deleted both: the row deletes
+and the transfer delete hand this act every movement
 their rows hold, and the worked-out ledger reads the records, so a movement
 deleted here is gone from it with nothing to reverse.
 
@@ -70,7 +70,7 @@ deleted here is gone from it with nothing to reverse.
    block, which is that batch's index-safe point).
 
 **What it does NOT do** is anything about the ROW.  Whether the row goes, stays
-as a tombstone, re-derives its figure or re-books its payback is the door's;
+as a tombstone or re-derives its figure is the door's;
 this act only takes movements off.  The re-point of a payment onto another
 account is not a removal either -- the movement stays on the books -- so it
 takes only step 1 (``match_withdrawal.withdraw_for_moved_movement``, ruling
@@ -131,10 +131,12 @@ def remove_movements(
         press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
             what the door's page named or what lets it stay silent; ``None``
             when the door named nothing.
-        rows_leaving: The rows the caller deletes in the same press, soft or
-            hard (a recurring occurrence's tombstone counts, ruling
-            **R-CC84**), when it is a row delete -- so a creation record naming
-            one is not reported as kept.  Empty when no row is deleted.
+        rows_leaving: The plan parents the caller deletes in the same press,
+            soft or hard (a recurring occurrence's tombstone counts, ruling
+            **R-CC84**), when it is a delete -- so a creation record naming
+            one is not reported as kept.  Rows for a row's delete, the
+            transfer for a transfer's (task#5267).  Empty when none is
+            deleted.
 
     Returns:
         What the match step withdrew

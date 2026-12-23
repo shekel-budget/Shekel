@@ -1,0 +1,15 @@
+# Shekel's daily workflow audit (shekel-workflow-audit.service).
+[Unit]
+Description=Shekel's workflow audit, daily (07:00 local)
+Documentation=file:///usr/local/lib/shekel-scheduled-checks/workflow-audit.sh
+
+[Timer]
+# Daily, as an advisory or a moved tag can come any day. Persistent=true runs a missed day at the
+# next boot.
+OnCalendar=*-*-* 07:00:00
+Persistent=true
+RandomizedDelaySec=5min
+Unit=shekel-workflow-audit.service
+
+[Install]
+WantedBy=timers.target

@@ -12,11 +12,12 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.statement_match import StatementMatch, StatementMatchMember
-from app.services import statement_match, status_seam, transaction_service
+from app.services import entry_service, statement_match, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import ReviewedLine
 
-from tests._test_helpers import an_entered_day
+from tests._cards import add_card
+from tests._test_helpers import an_entered_day, typed
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -580,15 +581,27 @@ class TestEveryOtherRefusalFires:
             _submit(seed_user, lines=[line], transactions=[txn])
 
     def test_a_card_purchase_is_refused(self, app, db, seed_user):
-        """A card purchase never touches checking, so no statement shows it."""
+        """A purchase on the card never touches checking, so checking's statement shows none.
+
+        Ticked CC through the add door, which files it ON the card
+        (task#2930).  It carried the old CC flag on checking until step#1034
+        deleted the flag's clause (finding#2975): the purchase's own account
+        is what keeps it off checking's candidates now.
+        """
+        add_card(seed_user)
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, amount="-25.00")
         envelope = a_transaction(
             seed_user, name="Groceries", amount="100.00", is_envelope=True,
         )
-        purchase = a_purchase(
-            seed_user, envelope, amount="25.00", is_credit=True,
+        purchase = entry_service.create_entry(
+            envelope.id, seed_user["user"].id, entry_service.EntryDetails(
+                figure=typed(Decimal("25.00")), description="Kroger",
+                purchased_on=seed_user["bootstrap_period"].start_date,
+                on_card=True,
+            ),
         )
+        assert purchase.account_id != envelope.account_id
 
         with pytest.raises(ValidationError, match="no longer available"):
             _submit(seed_user, lines=[line], entries=[purchase])

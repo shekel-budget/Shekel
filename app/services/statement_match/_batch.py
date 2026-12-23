@@ -20,12 +20,11 @@ batch removes is the round trip, not the review.
 
 **The failure policy is the developer's ruling of 2026-08-19**: a refused item
 leaves nothing behind and the rest still land, each refusal quoted with its own
-sentence.  It is not a hypothetical bound -- 5 of the developer's own 124
-proposals refuse today and will keep refusing, all of the same CLASS: a settled
-credit-card payback whose recorded figure has drifted from the card entries it
-repays, so any later entry edit on its envelope is refused (finding **N-323**,
-two paybacks, `$59.68` of drift).  A batch that failed whole would lose 119
-good corrections to it.
+sentence.  It was not a hypothetical bound: on the day of that ruling 5 of the
+developer's own 124 proposals refused, all of the same CLASS, a settled
+credit-card payback whose recorded figure had drifted from the card entries it
+repaid (finding **N-323**; step#1034 deleted the paybacks).  A batch that
+failed whole would have lost 119 good corrections to it.
 
 **How each item is isolated: a SAVEPOINT.**  ``db.session.begin_nested()``
 around each act, released when it lands and rolled back when it refuses.  The
@@ -40,13 +39,21 @@ the whole request loud (``CLAUDE.md`` rule 4).  *It was the stored ledger's
 ``PostingError``, from a door's ledger reconcile, until step#2914
 stopped the doors reconciling that ledger.*
 
-**Order: every match, then every create, then every income, then every skip,
-each in the order it was submitted** -- which is the order the screen renders
-them, so the receipt reads down the page.  *This named two arms until plan
-step ``bank_import:X-gj-4b``, and the income arm had been missing from it
-since ``X-gf-1``* -- checkable: ``a4db019f`` adds the income loop and does not
-touch this paragraph.  A sentence enumerating the loops is a claim about the code
-below it, so it is re-counted off them rather than appended to.
+**Order: every match, then every create, then every income, then every
+transfer, then every skip, each in the order it was submitted** -- which is
+the order the screen renders them, so the receipt reads down the page.  *This
+named two arms until plan step ``bank_import:X-gj-4b``, and the income arm
+had been missing from it since ``X-gf-1``* -- checkable: ``a4db019f`` adds the
+income loop and does not touch this paragraph.  A sentence enumerating the
+loops is a claim about the code below it, so it is re-counted off them rather
+than appended to.
+
+**The transfers run after both ADD arms** (step#5047): the ADDs are checked
+against one reading of the books taken after the matches, and a transfer made
+before them would be a row that reading never saw.  The transfers are checked
+against the same reading (ruling#5258, ruling#5461): a row an earlier ADD or
+TRANSFER of the press wrote is matched to its line as it is written, so it is
+no row the next line could be.
 
 **SKIP runs LAST, and that is the ruled precedence rather than an arbitrary
 tail.**  A line can carry at most one verb (ruling **bank_import:R-HP**), and
@@ -78,13 +85,13 @@ the next pass.
 **Each item FLUSHES before the next is validated**, and that is what makes one
 shared derivation safe rather than merely fast: the destination re-ask above
 reads the rows as the database holds them, and so does every act's read of
-what is already matched (:func:`~._candidates.matched_subjects`).
+what is already matched (:func:`~._claims.matched_subjects`).
 
-**The matches run first for a second reason** (card step#4856): what an ADD is
-checked against is the review as the matches LEFT it
-(:meth:`~._adding.AddPass.after_the_matches`), read once for the pass.  A
-row this press matched to one line can no longer be another, and one whose
-match was refused still can.
+**The matches run first for a second reason** (card step#4856): what an ADD
+and a TRANSFER are checked against is the review as the matches LEFT it
+(:func:`_review_after_the_matches`), read once for the pass.  A row this
+press matched to one line can no longer be another, and one whose match was
+refused still can.
 
 **Every LINE lock FIRST, in ONE order, before any arm runs** (plan step
 ``bank_import:X-gi-5``, finding **N-471**): four arms calling a door per item
@@ -94,9 +101,10 @@ argument, and why two presses have not met there since ``balance:X-bn``.
 
 **A parent and its own child are NOT the only pair through which one item can
 move a figure another item names, and saying they were was measured FALSE on
-2026-08-19.**  Settling a matched purchase runs
-``entry_service.update_entry``, which re-derives the envelope's CC Payback and
-writes its ``estimated_amount`` -- a SIBLING rather than a child, invisible to
+2026-08-19.**  Settling a matched purchase ran
+``entry_service.update_entry``, which re-derived the envelope's CC Payback and
+wrote its ``estimated_amount`` until step#1034 deleted the paybacks -- a
+SIBLING rather than a child, invisible to
 the guard that refused an envelope named beside its own purchase.  What
 actually keeps a pass honest is that :func:`~._valuation.repriced` re-prices
 every named row per act, and, since plan step ``bank_import:X-f6d-3``, that an
@@ -109,7 +117,7 @@ plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1 (finding **CC-386**, ruling
 
 **What it hands back lives in** :mod:`._outcome` -- :class:`~._outcome
 .BatchOutcome` with its two item values, and the :class:`~._outcome.Tally`
-the four arms and :func:`_run` here write and :func:`apply_reviewed` freezes
+the arms and :func:`_run` here write and :func:`apply_reviewed` freezes
 last.  They left this file at plan step ``bank_import:X-gt`` (ruling
 **bank_import:R-BI7**, finding **BI-491**), a pure move made with it at 998
 of pylint's 1000 lines.
@@ -130,7 +138,7 @@ from app.extensions import db
 from ._accept import accept_match
 from ._adding import AddPass
 from ._create import MintedEnvelopes, create_purchase_from_line
-from ._creations import IncomeCreation, PurchaseCreation
+from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
 from ._income import record_income_from_line
 from ._outcome import AppliedItem, BatchOutcome, RefusedItem, Tally
 from ._receipt_sentences import (
@@ -138,12 +146,14 @@ from ._receipt_sentences import (
     income_summary,
     match_summary,
     skip_summary,
+    transfer_summary,
 )
-from ._reads import ReviewSet
+from ._reads import ReviewSet, review_set
 from ._resolve import lock_lines
 from ._scope import ReviewScope
 from ._skipping import SkipRequest, skip_line
 from ._submission import MatchSubmission
+from ._transfer import make_transfer_from_line
 
 
 class Consent(enum.Enum):
@@ -209,6 +219,11 @@ class ReviewedBatch:
             and names only its line.  One list discriminated by the sign of a
             figure the submission does not carry would have to read the
             database to know which door an item meant.
+        transfers: The bank lines the owner said are money moving between
+            two of their own accounts, each naming the other account, to
+            make the transfer the books lack (step#5047).  **Its own list**
+            for *incomes*' reason: it reaches its own door and writes its own
+            shape, a transfer touching two accounts.
         skips: The bank lines the owner decided are explained by NOTHING
             (ruling **bank_import:R-JG**, plan step ``bank_import:X-gj-4b``).
             **Its own list beside the three above, because it reaches a door
@@ -227,11 +242,12 @@ class ReviewedBatch:
     matches: "tuple[MatchSubmission, ...]"
     creations: "tuple[PurchaseCreation, ...]"
     incomes: "tuple[IncomeCreation, ...]"
+    transfers: "tuple[TransferCreation, ...]"
     skips: "tuple[SkipRequest, ...]"
     consent: Consent
 
     def __post_init__(self) -> None:
-        """Refuse a rule pass carrying a MATCH.
+        """Refuse a rule pass carrying a MATCH, a TRANSFER or a SKIP.
 
         **It refused an INCOME too until plan step ``bank_import:X-gj-2a``**
         (ruling **R-HT(a)**); the comment below the match arm records why that
@@ -277,9 +293,16 @@ class ReviewedBatch:
         (ruling **bank_import:R-JY**), where authorship is one column over all
         four verbs.
 
+        **A rule pass may not carry a TRANSFER either** (step#5047), and on
+        the STORE's ground as well as the act's: no standing answer says *this
+        line is a transfer to that account* (:class:`~._rules.RuleAnswer`), so
+        nothing could have filed one, and the door records every transfer as
+        a person's act (``applied_by_rule=False``).  A rule that could name
+        one would lift this as the income arm was lifted.
+
         Raises:
             ValueError: When a :attr:`Consent.STANDING_RULE` batch names a
-                MATCH or a SKIP.  **A programming error rather than a designed
+                MATCH, a TRANSFER or a SKIP.  **A programming error rather than a designed
                 refusal**, so it is not a ``ValidationError``: no wire value
                 reaches this field, the route states it as a literal, and there
                 is no sentence to write for an owner who cannot have caused it.
@@ -291,6 +314,12 @@ class ReviewedBatch:
                 "A standing rule may create a row from a new bank swipe and "
                 "may not modify a row the owner made by hand (R-GH), so a "
                 "rule-consented batch cannot carry a match."
+            )
+        if self.transfers:
+            raise ValueError(
+                "No standing answer says a line is a transfer to another "
+                "account, and the transfer door records every act as a "
+                "person's, so a rule-consented batch cannot carry a transfer."
             )
         if self.skips:
             raise ValueError(
@@ -322,13 +351,13 @@ class ReviewedBatch:
         """Return how many acts this batch asks for.
 
         **Every kind, and the count moves with the field block above it.**  A
-        count naming three of the four would under-report every pass carrying
-        a skip, which is the shape :func:`~app.routes.accounts._statement_doors
+        count naming all but one would under-report every pass carrying the
+        one left out, which is the shape :func:`~app.routes.accounts._statement_doors
         .submitted_item_count` records having shipped once.
         """
         return (
             len(self.matches) + len(self.creations) + len(self.incomes)
-            + len(self.skips)
+            + len(self.transfers) + len(self.skips)
         )
 
     @property
@@ -337,8 +366,8 @@ class ReviewedBatch:
 
         **What :func:`~._resolve.lock_lines` locks before any arm runs**
         (plan step ``bank_import:X-gi-5``), and it moves with the field block
-        above for :attr:`item_count`'s reason: a set naming three of the four
-        arms leaves the fourth's lines locked in submission order -- finding
+        above for :attr:`item_count`'s reason: a set naming all but one arm
+        leaves that arm's lines locked in submission order -- finding
         **N-471** itself.  ``test_lock_order`` grades it on the mechanism.
         """
         return frozenset(
@@ -346,7 +375,9 @@ class ReviewedBatch:
             for submission in self.matches for line_id in submission.line_ids
         ) | frozenset(
             item.line_id
-            for item in self.creations + self.incomes + self.skips
+            for item in (
+                self.creations + self.incomes + self.transfers + self.skips
+            )
         )
 
 
@@ -407,8 +438,8 @@ def _run(tally: Tally, line_ids: "tuple[int, ...]", act) -> object:
     return result
 
 
-# **FOUR ARMS, ONE PER ACT CLASS, and the split is what the fourth forced.**
-# ``apply_reviewed`` ran all four loops inline until plan step
+# **ONE ARM PER ACT CLASS, and the split is what the fourth forced.**
+# ``apply_reviewed`` ran all four loops it then had inline until plan step
 # ``bank_import:X-gj-4b``, at which point it was over pylint's locals limit
 # of 15 and its branch limit of 12 -- both of which `.pylintrc` leaves at the
 # default, so both are checkable.  Neither figure it exceeded them BY is
@@ -452,26 +483,52 @@ def _apply_matches(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
         ))
 
 
+def _review_after_the_matches(
+    batch: ReviewedBatch, scope: ReviewScope, review: ReviewSet | None,
+) -> ReviewSet | None:
+    """Return the ONE reading of the books every ADD and TRANSFER is checked against.
+
+    **After the matches and before the first ADD**, which is what makes the
+    reading the right one (:mod:`._adding`, :mod:`._held_transfers`), and once
+    for the three arms: each row an ADD writes and each transfer a TRANSFER
+    makes is matched to its line as it is written, so it is no row the next
+    could be.
+
+    A pass with no ADD and no TRANSFER reads nothing: the review is a tenth of
+    a second or more and only those arms ask it.
+
+    Args:
+        batch: What the owner ticked, or a standing rule filed.
+        scope: The pass's derived offer set.
+        review: See :func:`apply_reviewed`.
+
+    Returns:
+        The review, or ``None`` where no arm asks it.
+    """
+    if not (batch.creations or batch.incomes or batch.transfers):
+        return None
+    # A match this pass has just landed changed what the caller read.
+    if review is None or batch.matches:
+        return review_set(scope)
+    return review
+
+
 def _apply_adds(
     tally, batch: ReviewedBatch, scope: ReviewScope,
     review: ReviewSet | None,
 ) -> None:
-    """Run both ADD arms against ONE reading of the books.
+    """Run both ADD arms against the pass's one reading of the books.
 
-    **After the matches and before the first ADD**, which is what makes the
-    reading the right one (:mod:`._adding`), and once for both arms: each row an
-    ADD writes is matched to its line as it is written, so it is no row the next
-    could be.  Which envelope a new one is, the one thing an ADD does settle for
-    the next, :class:`~._container.MintedEnvelopes` carries.
-
-    A pass with no ADD reads nothing: the review is a tenth of a second or more
-    and only these two arms ask it.
+    Which envelope a new one is, the one thing an ADD does settle for the
+    next, :class:`~._container.MintedEnvelopes` carries.
 
     Args:
         tally: The running receipt.
         batch: What the owner ticked, or a standing rule filed.
         scope: The pass's derived offer set.
-        review: See :func:`apply_reviewed`.
+        review: The review as the matches left it
+            (:func:`_review_after_the_matches`), ``None`` exactly where the
+            pass holds no ADD and no TRANSFER.
     """
     if not batch.creations and not batch.incomes:
         return
@@ -482,8 +539,7 @@ def _apply_adds(
         # matched line; that a rule fired at all is not, and it is a fact about
         # how this whole batch was assembled rather than about any one line.
         applied_by_rule=batch.consent.applied_by_rule,
-        # A match this pass has just landed changed what the caller read.
-        review=None if batch.matches else review,
+        review=review,
     )
     _apply_creations(tally, batch, adds)
     _apply_incomes(tally, batch, adds)
@@ -584,6 +640,38 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
         ))
 
 
+def _apply_transfers(
+    tally, batch: ReviewedBatch, scope: ReviewScope,
+    review: ReviewSet | None,
+) -> None:
+    """Make every ticked line the transfer it is, in the order it was submitted.
+
+    Args:
+        tally: The running receipt.
+        batch: What the owner ticked.
+        scope: The pass's derived offer set.
+        review: The review as the matches left it
+            (:func:`_review_after_the_matches`), never ``None`` where the
+            pass holds a TRANSFER.
+    """
+    for creation in batch.transfers:
+        line_ids = (creation.line_id,)
+        made = _run(
+            tally, line_ids,
+            lambda c=creation: make_transfer_from_line(c, scope, review),
+        )
+        if made is None:
+            continue
+        tally.transferred += 1
+        tally.applied.append(AppliedItem(
+            line_ids=line_ids, summary=transfer_summary(made),
+            # **Already the BANK's own signed figure**: the door read it off
+            # the payment the settle wrote on this account, whose cash effect
+            # is signed as the line is, so there is no sign to flip.
+            amount=made.amount,
+        ))
+
+
 def _apply_skips(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
     """Record every ticked line as explained by nothing.
 
@@ -666,7 +754,9 @@ def apply_reviewed(
     lock_lines(scope.account_id, batch.line_ids)
     tally = Tally(applied=[], refused=[])
     _apply_matches(tally, batch, scope)
-    _apply_adds(tally, batch, scope, review)
+    after = _review_after_the_matches(batch, scope, review)
+    _apply_adds(tally, batch, scope, after)
+    _apply_transfers(tally, batch, scope, after)
     # **LAST, and the module header says why**: a line a match in this
     # same pass has just answered must lose the skip rather than the
     # match, which is the 2026-08-19 precedence ruling one verb over.
@@ -687,5 +777,6 @@ def apply_reviewed(
         residual_total=tally.residual_total,
         skipped_count=tally.skipped,
         already_skipped_count=tally.already_skipped,
+        transferred_count=tally.transferred,
     )
     return outcome

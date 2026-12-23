@@ -29,11 +29,12 @@ repository).  A stub of its own lines now prices it.
 
 **How each side is priced** (the formulas run twice, on two paychecks):
 
-* the PAYCHECK -- its gross, its pre-tax lines, the year-to-date before its
-  payday, the rhythm in force on it, and its own tax year's law;
-* the STUB's paycheck -- the stub's base pay plus the earnings it records as
-  taxable, less the lines it records as pre-tax, each by the kind THE STUB
-  prints it under and never the line's current kind (**R-SAL58**), with the
+* the PAYCHECK -- its taxed gross, its pre-tax lines, the year-to-date before
+  its payday, the rhythm in force on it, and its own tax year's law;
+* the STUB's paycheck -- the stub's base pay and every figure it records,
+  added up as a paycheck's lines are (:func:`~._breakdown.pay_totals`), each
+  by the kind THE STUB prints it under and never the line's current kind
+  (**R-SAL58**), with the
   year-to-date and the rhythm in force on the STUB's payday and the law of
   the stub's own tax year (**R-SAL77**: a December stub prices a January
   paycheck through both years' tables, so a new year's law reaches every
@@ -48,9 +49,11 @@ under it is entered (plan step ``S16`` dates them; finding **SAL-591**).
 Inside one tax year the NC-4's allowances cancel too, but for each side's
 dollar rounding; across a change in the state's rate they do not, which is
 why the profile asks them.  **The formulas charge Social Security and
-Medicare on the gross less the "Pre-tax, all payroll taxes" lines since plan
-step salary:S11-e** (**ruling#2639**; ledger
-row **SAL-566**), on both sides: the paycheck's by the kind each LINE is
+Medicare on wages a "Pre-tax, all payroll taxes" line leaves since plan step
+salary:S11-e** (**ruling#2639**; ledger row **SAL-566**; the kind table's
+column for those wages since task#5450, which an amount taxed and never paid
+to you joins, step#2638), on both sides: the paycheck's by the kind each
+LINE is
 priced as, the stub's by the kind the STUB records each figure under
 (R-SAL58), so a stub that records a line under the other pre-tax kind than
 its paycheck line now has prices the paycheck by that difference, which
@@ -104,6 +107,7 @@ from decimal import Decimal
 
 from app.enums import WithholdingKindEnum
 from app.services.pay_calendar import paydays_in_year_before
+from app.services.paycheck_line_kinds import TAXED_KINDS
 from app.services.payroll_basis import PayrollBasis
 from app.services.tax_calculator import (
     FicaYearToDate,
@@ -113,8 +117,8 @@ from app.services.tax_calculator import (
 )
 from app.utils.money import ZERO, round_money
 
-from ._breakdown import TaxLines, pre_fica_total, waterfall_fica_wages, waterfall_taxable
-from ._lines import _LineContext, priced_gross, priced_pre_tax
+from ._breakdown import TaxLines, pay_totals
+from ._lines import _LineContext, priced_lines
 from ._stub_figures import (
     Pay,
     _carried,
@@ -269,12 +273,8 @@ def _income_taxes_of(basis, pay: Pay, configs: dict) -> _IncomeTaxes:
     """
     return _income_taxes(
         basis,
-        _WageBasis(
-            pay.gross,
-            waterfall_taxable(pay.gross, pay.pre_tax),
-            basis.base_pay_on(pay.payday).periods_per_year,
-        ),
-        pay.pre_tax, configs,
+        _WageBasis(pay.totals, basis.base_pay_on(pay.payday).periods_per_year),
+        configs,
     )
 
 
@@ -313,9 +313,10 @@ class _StubFacts:
 
     Attributes:
         pay: The stub's own paycheck as the formulas price it: its base pay
-            plus the earnings it records as taxable, less the lines it
-            records as pre-tax, each by the kind THE STUB prints it under
-            (**R-SAL58**, :func:`~._stub_figures.stub_totals`).
+            and every figure it records, added up as a paycheck's lines are,
+            each by the kind THE STUB prints it under (**R-SAL58**,
+            :func:`~._stub_figures.stub_totals`), so an amount it records as
+            taxed and never paid is in its wages (step#2638).
         printed: Its four printed taxes, by kind (:func:`~._stub_figures._printed_taxes`).
         limit_set: Whether the yearly Social Security limit set its printed
             Social Security: the rule on its wages is more than what was left
@@ -383,6 +384,17 @@ class YearToDate:
     Each paycheck adds to the Medicare wages its own wages plus what its
     stub's Medicare difference stands for at the base Medicare rate, so a
     paycheck no stub prices adds its wages alone, as the replay did.
+
+    **A paycheck's wages are what it adds up to** (step#2638,
+    **ruling#5263**): each earlier payday is priced by the pass and added up
+    by the function the paycheck priced is (:meth:`_charged_on`,
+    :attr:`~._breakdown.PayTotals.fica_wages`), and a pay stub's own
+    paycheck by the same function over what the stub records
+    (:meth:`stub_facts`).  So an amount taxed and never paid to you
+    (**ruling#5261**), such as the imputed cost of group-term life
+    insurance, is in the wages each is charged on and in what each adds to
+    the year, as it is in the employer's: a printed year to date holds the
+    tax withheld on it, which is how the count reads it.
 
     **The count starts from the latest pay stub's printed year to date**
     (ruling#5247, finding#1595).  What was withheld before a paycheck is the
@@ -516,7 +528,7 @@ class YearToDate:
                 a stub it reads lacks one of its four taxes.
         """
         fica_config = self._law(pay.payday.year)["fica_config"]
-        wages = waterfall_fica_wages(pay.gross, pay.pre_fica)
+        wages = pay.totals.fica_wages
         steady_stub = self._social_security_stub(pay.payday, carried, stub)
         fica = calculate_fica(
             wages, fica_config, self.at(pay.payday),
@@ -563,12 +575,12 @@ class YearToDate:
             stub.base_pay, (*stub.line_amounts, *stub.one_offs),
             (row.amount for row in stub.withholdings),
         )
-        wages = waterfall_fica_wages(totals.gross, totals.pre_fica)
+        wages = totals.pay.fica_wages
         printed = _printed_taxes(stub)
         rule = social_security_rule(wages, fica_config)
         on_stub = calculate_fica(wages, fica_config, self.at(stub.payday), ZERO)
         facts = _StubFacts(
-            pay=Pay(stub.payday, totals.gross, totals.pre_tax, totals.pre_fica),
+            pay=Pay(stub.payday, totals.pay),
             printed=printed,
             limit_set=on_stub["ss"] != rule,
             ss_difference=printed[WithholdingKindEnum.SOCIAL_SECURITY] - rule,
@@ -693,21 +705,21 @@ class YearToDate:
         """Price an earlier payday's lines and return what it was charged.
 
         Its base pay off :meth:`~app.services.payroll_basis.PayrollBasis
-        .base_pay_on`, its gross off :func:`~._lines.priced_gross` and its
-        pre-tax lines off :func:`~._lines.priced_pre_tax` -- the producers
-        :func:`~._pricing.calculate_paycheck` prices the paycheck with -- so
-        the pay stub that priced it is picked on the lines it was priced
-        with, and it is charged by :meth:`charged`, the rule the paycheck is.
+        .base_pay_on`, its lines of the kinds a tax formula reads off
+        :func:`~._lines.priced_lines`
+        (:data:`~app.services.paycheck_line_kinds.TAXED_KINDS`), added up by
+        :func:`~._breakdown.pay_totals` -- the pass and the function
+        :func:`~._pricing.calculate_paycheck` prices the paycheck with
+        (**ruling#5263**, step#2638) -- so the pay stub that priced it is
+        picked on the lines it was priced with, its wages hold what it was
+        taxed and never paid, and it is charged by :meth:`charged`, the rule
+        the paycheck is.
         """
-        ctx = _LineContext(self._basis, payday, self._basis.base_pay_on(payday).per_paycheck)
-        taxable, gross = priced_gross(ctx)
-        pre_tax = priced_pre_tax(ctx)
-        carried = _carried((*taxable, *pre_tax))
+        base = self._basis.base_pay_on(payday).per_paycheck
+        lines = priced_lines(_LineContext(self._basis, payday, base), TAXED_KINDS)
+        carried = _carried(lines)
         return self.charged(
-            Pay(
-                payday, gross, sum((line.amount for line in pre_tax), ZERO),
-                pre_fica_total(pre_tax),
-            ),
+            Pay(payday, pay_totals(base, lines)),
             carried,
             _pricing_stub(self._basis.profile.pay_stubs, payday, carried),
         )

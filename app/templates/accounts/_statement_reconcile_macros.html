@@ -284,12 +284,14 @@ under <strong>{{ add.income_category }}</strong>.
        about what the door actually applied. #}
   </div>
   {# WHAT THE BOOKS MAY ALREADY HOLD THIS AS (ruling bank_import:R-BI19 and
-     ruling#5151): the rows named for this merchant or inside the envelope the line
-     would go in, BELOW the control that says which envelope that is, because
-     picking another one redraws them.  The element is always here, so there is
-     somewhere to draw them on a card that opened with none. #}
+     ruling#5151): the rows on this account named for this merchant or inside the
+     envelope the line would go in, and the rows on the owner's other accounts
+     named for it or at exactly the bank's amount (ruling#6153).  BELOW the
+     control that says which envelope that is, because picking another one
+     redraws them.  The element is always here, so there is somewhere to draw
+     them on a card that opened with none. #}
   <div class="rec-held mt-2" id="held-{{ card.line.line_id }}">
-    {% if card.already_held %}{{ held_answer(card.line, card.panel.add, card.already_held, card.panel.add.separate_from) }}{% endif %}
+    {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
   </div>
 
   {% elif offer.is_add and card.panel.add.records_income %}
@@ -303,7 +305,7 @@ under <strong>{{ add.income_category }}</strong>.
      rather than left to be inferred from a missing destination, which is the
      defect plan step X-f6a-3c-2 corrected on the purchase side. #}
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
-  {% if card.already_held %}{{ held_answer(card.line, card.panel.add, card.already_held, card.panel.add.separate_from) }}{% endif %}
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
 
   {% elif offer.is_add and card.panel.add.credits_this_card %}
   {# THE SAME ARM ON A CREDIT CARD, worded for what the row is there
@@ -314,7 +316,64 @@ under <strong>{{ add.income_category }}</strong>.
     {{ filed_under(card.panel.add) }}
   </p>
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
-  {% if card.already_held %}{{ held_answer(card.line, card.panel.add, card.already_held, card.panel.add.separate_from) }}{% endif %}
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
+
+  {% elif offer.is_transfer %}
+  {# THE THIRD VERB, LIT (step#5047, task#5274; ruling#5048).  One press makes
+     the transfer this line is, at the bank's figure and day, settled, and
+     matches the line to it.  What the owner states is the account at the other
+     end: the picker offers no account the door refuses for its kind (a card or
+     a loan the money would have left), and opens on none, because nothing
+     justifies one (R-HS).  Picking one asks the server what the door will ask
+     about it, drawn below the picker; the `unset` stops the Apply form's own
+     hx-disabled-elt from reaching here, as on the ADD pane.
+
+     A CARD WHOSE TRANSFER WAS JUST REFUSED opens on the account its owner
+     picked, with what that asks already drawn below it, answered as they left
+     it (task#5524, R-BI3): with scripting off the picker's request never runs,
+     so the question would otherwise never reach them.  Where the door refuses
+     that account (its books start after the line's day), the refusal is drawn
+     in the question's place, as the picker's request draws it (task#5698). #}
+  {% set transfer = card.panel.transfer %}
+  {% if transfer.leaving %}
+  <p class="small mb-2">
+    Transfer records this as money moving from this account to another of
+    yours, on the bank's day <span class="font-mono">{{ card.line.posted_on }}</span>,
+    and matches this line to it.
+  </p>
+  <label class="form-label small mb-1" for="other_account-{{ card.line.line_id }}">
+    Which account did it go to?
+  </label>
+  {% endif %}
+  {% if transfer.arriving %}
+  <p class="small mb-2">
+    Transfer records this as money moving into this account from another of
+    yours, on the bank's day <span class="font-mono">{{ card.line.posted_on }}</span>,
+    and matches this line to it.
+  </p>
+  <label class="form-label small mb-1" for="other_account-{{ card.line.line_id }}">
+    Which account did it come from?
+  </label>
+  {% endif %}
+  <select class="form-select form-select-sm"
+          id="other_account-{{ card.line.line_id }}"
+          name="other_account-{{ card.line.line_id }}"
+          hx-post="{{ url_for('accounts.statement_reconcile_transfer', account_id=account.id, line_id=card.line.line_id) }}"
+          hx-trigger="change"
+          hx-include="closest .rec-card"
+          hx-target="#transfer-question-{{ card.line.line_id }}"
+          hx-swap="innerHTML"
+          hx-disabled-elt="unset">
+    <option value=""{% if not transfer.chosen %} selected{% endif %}>-- choose the account --</option>
+    {% for end in transfer.accounts %}
+    <option value="{{ end.account_id }}"{% if end == transfer.chosen %} selected{% endif %}>{{ end.name }}</option>
+    {% endfor %}
+  </select>
+  <div class="rec-held mt-2" id="transfer-question-{{ card.line.line_id }}">
+    {% if transfer.question or transfer.refusal %}
+    {% with refusal=transfer.refusal, line=card.line, question=transfer.question %}{% include "accounts/_statement_reconcile_transfer.html" %}{% endwith %}
+    {% endif %}
+  </div>
 
   {% elif offer.is_skip %}
   {# THE FOURTH VERB, LIT (plan step bank_import:X-gj-4b, rulings R-JG and
@@ -478,13 +537,14 @@ under <strong>{{ add.income_category }}</strong>.
        rather than a second one: the link exists so a scriptless owner can
        build a match, and the checked radio is BOTH which pane CSS shows and
        which verb the card is OK'd with.  Left on `opens_on`, a parked card
-       payment opened on TRANSFER -- a verb with no door -- so the rows were
+       payment opened on TRANSFER -- then a verb with no door -- so the rows were
        rendered but hidden, and OK plus Apply recorded nothing and said
        "you pressed OK without choosing what to do with them" (adversarial
        review 2026-09-05, which reproduced both halves against the door).
 
-       A CARD THAT CAME BACK FROM A REFUSED ADD OPENS ON ADD even where the
-       link opened it: its owner has moved off MATCH since they followed it. #}
+       A CARD THAT CAME BACK FROM A REFUSED ADD OPENS ON ADD, and one from a
+       refused TRANSFER on TRANSFER, even where the link opened it: its owner
+       has moved off MATCH since they followed it. #}
     {% set on_match = mine and not card.came_back %}
     {% for offer in card.panel.offers %}
     <input class="rec-verb" type="radio" autocomplete="off"

@@ -22,6 +22,7 @@ from tests._test_helpers import (
     an_entered_day,
     on_both_sides,
     transfer_side_record,
+    unheld_status_id,
 )
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
@@ -519,15 +520,15 @@ class TestTransferInstance:
     def test_update_transfer_to_credit_rejected(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """PATCH status_id=Credit on a transfer is refused with 400.
+        """A stale page's PATCH of the id Credit had is refused with 400.
 
-        Credit is a transaction-only status: the credit/auto-payback
-        workflow refuses transfers, so a Credit transfer would be
+        Credit was a transaction-only status until step#1034 took it off
+        the list (ruling#5810): a transfer in it would have been
         balance-excluded on both accounts with no compensating payback
-        -- it would silently vanish from both projections.  The
-        transfer-specific transition map closes the hole the shared
-        map left open (``TransferUpdateSchema.status_id`` accepts any
-        integer).  "Untouched" is the transfer's status, the one status
+        -- it would have silently vanished from both projections.
+        ``TransferUpdateSchema.status_id`` accepts any integer, so the
+        transfer's transition map is what refuses the id, before the
+        status key would.  "Untouched" is the transfer's status, the one status
         since plan step ``balance:X-bi-6-4d-2``, and its two sides holding
         no payment record -- it was the twins' statuses, which no door
         writes since (ruling R-BAL167 class 1, plan step
@@ -536,9 +537,7 @@ class TestTransferInstance:
         with app.app_context():
             savings = _create_savings_account(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today, savings)
-            credit_id = (
-                db.session.query(Status).filter_by(name="Credit").one().id
-            )
+            credit_id = unheld_status_id(db.session)
 
             response = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
@@ -586,7 +585,7 @@ class TestTransferInstance:
     def test_leg_patch_to_credit_rejected(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """PATCHing a transfer to Credit from its grid LEG is refused with 400.
+        """PATCHing the id Credit had from a transfer's grid LEG is refused with 400.
 
         **Re-expressed at plan step balance:X-bi-6-1 (ruling R-BAL87)**: it
         was the SHADOW PATCH, which forwarded any submitted ``status_id`` to
@@ -606,9 +605,7 @@ class TestTransferInstance:
         with app.app_context():
             savings = _create_savings_account(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today, savings)
-            credit_id = (
-                db.session.query(Status).filter_by(name="Credit").one().id
-            )
+            credit_id = unheld_status_id(db.session)
             leg_account_id = xfer.from_account_id
 
             response = auth_client.patch(

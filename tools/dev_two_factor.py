@@ -21,7 +21,7 @@ print(pyotp.random_base32())"``.
 **Production's two-factor is never touched.**  The writer refuses any database
 it does not reach on this host's loopback (:func:`refuse_unless_loopback`), and
 production's database publishes no port to the host: it is reached only on its
-own docker network (``/opt/docker/shekel/docker-compose.yml``), while the dev
+own docker network (``/etc/shekel/docker-compose.yml``), while the dev
 database binds ``127.0.0.1`` (``docker-compose.dev.yml``).  ``tools/`` is also
 outside the production image (``.dockerignore``), so the writer cannot run
 there.

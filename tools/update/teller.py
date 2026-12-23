@@ -8,7 +8,9 @@ told, the plan deciding which.
   (:mod:`tools.update.queue`) and the alert of a failed run (:mod:`tools.update.alert`), each
   under its teller's name, the writer the plan records (:data:`UPDATE`, :data:`IMAGE_BUILD`).
 - **A tool on this computer** sends through the installed ``quill alert``
-  (:mod:`tools.update.host_teller`).
+  (:mod:`tools.update.host_teller`): the scheduled checks' alert among them, as the teller of
+  each check (:data:`CALENDAR_SWEEP`, :data:`TAX_LAW`), and the daily workflow audit
+  (:data:`WORKFLOW_AUDIT`).
 - **Each teller's words** are Markdown the plan shows as they are, its own lines after them, so
   a teller closes every construct it opens: what it quotes from elsewhere goes in a code block
   fenced past every run of backticks it holds (:func:`block`).  A card's title is cut to what
@@ -31,6 +33,15 @@ UPDATE = "update"
 #: The teller of the weekly image build (``.github/workflows/docker-publish.yml``): its
 #: alert's writer.
 IMAGE_BUILD = "image-build"
+#: The tellers of the weekly calendar sweep and the tax-law watch
+#: (``.github/workflows/calendar-sweep.yml``, ``tax-law.yml``), whose failed scheduled runs on
+#: the Gitea on this computer :mod:`tools.update.scheduled_alert` tells (ruling#5416).
+CALENDAR_SWEEP = "calendar-sweep"
+TAX_LAW = "tax-law"
+#: The teller of the daily workflow audit on this computer (:mod:`tools.update.workflow_audit`,
+#: ruling#5134): what zizmor's online checks find, and its failure
+#: (:mod:`tools.update.host_alert`).
+WORKFLOW_AUDIT = "workflow-audit"
 #: The most characters a card's title holds: the plan's cap (the tracker's
 #: ``server/check.py``, ``TITLE_CAP``, R-BAL180), which refuses a longer title rather than
 #: cutting it, so each teller cuts its own (:func:`capped`).

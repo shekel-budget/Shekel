@@ -392,10 +392,11 @@ def corrected_figure(
 
     Returns:
         The figure to submit, or ``None`` when nothing should be submitted --
-        a group or an unchanged figure.  A row whose figure is not its own to
-        state (a CC payback; an envelope holding purchases is never a
-        candidate, ruling **R-BAL81**) never reaches here:
+        a group or an unchanged figure.  One side of a transfer never reaches
+        here with a differing figure:
         :func:`~._variance._reject_uncorrectable_row` has already refused it.
+        And no candidate's figure is anything but its own: an envelope
+        holding purchases is never one (ruling **R-BAL81**).
     """
     if bank_cash is None or bank_cash == row.cash_amount:
         return None
@@ -408,6 +409,8 @@ def corrected_figure(
     # non-negative figure (``estimated_amount >= 0``;
     # ``status_seam.Settlement`` refuses a negative record) whose direction
     # comes from the transaction TYPE rather than from the figure, so the
-    # magnitude really is what it should book.  Only a PURCHASE stores a
-    # signed amount.
+    # magnitude really is what it should book.  So does one side of a
+    # TRANSFER (step#5047), whose figure is the transfer's, unsigned, and
+    # whose direction is which side it is.  Only a PURCHASE stores a signed
+    # amount.
     return round_money(abs(bank_cash))

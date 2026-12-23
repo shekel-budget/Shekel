@@ -107,7 +107,6 @@ conftest.py
 # Read by the linters, pre-commit and CI on the host; nothing in the
 # container runs a linter.
 .pylintrc
-.markdownlint.json
 .rumdl.toml
 .djlint_rules.yaml
 .djlintrc
@@ -196,6 +195,11 @@ monitoring/
 # production, so never in its image.
 forge/
 
+# ── The host's local Arch packages (forge/host/convention.py) ──────
+# What homelab-apply builds and installs on the host, root's files
+# outside any container: no part of the image.
+packages/
+
 # ── Claude Code session state ──────────────────────────────────────
 .claude/
 
@@ -229,10 +233,8 @@ amortization-fix.patch
 #                 host before ``docker compose up`` -- never executed
 #                 inside the container.  Audit finding F-154 / Commit
 #                 C-37.
-# scripts/reconcile_prod_to_canonical.sh, _backup_lib.sh,
-# scripts/_container_lib.sh
-#                 Host-side too: the one-shot production reconcile,
-#                 and the helpers the backup family and
+# scripts/_backup_lib.sh, _container_lib.sh
+#                 Host-side too: the helpers the backup family and
 #                 deploy/shekel-deploy.sh source on the host.
 # scripts/dockerfile_uv.sh
 #                 Exports the Dockerfile's uv to the host or runner for
@@ -256,7 +258,6 @@ scripts/restore.sh
 scripts/verify_backup.sh
 scripts/retire_stale_containers.sh
 scripts/generate_pg_cert.sh
-scripts/reconcile_prod_to_canonical.sh
 scripts/_backup_lib.sh
 scripts/_container_lib.sh
 scripts/dockerfile_uv.sh

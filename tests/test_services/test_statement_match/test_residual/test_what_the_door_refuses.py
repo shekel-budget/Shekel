@@ -17,10 +17,11 @@ from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_transaction,
     an_import,
+    shown_by_the_other_statement,
 )
 from tests._test_helpers import resolved_amount
 
-from ._helpers import _submit, _minted, _a_transfer, _a_cc_payback, _payroll
+from ._helpers import _submit, _minted, _a_transfer, _payroll
 
 
 class TestTheFigureTheOwnerAcceptedIsReconciled:
@@ -362,14 +363,16 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
     ):
         """A transfer's one figure, carried into the group arm.
 
-        A leg is one half of its transfer and moves the transfer's one
-        figure, so correcting it means correcting the TRANSFER -- and
-        recording the gap beside it as an uncategorized row would book money
-        the transfer already accounts for.  A first version of this step
-        asked this only of a LONE row, so ticking one extra turned the
-        refusal into a residual.  The transfer was reached through its
-        checking shadow until plan step ``balance:X-bi-6-4d-2``, and the case
-        was named for that shadow.
+        A side is one half of its transfer and moves the transfer's one
+        figure, and here Savings' statement has already shown the other half
+        at $100.00 (ruling#5258, ruling#5460), which fixes this half at
+        $100.00 too: the two statements disagree about the transfer and
+        nothing here can say which is wrong, so the door refuses rather than
+        record the gap beside it as an uncategorized row.  A first version
+        of this step asked this only of a LONE row, so ticking one extra
+        turned the refusal into a residual.  The transfer
+        was reached through its checking shadow until plan step
+        ``balance:X-bi-6-4d-2``, and the case was named for that shadow.
         """
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -377,6 +380,12 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
             seed_user, statement, amount="-180.06", posted_on=bank_day,
         )
         transfer = _a_transfer(seed_user, amount="100.00")
+        # Savings' books open on bank_day holding its $100.00 anchor, so its
+        # bank posts the transfer the day after.
+        shown_by_the_other_statement(
+            seed_user, transfer, transfer.to_account, amount="100.00",
+            posted_on=bank_day + timedelta(days=1),
+        )
         other = a_transaction(seed_user, name="Power", amount="80.00")
 
         with pytest.raises(ValidationError) as caught:
@@ -385,39 +394,8 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
                 transfers=[transfer], residual="-0.06",
             )
 
-        assert "one half of a transfer" in str(caught.value)
+        assert "other account's statement already shows" in str(caught.value)
         assert not _minted(seed_user)
-
-    def test_two_lines_against_a_row_that_CANNOT_be_corrected_still_refuse(
-        self, app, db, seed_user,
-    ):
-        """The widening moved the SHAPE test, not the row refusals.
-
-        The uncorrectable row is a CC payback (:func:`_a_cc_payback`): through
-        plan step ``balance:X-bi-4a``'s first cut it was an envelope holding
-        a purchase, which ruling **R-BAL81** keeps out of the offer
-        altogether.
-        """
-        statement = an_import(seed_user)
-        first = seed_user["bootstrap_period"].start_date
-        line_a = a_bank_line(
-            seed_user, statement, amount="-100.00", posted_on=first,
-        )
-        line_b = a_bank_line(
-            seed_user, statement, amount="-80.06",
-            posted_on=first + timedelta(days=1),
-        )
-        payback = _a_cc_payback(seed_user, amount="180.00")
-
-        with pytest.raises(ValidationError) as caught:
-            _submit(
-                seed_user, lines=[line_a, line_b], transactions=[payback],
-            )
-
-        assert "no figure of its own" in str(caught.value)
-        assert payback.settled_on is None
-        assert not _minted(seed_user)
-
 
 class TestThePairMustBeTheSameDirection:
     """The sign check, which a GROUP could not reach until this step.

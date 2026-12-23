@@ -6,9 +6,10 @@ refusal by one of the database's own rules.
 import importlib.util
 
 from contextlib import contextmanager
+from unittest.mock import patch
 
 import pytest
-from sqlalchemy import exc as sa_exc
+from sqlalchemy import exc as sa_exc, text
 
 from app.utils.db_errors import sqlstate_of
 from tests._repo_root import REPO_ROOT
@@ -49,6 +50,12 @@ _R18B_REVISION_FILE = "6c15d2a97b78_a_paycheck_has_earning_lines.py"
 _S11E_REVISION_FILE = "47beea2b628a_pre_tax_splits_in_two.py"
 
 
+#: Plan step ``step#2638``'s revision, which seeded the taxed-not-paid kind
+#: (``imputed_income``), another name too long for that column; it is the
+#: newest of the four, so a rewind takes it down first of all.
+_TAXED_NOT_PAID_REVISION_FILE = "0def88754ef5_taxed_not_paid_is_a_line_kind.py"
+
+
 def restore_pay_schedule_rhythm_columns(db_session):
     """Put the rhythm columns back on ``budget.pay_schedule``, for one older statement.
 
@@ -84,8 +91,6 @@ def restore_pay_schedule_rhythm_columns(db_session):
         db_session: The test ``db.session``, in the scope that currently holds
             the schedule table's locks.
     """
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import text
 
     db_session.commit()
     if _pay_schedule_carries_a_cadence(db_session):
@@ -95,9 +100,9 @@ def restore_pay_schedule_rhythm_columns(db_session):
         return
     # Pylint: ``protected-access`` -- the migration's own restore statement,
     # so this helper cannot drift from what the shipped downgrade writes.
-    restore_sql = load_migration_module(
+    restore_sql = load_migration_module(  # pylint: disable=protected-access
         _C17A_REVISION_FILE,
-    )._RESTORE_RHYTHM_SQL  # pylint: disable=protected-access
+    )._RESTORE_RHYTHM_SQL
     db_session.execute(text(
         "ALTER TABLE budget.pay_schedule "
         "ADD COLUMN cadence_days INTEGER, "
@@ -141,10 +146,23 @@ def rewind_pay_schedule_rhythm(db_session):
     )
 
 
+def paycheck_line_kind_names(db_session) -> set[str]:
+    """Return the names ``ref.paycheck_line_kinds`` holds right now, read from the database.
+
+    The kind migrations' tests (R18-b, S11-e, step#2638's) grade each
+    direction against the rows themselves, never the enum or the ref cache,
+    which a downgrade leaves unchanged.
+
+    Args:
+        db_session: The test ``db.session``.
+    """
+    return {row[0] for row in db_session.execute(text(
+        "SELECT name FROM ref.paycheck_line_kinds"
+    ))}
+
+
 def _pay_schedule_carries_a_cadence(db_session):
     """Return whether ``budget.pay_schedule.cadence_days`` exists right now."""
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import text
 
     return bool(db_session.execute(text(
         "SELECT 1 FROM information_schema.columns "
@@ -172,18 +190,22 @@ def rewind_paycheck_lines_rename(db_session):
     seed through the ORM first, rewind, drive the old statement in SQL, and
     replay before reading a line back through the model.
 
-    **It runs S11-e's downgrade, then R18-b's, before R18-a's**: head carries
-    the all-payroll-taxes kind S11-e seeded and the two earning-kind rows
-    R18-b seeded, and R18-a's downgrade REFUSES to narrow the name column
-    while a name longer than ten characters stands, which is the refusal
-    ``test_r18a_paycheck_lines_rename`` grades; S11-e's and R18-b's
-    downgrades in turn refuse while any row CARRIES their kinds, so a case
-    that seeded one must delete it before rewinding.
+    **It runs step#2638's downgrade, then S11-e's, then R18-b's, before
+    R18-a's**: head carries the taxed-not-paid kind step#2638 seeded, the
+    all-payroll-taxes kind S11-e seeded and the two earning-kind rows R18-b
+    seeded, and R18-a's downgrade REFUSES to narrow the name column while a
+    name longer than ten characters stands, which is the refusal
+    ``test_r18a_paycheck_lines_rename`` grades; the three later downgrades
+    in turn refuse while any row CARRIES their kinds, so a case that seeded
+    one must delete it before rewinding.
 
     Args:
         db_session: The test ``db.session``, in the scope that holds the
             tables' locks (see :func:`run_migration_callable`).
     """
+    run_migration_callable(
+        load_migration_module(_TAXED_NOT_PAID_REVISION_FILE).downgrade, db_session,
+    )
     run_migration_callable(
         load_migration_module(_S11E_REVISION_FILE).downgrade, db_session,
     )
@@ -196,7 +218,7 @@ def rewind_paycheck_lines_rename(db_session):
 
 
 def replay_paycheck_lines_rename(db_session):
-    """Run plan step ``salary:R18-a``'s own ``upgrade()`` after a rewind, then R18-b's and S11-e's.
+    """Run plan step ``salary:R18-a``'s own ``upgrade()`` after a rewind, then the three above it.
 
     :func:`rewind_paycheck_lines_rename`'s inverse: the head names back, so a
     test that drove an older revision's statement can read the result through
@@ -216,6 +238,9 @@ def replay_paycheck_lines_rename(db_session):
     )
     run_migration_callable(
         load_migration_module(_S11E_REVISION_FILE).upgrade, db_session,
+    )
+    run_migration_callable(
+        load_migration_module(_TAXED_NOT_PAID_REVISION_FILE).upgrade, db_session,
     )
 
 
@@ -346,8 +371,6 @@ def relax_pay_schedule_shift_not_null(db_session):
         db_session: The test ``db.session``, in the scope that currently holds
             this table's locks.
     """
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import text
 
     db_session.commit()
     db_session.execute(text(
@@ -385,14 +408,11 @@ def run_migration_callable(callable_, db_session):
     # Pylint: ``import-outside-toplevel`` -- alembic's operation plumbing is
     # needed by this one helper, and importing it at module scope would put it
     # in the import path of every test that touches this file.
-    from alembic import op  # pylint: disable=import-outside-toplevel
-    from alembic.operations import (  # pylint: disable=import-outside-toplevel
-        Operations,
-    )
-    from alembic.runtime.migration import (  # pylint: disable=import-outside-toplevel
-        MigrationContext,
-    )
-    from unittest.mock import patch  # pylint: disable=import-outside-toplevel
+    # pylint: disable=import-outside-toplevel
+    from alembic import op
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+    # pylint: enable=import-outside-toplevel
 
     db_session.commit()
     connection = db_session.connection()
@@ -494,6 +514,49 @@ def load_migration_module(filename):
     return module
 
 
+#: Step#1034's revision dropping the old Credit shape's columns
+#: (``b7bf7238c785``), whose ``downgrade()`` is the one statement that puts
+#: them back.
+_OLD_CREDIT_DROP_REVISION_FILE = (
+    "b7bf7238c785_every_row_names_a_definition_and_a_due_date.py"
+)
+
+
+#: Step#1034's revision deleting Credit's ``ref.statuses`` row
+#: (``41dcb2a1f33f``), whose ``downgrade()`` puts it back under a new id.
+_CREDIT_STATUS_REVISION_FILE = "41dcb2a1f33f_credit_leaves_the_status_list.py"
+
+
+def step_down_through_the_old_credit_drop(db_session):
+    """Run the downgrades of ``41dcb2a1f33f`` and ``b7bf7238c785``: the old Credit shape back, empty.
+
+    **The ONE statement of what a migration case below step#1034's column drop
+    does first** (its task#5587).  The suite's database is built at head, where
+    ``budget.transactions`` has no ``credit_payback_for_id``,
+    ``budget.transaction_entries`` no ``is_credit`` or ``credit_payback_id``,
+    ``template_id`` and ``due_date`` are NOT NULL, and
+    ``ck_transactions_one_pricing_link``,
+    ``ck_transactions_template_row_needs_due_date`` and
+    ``ck_transactions_carry_names_a_definition`` are gone.  A lower revision
+    whose statements name one of those, or a case that plants a row a lower
+    revision held (a CC Payback, a flagged purchase, a row with no definition
+    or no date), fails at head; the downgrade puts each back as
+    ``078c307c3932`` left it, every column empty.  Credit's ``ref.statuses``
+    row goes back first (its task#5818), as ``flask db downgrade`` walks them:
+    those revisions' rows are stored in it, and no enum member names it, so a
+    case reads its id by name.
+
+    It does not come back up, for
+    :func:`step_down_through_the_transfer_column_drop`'s reason: each case's
+    database is its own.
+
+    Args:
+        db_session: The test ``db.session``.
+    """
+    for filename in (_CREDIT_STATUS_REVISION_FILE, _OLD_CREDIT_DROP_REVISION_FILE):
+        run_migration_callable(load_migration_module(filename).downgrade, db_session)
+
+
 def step_down_through_the_transfer_column_drop(db_session):
     """Run the downgrades of revisions ``93610f087ad4``, ``1712c506ee99`` and ``c956c1d83108``.
 
@@ -517,6 +580,10 @@ def step_down_through_the_transfer_column_drop(db_session):
        (ruling#1851), and ``82f7b7ed4332``'s downgrade reads a missing copy as an
        empty one.
 
+    Step#1034's drop goes first (:func:`step_down_through_the_old_credit_drop`):
+    ``c956c1d83108``'s downgrade re-cuts ``ck_transactions_one_pricing_link``
+    over ``credit_payback_for_id``, which only that downgrade puts back.
+
     The case then walks its own revisions exactly as it did before the drops.
     **It does not come back up**, deliberately: each case's database is its
     own and is dropped after it, and the upgrades would delete the legacy
@@ -526,6 +593,7 @@ def step_down_through_the_transfer_column_drop(db_session):
     Args:
         db_session: The test ``db.session``.
     """
+    step_down_through_the_old_credit_drop(db_session)
     for filename in (
         "93610f087ad4_the_stored_ledger_s_tables_go.py",
         "1712c506ee99_a_ledger_entry_links_only_its_movement.py",

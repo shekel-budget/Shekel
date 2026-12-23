@@ -56,7 +56,7 @@ from app.services.statement_match._sentence import (
 from app.services.statement_match._verbs import (
     MATCH_SHUT_NO_ROWS,
     SKIP_SHUT_PAYS_AN_ACCOUNT,
-    TRANSFER_WAITS,
+    TRANSFER_SHUT_NO_OTHER_END,
     Verb,
     VerbOffer,
     offers_for,
@@ -68,11 +68,11 @@ from app.services.statement_match._verbs import (
 _HUGGING_MARKS = ",:;."
 
 
-def _a_row(label="Data Manager", amount="-100.00", row_id=1):
+def _a_row(name="Data Manager", amount="-100.00", row_id=1):
     """Return one candidate row for a proposal to name.
 
     Args:
-        label: What the screen calls it.
+        name: Its own name, which is all a screen calls a row on its own account.
         amount: Its signed cash effect.
         row_id: Its id.
 
@@ -80,9 +80,9 @@ def _a_row(label="Data Manager", amount="-100.00", row_id=1):
         The :class:`~app.services.statement_match.CandidateRow`.
     """
     return CandidateRow(
-        kind=RowKind.TRANSACTION, row_id=row_id, label=label,
+        kind=RowKind.TRANSACTION, row_id=row_id, name=name,
         cash_amount=Decimal(amount), settled_on=date(2026, 8, 21),
-        is_settled=True, states_own_figure=False, version_id=1,
+        is_settled=True, version_id=1,
     )
 
 
@@ -133,30 +133,31 @@ class TestEveryLineIsOfferedAllFourVerbs:
         """The tab order is the enum's, whatever this build can act on."""
         offers = offers_for(
                 add_waits=None, has_rows_to_match=True,
-                transfer_waits=TRANSFER_WAITS,
+                transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             )
         assert tuple(offer.verb for offer in offers) == tuple(Verb)
 
-    def test_transfer_is_shut_and_says_what_it_waits_for(self):
-        """TRANSFER has no door in the app, and does not pretend otherwise.
+    @pytest.mark.parametrize("stated", (None, TRANSFER_SHUT_NO_OTHER_END))
+    def test_transfer_carries_exactly_the_refusal_the_caller_stated(
+        self, stated,
+    ):
+        """TRANSFER is open unless the CALLER states a refusal (task#5274).
 
-        *This graded SKIP too until plan step ``bank_import:X-gj-4b``*, which
-        LIT that verb -- so *neither has a door* stopped being true of the
-        pair.  What replaces the SKIP half is the case below, which is a
-        sharper question than the one this asked: the verb is open unless the
-        CALLER states a refusal, and it carries exactly the caller's words.
+        *It asserted TRANSFER shut, with ``TRANSFER_WAITS``, while the verb had
+        no door*; step#5047 gave it one, and which lines it is shut for is the
+        caller's fact (:mod:`._card_offers`), as SKIP's and ADD's are below.
         """
         offers = {
             offer.verb: offer
             for offer in offers_for(
                 add_waits=None, has_rows_to_match=True,
-                transfer_waits=TRANSFER_WAITS,
+                transfer_waits=stated,
                 skip_waits=None,
             )
         }
-        assert not offers[Verb.TRANSFER].is_open
-        assert offers[Verb.TRANSFER].waiting_for == TRANSFER_WAITS
+        assert offers[Verb.TRANSFER].waiting_for == stated
+        assert offers[Verb.TRANSFER].is_open is (stated is None)
         assert offers[Verb.SKIP].is_open, (
             "SKIP has a door since X-gj-4b and must not be shut by default"
         )
@@ -173,7 +174,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
             offer.verb: offer
             for offer in offers_for(
                 add_waits=None, has_rows_to_match=True,
-                transfer_waits=TRANSFER_WAITS,
+                transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=SKIP_SHUT_PAYS_AN_ACCOUNT,
             )
         }
@@ -187,7 +188,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
             offer.verb: offer
             for offer in offers_for(
                 add_waits=barred, has_rows_to_match=True,
-                transfer_waits=TRANSFER_WAITS,
+                transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             )
         }[Verb.ADD]
@@ -200,7 +201,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
             offer.verb: offer
             for offer in offers_for(
                 add_waits=None, has_rows_to_match=False,
-                transfer_waits=TRANSFER_WAITS,
+                transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             )
         }
@@ -315,10 +316,10 @@ class TestASpanCarriesWordsOrAFigureAndNeverBoth:
                 amount=Decimal("-100.05"), description="D",
             ),),
             rows=(CandidateRow(
-                kind=RowKind.TRANSACTION, row_id=1, label="Data Manager",
+                kind=RowKind.TRANSACTION, row_id=1, name="Data Manager",
                 cash_amount=Decimal("-100.00"),
                 settled_on=date(2026, 8, 21), is_settled=True,
-                states_own_figure=False, version_id=1,
+                version_id=1,
             ),),
             day_gap=0,
         )),
@@ -363,7 +364,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
     def test_a_group_states_how_many_and_names_them(self):
         """Ruling **R-GD**'s group, as the reader needs to check it."""
         rows = tuple(
-            _a_row(label=name, row_id=index)
+            _a_row(name=name, row_id=index)
             for index, name in enumerate(
                 ("Data Manager", "Health Insurance Allowance"),
             )
@@ -378,7 +379,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
     def test_the_rows_it_could_not_name_are_COUNTED_and_not_dropped(self):
         """Past the limit the sentence says how many it did not name."""
         rows = tuple(
-            _a_row(label=f"Row {index}", row_id=index)
+            _a_row(name=f"Row {index}", row_id=index)
             for index in range(NAMED_ROW_LIMIT + 2)
         )
         spans = for_proposal(MatchProposal(
@@ -453,32 +454,37 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
             sentence=choose(), already_held=None, risk_class=None,
             panel=VerbPanel(
                 offers=offers, notes=(), answer_door=None, add=None,
-                proposal=None,
+                proposal=None, transfer=None,
             ),
         )
 
-    def test_a_card_whose_verb_has_NO_door_offers_no_OK(self):
-        """A Transfers card's sentence opens on a verb nothing can perform.
+    def test_a_card_suggesting_TRANSFER_offers_no_OK(self):
+        """Its door is open, and it names an account nobody has picked.
 
-        Measured 2026-08-29: 9 of the developer's 27 unexplained lines are
-        parked card payments, so a test on ``suggested`` alone would have put
-        a working-looking OK on every one of them.
+        task#5274: one click consents only to what is pre-filled (ruling
+        **R-HS**), and nothing justifies an account, so the card takes its OK
+        in the pane where the owner picks one.  *It graded a Transfers card
+        whose verb had no door*, which step#5047 ended: measured 2026-08-29,
+        9 of the developer's 27 unexplained lines were parked card payments.
         """
         card = self._card(
             Verb.TRANSFER, offers_for(
                 add_waits="barred", has_rows_to_match=True,
-                transfer_waits=TRANSFER_WAITS,
+                transfer_waits=None,
                 skip_waits=None,
             ),
         )
+        assert card.panel.offer_for(Verb.TRANSFER).is_open
         assert not card.offers_ok
+        assert card.takes_ok
+        assert card.opens_on is Verb.TRANSFER
 
     def test_a_card_whose_verb_HAS_a_door_offers_it(self):
         """The ordinary case still works."""
         card = self._card(
             Verb.ADD, offers_for(
                 add_waits=None, has_rows_to_match=True,
-                transfer_waits=TRANSFER_WAITS,
+                transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             ),
         )
@@ -489,7 +495,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         card = self._card(
             None, offers_for(
                 add_waits=None, has_rows_to_match=True,
-                transfer_waits=TRANSFER_WAITS,
+                transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             ),
         )
@@ -505,7 +511,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
             self._card(
                 Verb.ADD, offers_for(
                     add_waits=None, has_rows_to_match=True,
-                    transfer_waits=TRANSFER_WAITS,
+                    transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                     skip_waits=None,
                 ),
             ),
@@ -544,7 +550,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
             panel=VerbPanel(
                 offers=offers_for(
                 add_waits=None, has_rows_to_match=True,
-                transfer_waits=TRANSFER_WAITS,
+                transfer_waits=TRANSFER_SHUT_NO_OTHER_END,
                 skip_waits=None,
             ),
                 notes=notes, answer_door=None,
@@ -557,7 +563,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
                     records_a_refund=False,
                     income_category=None,
                 ),
-                proposal=None,
+                proposal=None, transfer=None,
             ),
         )
 
@@ -575,8 +581,12 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
         held = object()
         assert self._card(already_held=held).sweep_class is None
 
-    def test_a_card_whose_verb_has_no_door_is_not_swept(self):
-        """Nothing can be swept into a door that does not exist."""
+    def test_a_card_suggesting_TRANSFER_is_not_swept(self):
+        """A sweep cannot pick the account a transfer names (task#5274).
+
+        *It graded a door that did not exist*; the door exists now, and the
+        sweep stays off it because no account is pre-picked.
+        """
         card = LineCard(
             line=_a_line(), section=None, suggested=Verb.TRANSFER,
             sentence=choose(), already_held=None,
@@ -584,11 +594,11 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
             panel=VerbPanel(
                 offers=offers_for(
                     add_waits="barred", has_rows_to_match=True,
-                    transfer_waits=TRANSFER_WAITS,
+                    transfer_waits=None,
                     skip_waits=None,
                 ),
                 notes=(), answer_door=None, add=None,
-                proposal=None,
+                proposal=None, transfer=None,
             ),
         )
         assert card.sweep_class is None

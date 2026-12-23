@@ -92,8 +92,9 @@ class TestTheRowItWrites:
         the name, type and figure (one version dated on the row's due date)
         plus this placed row, priced ``derived(TEMPLATE)``.  A link-less row
         owning its figure was a third meaning of ``template_id IS NULL``.
-        It still names no card spend (and no transfer, which no row can name
-        since plan step balance:X-bi-6-5 dropped the column).
+        It names no transfer, which no row can name since plan step
+        balance:X-bi-6-5 dropped the column, and repays no card, which no row
+        can since step#1034 deleted the payback.
         """
         line = _a_deposit(seed_user)
 
@@ -107,7 +108,6 @@ class TestTheRowItWrites:
             AmountSourceEnum.TEMPLATE,
         )
         assert row.estimated_amount is None
-        assert row.credit_payback_for_id is None
         # The definition carries what the row used to: no category (R-FN),
         # the deposit's type, the merchant's name.
         assert row.template.category_id is None
@@ -262,15 +262,15 @@ class TestTheLineStopsBeingUnexplained:
         review screen could move this number for an inflow.
         """
         line = _a_deposit(seed_user)
-        opens = a_scope(seed_user).calendar.opening_bound()
+        calendar = a_scope(seed_user).calendar
         before = statement_match.awaiting_review_count(
-            seed_user["user"].id, seed_user["account"].id, opens,
+            seed_user["account"].id, calendar,
         )
 
         _record(seed_user, line)
 
         after = statement_match.awaiting_review_count(
-            seed_user["user"].id, seed_user["account"].id, opens,
+            seed_user["account"].id, calendar,
         )
         assert (before, after) == (1, 0)
 

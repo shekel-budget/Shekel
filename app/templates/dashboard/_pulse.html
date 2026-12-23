@@ -181,6 +181,8 @@
       </span>
     </div>
   </div>
+  {# Only an ad-hoc transfer's leg is undated: a transaction always has a due
+     date.  A leg holds no purchase, so its figure is its amount alone. #}
   {% set undated = pulse.due_soon | selectattr("undated") | list %}
   {% if undated %}
   <div class="street__shelf">
@@ -188,14 +190,7 @@
     {% for ev in undated %}
     <span>{{ ev.name }}
       {%- for other in ev.other_accounts %}{{ account_chip(other) }}{% endfor %}
-      <span class="font-mono{% if ev.entry_over_budget %} text-danger fw-semibold{% endif %}">
-        {%- if ev.is_tracked|default(false) and ev.entry_total is not none -%}
-        {{ money(ev.entry_total) }} / {{ money(ev.amount) }}
-        {%- else -%}
-        {{ money(ev.amount) }}
-        {%- endif -%}
-      </span>
-      {%- if ev.amount_base %} <small class="text-muted">{{ ev.amount_base }}</small>{% endif %}
+      <span class="font-mono">{{ money(ev.amount) }}</span>
     </span>
     {% endfor %}
   </div>

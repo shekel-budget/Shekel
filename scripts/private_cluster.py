@@ -89,8 +89,8 @@ Environment variables read:
     DOCKER_HOST        The daemon.  When unset, the rootless daemon's socket in
                        ``XDG_RUNTIME_DIR`` is chosen if one is there, and handed to every
                        docker command this runs (:func:`daemon`).
-    SHEKEL_ALLOW_HOST_DOCKER  ``1`` accepts a daemon that is not rootless.  Shares its
-                       spelling with ``tests/test_deploy/conftest.py`` on purpose.
+    SHEKEL_ALLOW_HOST_DOCKER  ``1`` accepts a daemon that is not rootless, for a cluster
+                       and for ``tests/test_deploy``'s containers alike (:func:`daemon`).
     CI                 Sanctions a daemon that is not rootless, since a CI daemon is a
                        throwaway nothing observes, and ``on-ci`` answers ``test.sh`` from it.
                        Read through a vocabulary, NOT by presence: ``CI=false`` must not
@@ -285,7 +285,7 @@ _CALLERS_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 _ROOTLESS_SOCKET = "docker.sock"
 # The values of ``CI`` that mean this run is on CI (:func:`_on_ci`).
 _CI_VALUES = frozenset({"1", "true", "TRUE", "True", "yes", "on"})
-# The operator's own sanction, spelled as ``tests/test_deploy/conftest.py`` spells it.
+# The operator's own sanction, read here alone: ``tests/test_deploy``'s conftest asks daemon().
 _HOST_DOCKER_OVERRIDE = "SHEKEL_ALLOW_HOST_DOCKER"
 
 
@@ -469,13 +469,13 @@ def daemon() -> str:
     the rootless one's.
 
     THE RULE LIVES IN THE ACT THAT STARTS A CLUSTER, so no caller can start one without it (the
-    coordinator's ruling on K1a-2's review, B1, 2026-10-19).  ``test.sh`` held it alone until
-    then, and the rehearsal kit's bench, which chose no daemon, put a cluster holding a
-    production dump on the system daemon whenever ``DOCKER_HOST`` was unset.  :func:`start`
-    asks it before it makes anything.  A caller that runs docker itself before the start --
-    the image builder, which both callers run first -- asks it first too (``private_cluster.py
-    daemon``) and hands its answer on, so a refused daemon gets no image either, and the image
-    is baked on the daemon the cluster runs on.
+    coordinator's ruling on K1a-2's review, B1, 2026-10-19).  ``test.sh`` held it alone until then,
+    and the rehearsal kit's bench, which chose no daemon, put a cluster holding a production dump
+    on the system daemon whenever ``DOCKER_HOST`` was unset.  :func:`start` asks it before it makes
+    anything.  A caller that runs docker itself before the start -- the image builder, which both
+    callers run first -- asks it first too (``private_cluster.py daemon``) and hands its answer on,
+    so a refused daemon gets no image either, and the image is baked on the daemon the cluster runs
+    on.  So does ``tests/test_deploy``'s conftest, for its tests' containers (finding#4423).
 
     Raises:
         ClusterError: when the daemon cannot be asked what it is, or is not rootless, and no

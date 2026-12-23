@@ -44,6 +44,26 @@ class TestNoDumpNoDeploy:
         )
         assert stack.dumps == [], "a dump artifact survived a failed pg_dump"
 
+    def test_a_missing_folder_of_dumps_is_refused_and_never_made(self, stack):
+        """No folder of dumps: no dump, no deploy, and no folder made.
+
+        Production's package makes the folder, readable by one group alone
+        (ruling#5487); one the run made would be readable by every account.
+        """
+        stack.backup_dir.rmdir()
+        result = stack.run(**_MIGRATION_BEARING)
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert (
+            f"{stack.backup_dir}, the folder of dumps, does not exist"
+            in result.stdout + result.stderr
+        ), _said(result, calls)
+        assert not stack.backup_dir.exists(), "the run made the folder of dumps"
+        assert stack.pin == _OLD, _said(result, calls)
+        assert not any(c.startswith("compose") for c in calls), (
+            _said(result, calls)
+        )
+
     def test_an_unreadable_dump_is_rejected_and_not_renamed(self, stack):
         """A truncated archive fails ``pg_restore -l`` and aborts the deploy.
 
@@ -57,7 +77,7 @@ class TestNoDumpNoDeploy:
         assert stack.dumps == [], (
             "an unreadable dump was renamed into place as if it were valid"
         )
-        assert list(stack.backup_dir.glob("*.part")) == [], (
+        assert not list(stack.backup_dir.glob("*.part")), (
             "the rejected .part file was left behind"
         )
         assert stack.pin == _OLD
@@ -158,7 +178,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         assert result.stdout.splitlines()[-1] == str(stack.dumps[0]), (
             _said(result, calls)
         )
-        assert list(stack.backup_dir.glob("*.part")) == [], _said(result, calls)
+        assert not list(stack.backup_dir.glob("*.part")), _said(result, calls)
         stat_after = stack.env_file.stat()
         assert stack.env_file.read_bytes() == env_before, (
             f"--dump-only rewrote .env.  {_said(result, calls)}"
@@ -201,7 +221,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         assert result.returncode == 1, _said(result, calls)
         assert says in _flat(result.stdout + result.stderr), _said(result, calls)
         assert stack.dumps == [], _said(result, calls)
-        assert list(stack.backup_dir.glob("*.part")) == [], _said(result, calls)
+        assert not list(stack.backup_dir.glob("*.part")), _said(result, calls)
         # The path line a caller reads; the log may name the dump it tried.
         assert not [
             line for line in result.stdout.splitlines()
@@ -236,15 +256,13 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
     @pytest.mark.parametrize("args", [
         ["--dump-only", "--dry-run"],
         ["--dry-run", "--dump-only"],
-        ["--dump-only", "--no-verify"],
         ["--dump-only", _NEW_DIGEST],
         [_NEW_DIGEST, "--dump-only"],
         ["--dump-only", "--dump-only"],
         ["--dump-only", "--rollback", _OLD],
     ])
     def test_it_takes_no_other_argument(self, stack, args):
-        """Beside a digest, a rollback, a dry run or a skipped check it would read as one:
-        refused first."""
+        """Beside a digest, a rollback or a dry run it would read as one: refused first."""
         result = stack.run(args=args)
         calls = stack.invocations
         assert result.returncode == 2, _said(result, calls)

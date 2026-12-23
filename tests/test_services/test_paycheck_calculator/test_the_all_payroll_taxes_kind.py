@@ -137,12 +137,12 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
             SS          0.00 x 6.2%  = 0.00
             Medicare    0.00 x 1.45% = 0.00
 
-        ``waterfall_fica_wages`` floors at $0.00, as ``waterfall_taxable``
-        does.  Without the floor the wages would be -192.31: Social Security
-        would still read 0.00, held by its own wage-base clamp
-        (``tax_calculator.capped_social_security``), but Medicare would be
-        ``-192.31 x 1.45% = -2.788495 -> -2.79`` and RAISE the net (measured
-        with the floor removed).
+        ``PayTotals.fica_wages`` floors at $0.00, as
+        ``PayTotals.taxable_wages`` does.  Without the floor the wages would
+        be -192.31: Social Security would still read 0.00, held by its own
+        wage-base clamp (``tax_calculator.capped_social_security``), but
+        Medicare would be ``-192.31 x 1.45% = -2.788495 -> -2.79`` and RAISE
+        the net (measured with the floor removed).
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(

@@ -109,7 +109,7 @@ _DRIFT_REASSERTION_INDEX = 13
 _DRIFT_STRADDLE_DAY = date(2026, 7, 3)
 
 
-# Rows worth exactly nothing, in four shapes.  See the class docstring for what
+# Rows worth exactly nothing, in three shapes.  See the class docstring for what
 # they are and are NOT: three independent layers zero them, so no single-point
 # defect leaks one, and they are defence-in-depth rather than controls.
 _DRIFT_EXCLUDED_ONLY_INDEX = 17
@@ -118,16 +118,10 @@ _DRIFT_EXCLUDED_ONLY_INDEX = 17
 _DRIFT_CANCELLED = Decimal("600.00")
 
 
-_DRIFT_CREDIT = Decimal("350.00")
-
-
 _DRIFT_EXCLUDED_MIXED_INDEX = 29
 
 
 _DRIFT_MIXED_CANCELLED = Decimal("500.00")
-
-
-_DRIFT_MIXED_CREDIT = Decimal("450.00")
 
 
 _DRIFT_ZERO_INDEX = 25
@@ -203,11 +197,13 @@ def _drift_settle_days(period, index):
 
 
 def _add_drift_zero_worth_rows(db_session, seed_user, periods):
-    """Add the four row shapes the fold must value at exactly ZERO.
+    """Add the three row shapes the fold must value at exactly ZERO.
 
-    A Cancelled and a Credit row in a period holding nothing else (the
-    original's S5), the same pair inside a period that also holds contributing
-    rows (S3 / S4), a zero-amount projected row (S8), and a soft-deleted row.
+    A Cancelled row in a period holding nothing else (the original's S5),
+    another inside a period that also holds contributing rows (S3 / S4), a
+    zero-amount projected row (S8), and a soft-deleted row.  A row stored in
+    Credit stood beside each Cancelled one until step#1034: no row stores
+    Credit since (ruling#5552).
     None appears in :func:`_drift_oracle`.  What they are NOT is stated in the
     class docstring: three layers zero them independently, so they are
     defence-in-depth rather than firing controls.
@@ -217,21 +213,13 @@ def _add_drift_zero_worth_rows(db_session, seed_user, periods):
         seed_user: The ``seed_user`` fixture dict.
         periods: The 52 pay periods.
     """
-    for index, cancelled, credit in (
-        (_DRIFT_EXCLUDED_ONLY_INDEX, _DRIFT_CANCELLED, _DRIFT_CREDIT),
-        (
-            _DRIFT_EXCLUDED_MIXED_INDEX,
-            _DRIFT_MIXED_CANCELLED,
-            _DRIFT_MIXED_CREDIT,
-        ),
+    for index, cancelled in (
+        (_DRIFT_EXCLUDED_ONLY_INDEX, _DRIFT_CANCELLED),
+        (_DRIFT_EXCLUDED_MIXED_INDEX, _DRIFT_MIXED_CANCELLED),
     ):
         add_txn(
             db_session, seed_user, periods[index], f"cancelled p{index}",
             cancelled, status_enum=StatusEnum.CANCELLED,
-        )
-        add_txn(
-            db_session, seed_user, periods[index], f"credit p{index}", credit,
-            status_enum=StatusEnum.CREDIT,
         )
     add_txn(
         db_session, seed_user, periods[_DRIFT_ZERO_INDEX],
@@ -409,13 +397,13 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
       forward onto period 20.  That coexistence is what every user's CURRENT
       period looks like (plan Section 7.4);
     * periods 17-19 holding nothing that reaches the balance, one of them
-      holding ONLY a Cancelled and a Credit row, so a column with nothing in it
+      holding ONLY a Cancelled row, so a column with nothing in it
       is proved to carry the running total forward;
     * a still-**PROJECTED** future, periods 20-51, including two rows whose due
       dates fall outside their own period -- one 30 days early, one 20 days
       late -- so both of ``attribution_day``'s clamp arms are graded;
-    * rows worth exactly nothing in four shapes: Cancelled, Credit,
-      zero-amount and soft-deleted.
+    * rows worth exactly nothing in three shapes: Cancelled, zero-amount and
+      soft-deleted (and Credit until step#1034, no row storing it since).
 
     **What the original covered and this does not, measured rather than
     asserted.** Its done / received exclusions (S2 / S6 / S7) are SUPERSEDED
@@ -461,7 +449,7 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
     assertion's ``visible_on`` by a day moves neither assertion out of its own
     period; that is ``test_an_assertion_covers_what_preceded_it.py``'s
     :class:`TestEveryAssertionIsReplayed`'s subject.  (3) The
-    four zero-worth rows cannot be leaked by any SINGLE-point defect: the SQL
+    three zero-worth shapes cannot be leaked by any SINGLE-point defect: the SQL
     clause pair (``balance_contributing_clause`` / ``is_projected_clause``), the
     Python predicate the plan door (``planned_deltas``) re-applies, and
     ``Transaction.effective_amount``'s own zero-guards each zero them
@@ -531,8 +519,8 @@ class TestTheDriftOracleWalksFiftyTwoPeriods:
           * **period 16** (ends 2026-08-27): settled and planned in ONE column.
             Its two settled rows net ``+1,324.47``; its overdue bill is clamped
             OUT of it by ruling R-G -- ``8,037.30 + 1,324.47 = $9,361.77``.
-          * **period 17** (ends 2026-09-10): holds ONLY a $600.00 Cancelled and
-            a $350.00 Credit row, so it carries ``$9,361.77`` unchanged.
+          * **period 17** (ends 2026-09-10): holds ONLY a $600.00 Cancelled
+            row, so it carries ``$9,361.77`` unchanged.
           * **period 19** (ends 2026-10-08, the read's own as-of): still
             ``$9,361.77``.
           * **period 20** (ends 2026-10-22): the clamp lands the overdue bill

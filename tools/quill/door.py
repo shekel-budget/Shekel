@@ -71,7 +71,9 @@ Each name, and who reads it:
 - ``fetch``, ``markers_in``, ``instant`` and ``described``: ``tools/update.scan_alerts``, the
   daily image scan's command, for its one fetch of ``dev`` and ``main`` (ruling#3970), the
   cards whose ship marker the tree of the image's commit holds (its alerts' ``in_image``), the
-  instant its alerts name, and the one line it says a failure in.
+  instant its alerts name, and the one line it says a failure in.  ``markers_in`` and
+  ``instant``: ``tools/update.workflow_audit`` too, the daily workflow audit's command, for the
+  cards whose ship marker the audited commit holds and the instant its alerts name.
 """
 from __future__ import annotations
 

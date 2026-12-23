@@ -476,8 +476,8 @@ def item_of(parent: PlanParent) -> PlanItem:
     """Return the plan item a set door prices *parent* as, for a surface holding a parent.
 
     The inverse of :func:`parent_of` for the surfaces that hold a PARENT and
-    no side: a template edit's conflict chooser, a transfer's own fragments,
-    a credit payback's source.  **Pricing one parent is private to the
+    no side: a template edit's conflict chooser, a transfer's own fragments.
+    **Pricing one parent is private to the
     amount model** (step#4093, ruling#4123): such a surface
     asks a set door with a set of one, and the doors take plan items, keyed
     by :func:`cell_key`.  A plan row is its own item.  A transfer is asked as

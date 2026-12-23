@@ -173,8 +173,8 @@ class TestTheUpgradeKeepsEveryBar:
         re-took.  Found by adversarial review 2026-08-26.)  Without this UPDATE
         that row reads back as *ask me every time*, its
         :class:`~app.services.statement_match._bars.CreationBar` lifts, and the
-        screen offers to record those lines as purchases beside the payback
-        rows that already hold them.
+        screen offered to record those lines as purchases beside the payback
+        rows that held them then (the card's purchases since step#1034).
         """
         merchant_id = _a_rule(db, seed_user, "Capital One Credit Card")
         db.session.flush()

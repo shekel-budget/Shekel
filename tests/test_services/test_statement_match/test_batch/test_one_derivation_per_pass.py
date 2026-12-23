@@ -4,13 +4,10 @@ basis (plan step X-au-j).
 """
 
 from datetime import timedelta
-from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum
 from app.extensions import db as _db
 from app.models.statement_match import StatementMatch
-from app.models.transaction import Transaction
 from app.services import statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import MatchSubmission, Consent, ReviewedBatch
@@ -24,7 +21,6 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     an_import,
 )
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _batch, _match, _creation
 
@@ -142,9 +138,9 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
         envelope holding purchases is worth ``0`` to the offer in EITHER
         order, so the second item is refused as unavailable rather than
         re-priced; what this case still grades is that the pass refuses it
-        (a scope with the claims baked in would offer it), and the re-pricing
-        of a row another item moves is
-        :class:`TestASIBLINGWriteCannotBookAgainstAStalePrice`'s.
+        (a scope with the claims baked in would offer it).  The re-pricing of
+        a row another item moved was ``TestASIBLINGWriteCannotBookAgainstAStalePrice``'s,
+        whose one writer, the CC payback's sync, step#1034 deleted.
 
         **The sentence is the availability one, not the double-count one.**
         A row worth nothing can match no bank line, so ``resolve_rows``
@@ -244,143 +240,6 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             assert envelope.settled_on is None
 
 
-class TestASIBLINGWriteCannotBookAgainstAStalePrice:
-    """The counterexample that refuted this step's first safety argument.
-
-    That argument was: one act can only move a figure another act names by
-    adding a purchase to that row or posting one under it, which makes the two
-    an envelope and its own child -- and
-    ``_reject_parent_and_its_own_purchase`` refused exactly that.  **Measured
-    false by adversarial financial review 2026-08-19**, with a booked figure.
-    That guard is deleted since plan step ``credit_card:CC-5-4a-5``, leaf
-    5c-2c-1 (finding **CC-386**, ruling **R-CC144**): under ruling **R-BAL81**
-    a row that settles from its purchases is worth ``0`` to the offer, so the
-    pair it refused is refused as no longer available instead.
-
-    ``entry_service.update_entry`` -- which every matched PURCHASE goes through
-    -- calls ``entry_credit_workflow.sync_entry_payback``, and that WRITES the
-    envelope's CC Payback figure (its ``estimated_amount``, through
-    ``amount_ownership.state_own_amount``) to the sum of its card entries.  A
-    payback is a transaction on the SAME account, so it is a candidate priced
-    off that column; and it is the purchase's SIBLING under one envelope, not
-    its parent, so a guard keyed on a parent and its own child could never
-    have seen the relation.
-
-    Against a once-derived price the second act was accepted at the stale
-    figure: the ledger booked `$50.00` for a `-$60.00` bank line and the
-    account read **`$10.00` high**.  The answer is that every act re-prices the
-    rows it names (:func:`~app.services.statement_match._valuation.repriced`),
-    which is total where an enumeration of sibling writers is one writer from
-    being wrong again, and then refuses a row that moved after the screen was
-    reviewed (``_resolve._reject_moved_since_review``, finding **N-336**).  So
-    the case pins: the purchase's match lands, and the payback's is refused as
-    "reviewed against different figures", naming `-60.00` and `-50.00`, with
-    the payback left unsettled.
-
-    **Both acts are ordinary screen proposals in the same sweep class**, so one
-    click of "tick all that mark a row as having happened" plus Apply submits
-    them together.
-    """
-
-    @staticmethod
-    def _drifted_payback(db, seed_user):
-        """Stage an envelope, a card entry, its payback, and a debit purchase.
-
-        The payback's own figure is moved off the sum of its card entries --
-        which is what an owner does when they correct a projected CC Payback to
-        what their card statement says, through the ordinary transaction edit
-        door.  It is the state that arms the defect.
-        """
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="300.00", is_envelope=True,
-        )
-        a_purchase(
-            seed_user, envelope, amount="50.00", description="Card",
-            purchased_on=seed_user["bootstrap_period"].start_date,
-            is_credit=True,
-        )
-        debit = a_purchase(
-            seed_user, envelope, amount="25.00", description="Aldi",
-            purchased_on=seed_user["bootstrap_period"].start_date,
-        )
-        # **Built the way ``credit_workflow._create_payback`` builds one**, and
-        # it has to be: ``ck_transactions_one_pricing_link`` admits at most one
-        # of ``template_id`` / ``transfer_id`` / ``credit_payback_for_id``, so
-        # the sibling builder's template makes a payback the database refuses.
-        # A fixture the app could not produce would grade an unreachable case.
-        payback = Transaction(
-            account_id=seed_user["account"].id,
-            template_id=None,
-            user_id=seed_user['bootstrap_period'].user_id,
-            pay_period_id=seed_user["bootstrap_period"].id,
-            scenario_id=seed_user["scenario"].id,
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            name="CC Payback: Groceries",
-            category_id=seed_user["categories"]["Groceries"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            # DRIFTED off the sum of its card entries, which is what an owner
-            # correcting a projected payback to their card statement produces.
-            amount_ownership=AmountOwnership.own(Decimal("60.00")),
-            credit_payback_for_id=envelope.id,
-        )
-        _db.session.add(payback)
-        _db.session.flush()
-        return envelope, debit, payback
-
-    def test_the_stale_sibling_is_REFUSED_rather_than_booked(
-        self, app, db, seed_user,
-    ):
-        """The whole finding, as one pass."""
-        with app.app_context():
-            statement = an_import(seed_user)
-            day = seed_user["bootstrap_period"].start_date
-            _, debit, payback = self._drifted_payback(db, seed_user)
-            debit_line = a_bank_line(
-                seed_user, statement, amount="-25.00", posted_on=day,
-            )
-            payback_line = a_bank_line(
-                seed_user, statement, amount="-60.00", posted_on=day,
-                sequence_in_group=1,
-            )
-
-            outcome = _batch(seed_user, matches=[
-                _match(seed_user, lines=[debit_line], entries=[debit]),
-                _match(
-                    seed_user, lines=[payback_line], transactions=[payback],
-                ),
-            ])
-            _db.session.flush()
-
-            assert outcome.applied_count == 1, (
-                "the purchase match must land -- otherwise the second act was "
-                "never offered the stale price and this grades nothing"
-            )
-            assert outcome.refused_count == 1
-            # The FIGURES, because that is what went wrong: the pass moved the
-            # payback to 50.00 and the bank line says 60.00.
-            #
-            # **The refusal's VEHICLE moved at plan step
-            # ``bank_import:X-f6d-3`` and the subject did not.**  It used to be
-            # ``_reject_unbalanced`` -- the re-priced row no longer summed to
-            # its line -- and it is now the N-336 guard, which fires first
-            # because the row moved AFTER this item was reviewed.  That is the
-            # better diagnosis of the same fact: the unbalance was the SYMPTOM
-            # and "the row you reviewed at -60.00 now stands at -50.00" is the
-            # cause, named.  ``_reject_unbalanced`` still owns the case where
-            # nothing moved and the two sides simply disagree -- the `$0.05`
-            # payroll shortfall (finding **N-239**), which
-            # ``test_accept.test_what_is_recorded``'s own
-            # ``test_a_five_cent_shortfall_is_refused`` fires on.
-            assert "reviewed against different figures" in (
-                outcome.refused[0].reason
-            )
-            assert "-60.00" in outcome.refused[0].reason
-            assert "-50.00" in outcome.refused[0].reason
-            assert payback.settled_on is None, (
-                "a -60.00 bank line was explained by a row worth 50.00"
-            )
-
-
 class TestTheScopeIsDerivedONCE:
     """The step's own measurement, asserted rather than described.
 
@@ -462,6 +321,7 @@ def test_a_scope_serves_the_screen_and_the_doors_alike(app, db, seed_user):
         assert len(review.proposals) == 1
         proposal = review.proposals[0]
         outcome = statement_match.apply_reviewed(ReviewedBatch(
+            transfers=(),
             consent=Consent.TICKED,
             incomes=(),
             skips=(),

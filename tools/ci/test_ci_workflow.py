@@ -26,6 +26,7 @@ import yaml
 
 from tools.ci import arcs, ci_verdict
 from tools.quill import landing
+from tools.update import workflow_audit
 
 
 # ---------------------------------------------------------------- the wiring
@@ -59,11 +60,24 @@ TOOLS_STEP = "Lint and test every tools package"
 #: GitHub-hosted runner may run.
 GITHUB_DEFAULT_TIMEOUT_MINUTES = 360
 
+#: The checkout action, the first step of every job that judges a change or runs on a schedule
+#: here (ruling#5131; :mod:`tools.ci.test_checkout_action`), by the ``$/`` form
+#: :data:`INSTALL_LOCK` is called by.
+CHECKOUT = "$/.github/actions/checkout"
+#: The step that calls it, named alike in every job.
+CHECKOUT_STEP = "Checkout code"
+
 #: The install action every job that runs Python calls, by the ``$/`` form GitHub loads from
 #: the workflow's own commit (ruling#2375).
 INSTALL_LOCK = "$/.github/actions/install-lock"
 #: The step that calls it, named alike in every job.
 INSTALL_STEP = "Install the lock"
+
+#: The action that puts what the suite runs beside the lock on PATH (finding#5643), which every
+#: job running the suite calls before it, by the same form.
+SUITE_TOOLS = "$/.github/actions/suite-tools"
+#: How a step runs the suite: the wrapper, at a line's start (ruling R-BI40).
+SUITE_RUN = "./scripts/test.sh "
 
 #: What each job installs from the lock: every job but the release's build of the app image,
 #: which runs no Python on the runner, and the update alerts (:data:`RUNNER_PYTHON`), which
@@ -179,9 +193,35 @@ def _is_a_limit(value: object) -> bool:
             and 0 < value < GITHUB_DEFAULT_TIMEOUT_MINUTES)
 
 
-def _calls_the_install(job: dict) -> bool:
-    """Whether a job has a step naming the install action, in any form."""
-    return any("install-lock" in step.get("uses", "") for step in job.get("steps", []))
+def _path_writers() -> set[str]:
+    """The actions of this repository's whose steps write the job's PATH (``GITHUB_PATH``),
+    each by the folder it is called by."""
+    return {f".github/actions/{path.parent.name}"
+            for path in (arcs.REPO / ".github/actions").glob("*/action.y*ml")
+            if "GITHUB_PATH" in path.read_text(encoding="utf-8")}
+
+
+def _calls_a_path_writer(job: dict, writers: set[str]) -> bool:
+    """Whether a job has a step naming one of ``writers`` (:func:`_path_writers`), in any
+    form."""
+    return any(step.get("uses", "").rstrip("/").endswith(tuple(writers))
+               for step in job.get("steps", []))
+
+
+def _suite_runs_without_tools(workflows: dict[str, dict]) -> list[tuple[str, str]]:
+    """The jobs, by ``(workflow, job)``, with a step running the suite (:data:`SUITE_RUN`)
+    that no earlier step calling :data:`SUITE_TOOLS` precedes."""
+    found = []
+    for name, workflow in workflows.items():
+        for job_name, job in workflow["jobs"].items():
+            tools = False
+            for step in job.get("steps", []):
+                tools = tools or step.get("uses") == SUITE_TOOLS
+                runs = [line.lstrip() for line in _shell(step).splitlines()]
+                if not tools and any(line.startswith(SUITE_RUN) for line in runs):
+                    found.append((name, job_name))
+                    break
+    return found
 
 
 def _shell(step: dict) -> str:
@@ -215,17 +255,18 @@ def _runner_python(workflows: dict[str, dict]) -> set[tuple[str, str]]:
 
 
 def _dangerous_callers(workflows: dict[str, dict]) -> list[str]:
-    """The workflows that call the install action and run on a :data:`DANGEROUS_TRIGGERS`.
+    """The workflows that call an action writing the PATH (:func:`_path_writers`) and run on
+    a :data:`DANGEROUS_TRIGGERS`.
 
     PyYAML reads the bare key ``on`` as the boolean True (YAML 1.1); a trigger written
     alone, as a list or as a mapping is a trigger all the same.
     """
-    found = []
+    found, writers = [], _path_writers()
     for name, workflow in workflows.items():
         on = workflow.get(True, workflow.get("on"))
         triggers = {on} if isinstance(on, str) else set(on or ())
         if triggers & DANGEROUS_TRIGGERS and any(
-                _calls_the_install(job) for job in workflow["jobs"].values()):
+                _calls_a_path_writer(job, writers) for job in workflow["jobs"].values()):
             found.append(name)
     return found
 
@@ -311,25 +352,42 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "pylint tools/update/ --fail-under=10 --fail-on=E,F" in run
         assert "pytest tools/update -c /dev/null -q" in run
 
-    def test_the_server_of_ci_s_inputs_is_linted_and_tested(self):
-        """``forge/ci-inputs`` (step#4458), the one Python the forge runs on its host, holds the
-        same floor in the same step."""
+    def test_every_folder_of_the_forge_s_python_is_linted_and_tested(self):
+        """Each folder of ``forge/`` holding Python, a program the forge runs on its host
+        (``forge/ci-inputs``, step#4458; ``forge/updates``, step#4379;
+        ``forge/scheduled-checks``, step#4378), holds the same floor in the same step: one
+        added and not named there would be linted and tested nowhere."""
         run = _steps("tools")[TOOLS_STEP]["run"]
-        assert "pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F" in run
-        assert "pytest forge/ci-inputs -c /dev/null -q" in run
+        folders = {path.parent.name for path in (arcs.REPO / "forge").glob("*/*.py")}
+        assert "ci-inputs" in folders
+        for folder in folders:
+            assert f"pylint forge/{folder}/*.py --fail-under=10 --fail-on=E,F" in run, folder
+            assert f"pytest forge/{folder} -c /dev/null -q" in run, folder
+
+    def test_homelab_apply_and_its_check_are_linted_and_tested(self):
+        """``forge/host`` (step#5337), homelab-apply and root-inputs-check, which root runs on the
+        host, holds the same floor in the same step."""
+        run = _steps("tools")[TOOLS_STEP]["run"]
+        assert "pylint forge/host/*.py --fail-under=10 --fail-on=E,F" in run
+        assert "pytest forge/host -c /dev/null -q" in run
+
+    def test_production_s_package_is_linted_and_tested(self):
+        """``packages/homelab-shekel`` (step#5223), production's files, whose test builds the
+        package through homelab-apply's build and so needs the makepkg this job installs, holds
+        the same floor in the same step (task#5459)."""
+        run = _steps("tools")[TOOLS_STEP]["run"]
+        assert "pylint packages/homelab-shekel/*.py --fail-under=10 --fail-on=E,F" in run
+        assert "pytest packages/homelab-shekel -c /dev/null -q" in run
 
     def test_the_rehearsal_kit_s_cluster_tests_run_on_one_shard(self):
         """The ``cluster`` tests the tools job deselects run in the test job, on ONE
         shard, which must be one the matrix still has: a shard index past its end would skip
-        the step on every run, and a skipped step reads green (ruling balance:R-BAL327).  The
-        job's checkout is the default depth of 1: the bench case's second state is a commit
-        it makes of HEAD's own tree, never an older one."""
+        the step on every run, and a skipped step reads green (ruling balance:R-BAL327)."""
         job = _jobs()["test"]
         step = _steps("test")[REHEARSAL_STEP]
         assert step["run"] == "pytest tools/rehearsal -c /dev/null -q -m cluster"
         assert step["if"] == f"strategy.job-index == {REHEARSAL_SHARD}"
         assert REHEARSAL_SHARD in job["strategy"]["matrix"]["shard"]
-        assert _steps("test")["Checkout code"]["with"] == {"persist-credentials": False}
 
     def test_no_step_in_a_graded_job_carries_a_condition_of_its_own(self):
         """Every step of a graded job runs, bar the test job's two legs on one shard each.
@@ -541,6 +599,22 @@ class TestTheEventIsReadWhereItIsUsed:
         for event, pull in (("pull_request", number), ("merge_group", queued)):
             assert landing.named([event, "a" * 40, pull]) == int(number), event
 
+    def test_only_a_pull_request_s_newer_run_cancels_an_older(self):
+        """A pull request's runs share one group, keyed by its number, and each other run is
+        a group of its own, keyed by its run's id, so a newer push cancels only a pull
+        request's older run (task#5147).  A group shared by main's pushes would wait each
+        behind the last, and GitHub keeps one run waiting, so a third would cancel the one
+        waiting; one shared by queue groups would cancel a group the queue is judging.  The
+        two keys' prefixes differ, so pull request 19 and run 19 never meet."""
+        concurrency = yaml.safe_load(
+            (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["concurrency"]
+        assert concurrency == {
+            "group": "ci-${{ github.event_name == 'pull_request'"
+                     " && format('pull-{0}', github.event.pull_request.number)"
+                     " || format('run-{0}', github.run_id) }}",
+            "cancel-in-progress": True,
+        }
+
 
 class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
     """The ``landing`` job: the plan tracker's ``/ci/landing`` door asked with three secrets
@@ -560,24 +634,26 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
     #: check and exit 0, an ``env:`` could hand a step a secret or move uv's index, and a
     #: ``continue-on-error`` could fail green: none may be added unseen.
     SHAPES = {
-        "Checkout code": {"name", "uses", "with"},
+        CHECKOUT_STEP: {"name", "uses"},
         INSTALL_STEP: {"name", "uses", "with"},
         CHECK: {"name", "env", "run"},
     }
 
     def test_the_job_judges_the_merge_checked_out_over_full_history_in_order(self):
-        """Unconditional, waiting on nothing, a full checkout, the install, and the check
-        handed the event, the commit checked out, the pull request the event names, the job's
-        own token and the door's three secrets, each under the name the check reads it by."""
+        """Unconditional, waiting on nothing, the checkout, which holds the whole history and
+        a pull request's merge (:mod:`tools.ci.test_checkout_action`), the install, and the
+        check handed the event, the commit checked out (``HEAD``, never ``github.sha``, which
+        on Gitea is a pull request's head and no merge; ruling#5131), the pull request the
+        event names, the job's own token and the door's three secrets, each under the name the
+        check reads it by."""
         job = _jobs()["landing"]
         assert "needs" not in job and "if" not in job
         assert [step["name"] for step in job["steps"]] == [
-            "Checkout code", INSTALL_STEP, self.CHECK,
+            CHECKOUT_STEP, INSTALL_STEP, self.CHECK,
         ]
-        assert job["steps"][0]["with"] == {"fetch-depth": 0, "persist-credentials": False}
+        assert job["steps"][0]["uses"] == CHECKOUT
         check = _steps("landing")[self.CHECK]
         assert check["env"] == {"EVENT_NAME": "${{ github.event_name }}",
-                                "MERGE_SHA": "${{ github.sha }}",
                                 "PULL": TestTheEventIsReadWhereItIsUsed.PULL,
                                 landing.PULL_TOKEN_VARIABLE: "${{ github.token }}",
                                 **{name: f"${{{{ secrets.{name} }}}}"
@@ -586,13 +662,13 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
         # asked, and a ``|| true`` would let a refusal fall on the floor.
         assert "if" not in check
         assert check["run"].strip() == (
-            'python -m tools.quill.landing "${EVENT_NAME}" "${MERGE_SHA}" "${PULL}"'
+            'python -m tools.quill.landing "${EVENT_NAME}" "$(git rev-parse HEAD)" "${PULL}"'
         )
 
     def test_the_job_and_every_step_hold_exactly_their_keys(self):
-        """Nothing beyond these keys on the job or any step, and every action pinned by sha
-        but this repository's own install action, which GitHub loads from the workflow's own
-        commit (``$/``, ruling#2375).
+        """Nothing beyond these keys on the job or any step, and every action one of this
+        repository's own two, which GitHub loads from the workflow's own commit (``$/``,
+        ruling#2375).
 
         A job-level ``env`` would hand every step what it holds, a job-level ``defaults`` (a
         ``shell:`` for every step) could make the check exit 0 unrun, and a wider
@@ -605,9 +681,8 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
         assert set(job) == {"runs-on", "timeout-minutes", "permissions", "steps"}
         assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
         assert {step["name"]: set(step) for step in job["steps"]} == self.SHAPES
-        for step in job["steps"]:
-            if "uses" in step and step["uses"] != INSTALL_LOCK:
-                assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step["uses"]), step["name"]
+        assert [step["uses"] for step in job["steps"] if "uses" in step] == [
+            CHECKOUT, INSTALL_LOCK]
 
     def test_no_step_but_the_check_is_handed_a_secret(self):
         """Of the steps, the check alone names a secret (the door's three,
@@ -673,6 +748,53 @@ class TestTheRequiredCheckJudgesEveryGrader:
         )
 
 
+class TestTheShellLintersReadWhatTheHooksRead:
+    """finding#4469: CI's shellcheck and shfmt picked their files by name, ``*.sh``, where the
+    commit hooks pick any shell script, so a script with no ``.sh`` was linted by its
+    committer's hooks alone.  CI now runs those two hooks themselves, so which files are shell
+    is decided in ``.pre-commit-config.yaml`` alone."""
+
+    def test_the_polyglot_job_runs_each_hook_over_every_file(self):
+        """Each of the two steps is ``pre-commit run`` of its hook over every tracked file,
+        and each hook picks its files by pre-commit's type ``shell`` and nothing else: a
+        ``files`` or ``exclude`` of its own would make a name the rule again."""
+        steps = _steps("polyglot-lint")
+        assert steps["shellcheck (shell)"]["run"] == "pre-commit run shellcheck --all-files"
+        assert steps["shfmt (shell format check)"]["run"] == "pre-commit run shfmt --all-files"
+        config = yaml.safe_load(
+            (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+        assert not {"files", "exclude"} & set(config)
+        hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
+        for name in ("shellcheck", "shfmt"):
+            assert hooks[name]["types"] == ["shell"], name
+            assert not {"files", "exclude", "types_or", "exclude_types"} & set(hooks[name]), name
+
+
+class TestTheRequiredWorkflowAuditIsOffline:
+    """ruling#5134: the required check runs zizmor offline on both hosts, as the commit hook
+    does, so CI's sealed machines need no internet and a GitHub outage blocks no merge; its
+    checks that ask GitHub run daily on the host Gitea runs on (``tools/update/workflow_audit.py``,
+    finding#4795).  CI runs the hook itself, so the offline command is spelled in
+    ``.pre-commit-config.yaml`` alone."""
+
+    def test_ci_runs_the_offline_hook_and_hands_it_no_token(self):
+        """The step is ``pre-commit run zizmor --all-files`` and nothing more, its job sets no
+        variable and the workflow none of the three zizmor reads a token from, so no token
+        reaches it; the hook runs the lock's zizmor, the one the daily audit runs, offline over
+        the whole ``.github/`` tree."""
+        workflow = yaml.safe_load(
+            (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        assert "env" not in workflow["jobs"]["polyglot-lint"]
+        assert not {"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_GITHUB_TOKEN"} & set(workflow["env"])
+        assert _steps("polyglot-lint")["zizmor (workflow security)"] == {
+            "name": "zizmor (workflow security)", "run": "pre-commit run zizmor --all-files"}
+        config = yaml.safe_load(
+            (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+        hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
+        assert hooks["zizmor"]["entry"] == f"{workflow_audit.ZIZMOR} --offline .github/"
+        assert hooks["zizmor"]["pass_filenames"] is False
+
+
 class TestEveryJobInstallsTheLock:
     """Every job that runs Python installs it through ``.github/actions/install-lock``, but
     the update alerts (:data:`RUNNER_PYTHON`).
@@ -697,7 +819,9 @@ class TestEveryJobInstallsTheLock:
                     continue
                 assert len(at) == 1, (name, job_name, at)
                 assert at[0] >= 1, (name, job_name)
-                assert steps[at[0] - 1]["uses"].startswith("actions/checkout@"), (name, job_name)
+                before = steps[at[0] - 1]["uses"]
+                assert before == CHECKOUT or before.startswith("actions/checkout@"), (
+                    name, job_name)
                 assert steps[at[0]]["name"] == INSTALL_STEP, (name, job_name)
                 calls[(name, job_name)] = steps[at[0]]["with"]
         assert calls == INSTALLS
@@ -787,15 +911,44 @@ class TestEveryJobInstallsTheLock:
             assert not INSTALLER_COMMAND.search(_shell({"run": run})), run
 
     def test_no_caller_runs_on_a_trigger_that_makes_the_path_write_dangerous(self):
-        """The reason zizmor's github-env flag is ignored on the action's PATH line
-        (ruling#2376), checked: no workflow calling the action runs on ``pull_request_target``
-        or ``workflow_run``.  The check is shown to refuse each spelling of such a trigger,
-        and to pass one that calls no install."""
+        """The reason zizmor's github-env flag is ignored on the PATH line of each action of
+        this repository's that writes one (ruling#2376), the install action's and
+        :data:`SUITE_TOOLS`'s, checked: no workflow calling one runs on ``pull_request_target``
+        or ``workflow_run``.  The check is shown to refuse each spelling of such a trigger, a
+        caller of either action, and to pass one that calls neither."""
+        assert _path_writers() == {INSTALL_LOCK.removeprefix("$/"), SUITE_TOOLS.removeprefix("$/")}
         assert not _dangerous_callers(_workflows())
         calling = {"j": {"steps": [{"uses": INSTALL_LOCK}]}}
         for on in ("workflow_run", ["push", "pull_request_target"],
                    {"pull_request_target": {"branches": ["dev"]}}):
             assert _dangerous_callers({"x.yml": {True: on, "jobs": calling}}) == ["x.yml"], on
         assert _dangerous_callers({"x.yml": {"on": "workflow_run", "jobs": calling}}) == ["x.yml"]
+        tools = {"j": {"steps": [{"uses": SUITE_TOOLS}]}}
+        assert _dangerous_callers({"x.yml": {True: "workflow_run", "jobs": tools}}) == ["x.yml"]
         other = {"j": {"steps": [{"uses": "actions/checkout@" + "a" * 40}]}}
         assert not _dangerous_callers({"x.yml": {True: "workflow_run", "jobs": other}})
+
+
+class TestEveryJobRunningTheSuiteTakesItsTools:
+    """Every job that runs the suite calls :data:`SUITE_TOOLS` first: the forge's tests fail
+    without the gitleaks it installs, and the calendar sweep once ran the suite with none, so
+    every date failed (finding#5643)."""
+
+    def test_each_job_running_the_suite_calls_the_action_before_it(self):
+        """ci.yml's test job and the calendar sweep run the suite, and each calls the action
+        before it; the check is shown to refuse a job that runs the suite first or never
+        calls the action, and to pass one that runs no suite."""
+        workflows = _workflows()
+        assert not _suite_runs_without_tools(workflows)
+        running = {(name, job_name) for name, workflow in workflows.items()
+                   for job_name, job in workflow["jobs"].items() for step in job["steps"]
+                   if any(line.lstrip().startswith(SUITE_RUN)
+                          for line in _shell(step).splitlines())}
+        assert running == {("ci.yml", "test"), ("calendar-sweep.yml", "sweep")}
+        suite = {"run": "./scripts/test.sh -q"}
+        for steps in ([suite], [suite, {"uses": SUITE_TOOLS}],
+                      [{"uses": "./.github/actions/suite-tools"}, suite]):
+            found = _suite_runs_without_tools({"x.yml": {"jobs": {"j": {"steps": steps}}}})
+            assert found == [("x.yml", "j")], steps
+        assert not _suite_runs_without_tools(
+            {"x.yml": {"jobs": {"j": {"steps": [{"run": "pytest tools/ci -q"}]}}}})

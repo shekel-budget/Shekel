@@ -20,13 +20,12 @@ the ceiling on its own.
 a purchase into a container the owner picks between, or records an income row
 against no container at all -- two doors, two controls -- so
 :class:`AddTab` names WHICH, and no template asks a bank line's sign.  MATCH
-offers rows, so :class:`MatchTab` carries them.  TRANSFER has no door in this
-build at all (:data:`~._verbs.TRANSFER_WAITS`) and SKIP has one that takes no
-ARGUMENT (plan step ``bank_import:X-gj-4b``), so neither carries a value here
--- and the two absences are different facts.  A shut TRANSFER renders the
-explanation its :class:`~._verbs.VerbOffer` carries; an OPEN SKIP renders what
-the act does and what it does not do, because there is nothing for the owner
-to choose between.
+offers rows, which its pane asks for itself (:class:`MatchCandidates`).
+TRANSFER offers the accounts the money may have moved to or from
+(:class:`~._transfer_ends.TransferTab`, task#5274 of step#5047).  SKIP has a
+door that takes no ARGUMENT (plan step ``bank_import:X-gj-4b``), so it carries
+no value here: an OPEN SKIP renders what the act does and what it does not do,
+because there is nothing for the owner to choose between.
 
 **The MATCH tab opens on the line's own pay period and the SEARCH reaches
 further** (developer, 2026-08-30, on the measurement below).  Both halves are
@@ -43,8 +42,9 @@ load-bearing:
 * the SEARCH is over every unexplained row on the account, because a bound
   that cannot be widened is the cap finding **N-374** refused -- *the row that
   explains a line may be number 51*.  Measured on the same data: all 9 of the
-  9 card payments have payback rows their own period does NOT hold, the worst
-  ``2026-04-10``'s `-$627.39` whose period holds no payback row at all.
+  9 card payments had rows to match that their own period did NOT hold (CC
+  Payback rows, until step#1034), the worst
+  ``2026-04-10``'s `-$627.39` whose period held none at all.
   Rendering every row in every card is what the widening replaces, and that
   was measured out: 67 rows in 18 cards at the workbench's own 991 bytes a
   row is ~1.2 MB.
@@ -86,6 +86,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._scope import ReviewScope
     from ._subjects import CandidateRow
     from ._submission import ReviewedRow
+    from ._transfer_ends import TransferTab
 
 
 class AddAct(enum.Enum):
@@ -350,6 +351,8 @@ class VerbPanel:
             wrapper went too -- what MATCH offers that is a fact about the
             LINE is exactly this one thing, and the rest is a fact about the
             PASS that the pane reads directly.
+        transfer: What TRANSFER offers (:class:`~._transfer_ends.TransferTab`),
+            or ``None`` where the verb is shut for this line.
     """
 
     offers: "tuple[VerbOffer, ...]"
@@ -357,6 +360,7 @@ class VerbPanel:
     answer_door: "str | None"
     add: "AddTab | None"
     proposal: "MatchProposal | None"
+    transfer: "TransferTab | None"
 
     def offer_for(self, verb: Verb) -> VerbOffer:
         """Return this line's offer for one verb.

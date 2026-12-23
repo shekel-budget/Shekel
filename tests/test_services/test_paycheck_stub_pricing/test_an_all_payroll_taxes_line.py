@@ -42,9 +42,10 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         )
 
     def test_with_no_stub_the_formulas_charge_fica_on_the_wages_alone(self, owner, db):
-        """No stub: SS 177.32 and Medicare 41.47, the module's 189.72 and 44.37 less 7.65% of 200.00.
+        """No stub: SS 177.32 and Medicare 41.47, the formulas on the wages less the line.
 
-        Net ``3,060.00 - 200.00 - (0.00 + 143.00 + 177.32 + 41.47) = 2,498.21``.
+        The module's 189.72 and 44.37, less 7.65% of the 200.00 line.  Net
+        ``3,060.00 - 200.00 - (0.00 + 143.00 + 177.32 + 41.47) = 2,498.21``.
         """
         self._health_is_all_payroll_taxes(owner, db)
         breakdown = _priced(owner, date(2026, 2, 13))
@@ -82,12 +83,13 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         assert breakdown.earnings.net_pay == Decimal("2240.74")
 
     def test_a_stub_still_recording_health_income_tax_only_prices_fica_short(self, owner, db):
-        """The ruling's stated cost: a stub not yet re-picked prices FICA short by 7.65% of the line.
+        """The ruling's stated cost: a stub not yet re-picked prices FICA short.
 
-        The stub records Health under "Pre-tax, income tax only" (R-SAL58: the
-        stub's side reads the kind the STUB records), while it prints the
-        employer's real figures, SS 177.32 and Medicare 41.47.  Its side's
-        formulas therefore charge FICA on the gross, 189.72 and 44.37::
+        It is short by 7.65% of the line.  The stub records Health under
+        "Pre-tax, income tax only" (R-SAL58: the stub's side reads the kind the
+        STUB records), while it prints the employer's real figures, SS 177.32
+        and Medicare 41.47.  Its side's formulas therefore charge FICA on the
+        gross, 189.72 and 44.37::
 
             SS       177.32 + 177.32 - 189.72 = 164.92   (12.40 short)
             Medicare  41.47 +  41.47 -  44.37 =  38.57   ( 2.90 short)
@@ -118,10 +120,10 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         Medicare 44.37.  The 02-13 paycheck carries Health, so the 01-16 stub
         is its one same-lines stub and prices it at its own pay: its four
         figures exactly, federal ``240.00``.  Were the kind left out of the
-        taxed set (``_stub_figures.TAXED_KINDS``), Health would drop from "the same
-        lines" on every side, both stubs would match, and the later 01-30
-        would price it: federal ``250.00``, and the stub the Taxes tab names
-        the wrong one.
+        taxed set (``paycheck_line_kinds.TAXED_KINDS``), Health would drop
+        from "the same lines" on every side, both stubs would match, and the
+        later 01-30 would price it: federal ``250.00``, and the stub the Taxes
+        tab names the wrong one.
         """
         self._health_is_all_payroll_taxes(owner, db)
         self._stub(owner, _taxes("240.00", "143.00", "177.32", "41.47"))

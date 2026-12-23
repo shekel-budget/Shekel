@@ -8,7 +8,11 @@ tick saying it is none of them.  This module is where the answer is held to.
 **One refusal and both doors call it** (:meth:`AddPass.reject_unreviewed`).
 :func:`~._create.create_purchase_from_line` and
 :func:`~._income.record_income_from_line` write different rows, and what the
-owner was asked is the same for each.
+owner was asked is the same for each.  **TRANSFER asks it too** (step#5047,
+ruling#5461): a transfer made of a line records the money as surely as a
+row added for it, so the TRANSFER door holds its answer to the same two
+refusals (:func:`reject_suggested_line`, :func:`reject_unanswered_rows`),
+each sentence naming the act it stopped (:class:`Act`).
 
 **The review is run again, not carried from the page.**  The page may have been
 drawn an hour ago, and a purchase logged since is exactly the row that could be
@@ -44,8 +48,11 @@ from ._scope import ReviewScope
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.statement_import import BankStatementLine
 
+    from ._already_held import AlreadyHeld
     from ._container import MintedEnvelopes
     from ._creations import IncomeCreation, PurchaseCreation
+    from ._reads import CardSubject
+    from ._submission import ReviewedRow
 
 
 @dataclass(frozen=True)
@@ -124,39 +131,115 @@ class AddPass:
         """
         if not self.applied_by_rule:
             _reject_another_day(creation, line)
-        subject = self.review.card_subject(line.id)
-        if subject is None:
-            raise RuntimeError(
-                f"Bank line {line.id} passed every refusal of its own ADD "
-                f"door and the review of account {self.scope.account_id} "
-                f"holds no card for it."
-            )
-        if subject.proposal is not None:
-            suggested = " and ".join(
-                f"{row.label} (${abs(row.cash_amount):,.2f})"
-                for row in subject.proposal.rows
-            )
-            raise ValidationError(_not_added(
-                line,
-                f"the app now suggests this line is {suggested}, which your "
-                f"records already hold, so adding it could count the same "
-                f"money twice",
-                "Match it to that instead.",
-            ))
-        held = self.review.held_if_added(creation, minted)
-        if held is None or held.is_answered_by(creation.separate_from):
-            return
-        raise ValidationError(_not_added(
-            line,
-            f"your records {_as_now(creation)}hold "
-            f"${abs(held.total):,.2f} {held.which}, and this line could be "
-            f"that money",
-            "Match it to the row it is, or say it is separate from all of "
-            "them, then add it again.",
+        reject_suggested_line(self.review, line, ADDING)
+        reject_unanswered_rows(
+            self.review.held_if_added(creation, minted),
+            creation.separate_from, line, ADDING,
+        )
+
+
+@dataclass(frozen=True)
+class Act:
+    """How a refusal about one line names the act it stopped.
+
+    The refusals here are asked by two acts, and the owner is told which one
+    was stopped and how to press it again.
+
+    Attributes:
+        name: The door's name, for an invariant's message.
+        done: What the line was not: ``added``.
+        doing: The act as the subject of a clause: ``adding it``.
+        again: What to do once it is answered: ``add it again``.
+    """
+
+    name: str
+    done: str
+    doing: str
+    again: str
+
+
+#: ADD, either door: a purchase or a deposit recorded from a line.
+ADDING = Act(
+    name="ADD", done="added", doing="adding it", again="add it again",
+)
+
+
+def reject_suggested_line(
+    review: ReviewSet, line: "BankStatementLine", act: Act,
+) -> "CardSubject":
+    """Refuse to record a line the app now suggests a row for, and return its card.
+
+    A suggestion names rows the books already hold at the line's figure, so
+    recording the line beside them counts the money twice: matching it is
+    the answer.
+
+    Args:
+        review: The review as it stands once the pass's matches have landed.
+        line: The line as it stands now, under the door's lock.
+        act: The act being refused.
+
+    Returns:
+        The line's :class:`~._reads.CardSubject`, for the act's own question.
+
+    Raises:
+        ValidationError: When the app now suggests a row for this line.
+        RuntimeError: When the review holds no card for a line the act's own
+            door let through.  There would be nothing to check it against,
+            and a check that finds nothing reads as a pass.
+    """
+    subject = review.card_subject(line.id)
+    if subject is None:
+        raise RuntimeError(
+            f"Bank line {line.id} passed every refusal of its own "
+            f"{act.name} door and the review of account {line.account_id} "
+            f"holds no card for it."
+        )
+    if subject.proposal is not None:
+        suggested = " and ".join(
+            row.label_and_figure for row in subject.proposal.rows
+        )
+        raise ValidationError(_refused(
+            line, act,
+            f"the app now suggests this line is {suggested}, which your "
+            f"records already hold, so {act.doing} could count the same "
+            f"money twice",
+            "Match it to that instead.",
         ))
+    return subject
 
 
-def _as_now(creation: "PurchaseCreation | IncomeCreation") -> str:
+def reject_unanswered_rows(
+    held: "AlreadyHeld | None",
+    separate_from: "frozenset[ReviewedRow]",
+    line: "BankStatementLine",
+    act: Act,
+) -> None:
+    """Refuse to record a line the owner has not answered for as it now stands.
+
+    Args:
+        held: The rows the line could already be, or ``None`` where none
+            could.
+        separate_from: The rows the owner said the line is not, each as the
+            page showed it.
+        line: The line as it stands now, under the door's lock.
+        act: The act being refused.
+
+    Raises:
+        ValidationError: When a row that could be the line was not answered
+            for, or has changed since it was.
+    """
+    if held is None or held.is_answered_by(separate_from):
+        return
+    raise ValidationError(_refused(
+        line, act,
+        f"your records {_as_now(separate_from)}hold "
+        f"${abs(held.total):,.2f} {held.which}, and this line could be "
+        f"that money",
+        held.what_to_do_when_refused(act.again),
+    ))
+
+
+def _as_now(separate_from: "frozenset[ReviewedRow]") -> str:
     """Return how the refusal opens on what the records hold.
 
     An owner who did tick the box is told the rows are not the ones they ticked
@@ -164,12 +247,12 @@ def _as_now(creation: "PurchaseCreation | IncomeCreation") -> str:
     did not happen.
 
     Args:
-        creation: What was submitted.
+        separate_from: The rows the owner said the line is not.
 
     Returns:
         The adverb and its space.
     """
-    return "now " if creation.separate_from else "already "
+    return "now " if separate_from else "already "
 
 
 def _reject_another_day(
@@ -194,18 +277,21 @@ def _reject_another_day(
     """
     reviewed = creation.reviewed_line
     if reviewed is None or reviewed.line_id != line.id:
-        raise ValidationError(_not_added(
-            line, "the page did not say which day it showed you for it",
+        raise ValidationError(_refused(
+            line, ADDING, "the page did not say which day it showed you for it",
             "Reload the page and add it again.",
         ))
     moved = reviewed.disagrees_with(line)
     if moved is not None:
-        raise ValidationError(_not_added(
-            line, moved, "Check the day it has now, then add it again.",
+        raise ValidationError(_refused(
+            line, ADDING, moved,
+            "Check the day it has now, then add it again.",
         ))
 
 
-def _not_added(line: "BankStatementLine", why: str, then: str) -> str:
+def _refused(
+    line: "BankStatementLine", act: Act, why: str, then: str,
+) -> str:
     """Return one refusal's sentence, naming the line as its card heads it.
 
     The receipt can quote several refusals at once, away from the cards they are
@@ -213,6 +299,7 @@ def _not_added(line: "BankStatementLine", why: str, then: str) -> str:
 
     Args:
         line: The line.
+        act: The act it stopped.
         why: What stopped it, as a clause.
         then: What to do about it, as a sentence.
 
@@ -222,5 +309,5 @@ def _not_added(line: "BankStatementLine", why: str, then: str) -> str:
     merchant = merchant_label(line.merchant_name, line.description)
     return (
         f"{merchant}, ${abs(line.amount):,.2f} on {line.posted_on}, was not "
-        f"added: {why}.  Nothing was changed.  {then}"
+        f"{act.done}: {why}.  Nothing was changed.  {then}"
     )

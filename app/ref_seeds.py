@@ -119,7 +119,6 @@ _REF_TABLE_SEEDS = (
         {"name": "Projected", "is_settled": False, "is_immutable": False, "excludes_from_balance": False},
         {"name": "Paid",      "is_settled": True,  "is_immutable": True,  "excludes_from_balance": False},
         {"name": "Received",  "is_settled": True,  "is_immutable": True,  "excludes_from_balance": False},
-        {"name": "Credit",    "is_settled": False, "is_immutable": True,  "excludes_from_balance": True},
         {"name": "Cancelled", "is_settled": False, "is_immutable": True,  "excludes_from_balance": True},
     ]),
     ("FilingStatus", [
@@ -130,12 +129,13 @@ _REF_TABLE_SEEDS = (
     # waterfall (ruling R-SAL38), in waterfall order.  ``ref.deduction_
     # timings`` (``pre_tax`` / ``post_tax``) until plan step salary:R18-a,
     # whose migration renamed the table and those two rows; R18-b's
-    # migration inline-seeds the two earning kinds and S11-e's the
-    # all-payroll-taxes pre-tax kind (the dual-seed pattern), so a freshly
-    # upgraded database resolves the enum before this idempotent reseed runs.
+    # migration inline-seeds the two earning kinds, S11-e's the
+    # all-payroll-taxes pre-tax kind and step#2638's the taxed-not-paid kind
+    # (the dual-seed pattern), so a freshly upgraded database resolves the
+    # enum before this idempotent reseed runs.
     ("PaycheckLineKind", [
-        "taxable_earning", "pre_fica_deduction", "pre_tax_deduction",
-        "post_tax_deduction", "after_tax_earning",
+        "taxable_earning", "imputed_income", "pre_fica_deduction",
+        "pre_tax_deduction", "post_tax_deduction", "after_tax_earning",
     ]),
     ("CalcMethod", ["flat", "percentage"]),
     ("RaiseType", ["merit", "cola", "custom"]),

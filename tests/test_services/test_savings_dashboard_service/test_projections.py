@@ -61,13 +61,17 @@ class TestTheProjectionShape:
         card and the chart band).  It REPLACED a per-account container --
         X-z2's ``{account_id: category_key}`` map -- rather than adding a
         field beside one, which is the direction ruling R-CG set.
+
+        ``card`` joined at step#1035 (ruling#5672), the loan half's shape for a
+        credit card, and its consumer is the cockpit cell: the credit-used
+        meter and the caption's two lines (``savings/_cockpit.html``).
         """
         # pylint: disable=import-outside-toplevel
         from dataclasses import fields
         assert {f.name for f in fields(AccountProjection)} == {
             "account", "current_balance", "balances", "projected",
             "needs_setup", "category", "interest_params", "investment_params",
-            "loan",
+            "loan", "card",
         }
 
     def test_it_is_frozen_and_a_mistyped_field_raises(self, app):

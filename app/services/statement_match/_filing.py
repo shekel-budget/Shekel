@@ -89,7 +89,6 @@ from ._offers import BankLine
 from ._outcome import BatchOutcome
 from ._reads import ReviewSet, review_set
 from ._scope import ReviewScope
-from ._verdict import CHECK_FIRST
 
 
 @dataclass(frozen=True)
@@ -115,10 +114,15 @@ class WithheldLine:
             (:meth:`~._reads.ReviewSet.search_gap_for`) where the reason is a
             search bound, so the receipt and the screen cannot describe one
             limit two ways.
+        said_once: What the receipt says after every such line and not on
+            each, which is what to do where the line could be a row on another
+            of the owner's accounts
+            (:attr:`~._already_held.AlreadyHeld.said_once`).
     """
 
     line: BankLine
     reason: str
+    said_once: "tuple[str, ...]" = ()
 
 
 @dataclass(frozen=True)
@@ -434,9 +438,10 @@ def _rule_filings(
         if verdict is None:
             continue
         if verdict.withheld is not None:
-            withheld.append(
-                WithheldLine(line=item.line, reason=verdict.withheld),
-            )
+            withheld.append(WithheldLine(
+                line=item.line, reason=verdict.withheld,
+                said_once=verdict.said_once,
+            ))
             continue
         creations.append(verdict.creation)
     return creations, withheld
@@ -538,13 +543,14 @@ def _inflow_filings(
                 # ``bank_import:X-gj-2b``): the refund half composes the same
                 # withholding, and a second spelling of it here drifted at
                 # once -- this printed a bare ``Decimal`` where the card beside
-                # it printed ``$2,473.38``.  The ADVICE is
-                # ``_verdict.CHECK_FIRST``, so the receipt and the screen
-                # send the owner to the same place.
+                # it printed ``$2,473.38``.  The ADVICE is the value's too,
+                # so the receipt and the screen send the owner to the same
+                # place.
                 reason=(
                     f"Your rule says this is income, and "
-                    f"{held.why_it_could_double_count}.  {CHECK_FIRST}"
+                    f"{held.why_it_could_double_count}.  {held.check_first}"
                 ),
+                said_once=held.said_once,
             ))
             continue
         creation = placement.creation_for(inflow.line.line_id)
@@ -642,6 +648,10 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
             # MATCH tuple above stays empty because R-HT(b)'s group rule
             # modifies rows the owner made and so keeps its tick.
             incomes=tuple(incomes),
+            # **A rule makes no TRANSFER** (step#5047): no ``RuleAnswer``
+            # member says a line is money moved to another account, and
+            # ``__post_init__`` refuses a rule pass carrying one.
+            transfers=(),
             # **A rule may not SKIP, and the refusal is the STORE's rather
             # than R-GH's** (plan step ``bank_import:X-gj-4b``).  R-GH would
             # permit one on its own terms -- a skip creates a decision and

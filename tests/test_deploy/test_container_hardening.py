@@ -17,15 +17,12 @@ positives or negatives.
 
 A separate subprocess-driven test verifies that ``docker compose
 config`` parses the merged base + shared-mode override and surfaces
-the hardening fields on the merged result.  That test skips when
-Docker is not available on the test host (matching the C-32/C-33
-patterns in the sibling ``test_deploy_configs.py`` and
-``test_proxy_trust_and_headers/``).
+the hardening fields on the merged result.  It is ``docker``-marked:
+the package's conftest says whether a run may use its daemon, and once
+admitted it never skips (finding#4712).
 """
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -57,31 +54,6 @@ MERGED_SERVICES = tuple(name for name in HARDENED_SERVICES if name != "nginx")
 # representation of mem_limit (raw bytes from ``compose config``,
 # string suffixes from the source YAML).
 MIB = 1024 * 1024
-
-DOCKER_SUBPROCESS_TIMEOUT_S = 60
-
-
-def _docker_available() -> bool:
-    """Mirror the helper from C-32's test_deploy_configs.py.
-
-    Returns True only when the ``docker`` CLI is installed and the
-    daemon answers ``docker info``.  Hosts without Docker (locked-down
-    CI sandboxes) skip subprocess-based tests rather than failing.
-    """
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = subprocess.run(
-            ["docker", "info"],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        return False
-    return result.returncode == 0
-
 
 def _parse_mem_limit(raw) -> int:
     """Convert a compose ``mem_limit`` value to a byte count.
@@ -683,18 +655,14 @@ class TestMergedComposeHardeningSurvivesOverride:
         """Return the merged base + shared-mode override compose
         document as a parsed dict.
 
-        Skips the entire class if Docker is not available on the
-        test host: there is no in-Python equivalent of compose's
-        merge logic and a stubbed merge would not catch the
-        regressions this class is meant to detect.
+        Compose itself renders it: there is no in-Python equivalent
+        of compose's merge logic and a stubbed merge would not catch
+        the regressions this class is meant to detect.  A render that
+        fails fails the class (``rendered``'s assertion).
 
         Class-scoped so the subprocess only runs once per test
         session despite the parametrize cases below.
         """
-        if not _docker_available():
-            pytest.skip(
-                "docker not available; cannot run docker compose config"
-            )
         return rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE)
 
     @pytest.mark.parametrize("service_name", MERGED_SERVICES)
@@ -784,7 +752,8 @@ class TestMergedComposeHardeningSurvivesOverride:
         """Production hands Valkey its password as a file, never in the
         container's stored environment: the merge mounts the
         ``valkey_password`` secret, from ``secrets/valkey_password``
-        under production's directory, at the path ``start.sh`` reads,
+        in the stack's folder (the checkout's root, in this render), at
+        the path ``start.sh`` reads,
         and blanks ``VALKEY_PASSWORD``, which ``start.sh`` would
         otherwise fall back to.
         """
@@ -794,8 +763,8 @@ class TestMergedComposeHardeningSurvivesOverride:
                       if line.startswith("secret=")]
         assert [f"/run/secrets/{mount['target']}" for mount in valkey["secrets"]
                 if mount["source"] == "valkey_password"] == [read_at]
-        assert merged["secrets"]["valkey_password"]["file"] == (
-            "/opt/docker/shekel/secrets/valkey_password")
+        assert merged["secrets"]["valkey_password"]["file"] == str(
+            REPO_ROOT / "secrets" / "valkey_password")
         assert valkey["environment"]["VALKEY_PASSWORD"] == ""
 
     def test_merged_app_reads_valkey_s_own_password_file(

@@ -174,23 +174,15 @@ class TestTransactionOwnership:
             resp = auth_client.post(f"/transactions/{txn_id}/mark-credit")
             assert resp.status_code == 404
 
-            # Verify status unchanged and no payback transaction created.
+            # Verify status unchanged and no payment recorded: a press that
+            # landed would settle the row with its movement on the card.
             db.session.expire_all()
             txn_after = db.session.get(Transaction, txn_id)
             assert txn_after.status.name == "Projected", (
                 "IDOR attack changed transaction status!"
             )
-            # Credit workflow creates a payback txn; verify none exist.
-            payback = (
-                db.session.query(Transaction)
-                .filter_by(
-                    pay_period_id=txn_after.pay_period_id,
-                    name="Other User Rent (payback)",
-                )
-                .first()
-            )
-            assert payback is None, (
-                "IDOR attack created a payback transaction!"
+            assert not txn_after.entries, (
+                "IDOR attack recorded a payment under the row!"
             )
 
     def test_cancel_blocked(self, app, auth_client, seed_user, seed_periods_today):

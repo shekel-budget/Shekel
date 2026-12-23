@@ -58,8 +58,8 @@ because it reads :meth:`~._bars.CreationBars.bar_for` rather than the screen's
 partition -- so the split moved no refusal.  Measured on the developer's own
 dev database: nine Capital One ACH payments became `$7,412.94` of purchases in
 eight new envelopes, beside 22 ``CC Payback`` rows RECORDING `$6,286.46` of the
-same card's spending, in one pass, past a warning paragraph.  **Those rows are
-still standing**; closing this door repairs nothing behind it, which is
+same card's spending, in one pass, past a warning paragraph.  Closing this door
+repaired nothing behind it: removing what it had made was
 ``bank_import:X-gb``'s.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
@@ -104,16 +104,15 @@ from ._container import (
     ActReads,
 )
 from ._resolve import load_lines
-from ._candidates import MatchedSubjects, matched_subjects
+from ._claims import MatchedSubjects, matched_subjects
 from ._creations import (
     CreatedPurchase,
     CreatedSubject,
     PurchaseCreation,
 )
-from ._offers import day_made, merchant_label
+from ._offers import as_bank_line, day_made, merchant_label
 from ._subjects import CandidateRow, RowKind
 from ._outcome import FiledMerchant
-from ._reads import as_bank_line
 from ._naming import name_the_filed_definition
 from ._rules import LinePipeline, is_inflow
 from ._scope import ReviewScope, reject_impossible_days

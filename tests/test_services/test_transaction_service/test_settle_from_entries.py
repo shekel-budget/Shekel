@@ -14,6 +14,7 @@ from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_figure
+from tests._cards import add_card
 from tests._test_helpers import generate_row_of, make_expense_template
 
 from ._helpers import _make_entry, _make_template, _plan_of
@@ -51,16 +52,16 @@ class TestSettleFromEntriesExpense:
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert txn.settled_on is not None
 
-    def test_expense_includes_credit_entries(
+    def test_expense_includes_a_card_purchase(
         self, app, db, seed_user, seed_periods,
     ):
-        """Both debit and credit entries contribute to actual_amount.
+        """A purchase on a card contributes to actual_amount like any other.
 
-        Per ``purchases_total`` semantics, credit entries
-        count toward total spending for analytics; the credit/checking
-        impact split is handled separately by the CC payback workflow.
+        Per ``purchases_total`` semantics, a purchase on a card counts
+        toward total spending for analytics; which account its money
+        leaves is the purchase's own ``account_id``.
 
-        Setup: $300 debit + $100 credit = $400.
+        Setup: $300 debit + $100 on a card = $400.
         Expected: actual_amount == 400.00.
         """
         with app.app_context():
@@ -70,7 +71,8 @@ class TestSettleFromEntriesExpense:
 
             _make_entry(txn.id, user_id, "300.00", "Kroger")
             _make_entry(
-                txn.id, user_id, "100.00", "Amazon", is_credit=True,
+                txn.id, user_id, "100.00", "Amazon",
+                account_id=add_card(seed_user).id,
             )
             db.session.flush()
 

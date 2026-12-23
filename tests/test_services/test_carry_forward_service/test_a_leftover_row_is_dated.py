@@ -436,11 +436,10 @@ class TestACarriedForwardLeftoverRowIsDated:
             # THE GRADED LINE.  With the producer mutated back to
             # ``due_date=None`` the case now dies earlier still, at the
             # leftover's INSERT inside ``carry_forward_unpaid`` --
-            # ``ck_transactions_template_row_needs_due_date`` (plan step
-            # X-bv-2) refuses the undated linked row, which is the storage
+            # ``due_date`` is NOT NULL, which is the storage
             # tier saying what ``_stated_amount``'s deleted no-due-date arm
             # used to say here.  The pricing is still asserted, because the
-            # CHECK grades that the row is DATED and only this grades that the
+            # column grades that the row is DATED and only this grades that the
             # date it carries prices the row.  `$100.00` of the definition's
             # price, and the source's whole unspent `$100.00` still on top:
             # handing the row back replaces its OWN figure and never the

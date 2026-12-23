@@ -39,7 +39,7 @@ from tests._ledger_reads import account_net, scenario_lines, trial_balance
 # from ``transactions``, ``transfers`` and ``transaction_entries`` with
 # independently-written SQL/Python, and both are also pinned to hand-computed
 # literals.  (The source side necessarily restates the one correct definition of a
-# family's cash effect -- its dated non-card movements, plan step
+# family's cash effect -- its dated movements, plan step
 # ``balance:X-bi-4a`` -- so the hand-computed literals, not these queries, are what
 # make the oracle non-tautological; this layer adds the whole-owner sweep the
 # literals cannot.)
@@ -120,7 +120,7 @@ def _independent_movement_effect(account_id: int, scenario_id: int) -> Decimal:
     The non-transfer half of the balance-side truth since plan step
     ``balance:X-bi-4a`` (ruling **R-BAL80**): a plan row posts nothing of its
     own, so every cash leg the ledger holds for an ordinary transaction's
-    family is a movement's.  Over every non-card ``transaction_entries`` row
+    family is a movement's.  Over every ``transaction_entries`` row
     carrying a ``settled_on`` ON THIS ACCOUNT (``TransactionEntry.account_id``,
     the movement's own -- ruling **R-BAL75**) whose parent is a non-deleted,
     balance-contributing, NON-transfer transaction in *scenario_id*, sum the
@@ -158,7 +158,6 @@ def _independent_movement_effect(account_id: int, scenario_id: int) -> Decimal:
             Transaction.is_deleted.is_(False),
             Transaction.status_id.notin_(balance_excluded_status_ids()),
             TransactionEntry.settled_on.isnot(None),
-            TransactionEntry.is_credit.is_(False),
         )
         .scalar()
     )
@@ -186,7 +185,7 @@ def _signed_cash_effect(txn: Transaction) -> Decimal:
     """Return a transaction family's signed, debit-positive cash effect.
 
     The per-row independent computation used by the per-counter sweep: the
-    sum of the row's DATED non-card movements, signed ``+`` for income / ``-``
+    sum of the row's DATED movements, signed ``+`` for income / ``-``
     for an expense, whatever the row's status WITHIN the contributing gate --
     a plan row posts nothing of its own since plan step ``balance:X-bi-4a``
     (ruling **R-BAL80**), so its family's whole effect is its movements'; and
@@ -205,7 +204,7 @@ def _signed_cash_effect(txn: Transaction) -> Decimal:
     effect = sum(
         (
             entry.amount for entry in txn.entries
-            if not entry.is_credit and entry.settled_on is not None
+            if entry.settled_on is not None
         ),
         Decimal("0"),
     )
@@ -280,7 +279,6 @@ def _expected_counter_lines(scenario_id: int) -> Counter:
             Transaction.is_deleted.is_(False),
             Transaction.status_id.notin_(balance_excluded_status_ids()),
             TransactionEntry.settled_on.isnot(None),
-            TransactionEntry.is_credit.is_(False),
         )
     ):
         ledger_class = (

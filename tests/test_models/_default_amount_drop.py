@@ -80,10 +80,11 @@ def step_down_through_the_default_amount_drop(db_session, figures=()):
 def take_the_first_prices_dates_away(db_session):
     """Run revision ``7c2e9f4b1d60``'s upgrade: each first price loses its date again.
 
-    For a case that reads its prices through the app after
-    :func:`step_down_through_the_default_amount_drop`, which dated them.  The
-    app prices a series from an undated first price, and head is where every
-    database it runs on has been brought.
+    For a case that reads its prices through the app once an older revision's
+    step has dated them: :func:`step_down_through_the_default_amount_drop`, or
+    ``078c307c3932``'s upgrade, which writes each payment's price from the day
+    it runs.  The app prices a series from an undated first price, and head is
+    where every database it runs on has been brought.
 
     Args:
         db_session: The test ``db.session``.

@@ -75,9 +75,10 @@ stored; the note where it stood says why nothing grades its order now.
 Review 7 found the archive's read flushing a caller's staged state from the
 settle verbs' first refusal (M1, :class:`TestTheHiddenRowsWordsFlushNothing`)
 and two of review 6's corrected payback sentences graded by no test (L4,
-:class:`TestThePaybackSentencesSayDollars`); review 8 found the same flush
+``TestThePaybackSentencesSayDollars``); review 8 found the same flush
 for an EXPIRED row, the third payback sentence's format and the salary case
-ungraded (L1, L5, L4).  Every figure is made up.
+ungraded (L1, L5, L4).  The payback sentences' cases went with the payback
+sync at step#1034's task#5585.  Every figure is made up.
 
 The statement-match builders are the one way a test stages an act that MINTS
 an envelope as the app does.

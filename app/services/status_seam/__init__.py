@@ -68,13 +68,12 @@ Architecture:
     withdrawal (``match_withdrawal``) and the one act that takes a movement
     off the books (``movement_removal``, which reaches
     ``match_withdrawal``) -- never on the higher-level services
-    that call it (``transaction_service``,
-    ``credit_workflow``, ``transfer_service``, the route layer, and the loan /
-    paycheck settle paths).  Living below its callers is what keeps it free of
-    the ``transaction_service <- entry_service <- entry_credit_workflow <-
-    credit_workflow`` import cycle: were the seam in ``transaction_service``
-    (which imports ``entry_service``), ``credit_workflow`` could not import it
-    without closing that cycle.
+    that call it (``transaction_service``, ``transfer_service``, the route
+    layer, and the loan / paycheck settle paths).  Living below its callers is
+    what keeps it free of an import cycle: were the seam in
+    ``transaction_service``, a service that ``transaction_service`` imports
+    could not import it without closing one (``credit_workflow`` was such a
+    service until step#1034 deleted it).
   - **It also owns the DOOR-SIDE reading of a submitted settle day**
     (:func:`settle_day_for_status`, plan step X-f1c / ruling R-EG), which is
     form-submission policy rather than a primitive.  It lives here anyway, and
@@ -107,7 +106,6 @@ from app.services.status_seam._record import (
     card_paid_on,
     correction_record,
     covering_movement_of,
-    drawn_status_id,
     honoured_correction,
     honoured_figure,
     recorded_settlement,
@@ -173,7 +171,6 @@ __all__ = [
     "card_paid_on",
     "correction_record",
     "covering_movement_of",
-    "drawn_status_id",
     "honoured_correction",
     "honoured_figure",
     "recorded_settlement",

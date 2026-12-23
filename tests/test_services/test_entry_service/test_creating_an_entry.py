@@ -55,14 +55,12 @@ class TestCreateEntry:
             assert entry.amount == Decimal("50.00")
             assert entry.description == "Kroger"
             assert entry.purchased_on == date(2026, 1, 5)
-            assert entry.is_credit is False
 
     def test_create_entry_on_the_card(self, app, db, seed_user, seed_entry_template):
-        """A ticked purchase is filed ON the owner's card; the CC flag stays unwritten.
+        """A ticked purchase is filed ON the owner's card.
 
         task#2930, ruling#2888: the tick says the money went on
-        the card, so the purchase's account is the card's, and the add door
-        writes no ``is_credit`` (the old lines keep theirs until step#1034).
+        the card, so the purchase's account is the card's.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -82,7 +80,6 @@ class TestCreateEntry:
             )
 
             assert entry.account_id == card.id
-            assert entry.is_credit is False
             assert entry.amount == Decimal("75.00")
 
     def test_create_entry_returns_flushed_id(
@@ -137,8 +134,7 @@ class TestCreateEntry:
     # ``TestTheUpgrade::test_the_database_refuses_a_twin`` in
     # ``tests/test_models/test_a_transfer_is_one_row/test_the_upgrade.py``).
     # The envelope guard's refusal of a row that tracks no purchases is the
-    # case above's, and ``tracks_purchases`` still answers ``False`` for the
-    # one link-less row left, a card payback.
+    # case above's.
 
     def test_create_entry_rejects_income(
         self, app, db, seed_user, seed_periods,
@@ -217,35 +213,6 @@ class TestCreateEntry:
             db.session.flush()
 
             with pytest.raises(ValidationError, match="cancelled"):
-                entry_service.create_entry(
-                    transaction_id=txn_id,
-                    user_id=user_id,
-                    details=entry_service.EntryDetails(
-                        figure=typed(Decimal("50.00")),
-                        description="Test",
-                        purchased_on=date(2026, 1, 5),
-                    ),
-                )
-
-    def test_create_entry_rejects_credit_status_transaction(
-        self, app, db, seed_user, seed_entry_template,
-    ):
-        """Cannot add entries to a transaction with legacy Credit status.
-
-        Entry-capable transactions handle credit at the entry level (OQ-10).
-        If Credit status is somehow set, entries should be blocked.
-        """
-        with app.app_context():
-            txn_id = seed_entry_template["transaction"].id
-            user_id = seed_user["user"].id
-
-            # Reload transaction in this session context.
-            txn = db.session.get(Transaction, txn_id)
-            credit = db.session.query(Status).filter_by(name="Credit").one()
-            txn.status_id = credit.id
-            db.session.flush()
-
-            with pytest.raises(ValidationError, match="Credit status"):
                 entry_service.create_entry(
                     transaction_id=txn_id,
                     user_id=user_id,

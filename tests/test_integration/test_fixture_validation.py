@@ -426,8 +426,8 @@ class TestGenerateRowOf:
         """Derived, dated, answering an occurrence, Projected, not overridden.
 
         Every column here is one the engine sets and a hand-built fixture used
-        to get wrong or leave empty: undated (the state the CHECK plan step
-        balance:X-bv-2 binds refuses), and the pre-X-au-e shape of an OWN
+        to get wrong or leave empty: undated (the state ``due_date``'s NOT
+        NULL refuses), and the pre-X-au-e shape of an OWN
         figure with ``is_override=False``.
         """
         with app.app_context():

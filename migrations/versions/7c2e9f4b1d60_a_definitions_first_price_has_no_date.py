@@ -19,9 +19,16 @@ today included.**
    unique index.  ``ck_template_amount_versions_effective_date_range`` admits a
    NULL as it stands.
 
-No price on any day moves.  Measured on the 2026-12-22 production copy, both
-directions run and every definition priced on every day of 2023 to 2030: 146
-first prices, one version deleted, 0 of 426,612 day-prices moved either way.
+**It runs after ``078c307c3932``**, which writes a first price WITH a date for
+each card payment it records: this revision clears those too, and run before it
+would leave each payment's definition with a change and no first price, which
+prices no day before it.
+
+No price on any day moves.  Measured on the 2026-12-22 production copy, the card
+added and its file imported so that every revision below runs, both directions
+run and every definition priced on every day of 2023 to 2030: 163 first prices,
+17 of them ``078c307c3932``'s, one version deleted, 0 of 476,286 day-prices
+moved either way, and no row of any other table changed.
 
 **The downgrade dates each first price** on the day it was recorded, its
 ``created_at`` in New York, or on the day before the next change where that is
@@ -38,7 +45,7 @@ Review: Josh, 2026-12-22 (ruling#6105: it removes a NOT NULL and recreates two
 unique indexes).
 
 Revision ID: 7c2e9f4b1d60
-Revises: e11ecf940de6
+Revises: 41dcb2a1f33f
 Create Date: 2026-12-22 17:30:00.000000
 """
 import sqlalchemy as sa
@@ -46,7 +53,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = '7c2e9f4b1d60'
-down_revision = 'e11ecf940de6'
+down_revision = '41dcb2a1f33f'
 branch_labels = None
 depends_on = None
 

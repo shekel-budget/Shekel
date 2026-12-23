@@ -11,8 +11,8 @@ posted -- and read back through the app's own readers:
 
 * the row names a definition with no rule, and that definition carries the
   name, category, type and flags the form posted;
-* the typed figure is the definition's ONE version dated on the row's due
-  date (**R-BAL21**); the row states no figure and RESOLVES to it;
+* the typed figure is the definition's ONE version, its first price, with no
+  date (**R-BAL21**, step#5313); the row states no figure and RESOLVES to it;
 * the row is due on its paycheck's start where the form offers no date
   (**R-BAL22**) and on the stated day where it does, and ``occurs_on``
   records it (**R-BAL25**);

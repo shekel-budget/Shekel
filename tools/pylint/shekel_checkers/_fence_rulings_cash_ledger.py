@@ -272,23 +272,20 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # moves, ``status_seam.covered_cash_leg``, and the walk and the ledger
     # read movements alone.  The two terms below outlive it for the reconcile
     # panel.)
-    # One TERM of that rule -- ``Sigma(credit entry amounts)`` for one
-    # row -- published at plan step X-f2-c3 so the reconcile panel can print
-    # what a STATEMENT shows beside what a tick books (finding **N-226**)
-    # without writing ``entry.is_credit`` a second time.  A non-producer by
-    # the same reasoning one step further along: it is not even an amount
-    # per transaction, it is a component of one.
-    "credit_entry_sum",
-    # The OTHER term ruling **R-FM** adds to that rule (plan step X-f3b) --
-    # ``Sigma(posted debit purchases)`` for one row -- published for exactly
-    # the reason its sibling above is, and refused for the same one: it is a
-    # component of an amount per transaction, not a balance per account.
+    # One TERM of that rule ruling **R-FM** adds (plan step X-f3b) --
+    # ``Sigma(posted purchases on the row's account)`` for one row --
+    # published so the reconcile panel can print what a STATEMENT shows
+    # beside what a tick books (finding **N-226**).  A non-producer by the
+    # same reasoning one step further along: it is not even an amount per
+    # transaction, it is a component of one.  (The old CC flag's term,
+    # ``credit_entry_sum``, stood beside it until step#1034 deleted the
+    # flag's readers, finding#2975.)
     "posted_purchase_sum",
-    # The THIRD term (plan step ``credit_card:CC-5-2``, ruling **R-CC15**) --
-    # ``Sigma(purchases whose account is not the row's)`` -- the account-keyed
-    # arm beside the flag's, for the first door that files a purchase on
-    # another account than its row's.  A component of one row's amount, as
-    # its two siblings are; not a balance per account.
+    # The OTHER term (plan step ``credit_card:CC-5-2``, ruling **R-CC15**) --
+    # ``Sigma(purchases whose account is not the row's)`` -- for the first
+    # door that files a purchase on another account than its row's.  A
+    # component of one row's amount, as its sibling is; not a balance per
+    # account.
     "elsewhere_purchase_sum",
     # The SUM of the terms above, published at plan step
     # ``bank_import:X-f6a-2`` because three readers then asked for it -- the

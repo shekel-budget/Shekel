@@ -22,9 +22,9 @@
    labelled two ways inside one card.  That accessor is deleted with this
    step; nothing here can reach the stored column any more.
 
-   Finalised rows (is_immutable: Paid / Received / Credit /
-   Cancelled) lock the BUDGET DECISIONS -- the estimate, the period, the due
-   date: those inputs are disabled so they neither accept nor submit a value
+   Finalised rows (is_immutable: Paid / Received / Cancelled) lock the
+   BUDGET DECISIONS -- the estimate, the period, the due date: those inputs
+   are disabled so they neither accept nor submit a value
    (matching the route guard #26 -- a disabled input is omitted from the POST,
    so a notes-only save still succeeds).  The Status dropdown and Notes stay
    editable; set Status to Projected to unlock them.  Because that unlock lives
@@ -37,15 +37,14 @@
    2026-08-17).
 #}
 {% set locked = txn.status and txn.status.is_immutable %}
-{#- **The status this card DRAWS** (task#3054): a row put on the card
+{#- **What this card DRAWS of the status** (task#3054): a row put on the card
     is stored Paid and drawn Credit (`drawn_status`, the one answer the grid's
     cell and cards draw too), so its context line says Credit, it offers Undo
-    CC and no Paid, and its Status dropdown selects Credit -- whose untouched
-    Save the door reads back as the stored Paid
-    (`transaction_service.requested_status_id`).  What a box SAYS about the
-    money stays keyed on the stored status: the row has settled, so the
-    Actual box and "Money moved on" correct what the card took and when.  It
-    draws no "Paid from" picker: Undo CC is its way off the card. -#}
+    CC and no Paid, and its Status dropdown says Credit for staying as it is,
+    the option that posts the Paid it is stored as (ruling#5810).  What a box
+    SAYS about the money stays keyed on the stored status: the row has
+    settled, so the Actual box and "Money moved on" correct what the card took
+    and when.  It draws no "Paid from" picker: Undo CC is its way off the card. -#}
 {% set drawn = drawn_status(txn) %}
 {# Whether the settle verb would HONOUR a figure or an account typed here
    (ruling R-FF, the same sentence the reconcile panel's tick obeys): a row
@@ -72,7 +71,7 @@
    the echo the door drops (`tender_accounts`, the route's `_tender_picker`).
    Drawn only when there is a choice (ruling R-CC34: a one-account owner's card
    is byte-identical), only where the row can settle or has settled (a
-   Cancelled or old Credit row books no payment), never on a row put on the
+   Cancelled row books no payment), never on a row put on the
    card from another account, whose way off it is Undo CC (task#3289:
    `put_on_the_card`, the route's `takes_off_the_card`, which the door's
    refusal asks too), and only where the settle verb would HONOUR it
@@ -85,19 +84,6 @@
 {% set tender_picker = tender_accounts is defined and tender_accounts|length > 1
    and correctable and not put_on_the_card
    and (txn.status_id == STATUS_PROJECTED or (txn.status and txn.status.is_settled)) %}
-{# **The ESTIMATE is withdrawn on a CC PAYBACK.**  A payback is worth the
-   card spend of the row it repays, so a figure typed here is not a
-   correction the app can honour -- on an entry-backed payback it is
-   written and then silently overwritten by the next purchase edit on the
-   source (finding N-252, $58.40 live on payback 2590), and on a row-backed
-   one it sticks and quietly stops matching the card spend.
-   ``budget_correctable`` is ``not transaction_service.repays_card_spend``,
-   resolved in the route -- the template displays it, it does not compute
-   it.  The default keeps legacy render sites without the context
-   permissive, exactly as ``amount_correctable`` above does.  Set up here
-   because two things read it: the Estimated box and its $0.00 caption's
-   predicate below. #}
-{% set budget_editable = budget_correctable if budget_correctable is defined else true %}
 {#- **The card's four payment captions, each predicate stated ONCE** (plan
     step credit_card:CC-5-4a-5, rulings R-CC56 / R-CC46 / R-CC127 /
     R-CC129).  Every caption names the lines `payment_withdraws` frees -- the
@@ -121,21 +107,12 @@
 {% set paid_caption = withdraws_a_line and txn.status_id == STATUS_PROJECTED
    and (not correctable or paid_records_nothing) %}
 {% set estimate_caption = withdraws_a_line and txn.status_id == STATUS_PROJECTED
-   and correctable and budget_editable and retained[txn.id] is none
+   and correctable and retained[txn.id] is none
    and not carried_in[txn.id] %}
 {% set zero_caption = withdraws_a_line and txn.status and txn.status.is_settled
    and correctable and not put_on_the_card %}
 {% set tender_caption = withdraws_a_line and tender_picker %}
-{#- **The card's fifth caption: what leaving Credit frees** (plan step
-    credit_card:CC-5-4a-5, ruling R-CC80: "all three card-payback buttons
-    name the bank line before you press").  Undo CC, and a Save setting
-    Status back to Projected, delete the row's CC payback, and a match
-    naming that payback's payment is withdrawn; `payback_withdraws` is the
-    route's read of it (`credit_workflow.pending_for_credit_revert`), set
-    only for a Credit row. -#}
-{% set payback_caption = payback_withdraws is defined and payback_withdraws
-   and payback_withdraws.frees_a_line and txn.status_id == STATUS_CREDIT %}
-{#- **The card's sixth caption: what Undo CC does to a row put on the card**
+{#- **The card's fifth caption: what Undo CC does to a row put on the card**
     (task#3055, ruling#3104: "the popover says so before you
     press").  Undo CC, and a Save setting Status back to Projected -- the
     unlock the settled row's notice below points to -- move its payment off
@@ -174,14 +151,11 @@
 {% set credit_frees = credit_presses and credit_frees_a_line %}
 {#- What the card NAMED, the one value every press on it posts back as
     `shown_lines`: the Save's hidden field, Paid / Received's, Credit's and
-    Undo CC's `hx-vals` (the delete dialog names its own lines, below).  The two reads
-    never both name lines on one card: the payment captions draw only on a
-    Projected or settled row (or beside a "Paid from" picker, drawn on those
-    alone), and the payback's only on a Credit row, which is neither. -#}
+    Undo CC's `hx-vals` (the delete dialog names its own lines, below).  One
+    read names them, the row's payment's. -#}
 {% set named_lines = shown_line_ids(payment_withdraws)
    if paid_caption or estimate_caption or zero_caption or tender_caption
       or off_card_frees or credit_frees
-   else shown_line_ids(payback_withdraws) if payback_caption
    else '' %}
 {#- The card's root carries an id because a press refused as out of date
     REDRAWS it whole, retargeted here (ruling R-CC128, "Redraw all");
@@ -203,17 +177,17 @@
   <div class="txn-card-meta mb-2">
     {% if txn.category %}{{ txn.category.display_name }} &middot; {% endif
     %}{{ period.label }}{% if drawn %} &middot;
-    {{ drawn.name }}{% endif %}{% if txn.due_date %} &middot;
-    Due {{ txn.due_date.strftime('%-m/%-d') }}{% endif %}
+    {{ drawn.name }}{% endif %} &middot;
+    Due {{ txn.due_date.strftime('%-m/%-d') }}
   </div>
 
   {# Frequent status actions first -- these target the cell by ID #}
   <div class="d-flex gap-1 flex-wrap mb-2">
     {# Paid renders ONLY from Projected -- the exact precondition of the
        projected -> done transition (grid audit D2, ruled 2026-07-11).
-       The previous not-is_settled check left Paid showing on Credit and
-       Cancelled rows, where mark_done is an invalid transition (route
-       400).  Mirrors _mobile_card_actions.html and the cell's paybtn. #}
+       The previous not-is_settled check left Paid showing on Cancelled
+       rows, where mark_done is an invalid transition (route 400).  Mirrors
+       _mobile_card_actions.html and the cell's paybtn. #}
     {% if txn.is_expense and txn.status_id == STATUS_PROJECTED %}
     <button type="button" class="btn btn-xs btn-success flex-grow-1"
             hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"
@@ -245,11 +219,10 @@
             aria-label="Mark as credit card">
       <i class="bi bi-credit-card"></i> Credit
     </button>
-    {#- Undo CC on a row DRAWN as Credit: an old Credit row, whose press
-        deletes its payback, and a row on the card (task#3054),
+    {#- Undo CC on a row DRAWN as Credit: a row on the card (task#3054),
         whose press sets it back to Projected with its payment on the row's
         own account (task#3055). -#}
-    {% elif drawn and drawn.id == STATUS_CREDIT %}
+    {% elif drawn and drawn.on_card %}
     <button type="button" class="btn btn-xs btn-outline-warning flex-grow-1"
             hx-delete="{{ url_for('transactions.unmark_credit', txn_id=txn.id) }}"
             hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
@@ -348,15 +321,6 @@
     {% if not correctable %}Marking this paid from its purchases{% else %}Marking this {{ 'received' if txn.is_income else 'paid' }} records $0.00 and{% endif %} {{ frees_lines(payment_withdraws) }}.
   </div>
   {%- endif %}
-  {#- **What Undo CC and Status leaving Credit WITHDRAW** (plan step
-      credit_card:CC-5-4a-5, ruling R-CC80), beside Undo CC, before either
-      press: one caption for both, because they are one act on the payback
-      (`credit_workflow.delete_payback_on_credit_revert`). -#}
-  {%- if payback_caption %}
-  <div class="form-text mb-2" id="payback-withdraws-{{ txn.id }}">
-    Undo CC, or setting Status back to Projected, deletes this row's CC payback and {{ frees_lines(payback_withdraws) }}.
-  </div>
-  {%- endif %}
   {%- if put_on_the_card %}
   <div class="form-text mb-2" id="off-card-{{ txn.id }}">
     Undo CC, or setting Status back to Projected, takes this off the card{% if off_card_frees %} and {{ frees_lines(payment_withdraws) }}{% endif %}. After that, Paid takes it from {{ txn.account.name }}{% if credit_returns_it %}, and Credit puts it back on the card{% endif %}.{% if left_in_credit %} {{ left_in_credit.card.name }} would then be {{ money(left_in_credit.figure) }} in credit.{% endif %}
@@ -400,11 +364,9 @@
     {# Amounts side by side -- the everyday edit stays one glance tall.
        The Actual box renders only when the settle verb would HONOUR one:
        ``correctable``, set once at the top of this card. #}
-    {% set from_purchases = budget_from_purchases if budget_from_purchases is defined else true %}
     <div class="row g-1 mb-2">
       <div class="col">
         <label class="form-label mb-0 small">Estimated</label>
-        {% if budget_editable %}
         {#- The row's OWN budget, and what is carried in on top of it said under
             the box (ruling#3978): a figure typed here never states the
             carried money, which moves with the envelope it came from.  The
@@ -456,24 +418,6 @@
           Saving this as {{ 'Received' if txn.is_income else 'Paid' }} at $0.00 {{ frees_lines(payment_withdraws) }}.
         </div>
         {%- endif %}
-        {% else %}
-        <div class="form-control form-control-sm bg-body-secondary">{{ money(budgets[txn.id]) }}</div>
-        {# The repair DIFFERS by payback kind and naming the wrong one is a
-           dead end: a row-backed payback's source has no purchases to send
-           anyone to. ``budget_from_purchases`` is
-           ``transaction_service.repays_tracked_purchases``, resolved in the
-           route. #}
-        <div class="form-text small">
-          {% if from_purchases %}
-          This is what went on the card. Change the purchases it repays, not
-          this figure.
-          {% else %}
-          This is what went on the card. To change it, press <strong>Undo
-          CC</strong> on the row it repays, correct that row, then mark it
-          Credit again.
-          {% endif %}
-        </div>
-        {% endif %}
       </div>
       {# **The ACTUAL: what the bank really took** (developer ruling,
          2026-08-17).  The estimate beside it and this are two DIFFERENT facts
@@ -629,33 +573,30 @@
          instead of failing as a 400 after Save.  The allowed_status_ids
          default keeps legacy render sites without the context permissive.
 
-         **It speaks the DRAWN status** (task#3054): a row put on
-         the card selects Credit, offers Credit and Projected
-         (`transaction_service.offerable_status_ids`), and an untouched Save
-         posts Credit, which the door reads as the stored Paid.
+         **Each option is a stored status; the row's own says what the row
+         is DRAWN as** (task#3054, ruling#5810).  A row put on the card is
+         stored Paid, so its set is Paid and Projected
+         (`transaction_service.offerable_status_ids`), and the Paid it is on
+         reads Credit: staying as it is says what the card says, no "Paid" is
+         offered, and an untouched Save posts Paid.
 
-         **No Status pick enters Credit** (task#3057,
-         finding#2133): the state machine admits no move into it, so Credit is
-         offered only on a row drawn Credit and is disabled elsewhere.  Its
-         title names the Credit button above on a row that offers it
-         (`credit_offered`) and the purchases on a row tracking them; on any
-         other row it is the generic one.  (Paid puts a Projected row on a
-         card when it lives there or its kept payment is, finding#3105.) #}
+         **No Status pick puts a row on a card** (task#3057, finding#2133):
+         the Credit button above does, or a tracked row's purchases by their
+         CC tick, so no other row's dropdown says Credit.  (Paid puts a
+         Projected row on a card when it lives there or its kept payment is,
+         finding#3105.) #}
       {% set allowed_ids = allowed_status_ids if allowed_status_ids is defined else none %}
       <div class="mb-2">
         <label class="form-label mb-0 small">Status</label>
         <select name="status_id" class="form-select form-select-sm">
           {% for s in statuses %}
           {% set illegal = allowed_ids is not none and s.id not in allowed_ids %}
+          {% set as_it_is = s.id == txn.status_id %}
           <option value="{{ s.id }}"
-                  {{ 'selected' if drawn and drawn.id == s.id else '' }}
-                  {% if illegal and s.id == STATUS_CREDIT and credit_offered %}disabled
-                  title="Press Credit above to put this on a card"
-                  {% elif illegal and s.id == STATUS_CREDIT and txn.tracks_purchases %}disabled
-                  title="Credit is recorded per purchase entry on tracked rows"
-                  {% elif illegal %}disabled
+                  {{ 'selected' if as_it_is else '' }}
+                  {% if illegal %}disabled
                   title="Not reachable from {{ drawn.name if drawn else 'the current status' }}"{% endif %}>
-            {{ s.name }}
+            {{ drawn.name if as_it_is and drawn else s.name }}
           </option>
           {% endfor %}
         </select>
@@ -705,7 +646,7 @@
                placeholder="Notes">
       </div>
 
-      {# Due Date -- an INPUT on an ad-hoc row, TEXT on a generated one.
+      {# Due Date -- an INPUT on a placed row, TEXT on a generated one.
 
          **A generated row's due date is its DEFINITION's** (plan step
          balance:X-au-e, developer 2026-09-03).  ``due_date`` is a member of
@@ -727,16 +668,16 @@
          paycheck (rulings R-R94 / R-R95; the
          separate due day left at R-R96) -- which applies it to every
          instance.  A row NO RULE generated keeps the input -- keyed on
-         ``txn.recurs`` since plan step balance:X-bi-7a, not on the link: an
-         ad-hoc row owns its figure, so nothing reads its date; a rule-less
-         DEFINITION's row is due when its owner says (ruling R-BAL22), no
-         cadence derives the day and no pass rewrites it.  **On a PLACED row
-         the input is ``required``** (plan step balance:X-bi-7b, leaf 7b-2):
-         the date prices the row, so it may move and never clear, and the
-         browser refuses the clear first; the gate
-         (``_gates._reject_generated_due_date_edit``) is the backstop.  A
-         CC payback's date is its own optional note, priced through its
-         parent, and stays clearable.
+         ``txn.recurs`` since plan step balance:X-bi-7a, not on the link: a
+         rule-less DEFINITION's row is due when its owner says (ruling
+         R-BAL22), no cadence derives the day and no pass rewrites it.  **The
+         input is ``required``** (plan step balance:X-bi-7b, leaf 7b-2): the
+         date prices the row, so it may move and never clear, and the browser
+         refuses the clear first; the gate
+         (``_gates._reject_generated_due_date_edit``) is the backstop.  Every
+         row names a definition (``Transaction.recurs`` says why), so a row
+         offered the input is placed or re-dated by a move, and neither may
+         clear its date.
 
          **On a card a move leaves a repeating row's date the owner's**
          (ruling#2991; ``card_today.date_left_by_a_move``): its box opens, so a
@@ -746,13 +687,13 @@
         <label class="form-label mb-0 small">Due Date</label>
         {% if not txn.recurs or date_left_by_a_move %}
         <input type="date" name="due_date"
-               value="{{ txn.due_date.isoformat() if txn.due_date is not none else '' }}"
+               value="{{ txn.due_date.isoformat() }}"
                class="form-control form-control-sm"
-               {{ 'required' if txn.is_placed or date_left_by_a_move else '' }}
+               required
                {{ 'disabled' if locked else '' }}>
         {% else %}
         <div class="form-control form-control-sm bg-body-secondary">
-          {{ txn.due_date.strftime('%b %d, %Y') if txn.due_date is not none else '--' }}
+          {{ txn.due_date.strftime('%b %d, %Y') }}
         </div>
         <div class="form-text small">
           Set by this recurring transaction. Change it on the template to move
@@ -822,9 +763,7 @@
          plan step balance:X-bi-7d-2).  A recurring definition's row reads
          its flags off the definition and renders no control, and the PATCH
          door loads a schema that declares none for it (BAL-484's writer is
-         gone); a CC payback names no definition and carries no cell of its
-         own since the cutover dropped both, so it renders no control either
-         and its PATCH drops a flag the same way.
+         gone).
          Until the cutover a legacy link-less row stated its flags in cells
          of its own and the predicate was ``not txn.recurs``.
 

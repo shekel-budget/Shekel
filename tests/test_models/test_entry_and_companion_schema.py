@@ -562,47 +562,6 @@ class TestTransactionEntryEdgeCases:
                 db.session.flush()
             db.session.rollback()
 
-    def test_entry_is_credit_default_false(self, app, db, seed_user, seed_periods):
-        """Entries default to is_credit=False when not specified.
-
-        Both the Python default and server_default are False.
-        """
-        with app.app_context():
-            txn = _make_txn(seed_user, seed_periods)
-            entry = _make_entry(
-                txn, seed_user["user"], Decimal("10.00"), "Cash purchase",
-            )
-            db.session.commit()
-            db.session.expire(entry)
-            assert entry.is_credit is False
-
-    def test_entry_credit_payback_set_null_on_delete(self, app, db, seed_user, seed_periods):
-        """Deleting the payback transaction sets credit_payback_id to NULL.
-
-        The FK on credit_payback_id is ON DELETE SET NULL.  When the
-        referenced payback transaction is deleted, the entry's
-        credit_payback_id must become NULL rather than cascading.
-        """
-        with app.app_context():
-            txn = _make_txn(seed_user, seed_periods)
-            payback_txn = _make_txn(seed_user, seed_periods, Decimal("10.00"))
-
-            entry = _make_entry(
-                txn, seed_user["user"], Decimal("10.00"), "CC purchase",
-                is_credit=True, credit_payback_id=payback_txn.id,
-            )
-            db.session.commit()
-
-            entry_id = entry.id
-            assert entry.credit_payback_id == payback_txn.id
-
-            db.session.delete(payback_txn)
-            db.session.commit()
-
-            refreshed = db.session.get(TransactionEntry, entry_id)
-            assert refreshed is not None
-            assert refreshed.credit_payback_id is None
-
     @pytest.mark.server_clock
     def test_purchased_on_server_default(self, app, db, seed_user, seed_periods):
         """Entry date defaults to CURRENT_DATE when not explicitly set.

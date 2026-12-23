@@ -71,7 +71,10 @@ import pytest
 from sqlalchemy import text
 
 from tests._rewind_tax_tables import rewind_the_per_user_tax_tables
-from tests._test_helpers import rewind_paycheck_lines_rename
+from tests._test_helpers import (
+    rewind_paycheck_lines_rename,
+    step_down_through_the_old_credit_drop,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -101,8 +104,14 @@ def _c42_schema(app, db):
     salary:X-at-2 dropped, so its downgrade runs first, newest first
     (:func:`~tests._rewind_tax_tables.rewind_the_per_user_tax_tables`,
     ruling#3235).
+
+    And one of the four FKs, ``fk_transactions_credit_payback_for``, went with
+    its column at step#1034 (migration ``b7bf7238c785``), whose downgrade, the
+    newest, runs before both
+    (:func:`~tests._test_helpers.step_down_through_the_old_credit_drop`).
     """
     with app.app_context():
+        step_down_through_the_old_credit_drop(db.session)
         rewind_the_per_user_tax_tables(db.session)
         rewind_paycheck_lines_rename(db.session)
 
@@ -273,9 +282,10 @@ class TestPostUpgradeDbShape:
 
     The test template runs the migration chain to head when built
     (see ``scripts/build_test_template.py``), so every per-worker
-    clone inherits the post-C-42 state -- under the R18-a rewind the
-    module's autouse fixture applies, which restores the two
-    deduction-table artifacts' names.  These tests are the
+    clone inherits the post-C-42 state -- under the rewinds the
+    module's autouse fixture applies, which restore the two
+    deduction-table artifacts' names and the payback link step#1034
+    dropped.  These tests are the
     template-state precondition for the rest of the suite -- if any
     fail, the template was built without the C-42 migration and
     needs to be rebuilt with

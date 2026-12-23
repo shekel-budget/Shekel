@@ -66,17 +66,18 @@ def test_a_wrong_prefix_installs_nothing(
     """The whole apply: Josh is shown the diff, types the wrong characters, and the machine is
     left as it was."""
     commit = shekel.commit("packages", {
-        "packages/alpha/PKGBUILD": pkgbuild(
-            "alpha", 'install -Dm644 "$startdir/alpha.conf" "$pkgdir/etc/alpha.conf"'),
-        "packages/alpha/alpha.conf": "alpha = 1\n"})
+        "packages/homelab-alpha/PKGBUILD": pkgbuild(
+            "homelab-alpha", 'install -Dm644 "$startdir/alpha.conf" "$pkgdir/etc/alpha.conf"'),
+        "packages/homelab-alpha/alpha.conf": "alpha = 1\n"})
     sources = write_sources(f'[shekel]\nurl = "{shekel.path}"\n[shekel.branches.dev]\n'
-                            f'rule = "reachable from branch"\npackages = ["alpha"]\n')
+                            f'rule = "reachable from branch"\npackages = ["homelab-alpha"]\n')
     with terminal(f"{'0' * 7}\n") as path:
         with pytest.raises(Refusal, match=f"^'0000000' is not the first 7 or more characters of "
                                           f"{commit}: nothing is installed$"):
             apply(commit, host(tmp_path, sources, machine, path))
     assert capsys.readouterr().out.endswith(
-        "alpha:\n  /etc: a new folder, mode 0755\n  /etc/alpha.conf: a new file, mode 0644\n"
-        "    @@ -0,0 +1 @@\n    +alpha = 1\npacman adds no other package\n")
+        "homelab-alpha:\n  /etc: a new folder, mode 0755\n"
+        "  /etc/alpha.conf: a new file, mode 0644\n    @@ -0,0 +1 @@\n    +alpha = 1\n"
+        "pacman adds no other package\n")
     assert not machine.installed()
     assert not list(machine.root.iterdir())

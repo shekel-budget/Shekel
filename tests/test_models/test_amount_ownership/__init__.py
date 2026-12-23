@@ -26,10 +26,11 @@ The shapes under test, and the real writer each one stands for:
   row unpriceable with nothing recording why;
 * **both moved together** -- the legitimate act, which must be ACCEPTED, because
   a constraint that refuses the correct write is worse than none;
-* **two pricing links on one row** -- ``ck_transactions_one_pricing_link``,
+* **one pricing link on a row** -- ``ck_transactions_one_pricing_link``,
   which makes a documented convention structural (the balance README states
   ``template_id`` / ``transfer_id`` exclusivity as a CONVENTION with nothing
-  enforcing it; ``credit_payback_for_id`` is the third link);
+  enforcing it); its case of two links, a payback naming a template too, went
+  with the payback at step#1034;
 * **deleting a ``ref.amount_sources`` row a derived row names** -- the FK's
   RESTRICT, without which the ref DELETE would silently convert a derived row
   into one claiming to own an amount it does not have;

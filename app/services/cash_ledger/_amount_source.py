@@ -37,7 +37,7 @@ partition over a row's links -- ruling R-FI refuted that discriminator by
 tracing -- because three of them are SUBSETS of another:
 
   1. **OWN** -- the row states its own figure, and SAYS SO by carrying
-     ``amount_source_id IS NULL``.  An ad-hoc row, a CC payback, and a row a
+     ``amount_source_id IS NULL``.  A transfer with no definition, and a row a
      human re-priced.  **A settled row is NOT automatically one of them**: plan
      step X-au-c3 records what MOVED in its own columns and writes no plan
      column at all, so a settled row's plan keeps whatever ownership it had.
@@ -99,9 +99,9 @@ and from having left Projected, neither of which
 row the schema admits and this dispatch refuses: a pay-period move alone sets the
 flag (``routes/transactions/mutations.py:251``), carry-forward sets it in a bulk
 ``query.update`` no ORM validator sees (``carry_forward_service/_execute.py:157``),
-and Credit and Cancelled leave Projected WITHOUT entering the settled band, so no
-freeze ever fires.  Production carries 7 Cancelled and 2 Credit template-linked
-rows and ``routes/grid/_items.py``'s ``load_grid_items`` loads every one
+and Cancelled (and Credit, a status until step#1034) left Projected WITHOUT entering
+the settled band, so no freeze ever fired.  Production carried 7 Cancelled and 2 Credit
+template-linked rows then and ``routes/grid/_items.py``'s ``load_grid_items`` loads every one
 of them with no status predicate,
 so the first bucket to derive would have taken out the whole screen.  Asking the
 column instead makes the two agree by construction: the state the CHECK pairs a
@@ -119,12 +119,9 @@ non-override SALARY row (59 rows, 2026-09-02), **X-au-e** the non-override
 TEMPLATE rows and **X-au-f** a generated transfer's own amount.  *The sentence
 this replaces still said every production row was OWN; it went stale at the
 first of those and is corrected here rather than at the step that made it false
-a second time.*  A CC payback is the kind carrying NEITHER link while its
-amount is derived (``credit_workflow.create_cc_payback_transaction`` copied the
-source row's figure for the row-level Credit press until task#2929,
-``entry_credit_workflow.sync_entry_payback`` re-states it as
-the sum of the source's credit entries), so it places as OWN here and needs a
-relation of its own to stop -- finding **N-243**, plan step X-au-i.
+a second time.*  A CC payback was the one kind OWN here by its column while its
+amount was derived (a copy of its source's figure, or the sum of the source's
+card purchases), until step#1034 deleted the last of them.
 
 **A refusal is a refusal, never a fallback.**  Where a derived rule's producer
 cannot answer -- an EMPTY series, no live net for the row's period, a loan

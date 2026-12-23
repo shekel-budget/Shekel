@@ -40,7 +40,7 @@ row on checking, so that envelope counted $500.00 and its $165.00 again inside
 the card's payment.
 
 No clock, no Flask, no query of its own: every figure arrives as an argument,
-and the status row an item is drawn as is read by primary key
+and what an item's status is drawn as is the grid's own answer
 (:func:`~app.services.grid_view_service.drawn_status`).
 """
 
@@ -132,12 +132,12 @@ class DayEntry:  # pylint: disable=too-many-instance-attributes
             sign: what its day's, month's and year's figures add
             (ruling#4938).  ``0.00`` for a bill put on the card, seen from
             checking.
-        status_name: The name of the status the item is DRAWN as, for display:
+        status_name: What the item's status is DRAWN as, for display:
             Credit for a row put on the card, which is stored Paid
             (:func:`~app.services.grid_view_service.drawn_status`, the grid's
             answer too).
-        is_paid: Whether that drawn status is a settled one, so a row on the
-            card carries no Paid tick (finding#3063).
+        is_paid: Whether it is drawn settled, so a row on the card carries no
+            Paid tick (finding#3063).
         other_accounts: The accounts the item's money is on other than the
             balance account, each drawn as a chip
             (:func:`~app.services.grid_view_service.other_accounts`, the

@@ -666,43 +666,6 @@ class TestTooltipContent:
             matching = [t for t in titles if "$12,345.67" in t]
             assert matching, f"Expected tooltip with $12,345.67, got: {titles}"
 
-    def test_tooltip_credit_transaction_shows_charged_amount(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Credit transactions show the estimated (charged) amount in the
-        tooltip, not $0.00 from effective_amount.  Also includes '-- Credit'.
-        """
-        with app.app_context():
-            credit = db.session.query(Status).filter_by(name="Credit").one()
-            expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
-            current = self._get_current_period(seed_user)
-
-            txn = one_off_row_of(
-                current,
-                name="Test Credit Tooltip",
-                amount=Decimal("200.00"),
-                user_id=current.user_id,
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                transaction_type_id=expense_type.id,
-                category_id=seed_user["categories"]["Groceries"].id,
-            )
-            txn.status_id = credit.id
-            db.session.commit()
-
-            resp = auth_client.get("/grid?periods=3")
-            html = resp.data.decode()
-
-            titles = self._extract_txn_titles(html)
-            matching = [t for t in titles if "$200.00" in t and "-- Credit" in t]
-            assert matching, (
-                f"Expected tooltip with $200.00 and '-- Credit', got: {titles}"
-            )
-            # Must NOT show $0.00 (which is what effective_amount returns).
-            assert not any("$0.00" in t and "-- Credit" in t for t in titles), (
-                "Credit tooltip should show charged amount, not $0.00"
-            )
-
     def test_tooltip_survives_htmx_cell_update(
         self, app, auth_client, seed_user, seed_periods_today,
     ):

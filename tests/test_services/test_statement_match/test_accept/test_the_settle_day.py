@@ -244,7 +244,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
         """The early return survives: only a WEAKER basis is worth writing.
 
         Without this arm the confirmation runs a full settle door on every
-        already-correct row of every accept -- a payback sync and an
+        already-correct row of every accept -- an
         optimistic-lock bump apiece (and a posting reconcile until
         task#3097), for a column that is already right.
         """

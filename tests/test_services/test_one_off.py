@@ -8,10 +8,10 @@ it states against the ruling that states it:
 
 * the DEFINITION carries the name, category, type, account, owner and both
   flags, and has no rule (``recurs`` is ``False`` on it and on its row);
-* the PRICE lives on the definition as ONE version dated on the row's due
-  date (**R-BAL21**); the row states no figure and resolves through amount
-  rule 3 to the stated amount -- and keeps resolving to it on any date,
-  because a one-version series is flat;
+* the PRICE lives on the definition as ONE version, its first price, with no
+  date (**R-BAL21**, step#5313); the row states no figure and resolves through
+  amount rule 3 to the stated amount -- and keeps resolving to it on any date,
+  because a first price answers every day before the next change;
 * the DUE DATE is the placed paycheck's START unless one is stated
   (**R-BAL22**), and the row records it as the occurrence it answers
   (``occurs_on = due_date``, **R-BAL25**);

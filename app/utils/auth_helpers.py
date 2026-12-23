@@ -439,8 +439,7 @@ def get_accessible_transaction(txn_id):
     transactions they OWN; companions reach their linked owner's
     transactions restricted to companion-visible rows (a row whose
     DEFINITION is flagged ``companion_visible`` -- resolved by
-    ``Transaction.visible_to_companion``, which answers ``False`` for a
-    transfer shadow or a CC payback, ruling **R-BAL73**).
+    ``Transaction.visible_to_companion``, ruling **R-BAL73**).
 
     **The owner is read off the ROW, and this door is where plan step
     ``pay_calendar:C13-b`` started.**  It was ``txn.pay_period.user_id`` -- a
@@ -457,7 +456,7 @@ def get_accessible_transaction(txn_id):
 
     **A DELETED row is "not found" here** (ruling **R-CC89**): a deleted row
     takes no money, and a stale page naming one is refused rather than
-    admitted to a door that would write a payment or a card payback under a
+    admitted to a door that would write a payment under a
     row no screen shows.  The rule is :func:`is_not_found_to_transaction_doors`,
     the one predicate this door and ``_get_owned_transaction`` share.  (A
     transfer's SHADOW row was "not found" too, leaf ``balance:X-bi-6-1``'s

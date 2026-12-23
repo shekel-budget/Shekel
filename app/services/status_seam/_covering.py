@@ -548,7 +548,6 @@ def _cover(
         # The AUTHOR column names who recorded the movement; the seam records
         # it on the owner's behalf, and the owner is the row's.
         user_id=row.user_id,
-        is_credit=False,
         # The mark the seam finds its own mirror by (module docstring).
         covers_settlement=True,
     )
@@ -866,9 +865,9 @@ def _move_home(row: Transaction, press: Press | None) -> None:
 
     **The move is logged here** (``credit_unmarked``, naming the card), the
     one place both doors reach -- Undo CC and Status set back to Projected --
-    as an old Credit row's payback deletion is logged where both doors reach
-    it (``credit_workflow.delete_payback_on_credit_revert``).  Owed to the
-    *press*, which logs it only once the save is not refused.
+    as an old Credit row's payback deletion was logged where both doors
+    reached it, until step#1034 deleted it.  Owed to the *press*, which logs
+    it only once the save is not refused.
     """
     movement = covering_movement_of(row)
     card_account_id = movement.account_id

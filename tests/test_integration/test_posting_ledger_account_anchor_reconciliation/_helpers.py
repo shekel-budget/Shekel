@@ -109,9 +109,10 @@ def _independent_source_effect(txn) -> Decimal:
     """Return a settled cash transaction's signed, debit-positive effect.
 
     The per-source truth the linked ledger must reflect: an ordinary cash
-    transaction contributes ``effective - Sigma(credit entries)`` signed ``+``
-    for income / ``-`` for an expense.  ``effective`` is the model property
-    (``actual`` over ``estimated``).  Independent of the worked-out read (it
+    transaction contributes ``effective`` signed ``+`` for income / ``-`` for
+    an expense.  ``effective`` is the model property (``actual`` over
+    ``estimated``).  It subtracted the purchases carrying the old CC flag
+    until step#1034 put each on the card it was bought on.  Independent of the worked-out read (it
     reads nothing of ``ledger_lines``); the linked line for *txn* equals this.
     A transfer side's effect is its transfer's settled figure on its
     record's day, read by :func:`_independent_transfer_side_effects` (it was
@@ -119,11 +120,7 @@ def _independent_source_effect(txn) -> Decimal:
     ``balance:X-bi-6-4d-2``, and its record's until that step's 4d-4 half;
     ruling R-BAL167 class 4).
     """
-    credit_sum = sum(
-        (entry.amount for entry in txn.entries if entry.is_credit),
-        Decimal("0"),
-    )
-    effect = settled_contribution(txn) - credit_sum
+    effect = settled_contribution(txn)
     return effect if txn.is_income else -effect
 
 

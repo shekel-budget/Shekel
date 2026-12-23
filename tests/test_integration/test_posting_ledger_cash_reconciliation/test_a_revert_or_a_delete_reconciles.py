@@ -330,7 +330,6 @@ class TestAPostedPurchaseReconcilesUnderAnUnsettledParent:
                 description="Kroger",
                 purchased_on=posted_on,
                 **settle_day_columns(posted_on),
-                is_credit=False,
             )
             _db.session.add(entry)
             _db.session.flush()
@@ -395,7 +394,6 @@ class TestACancelledEnvelopesDatedPurchaseReconcilesAtZero:
                 user_id=user_id,
                 amount=Decimal("40.00"), description="Kroger",
                 purchased_on=posted_on, **settle_day_columns(posted_on),
-                is_credit=False,
             )
             _db.session.add(entry)
             _db.session.flush()
@@ -482,7 +480,7 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
                 transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
                 user_id=user_id,
                 amount=Decimal("65.00"), description="Kroger",
-                purchased_on=period.start_date, is_credit=False,
+                purchased_on=period.start_date,
             ))
             db.session.flush()
             transaction_service.settle_transaction(txn)

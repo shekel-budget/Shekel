@@ -384,7 +384,6 @@ class TestTheAccountWalk:
                 description="ticked on the second reading",
                 purchased_on=posted_on,
                 **settle_day_columns(posted_on),
-                is_credit=False,
             )
             _db.session.add(entry)
             _db.session.flush()

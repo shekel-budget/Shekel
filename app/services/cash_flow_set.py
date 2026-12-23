@@ -427,12 +427,12 @@ class StatusBand(Enum):
     there is one statement of them, not two that agree.
 
     * :attr:`EVERY` -- no status filter: the grid draws every row and side,
-      cancelled and credit included, and its cells decide what they show.
+      cancelled included, and its cells decide what they show.
     * :attr:`PROJECTED` -- still planned: the dashboard's unpaid bills.
     * :attr:`SETTLED` -- paid or received: the Spending report's spent money.
-    * :attr:`BALANCE_CONTRIBUTING` -- projected or settled, never credit or
-      cancelled: the calendar's day cells (the F-3 Choice-2 predicate, wider
-      than the grid subtotal's on purpose).
+    * :attr:`BALANCE_CONTRIBUTING` -- projected or settled, never cancelled:
+      the calendar's day cells (the F-3 Choice-2 predicate, wider than the
+      grid subtotal's on purpose).
     """
 
     EVERY = "every"

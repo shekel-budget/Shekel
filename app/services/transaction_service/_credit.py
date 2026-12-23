@@ -17,11 +17,11 @@ and two spellings of one payment would pay the card twice.
 **Stored as Paid with its movement on the card, drawn as Credit** (decided
 under R-BAL207 in the trace, and graded there).  The movement's account is
 the fact's one home: a row whose payment is on a card IS a purchase on the
-card, whatever its status column says.  The alternative, status Credit
-holding the movement, loses the money: Credit is outside the settled band
-every balance predicate reads, so the card's fold drops the purchase and
-reads $800 short (review B, ``cash_ledger._cash_leg``), and teaching those
-predicates a fourth settled status would state the fact twice.
+card, whatever its status column says.  The alternative, a status Credit
+holding the movement, lost the money: Credit was outside the settled band
+every balance predicate reads, so the card's fold dropped the purchase and
+read $800 short (review B, ``cash_ledger._cash_leg``), and teaching those
+predicates a further settled status would state the fact twice.
 
 **Undo CC takes the row off the card** (task#3055,
 ruling#2887: "Paid means paid"): :func:`undo_credit` sets it back to Projected
@@ -50,9 +50,10 @@ offered, so they do nothing; on every other row they press at once
 Which rows offer Credit at all is :func:`credit_offered`, read by the popover
 and the cell alike.
 
-**Old Credit rows keep the old path** until step#1034's re-plan: a row in
-status Credit holds its live CC Payback, and Undo CC on it still deletes that
-payback (``credit_workflow.unmark_credit``).  A press on one changes nothing.
+**Credit is no status** since step#1034 put the old Credit rows on the card
+(ruling#5552) and took it out of ``ref.statuses`` (ruling#5810), so the old
+Undo CC, which deleted such a row's CC Payback, went with them: Undo CC on a
+row not on a card is refused in words (:func:`undo_credit`).
 
 Architecture: no Flask imports; reads the row, the owner's cards, the day
 ``._card_day`` gives, what a moved payment's matches would withdraw and, on the
@@ -81,7 +82,6 @@ from app.services.balance_at import (
     cash_balance_without_movement,
 )
 from app.services.cash_ledger import reject_movement_before_books_open
-from app.services.credit_workflow import get_active_payback, unmark_credit
 from app.services.match_press import Press
 from app.services.movement_account import OwnerAccounts, credit_cards, the_card
 from app.services.settle_day import recorded_settle_day
@@ -98,7 +98,7 @@ from app.services.transaction_service._door import apply_requested_status
 from app.services.transaction_service._settle import settle_onto_card
 from app.services.transaction_service._status_rules import settled_status_id
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
-from app.utils.balance_predicates import is_credit, is_projected
+from app.utils.balance_predicates import is_projected
 from app.utils.books_boundary import first_movement_day
 from app.utils.dates import display_today
 from app.utils.log_events import BUSINESS, EVT_CREDIT_MARKED, log_event
@@ -121,20 +121,15 @@ def mark_as_credit(
     ``movement_account.the_card``, and not by "Paid from"'s gate, which
     refuses a card, task#3232), on the day the owner typed, else
     the day ``._card_day.credit_day`` gives it, so it records one covering movement
-    on the card carrying the row's figure, and no CC Payback row.
+    on the card carrying the row's figure.
 
     Refused, before anything is written: an income row (nothing is bought
     with a paycheck), a row whose purchases are tracked (its purchases each
     name their own account, so Credit is per purchase), and a row that is
     not Projected (a stale press on a row another tab settled or cancelled).
-    A row already on a card, or an old Credit row holding its live payback,
-    is a press already made, so a double click changes nothing, and one naming
-    another card or day than the row on a card records is refused, naming Undo
-    CC (:func:`_reject_another_card_or_day`); a row in
-    status Credit holding no payback (what the Status dropdown wrote until
-    task#3057 took the state machine's edge into Credit away,
-    finding#2133) is refused as not Projected, as the old press refused
-    it.
+    A row already on a card is a press already made, so a double click
+    changes nothing, and one naming another card or day than the row records
+    is refused, naming Undo CC (:func:`_reject_another_card_or_day`).
     A day the owner typed over the one the popover showed is bounded as every
     typed settle day is, by ``status_seam.settle_day_for_status``: not before
     the owner's schedule starts (ruling **R-EL**, a door rule the settle verb
@@ -181,8 +176,6 @@ def mark_as_credit(
     card_on = card_paid_on(txn)
     if card_on is not None:
         _reject_another_card_or_day(txn, card_on, card_account_id, day)
-        return
-    if is_credit(txn) and get_active_payback(txn.id) is not None:
         return
     if not is_projected(txn):
         raise ValidationError(
@@ -290,9 +283,11 @@ def undo_credit(txn: Transaction, *, press: Press | None = None) -> None:
     the move (``credit_unmarked``), so the dropdown's door logs it too.  A
     bill that lives on the card keeps its payment there and logs nothing.
 
-    **Every other row takes the old path** (``credit_workflow.unmark_credit``):
-    an old Credit row's payback is deleted, and a row that is not drawn
-    Credit is refused there in words.
+    **Every other row is refused in words**: a row not drawn Credit has
+    nothing on a card to take off.  An old Credit row's press deleted its CC
+    Payback until step#1034's migration put every such row on the card
+    (ruling#5552), and the words are that press's refusal, said in the status
+    the row is stored and drawn as.
 
     Args:
         txn: The row pressed, already proven the caller's by the door.
@@ -305,8 +300,10 @@ def undo_credit(txn: Transaction, *, press: Press | None = None) -> None:
             other lines than its page named (ruling **R-CC127**).
     """
     if not settled_on_a_card(txn):
-        unmark_credit(txn.id, txn.user_id, press=press)
-        return
+        raise ValidationError(
+            f"Cannot unmark credit on a '{txn.status.name}' transaction.  "
+            "Only Credit transactions can be unmarked."
+        )
     apply_requested_status(
         txn, ref_cache.status_id(StatusEnum.PROJECTED), press=press,
     )
@@ -470,13 +467,12 @@ def credit_offered(txn: Transaction, cards: tuple[Account, ...]) -> bool:
     (task#3114): a Projected expense whose purchases are not
     tracked.  An income row buys nothing, a row tracking its purchases names
     each purchase's account instead (Credit is per purchase there), and a row
-    that is not Projected is settled, cancelled or an old Credit row.  Keyed
-    on the STORED status, so a row already on the card (stored Paid, drawn
-    Credit, task#3054) offers it no more than an old Credit row
-    does.  :func:`mark_as_credit` refuses an income row, a row tracking its
-    purchases and a row that is not Projected in words at the door, each with
-    its own reason; a press on a row already on the card, or on an old Credit
-    row holding its payback, it lets through as changing nothing.  The
+    that is not Projected is settled or cancelled.  Keyed on the STORED
+    status, so a row already on the card (stored Paid, drawn Credit,
+    task#3054) does not offer it.  :func:`mark_as_credit` refuses an income
+    row, a row tracking its purchases and a row that is not Projected in words
+    at the door, each with its own reason; a press on a row already on the
+    card it lets through as changing nothing.  The
     popover's template and the cell's each spelled this predicate until this
     task; both now draw the route's answer.
 

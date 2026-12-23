@@ -82,15 +82,6 @@ def _status_name(row_id):
     ).scalar_one()
 
 
-def _paybacks(row_id):
-    """Return the ids of the LIVE paybacks naming *row_id* as their source."""
-    return _db.session.execute(
-        text("SELECT id FROM budget.transactions "
-             "WHERE credit_payback_for_id = :i AND NOT is_deleted"),
-        {"i": row_id},
-    ).scalars().all()
-
-
 def _body(answer):
     """Return *answer*'s response body as text."""
     return answer.response.get_data(as_text=True)
@@ -336,7 +327,7 @@ class TestMarkCreditAgainstDelete:
     def test_delete_first_mark_credit_is_not_found(
         self, app, db, seed_user, seed_periods,
     ):
-        """Delete lands first: Mark Credit waits, then answers "not found"; no payback is born."""
+        """Delete lands first: Mark Credit waits, then answers "not found"; nothing is written."""
         with app.app_context():
             row_id = _dinner(seed_user, seed_periods)
             one, two = signed_in_clients(app)
@@ -349,9 +340,8 @@ class TestMarkCreditAgainstDelete:
             assert credit.response.status_code == 404
             assert _state(row_id) == (True, 0)
             assert _status_name(row_id) == "Projected"
-            assert not _paybacks(row_id)
 
-    def test_mark_credit_first_the_delete_takes_the_payback_too(
+    def test_mark_credit_first_the_delete_takes_the_payment_too(
         self, app, db, seed_user, seed_periods,
     ):
         """Mark Credit lands first: the delete waits, then deletes the row and its payment.
@@ -379,7 +369,6 @@ class TestMarkCreditAgainstDelete:
             assert delete.waited
             assert delete.response.status_code == 200
             assert _state(row_id) == (True, 0)
-            assert not _paybacks(row_id)
 
 
 class TestActualCorrectionAgainstDelete:

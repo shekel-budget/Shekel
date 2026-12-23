@@ -35,7 +35,11 @@
                     data-action="cat-group-change"
                     data-custom-id="add-group-custom"
                     data-hidden-id="add-group-name">
+              {# The box below posts the group this opens on, so it is
+                 taken from the line drawn first. #}
+              {% set shown = namespace(group='') %}
               {% for g in group_names|sort %}
+              {% if loop.first %}{% set shown.group = g %}{% endif %}
               <option value="{{ g }}">{{ g }}</option>
               {% endfor %}
               <option value="__new__">+ Add new group</option>
@@ -46,7 +50,7 @@
                      data-hidden-id="add-group-name">
             </div>
             <input type="hidden" id="add-group-name" name="group_name"
-                   value="{{ group_names|sort|first|default('') }}">
+                   value="{{ shown.group }}">
           </div>
           <div class="mb-3">
             <label for="item_name" class="form-label">Item Name</label>

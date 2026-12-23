@@ -311,7 +311,7 @@ def resolve_grid_account(user_id, user_settings=None, override_account_id=None):
 
 
 def _active_revolving_accounts(user_id) -> list[Account]:
-    """Return the owner's active credit cards, picker-ordered.
+    """Return the owner's active credit cards, in one stable order.
 
     The card half of the cash-flow set: every active account whose type
     carries ``has_revolving_credit`` (plan step CC-1's flag), ordered the way

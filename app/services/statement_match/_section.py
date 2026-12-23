@@ -254,8 +254,8 @@ class MerchantSection:
             unexplained outflow for AND the owner has not answered for,
             ascending BY NAME.
         templates: The recurring definitions a rule on this account may name
-            (:func:`~._rules.offerable_templates`), as ``(id, name)``
-            ascending by name.  The option list, and the same set
+            (:func:`~._rules.offerable_templates`), as ``(id, name)``.
+            The option list, which sorts it, and the same set
             :func:`~._stating.state_rules` checks a submission against.
     """
 

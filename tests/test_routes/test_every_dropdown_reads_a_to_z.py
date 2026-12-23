@@ -1,16 +1,28 @@
 """What a dropdown shows on the page, and what an untouched one sends (step#6377).
 
 ``tests/test_arch/test_every_dropdown_is_drawn_a_to_z.py`` reads every template's loops.  This
-reads the pages: names that mix capitals come out A to Z, and each form still opens on the line it
-opened on before its lines were sorted.  A dropdown nobody touches posts the line it opens on, so a
-form that opens on whichever line is first saves something else once the order moves.
+reads the pages: names that mix capitals come out A to Z, and each form opens on the right line.  A
+dropdown nobody touches posts the line it opens on, so a form that opens on whichever line is first
+saves something else once the order moves.  A new form opens on the line it opened on before its
+lines were sorted, except in a list of the owner's own names with nothing to choose one by, which
+opens on its first line, A to Z (Decision 5).  An edit form opens on what is stored.
 """
+
+from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import FilingStatusEnum
+from app.models.category import Category
 from tests._cards import add_card, add_savings
 from tests._dropdowns import read_dropdowns
-from tests._test_helpers import create_account_of_type, make_salary_profile
+from tests._form_controls import rendered_form_controls
+from tests._test_helpers import (
+    create_account_of_type,
+    make_investment_account,
+    make_salary_profile,
+)
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_rule,
@@ -128,7 +140,7 @@ def test_a_merchants_answer_no_longer_offered_stands_among_the_names(auth_client
     }),
     ("/templates/new?type=income", {"transaction_type_id": "Income", "account_id": "Checking"}),
     ("/templates", {"Sort definitions": "Monthly cost"}),
-    # The first account by name: a list of the owner's own names moves as they do (Decision 5).
+    # Its accounts open on the first by name (Decision 5), and so does the new goal's below.
     ("/transfers/new", {
         "from_account_id": "alpha fund (Roth IRA)",
         "to_account_id": "alpha fund (Roth IRA)",
@@ -168,10 +180,67 @@ def test_a_merchants_answer_no_longer_offered_stands_among_the_names(auth_client
     }),
     ("/settings?section=pay-periods", {"shift": "Pay on that day anyway"}),
 ])
-def test_an_untouched_form_sends_what_it_always_sent(auth_client, ids, url, opens_on):
-    """Each dropdown nobody touches opens on, and so posts, the line it did in its old order."""
+def test_what_each_new_form_opens_on(auth_client, ids, url, opens_on):
+    """Each dropdown nobody touches opens on, and so posts, the line named here.
+
+    A fixed list opens on the line it opened on before its lines were sorted.  The accounts of a new
+    transfer and of a new goal open on the first by name, which before was the first by byte.
+    """
     page = _dropdowns(auth_client, url.format(**ids))
     assert {
         name: {dropdown.opens_on for dropdown in page if dropdown.name == name}
         for name in opens_on
     } == {name: {words} for name, words in opens_on.items()}
+
+
+def _marked(client, url, name):
+    """Return the words of every line marked ``selected`` in the dropdown *name* of *url*."""
+    return [
+        line.text for line in _dropdown(client, url, name).lines
+        if "selected" in line.attributes
+    ]
+
+
+def test_an_edit_form_opens_on_what_is_stored(auth_client, db, seed_user, seed_periods_today):
+    """A stored answer is the one line marked, so an untouched save writes it back.
+
+    Each answer here is neither its list's first line nor the one a new form opens on, so a form
+    that lost it would show another: a job filed as married would be saved as single, and an
+    employer's match as none.
+    """
+    job = make_salary_profile(seed_user, db.session, name="Zoo keeper")
+    job.filing_status_id = ref_cache.filing_status_id(FilingStatusEnum.MARRIED_JOINTLY)
+    fund = make_investment_account(
+        seed_user, db.session, seed_periods_today[0], Decimal("1000.00"), employer_type="match",
+        match_pct=Decimal("0.5000"), match_cap_pct=Decimal("0.0600"),
+    )
+    bill = a_transaction(
+        seed_user, name="Water", amount="80.00", period=seed_periods_today[0],
+    )
+    db.session.commit()
+
+    assert _marked(auth_client, f"/salary/{job.id}/edit", "filing_status_id") == [
+        "Married Jointly",
+    ]
+    assert _marked(
+        auth_client, f"/accounts/{fund.id}/investment", "employer_contribution_type_id",
+    ) == ["Match"]
+    assert _marked(auth_client, f"/transactions/{bill.id}/full-edit", "status_id") == ["Projected"]
+
+
+def test_a_new_category_is_filed_under_the_group_shown(auth_client, db, seed_user):
+    """The dropdown posts nothing: a hidden box does, and it holds the group the dropdown shows."""
+    db.session.add_all(
+        Category(user_id=seed_user["user"].id, group_name=group, item_name="Anything")
+        for group in ("Zoo", "aardvarks", "Boats")
+    )
+    db.session.commit()
+
+    page = auth_client.get("/settings?section=categories").get_data(as_text=True)
+    (box,) = [
+        dropdown for dropdown in read_dropdowns(page).dropdowns
+        if dropdown.attributes.get("id") == "add-group-select"
+    ]
+
+    assert box.opens_on == "aardvarks"
+    assert rendered_form_controls(page, "/categories")["group_name"] == ["aardvarks"]

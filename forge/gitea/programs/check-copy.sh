@@ -31,22 +31,19 @@ if (($# != 3)); then
     echo "usage: check-copy.sh COPY SECRETS SET" >&2
     exit 2
 fi
-copy=$(readlink -f "$1")
-secrets_given=$(readlink -f "$2")
-set=$(readlink -f "$3")
+copy=$(readlink -m "$1")
+secrets_given=$(readlink -m "$2")
+set=$(readlink -m "$3")
 self=$(readlink -f "$0")
 here=${self%/*}
 source "$here/common.sh"
 
 # The throwaway Gitea writes into the copy, so never into a backup itself.
 [[ $copy != "$copies"/* ]] || fail "$copy is a backup; restore it somewhere else first."
-for part in gitea.dump data refs; do
-    [[ -e $copy/$part ]] || fail "$copy holds no $part, so it is not a whole copy."
-done
+whole "$copy" "$set"
 for secret in secret_key internal_token jwt_secret; do
     [[ -f $secrets_given/$secret ]] || fail "$secrets_given holds no $secret."
 done
-[[ -f $set/docker-compose.throwaway.yml ]] || fail "$set is not a set: it holds no docker-compose.throwaway.yml."
 
 take_turns
 export THROWAWAY_DATA=$copy/data THROWAWAY_SECRETS=$secrets_given
@@ -56,24 +53,17 @@ remove() {
 }
 remove
 trap remove EXIT
-"${compose[@]}" pull --quiet --policy missing
+"${compose[@]}" "${pull[@]}"
 
 # 1. The repositories, before anything opens them.
 repositories fsck "$set" "$copy/data"
-refs=$(repositories refs "$set" "$copy/data")
-listed=$(cat "$copy/refs")
-if [[ $refs != "$listed" ]]; then
-    diff <(printf '%s\n' "$refs") "$copy/refs" >&2 || true
-    fail "the repositories' refs differ from the copy's list (above: < restored, > the list)."
-fi
+refs=$(same_refs "$set" "$copy/data" "$copy/refs")
 names=$(grep -v ' ' <<<"$refs")
 mapfile -t names <<<"$names"
 echo "check-copy: git fsck passed and the refs equal the list; repositories: ${#names[@]}"
 
 # 2. The database.
-"${compose[@]}" "${up[@]}" db || fail "the throwaway PostgreSQL did not start."
-"${compose[@]}" exec -T db \
-    pg_restore -U gitea -d gitea --exit-on-error --single-transaction <"$copy/gitea.dump"
+load "$copy"
 echo "check-copy: the dump loaded"
 
 # 3. Gitea, on the copy and the secrets.

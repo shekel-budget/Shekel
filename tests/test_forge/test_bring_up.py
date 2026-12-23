@@ -148,13 +148,27 @@ def test_a_moved_pin_is_never_brought_up(forge, service):
     """A set that pins another image than the container runs is refused, both named: a new version
     is an upgrade's to bring up."""
     forge.comes_up()
-    compose = forge.set / "docker-compose.yml"
-    text = compose.read_text(encoding="utf-8")
-    now = yaml.safe_load(text)["services"][service]["image"]
-    moved = now[:-64] + "0" * 64
-    compose.write_text(text.replace(now, moved), encoding="utf-8")
-    forge.install()
+    now = forge.one({"db": "gitea-db"}.get(service, service))["image"]
+    [moved] = forge.pin(service)
     _refused(forge, "upgrade it", now, moved)
+
+
+def test_a_moved_pin_starts_a_forge_that_was_left_stopped(forge):
+    """An upgrade killed while Gitea was stopped for it leaves the containers standing, stopped,
+    and Docker starts neither at a boot. The bring-up starts both as they stand, of the images they
+    were made from, and refuses the moved pin as before."""
+    before = forge.comes_up()
+    forge.pin("gitea", "db")
+    containers = forge.containers()
+    forge.stand({key: {**one, "state": "exited"} for key, one in containers.items()})
+
+    done = forge.run("bring-up.sh")
+
+    assert done.returncode == 1
+    assert "upgrade it" in done.stderr
+    assert forge.containers() == containers
+    assert {one["state"] for one in containers.values()} == {"healthy"}
+    assert forge.current() == before
 
 
 def test_a_set_that_does_not_come_up_gives_way_to_the_one_before(forge):

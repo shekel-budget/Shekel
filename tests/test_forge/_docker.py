@@ -6,6 +6,7 @@ a throwaway forge (2026-12-23), and refuses any other command, so a program that
 fails its test. WORLD holds:
 
 - ``containers.json``: each container by id, with its project, service, image, set and state;
+- ``volume``: what the live database's volume holds, a dump's text; absent when there is no volume;
 - ``calls``: each command it was given, a line each;
 - ``faults.json``: what is to go wrong, by the name ``_fault`` is asked for;
 - ``hung``: made when a command a fault has hang begins to.
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -22,6 +24,10 @@ import yaml
 
 #: A line in Gitea's settings by which this Gitea does not come up.
 BROKEN = "; this Gitea will not start\n"
+#: What a dump is, whole; one cut short is no such text.
+_DUMP = re.compile(r"the dump( of [a-z ]+\.)?")
+_LOAD = ["pg_restore", "-U", "gitea", "-d", "gitea", "--exit-on-error", "--single-transaction"]
+_READ = ["--exit-on-error", "--file=/dev/null"]
 _UP = ["up", "--detach", "--wait", "--wait-timeout", "180", "--pull", "never"]
 _LABEL = '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'
 _CREATED = ["--filter", "label=com.docker.compose.project=gitea", "--filter", "status=created"]
@@ -63,6 +69,14 @@ class Docker:
             time.sleep(60)
         return fault
 
+    @staticmethod
+    def _dump() -> str:
+        """The dump on standard input, which ``pg_restore`` reads to its end or fails."""
+        dump = sys.stdin.read()
+        if not _DUMP.fullmatch(dump):
+            sys.exit("pg_restore: error: could not read from input file: end of file")
+        return dump
+
     def _compose(self, files: list[str], does: list[str]) -> None:
         """``docker compose`` with ``files`` and the words ``does``."""
         folder = pathlib.Path(files[0]).parent
@@ -84,10 +98,48 @@ class Docker:
             print("\n".join(answers[tuple(does)]))
         elif does[:len(_UP)] == _UP:
             self._up(folder, services, layer, does[len(_UP):])
+        elif does == ["pull", "--quiet", "--policy", "missing"]:
+            if self._fault("pull") == "fails":
+                sys.exit("failed to resolve reference")
         elif layer["name"] == "gitea-restore-check":
             self._throwaway(does)
+        elif does[:3] == ["rm", "--stop", "--force"]:
+            self._fault(f"rm {does[3]}")
+            self._keep({key: one for key, one in self.containers().items()
+                        if (one["project"], one["service"]) != ("gitea", does[3])})
+        elif does == ["exec", "-T", "db", *_LOAD]:
+            self._load()
         else:
             sys.exit(f"docker compose {does}: not expected")
+
+    def _load(self) -> None:
+        """Load the dump on standard input into the live database, which must be up and empty, with
+        no Gitea beside it."""
+        dump = self._dump()
+        if self._fault("load") == "fails":
+            sys.exit("pg_restore: error: could not execute query: No space left on device")
+        assert [one["state"] for one in self.containers().values()] == ["healthy"], "not alone"
+        assert (self.world / "volume").read_text(encoding="utf-8") == "", "it is not empty"
+        (self.world / "volume").write_text(dump, encoding="utf-8")
+
+    def _volume(self, does: list[str]) -> None:
+        """``docker volume``, of the live database's."""
+        volume = self.world / "volume"
+        self._fault(f"volume {does[0]}")
+        if does == ["rm", "--force", "gitea-pgdata"]:
+            assert "db" not in [one["service"] for one in self.containers().values()], "in use"
+            volume.unlink(missing_ok=True)
+        elif does == ["create", "gitea-pgdata"]:
+            volume.touch()
+        else:
+            sys.exit(f"docker volume {does}: not expected")
+
+    def _start(self, names: list[str]) -> None:
+        """``docker start``: each container as it stands."""
+        held = self.containers()
+        for name in names:
+            _named(held, name)["state"] = "healthy"
+        self._keep(held)
 
     def _throwaway(self, does: list[str]) -> None:
         """What a throwaway forge alone is asked."""
@@ -95,33 +147,34 @@ class Docker:
             self._keep({key: one for key, one in self.containers().items()
                         if one["project"] == "gitea"})
         elif does[:3] == ["exec", "-T", "db"]:
-            assert does[3:] == ["pg_restore", "-U", "gitea", "-d", "gitea", "--exit-on-error",
-                                "--single-transaction"], does
-            if sys.stdin.read() != "the dump":
-                sys.exit("pg_restore: error: input file does not appear to be a valid archive")
+            assert does[3:] == _LOAD, does
+            self._dump()
         elif does[:3] == ["exec", "-T", "gitea"]:
             assert does[3:7] == ["gitea", "admin", "user", "generate-access-token"], does
             print("a-token")
         elif does == ["logs", "--tail", "20", "gitea"]:
             print("gitea says why")
-        elif does != ["pull", "--quiet", "--policy", "missing"]:
+        else:
             sys.exit(f"docker compose {does}, on the throwaway: not expected")
 
     def _up(self, folder: pathlib.Path, services: dict, layer: dict, words: list[str]) -> None:
         """``up`` of the services ``words`` name, or of all. A container is made again when the set
         it was made from is another and its service mounts a part of the set, as compose makes
-        Gitea's and not the database's; one that is stopped is started, and one that is still
-        stopping is left as it is."""
-        if self._fault("up") == "fails":
-            sys.exit("container gitea is unhealthy")
+        Gitea's and not the database's, or pins another image; one that is stopped is started, and
+        one that is still stopping is left as it is."""
         held = self.containers()
+        anew = not words and "gitea" not in [one["name"] for one in held.values()]
+        if "fails" in (self._fault("up"), self._fault(" ".join(["up", layer["name"], *words])),
+                       anew and self._fault("make gitea")):
+            sys.exit("container gitea is unhealthy")
         if any(one["state"] == "created" for one in held.values()):
             sys.exit("container has no healthcheck configured")
         for name in words or list(services):
             now = next((key for key, one in held.items()
                         if (one["project"], one["service"]) == (layer["name"], name)), None)
             mounts = any(volume.startswith("./") for volume in services[name]["volumes"])
-            if now is None or (mounts and held[now]["set"] != str(folder)):
+            if (now is None or (mounts and held[now]["set"] != str(folder))
+                    or held[now]["image"] != services[name]["image"]):
                 held.pop(now, None)
                 now = f"{name}-{time.time_ns()}"
                 called = layer["services"].get(name, {}).get("container_name")
@@ -158,14 +211,21 @@ class Docker:
                "{{.State.ExitCode}}": one.get("exit", 0), _LABEL: one["set"]}[asked])
 
     def _run(self, words: list[str]) -> None:
-        """``docker run`` of ``repositories.sh``, with this host's git, on the folder it is given,
-        which must be mounted read-only in a container that can write nothing and has no
-        network."""
+        """``docker run``, in a container that can write nothing and has no network, of
+        ``pg_restore`` reading a dump to its end, or of ``repositories.sh``, with this host's git,
+        on the folder it is given, which must be mounted read-only."""
         for needed in ("--rm", "--read-only"):
             assert needed in words, words
         given = dict(zip(words, words[1:]))
+        reads = given["--entrypoint"] == "pg_restore"
         assert [given[flag] for flag in ("--network", "--user", "--pull")] == [
-            "none", "1100:1100", "never"]
+            "none", "postgres" if reads else "1100:1100", "never"]
+        if reads:
+            assert words[-2:] == _READ and "--interactive" in words, words
+            self._dump()
+            if self._fault("read") == "fails":
+                sys.exit("pg_restore: error: unsupported version in file header")
+            return
         mounts = {volume.split(":")[1]: volume.split(":")[0]
                   for flag, volume in zip(words, words[1:])
                   if flag == "--volume" and volume.endswith(":ro")}
@@ -185,11 +245,18 @@ class Docker:
             self._inspect(asked[2], asked[3:])
         elif asked[0] == "stop":
             self._stop(asked[1])
+        elif asked[0] == "start":
+            self._start(asked[1:])
+        elif asked[0] == "volume":
+            self._volume(asked[1:])
+        elif asked == ["ps", "--all", "--quiet", "--no-trunc", "--filter", "name=^gitea$"]:
+            print("\n".join(key for key, one in self.containers().items()
+                            if one["name"] == "gitea"))
         elif asked[:3] == ["exec", "gitea-db", "pg_dump"]:
             assert _named(self.containers(), "gitea")["state"] == "exited", "Gitea is running"
             if self._fault("dump") == "fails":
                 sys.exit("pg_dump: error: the server closed the connection")
-            print("the dump", end="")
+            print((self.world / "volume").read_text(encoding="utf-8"), end="")
         elif asked[0] == "run":
             self._run(asked[1:])
         elif asked == ["ps", "--all", "--quiet", *_CREATED]:

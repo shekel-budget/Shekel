@@ -20,9 +20,8 @@ import subprocess
 import pytest
 import yaml
 
-from tests.test_forge._installed import BROKEN, COMPOSE, GITEA, STATE, Forge
+from tests.test_forge._installed import BROKEN, COMPOSE, GITEA, SECRETS, STATE, Forge
 
-_SECRETS = ("secret_key", "internal_token", "jwt_secret")
 #: Stands in for a program: notes its arguments, and what is asked for of its environment.
 _NOTED = '#!/bin/bash\nprintf "%s\\n" "$@" "${{GITEA_TOKEN-}}" >{into}\n'
 #: The stand-in for restic: one snapshot of this host, and each restore a copy of a folder.
@@ -66,7 +65,7 @@ def test_a_throwaway_forge_is_the_live_one_with_nothing_of_it():
                for key, volume in throwaway["volumes"].items())
     assert "networks" not in throwaway
     assert sorted(secret["file"] for secret in throwaway["secrets"].values()) == sorted(
-        f"/its/keys/{name}" for name in _SECRETS)
+        f"/its/keys/{name}" for name in SECRETS)
     binds = {mount["target"]: mount["source"] for service in throwaway["services"].values()
              for mount in service["volumes"] if mount["type"] == "bind"}
     assert binds == {"/etc/gitea": str(GITEA / "config"), "/var/lib/gitea": "/a/copy",
@@ -96,20 +95,13 @@ def test_compose_refuses_a_forge_that_is_neither(files, given, says):
 
 @pytest.fixture(name="forge")
 def _forge(tmp_path):
-    """A ``Forge`` up from its set, with its secrets, one copy of itself made, and stand-ins for
-    ``check-gitea.sh`` and restic."""
+    """A ``Forge`` up from its set and furnished, one copy of itself made."""
     forge = Forge(tmp_path)
-    repository = forge.state / "data/git/repositories/josh/one.git"
-    subprocess.run(("git", "init", "-q", "--bare", repository), check=True)
-    (forge.state / "secrets").mkdir()
-    for name in _SECRETS:
-        (forge.state / "secrets" / name).write_text(f"the {name}", encoding="utf-8")
+    forge.furnish()
     forge.comes_up()
     assert forge.run("backup.sh").returncode == 0
     [forge.copy] = forge.copies.iterdir()
     forge.noted = tmp_path / "noted"
-    (forge.installed / "check-gitea.sh").write_text(_NOTED.format(into=forge.noted),
-                                                    encoding="utf-8")
     forge.calls.write_text("", encoding="utf-8")
     return forge
 
@@ -200,11 +192,11 @@ def test_a_backup_itself_is_never_checked(forge):
     assert forge.asked() == []
 
 
-@pytest.mark.parametrize("gone", ["gitea.dump", "data", "refs", "set", *_SECRETS])
+@pytest.mark.parametrize("gone", ["gitea.dump", "data", "refs", "set", *SECRETS])
 def test_a_copy_without_a_part_is_refused(forge, restored, gone):
     """A copy with a part missing, its set among them, or secrets with one missing, is refused by
     name before Docker is asked anything."""
-    where = forge.state / "secrets" if gone in _SECRETS else restored
+    where = forge.state / "secrets" if gone in SECRETS else restored
     (where / gone).rename(forge.root / "gone")
 
     done = _check(forge, restored)
@@ -299,7 +291,7 @@ def test_the_weekly_test_checks_the_newest_copy_by_its_own_set(forge, offsite):
     assert forge.noted.read_text(encoding="utf-8").splitlines() == [
         str(copy), str(offsite.work / "secrets"), str(copy / "set"), ""]
     listed = (forge.root / "listed").read_text(encoding="utf-8").split()
-    assert {"gitea.dump", "refs", *_SECRETS, *COMPOSE} <= set(listed)
+    assert {"gitea.dump", "refs", *SECRETS, *COMPOSE} <= set(listed)
 
 
 @pytest.mark.parametrize(("wrong", "says"), [

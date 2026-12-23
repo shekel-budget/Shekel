@@ -8,12 +8,14 @@
 #
 #   1. It freezes the installed set (freeze-set.sh), which refuses a package pacman does not find
 #      whole.
-#   2. It refuses, leaving the containers as they are, when the forge is not here to bring up:
+#   2. It refuses, making no container again, when the forge is not here to bring up:
 #      Gitea's data folder is empty, or a service of the set has no container. Then a copy is to be
 #      put back first. Bringing it up would start Gitea on no repositories beside a full database,
 #      or PostgreSQL on an empty volume. It refuses too when the set pins another image than a
-#      container runs: a new version is an upgrade, which copies and rehearses first, and nothing
-#      can bring the old version back up on data the new one has changed.
+#      container runs: a new version is an upgrade (upgrade.sh), which copies and rehearses first,
+#      and nothing can bring the old version back up on data the new one has changed. Then it starts
+#      the two containers as they stand, since an upgrade that was killed can leave them stopped,
+#      which Docker does not start at a boot.
 #   3. `docker compose up` from the frozen set, which makes again only a container whose settings
 #      changed, and waits until each is healthy. Then every other set is removed.
 #   4. If that fails, it brings the set Gitea last came up from up again, so the forge keeps
@@ -40,23 +42,13 @@ compose_for live "$installed"
 held=$(find "$data" -mindepth 1 -maxdepth 1 -print -quit)
 [[ -n $held ]] || fail "$data is empty, so the forge is not brought up: put a copy back first."
 
-wanted=$("${compose[@]}" config --services)
-wanted=$(sort <<<"$wanted")
-made=$("${compose[@]}" ps --all --services)
-made=$(sort <<<"$made")
-missing=$(comm -23 <(echo "$wanted") <(echo "$made"))
-[[ -z $missing ]] || fail \
-    "no container is made for ${missing//$'\n'/, }, so the forge is not brought up: put a copy back first."
-
-wanted=$("${compose[@]}" config --images)
-wanted=$(sort -u <<<"$wanted")
-containers=$("${compose[@]}" ps --all --quiet)
-mapfile -t containers <<<"$containers"
-running=$(docker inspect --format '{{.Config.Image}}' "${containers[@]}")
-running=$(sort -u <<<"$running")
-[[ $wanted == "$running" ]] || fail \
-    "the installed set pins an image that is not the one running, so the forge is left as it is: upgrade it." \
-    "installed: ${wanted//$'\n'/, }" "running: ${running//$'\n'/, }"
+all_made
+images
+if [[ $pinned != "$running" ]]; then
+    docker start gitea-db gitea >/dev/null || say "the forge could not be started as it was." >&2
+    fail "the installed set pins an image that is not the one running, so the forge is left as it is: upgrade it." \
+        "installed: $pinned" "running: $running"
+fi
 
 # A run that died while compose made a container again leaves the new one beside the old, never
 # started, and compose's next `up` fails on it (measured 2026-12-23), so it is removed first.

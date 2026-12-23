@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # common.sh -- what the forge's programs share (step#5338): where its state is, the one lock they
-# take turns by, the frozen sets Gitea runs from, and how each starts containers from one. Each
-# sources it, having named their folder in `here`; run alone it does nothing.
+# take turns by, the frozen sets Gitea runs from, how each starts containers from one, and what makes
+# a copy of the forge whole. Each sources it, having named their folder in `here`; run alone it does
+# nothing.
 #
 # The package homelab-forge installs the programs in /usr/lib/homelab-forge, and beside them, in
 # set/, the forge's approved set: its compose files, Gitea's settings (config/) and the secret check
@@ -12,6 +13,8 @@
 #
 # The state folder, root's:
 #   data/, secrets/  Gitea's files and secrets, uid 1100's, 0700
+#   data.*           a data folder a copy replaced, and one not yet in place (put-back.sh)
+#   rehearsal/       the copy an upgrade is tried on (upgrade.sh)
 #   copies/          the nightly copies (backup.sh), root's, 0700
 #   sets/HASH/       a frozen set
 #   sets/current     a link to the set Gitea last came up whole from
@@ -31,16 +34,28 @@ sets=$state/sets
     # compose's words to start a set's containers, or some of them, and wait until each is healthy.
     # A container gives its verdict within about two minutes of starting (the compose file's health
     # checks); the limit is for one that never does. No image is pulled.
+    # A container called unhealthy ends the wait at once (measured 2026-12-23), so how long a version
+    # may take to start is for its set's health check to say.
     up=(up --detach --wait --wait-timeout 180 --pull never)
+    # compose's words to get each image of a set that this machine lacks, by the set's pins.
+    pull=(pull --quiet --policy missing)
 }
+# docker's words to run a program that has no network, no power and nothing it can write.
+sealed=(run --rm --pull never --network none --read-only --cap-drop ALL
+    --security-opt no-new-privileges:true)
 
 # What it makes is root's alone to read; a frozen set keeps the modes the package gave it.
 umask 077
 
-# fail LINE...: say why on standard error, after the program's name, and exit 1.
-fail() {
+# say LINE...: print each line after the program's name.
+say() {
     local program=${0##*/}
-    printf "${program%.sh}: %s\n" "$@" >&2
+    printf "${program%.sh}: %s\n" "$@"
+}
+
+# fail LINE...: say why on standard error, and exit 1.
+fail() {
+    say "$@" >&2
     exit 1
 }
 
@@ -48,10 +63,17 @@ fail() {
 # ended. Whatever stops, starts or copies Gitea holds it, so none of them meets another half done.
 # It is not the lock an install holds (homelab-apply-hold): that one refuses rather than waits, and
 # production's deploy holds it too.
+#
+# The lock is always descriptor 9, so a program one of these starts begins with it open, and is in
+# its caller's turn: the two hold one lock, which flock then grants at once.
 take_turns() {
-    local lock
-    exec {lock}>>"$state/lock"
-    flock "$lock"
+    [[ /proc/self/fd/9 -ef $state/lock ]] || exec 9>>"$state/lock"
+    flock 9
+}
+
+# end_turn: let the lock go before this program ends, for one it asks of another, which waits for it.
+end_turn() {
+    exec 9>&-
 }
 
 # compose_for live|throwaway SET: have `compose` be docker compose's words for the live forge, or for
@@ -60,18 +82,101 @@ compose_for() {
     compose=(docker compose --file "$2/docker-compose.yml" --file "$2/docker-compose.$1.yml")
 }
 
-# repositories refs|fsck SET DATA: repositories.sh on the copy DATA of Gitea's data folder, in the
-# image SET pins for Gitea and as Gitea's uid: git there reads repositories its own user owns, and
-# no git runs as root over Gitea's files. It has no network and can write nothing.
-repositories() {
-    local compose settings image
+# image SERVICE SET: print the image SET pins for SERVICE.
+image() {
+    local compose settings
     compose_for live "$2"
     settings=$("${compose[@]}" config --format json)
-    image=$(jq -er .services.gitea.image <<<"$settings")
-    docker run --rm --pull never --network none --read-only --user 1100:1100 --cap-drop ALL \
-        --security-opt no-new-privileges:true \
+    jq -er --arg service "$1" '.services[$service].image' <<<"$settings"
+}
+
+# all_made: refuse unless each service of the set in `compose` has a container. One has none while a
+# copy is part-way back, or before one ever was.
+all_made() {
+    local services made missing
+    services=$("${compose[@]}" config --services)
+    services=$(sort <<<"$services")
+    made=$("${compose[@]}" ps --all --services)
+    made=$(sort <<<"$made")
+    missing=$(comm -23 <(echo "$services") <(echo "$made"))
+    [[ -z $missing ]] || fail \
+        "no container is made for ${missing//$'\n'/, }, so the forge is left as it is: put a copy back first."
+}
+
+# images: have `pinned` be the images the set in `compose` pins, and `running` those the forge's
+# containers were made from, each sorted, on one line. They differ until the forge is upgraded.
+images() {
+    local containers
+    pinned=$("${compose[@]}" config --images)
+    pinned=$(sort -u <<<"$pinned")
+    containers=$("${compose[@]}" ps --all --quiet)
+    mapfile -t containers <<<"$containers"
+    running=$(docker inspect --format '{{.Config.Image}}' "${containers[@]}")
+    running=$(sort -u <<<"$running")
+    pinned=${pinned//$'\n'/, } running=${running//$'\n'/, }
+}
+
+# runs_by: print the frozen set Gitea's container was made from, as compose wrote it there.
+# sets/current can be another: a bring-up or a put-back killed at its last step leaves it so.
+runs_by() {
+    local set
+    set=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' gitea)
+    [[ $set == "$sets"/* ]] || fail "Gitea runs by $set, which is no frozen set."
+    printf '%s\n' "$set"
+}
+
+# start_gitea SET: have Gitea up and healthy again after it was stopped, by SET, the one it ran by.
+# Docker finishes a stop whose client was killed, and a start sent before it has is lost (measured
+# 2026-12-23). Another stop waits for it, and stops nothing already stopped.
+start_gitea() {
+    local compose
+    compose_for live "$1"
+    docker stop gitea >/dev/null
+    "${compose[@]}" "${up[@]}" gitea \
+        || fail "Gitea did not come up again: docker logs gitea says why."
+}
+
+# whole COPY SET: refuse unless COPY has each part of a copy backup.sh makes, and SET is a set.
+whole() {
+    local part
+    for part in gitea.dump data refs; do
+        [[ -e $1/$part ]] || fail "$1 holds no $part, so it is not a whole copy."
+    done
+    for part in docker-compose{,.live,.throwaway}.yml; do
+        [[ -f $2/$part ]] || fail "$2 is not a set: it holds no $part."
+    done
+}
+
+# repositories refs|fsck SET DATA: repositories.sh on the copy DATA of Gitea's data folder, in the
+# image SET pins for Gitea and as Gitea's uid: git there reads repositories its own user owns, and
+# no git runs as root over Gitea's files.
+repositories() {
+    local image
+    image=$(image gitea "$2")
+    docker "${sealed[@]}" --user 1100:1100 \
         --volume "$here/repositories.sh:/srv/repositories.sh:ro" --volume "$3:/srv/data:ro" \
         --entrypoint bash "$image" /srv/repositories.sh "$1" /srv/data
+}
+
+# same_refs SET DATA LIST: print the refs of the repositories in DATA (repositories.sh), and refuse
+# unless they equal LIST, the one made with the copy DATA is from.
+same_refs() {
+    local refs listed
+    refs=$(repositories refs "$1" "$2")
+    listed=$(cat "$3")
+    if [[ $refs != "$listed" ]]; then
+        diff <(printf '%s\n' "$refs") "$3" >&2 || true
+        fail "the repositories' refs differ from the copy's list (above: < restored, > the list)."
+    fi
+    printf '%s\n' "$refs"
+}
+
+# load COPY: start the database of the set in `compose`, whose volume is empty, and load COPY's dump
+# into it, whole or not at all.
+load() {
+    "${compose[@]}" "${up[@]}" db || fail "PostgreSQL did not start."
+    "${compose[@]}" exec -T db \
+        pg_restore -U gitea -d gitea --exit-on-error --single-transaction <"$1/gitea.dump"
 }
 
 # freeze FOLDER: copy the set in FOLDER into sets/, whole or not at all, and print the copy's path.

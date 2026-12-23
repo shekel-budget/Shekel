@@ -27,6 +27,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 GITEA = ROOT / "forge/gitea"
 #: The state folder, as ``common.sh`` and the live forge's compose file each name it.
 STATE = "/var/lib/homelab-forge"
+#: Gitea's secrets.
+SECRETS = ("secret_key", "internal_token", "jwt_secret")
 #: The compose files of a set.
 COMPOSE = ("docker-compose.yml", "docker-compose.live.yml", "docker-compose.throwaway.yml")
 
@@ -91,6 +93,7 @@ class Forge:
         self.stand_in("homelab-apply-hold", _HOLD.format(host=str(ROOT / "forge/host"),
                                                          lock=str(self.door)))
         services = yaml.safe_load((self.set / COMPOSE[0]).read_text())["services"]
+        self.volume.write_text("the dump", encoding="utf-8")
         self.stand({name: {"project": "gitea", "service": name, "image": service["image"],
                            "name": {"db": "gitea-db"}.get(name, name), "set": "/a/clone",
                            "state": "healthy"} for name, service in services.items()})
@@ -114,6 +117,11 @@ class Forge:
     def calls(self) -> pathlib.Path:
         """The file of every command Docker was given."""
         return self.world / "calls"
+
+    @property
+    def volume(self) -> pathlib.Path:
+        """What the live database holds, as ``_docker.py`` keeps it."""
+        return self.world / "volume"
 
     @property
     def record(self) -> pathlib.Path:
@@ -154,6 +162,33 @@ class Forge:
         self.record.write_text(json.dumps({
             str(file): file.read_bytes().decode("latin-1")
             for file in self.installed.rglob("*") if file.is_file()}), encoding="utf-8")
+
+    def pin(self, *services: str) -> list[str]:
+        """Have the installed set pin another image for each of ``services``; those images."""
+        compose = self.set / COMPOSE[0]
+        text = compose.read_text(encoding="utf-8")
+        moved = []
+        for service in services:
+            now = yaml.safe_load(text)["services"][service]["image"]
+            moved.append(now[:-64] + "0" * 64)
+            text = text.replace(now, moved[-1])
+        compose.write_text(text, encoding="utf-8")
+        self.install()
+        return moved
+
+    def furnish(self) -> None:
+        """Give the forge the empty repository josh/one.git and Gitea's secrets, and have
+        ``check-gitea.sh``, which needs a running Gitea, be a stand-in that notes its arguments
+        and its token in ``noted``, and fails once ``broken`` is there."""
+        subprocess.run(("git", "init", "-q", "--bare",
+                        self.state / "data/git/repositories/josh/one.git"), check=True)
+        (self.state / "secrets").mkdir()
+        for name in SECRETS:
+            (self.state / "secrets" / name).write_text(f"the {name}", encoding="utf-8")
+        (self.installed / "check-gitea.sh").write_text(
+            f'#!/bin/bash\nprintf "%s\\n" "$@" "$GITEA_TOKEN" >{self.root}/noted\n'
+            f"! [[ -e {self.root}/broken ]]\n", encoding="utf-8")
+        self.install()
 
     def go_wrong(self, **faults: object) -> None:
         """Have ``faults`` alone go wrong in Docker, by the names ``_docker.py`` asks for, an
@@ -196,4 +231,4 @@ class Forge:
         return self.calls.read_text(encoding="utf-8").splitlines()
 
 
-__all__ = ["BROKEN", "COMPOSE", "GITEA", "ROOT", "STATE", "Forge", "held"]
+__all__ = ["BROKEN", "COMPOSE", "GITEA", "ROOT", "SECRETS", "STATE", "Forge", "held"]

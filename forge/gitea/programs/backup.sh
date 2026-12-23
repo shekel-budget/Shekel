@@ -21,7 +21,8 @@
 #   backup.sh                  the nightly copy: Gitea is started again once its files are copied
 #   backup.sh --leave-stopped  the copy before an upgrade: Gitea is left stopped once the copy is
 #                              whole, so nothing is written between the copy and the upgrade, and
-#                              the copy is what a rollback puts back
+#                              the copy is what a rollback puts back. upgrade.sh reads the copy's
+#                              path, alone, on standard output; the rest is on standard error
 #
 # It runs as root, by gitea-backup.service each night (gitea-backup.timer, 01:40), and holds the
 # forge's lock throughout, so nothing else starts or stops Gitea meanwhile. It fails, which alerts,
@@ -44,26 +45,16 @@ self=$(readlink -f "$0")
 here=${self%/*}
 source "$here/common.sh"
 kept=3
+if $leave_stopped; then
+    exec 3>&1 >&2
+fi
 
 take_turns
 running=$(docker inspect --format '{{.State.Running}}' gitea)
 [[ $running == true ]] || fail "Gitea is not running, so no copy is made and it is left stopped."
 running=$(docker inspect --format '{{.State.Running}}' gitea-db)
 [[ $running == true ]] || fail "Gitea's database is not running, so no copy is made."
-# What Gitea runs by is what compose made its container from. sets/current can be the set before it:
-# a bring-up killed at its last step leaves it so.
-set=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' gitea)
-[[ $set == "$sets"/* ]] || fail "Gitea runs by $set, which is no frozen set, so no copy is made."
-compose_for live "$set"
-
-# start_gitea: have Gitea up and healthy, by the set it ran by; it is also the EXIT trap while Gitea
-# is stopped. Docker finishes a stop whose client was killed, and a start sent before it has is lost
-# (measured 2026-12-23). Another stop waits for it, and stops nothing already stopped.
-start_gitea() {
-    docker stop gitea >/dev/null
-    "${compose[@]}" "${up[@]}" gitea \
-        || fail "Gitea did not come up again: docker logs gitea says why."
-}
+set=$(runs_by)
 
 # A run that died part-way leaves its partial folder, which nothing reads.
 find "$copies" -mindepth 1 -maxdepth 1 -name '.partial-*' -exec rm -rf -- {} +
@@ -72,7 +63,7 @@ partial=$copies/.partial-$stamp
 mkdir "$partial"
 cp -a "$set" "$partial/set"
 
-trap start_gitea EXIT
+trap 'start_gitea "$set"' EXIT
 stopped=$(date +%s%N)
 docker stop gitea >/dev/null
 # 0 is a clean shutdown; 137 is the kill after its grace (the compose file's), mid-write.
@@ -81,7 +72,7 @@ code=$(docker inspect --format '{{.State.ExitCode}}' gitea)
 docker exec gitea-db pg_dump -U gitea -Fc -Z0 gitea >"$partial/gitea.dump"
 cp -a --reflink=always "$data" "$partial/data"
 if ! $leave_stopped; then
-    start_gitea
+    start_gitea "$set"
     trap - EXIT
     now=$(date +%s%N)
     echo "backup: Gitea was healthy again $(((now - stopped) / 1000000)) ms after it was stopped"
@@ -93,7 +84,8 @@ sync --file-system "$partial"
 mv "$partial" "$copies/$stamp"
 if $leave_stopped; then
     trap - EXIT
-    echo "backup: Gitea is left stopped, as asked; \`docker start gitea\` starts it as it was"
+    echo "backup: Gitea is left stopped, as asked"
+    echo "$copies/$stamp" >&3
 fi
 old=$(find "$copies" -mindepth 1 -maxdepth 1 -name '20*Z' | LC_ALL=C sort | head -n -"$kept")
 if [[ -n $old ]]; then

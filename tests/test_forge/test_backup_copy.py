@@ -80,13 +80,15 @@ def test_a_copy_holds_what_it_takes_to_stand_the_forge_up(forge):
 
 
 def test_the_copy_before_an_upgrade_leaves_gitea_stopped(forge):
-    """``--leave-stopped`` makes the same copy and never starts Gitea again."""
+    """``--leave-stopped`` makes the same copy, never starts Gitea again, and prints the copy's
+    path, which the upgrade reads, alone."""
     forge.calls.write_text("", encoding="utf-8")
 
     done = forge.run("backup.sh", "--leave-stopped")
 
     assert done.returncode == 0, done.stderr
     [copy] = _named(forge)
+    assert done.stdout == f"{copy}\n"
     _whole(forge, copy, forge.current())
     assert forge.one()["state"] == "exited"
     assert not [call for call in forge.asked() if " up " in call]

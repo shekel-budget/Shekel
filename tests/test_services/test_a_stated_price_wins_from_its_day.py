@@ -202,6 +202,18 @@ class TestAFirstPriceCorrected:
 
         assert _series(definition) == [(None, "100.00"), (effective_on, "120.00")]
 
+    def test_from_the_day_it_was_made_it_is_a_change_from_that_day(self, definition):
+        """Recorded on 08-11, and $100.00 stated today as from 08-11.
+
+        The figure stated names the day the first price was recorded, and it is stated
+        a day later, so what the bill cost before 08-11 stays $1,000.00.
+        """
+        _holds(definition, (None, "1000.00"), recorded=_YESTERDAY)
+
+        _states(definition, "100.00", _YESTERDAY)
+
+        assert _series(definition) == [(None, "1000.00"), (_YESTERDAY, "100.00")]
+
     def test_a_first_price_no_longer_in_effect_is_left_alone(self, definition):
         """$120.00 from July answers today, so $130.00 changes that and not the first price."""
         _holds(definition, (None, "100.00"), (_JULY, "120.00"), recorded=_TODAY)

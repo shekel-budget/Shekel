@@ -28,7 +28,8 @@ No price on any day moves.  Measured on the 2026-12-22 production copy, the card
 added and its file imported so that every revision below runs, both directions
 run and every definition priced on every day of 2023 to 2030: 163 first prices,
 17 of them ``078c307c3932``'s, one version deleted, 0 of 476,286 day-prices
-moved either way, and no row of any other table changed.
+moved either way, and no other row of ``auth``, ``budget``, ``ref`` or
+``salary`` changed (``system.audit_log`` takes a row for each write).
 
 **The downgrade dates each first price** on the day it was recorded, its
 ``created_at`` in New York, or on the day before the next change where that is

@@ -85,8 +85,10 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
     are PARTIAL unique indexes -- at most one version per template per date, so
     a same-day correction edits that row rather than appending a second, and
     ``NULLS NOT DISTINCT``, so at most one with no date, its first price -- and
-    each doubles as the index for the as-of lookup
-    (``WHERE <fk> = ? AND effective_date <= ? ORDER BY effective_date DESC``).
+    each doubles as the index a definition's versions are loaded by
+    (``WHERE <fk> = ?``).  The as-of answer is worked out over the loaded
+    versions (``template_amount_service.amount_as_of``), never in SQL: a
+    comparison on ``effective_date`` skips the first price, whose date is NULL.
     Partial rather than plain: half this table's rows carry ``NULL`` in either
     key, and an index over those NULLs answers no query.
 
@@ -131,7 +133,7 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
             name="ck_template_amount_versions_effective_date_range",
         ),
         # At most one version per template per date, and at most one with no
-        # date (NULLS NOT DISTINCT), per arm; also the as-of index.  Partial so
+        # date (NULLS NOT DISTINCT), per arm; also the load index.  Partial so
         # the half of the table carrying NULL in one key is not indexed under
         # it.
         db.Index(

@@ -11,10 +11,8 @@ states:
 * the DEFINITION carries the owner, both accounts, the category and the name,
   is live, and has no rule (``recurs`` is ``False`` on it and on its
   transfer);
-* its PRICE is one version stated from the day the transfer is made, never
-  its due date, and an edit of the amount from a day between the two, or
-  before a back-dated due date, reaches the transfer (the module docstring's
-  worked example, run);
+* its PRICE is one version, its first price, with no date (step#5313), so an
+  edit of the amount from any day up to its due date reaches the transfer;
 * the transfer is due on its paycheck's START unless a day is stated
   (**R-BAL22**) and answers that day as its occurrence (**R-BAL94**), is born
   Projected and unflagged, and is priced ``derived(TEMPLATE)``;

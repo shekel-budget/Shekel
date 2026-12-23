@@ -256,9 +256,8 @@ def create_contribution_transfer(account_id):
     # ONE schedule read for the whole request: the suggested amount spreads
     # the annual limit over the owner's paychecks, and the recurrence rule
     # below is anchored against the same calendar.  Two loads would be two
-    # answers to one question (plan step R7a-2a).  The owner's civil day is
-    # read once for the same reason: the rule starts on it and the amount's
-    # price series opens on it, and two reads could straddle midnight.
+    # answers to one question (plan step R7a-2a).  The owner's civil day is the
+    # day the rule starts on; the amount is the first price, which has no date.
     calendar = calendar_for(current_user.id)
     today = display_today()
 

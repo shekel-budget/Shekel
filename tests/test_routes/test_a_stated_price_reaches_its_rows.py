@@ -40,6 +40,7 @@ from tests.test_routes.test_one_off_row_doors._helpers import _placed
 _FEB_5 = date(2026, 2, 5)
 _FEB_13 = date(2026, 2, 13)
 _FEB_14 = date(2026, 2, 14)
+_FEB_26 = date(2026, 2, 26)
 _FEB_27 = date(2026, 2, 27)
 _MAR_1 = date(2026, 3, 1)
 _MAR_3 = date(2026, 3, 3)
@@ -77,10 +78,10 @@ def _monthly(seed_user, kind, starts_on, price, *, made_on=_FEB_13):
     return _made_on(template, made_on)
 
 
-def _once(seed_user, kind, period, price):
-    """A one-time *kind* due on *period*'s payday, made on Feb 13."""
+def _once(seed_user, kind, period, price, *, made_on=_FEB_13):
+    """A one-time *kind* due on *period*'s payday, made on *made_on*."""
     if kind == "bill":
-        return _made_on(_placed(seed_user, period, amount=price).template, _FEB_13)
+        return _made_on(_placed(seed_user, period, amount=price).template, made_on)
     transfer = place_one_time_transfer(
         OneTimeTransferToPlace(
             user_id=seed_user["user"].id,
@@ -90,7 +91,7 @@ def _once(seed_user, kind, period, price):
         ),
         derived_span(period), scenario_id=seed_user["scenario"].id,
     )
-    return _made_on(transfer.template, _FEB_13)
+    return _made_on(transfer.template, made_on)
 
 
 def _worth(template):
@@ -152,6 +153,35 @@ class TestAOneTimeItem:
         assert sorted(worth)[:2] == [_FEB_27, _MAR_13]
         assert set(worth.values()) == {Decimal("200.00")}
         _checking_pays_only(seed_user, "200.00")
+
+    @_EACH_KIND
+    def test_made_today_and_due_yesterday_every_row_reads_the_amount_typed_today(
+        self, auth_client, seed_user, seed_periods, kind,
+    ):
+        """Added today at $162.25, due on Feb 13's payday, and made to repeat from it at $200.00.
+
+        Both figures were typed today, so the second corrects the first.  A bill's price
+        was dated on Feb 13, its due date, so that row stayed at $162.25 and checking read
+        $837.75 on Feb 26.
+        """
+        template = _once(
+            seed_user, kind, seed_periods[3], "162.25", made_on=_FEB_14,
+        )
+
+        _saved(
+            auth_client, template, amount="200.00", interval_n="1",
+            recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)),
+            starts_on=_FEB_13.isoformat(),
+        )
+
+        worth = _worth(template)
+        assert sorted(worth)[:2] == [_FEB_13, _FEB_27]
+        assert set(worth.values()) == {Decimal("200.00")}
+        assert series_image(template) == ((None, Decimal("200.00")),)
+        assert balance_at(
+            seed_user["account"],
+            BalanceContext.build(seed_user["user"].id, as_of=_FEB_14), _FEB_26,
+        ) == Decimal("800.00")
 
     @pytest.mark.parametrize("effective_from", ["", "2026-02-10"])
     def test_a_transfers_amount_edited_reaches_its_row(

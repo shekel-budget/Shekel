@@ -297,9 +297,9 @@ class TestACard:
         and five the fixtures it is made of.
         """
         day = periods[3].start_date
-        soonest = _an_envelope(db, seed_user, periods[5], category)
-        _an_envelope(db, seed_user, periods[6], category)
         _an_envelope(db, seed_user, periods[5], category, account=charged)
+        _an_envelope(db, seed_user, periods[6], category)
+        soonest = _an_envelope(db, seed_user, periods[5], category)
         _seed_import(
             db, charged, stated="-100.00", effective_on=day + 3 * _DAY, lines=[],
             period=(day - _DAY, day + 3 * _DAY),

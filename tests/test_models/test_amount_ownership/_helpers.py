@@ -81,6 +81,7 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "template_id": definition.id,
         "pay_period_id": period.id,
         "scenario_id": seed_user["scenario"].id,
+        "series_number": 1,
         "account_id": seed_user["account"].id,
         "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
         "name": "Ownership control",
@@ -213,6 +214,7 @@ def _insert_transaction_row(seed_user, seed_periods, *, figure, source_id,
         "transaction_type_id": expense_type.id,
         "estimated_amount": figure,
         "amount_source_id": source_id,
+        "series_number": 1,
         "due_date": seed_periods[0].start_date,
         "occurs_on": seed_periods[0].start_date,
     }
@@ -252,6 +254,7 @@ def _insert_transfer_row(data, *, figure, source_id, **overrides):
         "name": "Ownership control",
         "amount": figure,
         "amount_source_id": source_id,
+        "series_number": 1,
         # DATED, because the row names a definition and
         # ``ck_transfers_template_row_needs_due_date`` (plan step X-bv-2)
         # refuses a linked row without a date: a probe that violated TWO
@@ -308,6 +311,7 @@ def _make_transfer(data, **overrides):
         "transfer_template_id": None,
         "pay_period_id": data["periods"][0].id,
         "scenario_id": data["scenario"].id,
+        "series_number": 1,
         "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
         "name": "Ownership control",
         "amount_ownership": AmountOwnership.own(Decimal("100.00")),

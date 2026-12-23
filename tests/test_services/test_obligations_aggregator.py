@@ -180,7 +180,7 @@ def _fake_template(
     )
     template.amount_versions = [
         TemplateAmountVersion(
-            id=_STAND_IN_TEMPLATE, effective_date=None, amount=amount,
+            series_number=1, id=_STAND_IN_TEMPLATE, effective_date=None, amount=amount,
         ),
     ]
     template.recurrence_rule = RecurrenceRule(

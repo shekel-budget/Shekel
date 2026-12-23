@@ -127,7 +127,7 @@ def _new_row(source, period, ownership, *, is_override) -> Transaction:
     definition's placed row before its figure was written.
     """
     return Transaction(
-        user_id=source.user_id, template_id=source.template_id,
+        series_number=1, user_id=source.user_id, template_id=source.template_id,
         pay_period_id=period.id, scenario_id=source.scenario_id,
         account_id=source.account_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),

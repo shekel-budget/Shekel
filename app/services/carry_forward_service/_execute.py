@@ -31,6 +31,7 @@ from app.services.one_off import (
     state_due_date,
 )
 from app.services.recurrence import compute_due_date
+from app.services.template_amount_service import current_series
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.log_events import BUSINESS, EVT_CARRY_FORWARD, log_event
 
@@ -962,6 +963,9 @@ def _create_target_override_row(
         user_id=source_txn.user_id,
         account_id=source_txn.account_id,
         template_id=source_txn.template_id,
+        # The CURRENT schedule dates this row, so it is the current series' too, and
+        # not the source's, which an older schedule may have written.
+        series_number=current_series(source_txn.template),
         pay_period_id=target_period.period_id,
         scenario_id=scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),

@@ -126,6 +126,7 @@ def _make_transaction(seed_user, seed_periods, **overrides):
         "template_id": definition.id,
         "pay_period_id": seed_periods[0].id,
         "scenario_id": seed_user["scenario"].id,
+        "series_number": 1,
         "account_id": seed_user["account"].id,
         "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
         "name": "Settlement control",

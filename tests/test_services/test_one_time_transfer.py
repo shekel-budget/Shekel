@@ -489,7 +489,7 @@ class TestTheRemoval:
             later = _period(seed_user, seed_periods_today, 6)
             other = transfer_service.create_transfer(
                 transfer_service.TransferSpec(
-                    user_id=seed_user["user"].id,
+                    series_number=1, user_id=seed_user["user"].id,
                     from_account_id=first.from_account_id,
                     to_account_id=first.to_account_id,
                     pay_period_id=later.period_id,

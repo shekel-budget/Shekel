@@ -77,7 +77,7 @@ def _seed_geico_history(template):
         (date(2026, 9, 1), "165.30"),
     ):
         template.amount_versions.append(TemplateAmountVersion(
-            effective_date=eff, amount=Decimal(amount),
+            series_number=1, effective_date=eff, amount=Decimal(amount),
         ))
     db.session.flush()
 
@@ -614,7 +614,7 @@ class TestStorageConstraints:
             txn = _txn_template(seed_user)
             xfer = _xfer_template(seed_user, savings)
             db.session.add(TemplateAmountVersion(
-                transaction_template_id=txn.id,
+                series_number=1, transaction_template_id=txn.id,
                 transfer_template_id=xfer.id,
                 effective_date=date(2026, 4, 1),
                 amount=Decimal("100.00"),
@@ -631,7 +631,7 @@ class TestStorageConstraints:
         """
         with app.app_context():
             db.session.add(TemplateAmountVersion(
-                effective_date=date(2026, 4, 1), amount=Decimal("100.00"),
+                series_number=1, effective_date=date(2026, 4, 1), amount=Decimal("100.00"),
             ))
             with pytest.raises(IntegrityError, match="one_owner"):
                 db.session.flush()
@@ -643,7 +643,7 @@ class TestStorageConstraints:
             template = _txn_template(seed_user)
             for amount in ("178.00", "165.30"):
                 template.amount_versions.append(TemplateAmountVersion(
-                    effective_date=date(2026, 4, 1), amount=Decimal(amount),
+                    series_number=1, effective_date=date(2026, 4, 1), amount=Decimal(amount),
                 ))
             with pytest.raises(IntegrityError, match="transaction_effective"):
                 db.session.flush()
@@ -661,7 +661,7 @@ class TestStorageConstraints:
             )
             template = _xfer_template(seed_user, savings)
             template.amount_versions.append(TemplateAmountVersion(
-                effective_date=date(2026, 4, 1), amount=Decimal("0.00"),
+                series_number=1, effective_date=date(2026, 4, 1), amount=Decimal("0.00"),
             ))
             with pytest.raises(IntegrityError, match="transfer_positive_amount"):
                 db.session.flush()
@@ -672,7 +672,7 @@ class TestStorageConstraints:
         with app.app_context():
             template = _txn_template(seed_user, amount="0.00")
             template.amount_versions.append(TemplateAmountVersion(
-                effective_date=date(2026, 4, 1), amount=Decimal("0.00"),
+                series_number=1, effective_date=date(2026, 4, 1), amount=Decimal("0.00"),
             ))
             db.session.flush()
 
@@ -689,7 +689,7 @@ class TestStorageConstraints:
         with app.app_context():
             template = _txn_template(seed_user)
             template.amount_versions.append(TemplateAmountVersion(
-                effective_date=date(202, 8, 11), amount=Decimal("165.30"),
+                series_number=1, effective_date=date(202, 8, 11), amount=Decimal("165.30"),
             ))
             with pytest.raises(IntegrityError, match="effective_date_range"):
                 db.session.flush()

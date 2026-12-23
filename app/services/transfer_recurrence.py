@@ -78,6 +78,7 @@ from app.services.recurrence_engine import (
     resolve_generation_plan,
 )
 from app.services import transfer_legs, transfer_service
+from app.services.template_amount_service import current_series
 from app.services.use_the_template import restored_by_use
 from app.utils.log_events import (
     BUSINESS,
@@ -695,6 +696,7 @@ def _create_from_definition(
             pay_period_id=placed.period_id,
             occurs_on=placed.occurs_on,
             place_in_line=placed.place_in_line,
+            series_number=current_series(template),
             scenario_id=scenario_id,
             status_id=projected_id,
             transfer_template_id=template.id,

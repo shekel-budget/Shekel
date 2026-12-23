@@ -27,6 +27,7 @@ from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._pass import create_for_unclaimed_occurrences
 from app.services.recurrence_engine._amounts import _derive_row_fields
 from app.services.recurrence_engine._plan import resolve_generation_plan
+from app.services.template_amount_service import current_series
 from app.utils.log_events import (
     BUSINESS,
     EVT_RECURRENCE_GENERATED,
@@ -74,12 +75,13 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     # is this engine's, and that split is the whole of it since plan step
     # balance:X-au-d.
     dating = RowDating.of(template, comes_on=schedule.comes_on)
+    series_number = current_series(template)
 
     def _new_row(placement):
         """Build and stage one generated transaction for *placement*.
 
         Every derived column comes from the ONE statement of them
-        (:class:`~._amounts.DerivedRowFields`); the six below say what this
+        (:class:`~._amounts.DerivedRowFields`); those below say what this
         row IS rather than what the template says.  ``occurs_on`` and
         ``place_in_line`` are deliberately not among the derived: they are
         WHICH occurrence this row answers, its date and its place in the line
@@ -109,6 +111,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
             pay_period_id=placement.period.period_id,
             occurs_on=placement.occurrence,
             place_in_line=placement.place_in_line,
+            series_number=series_number,
             scenario_id=scenario_id,
             status_id=plan.projected_id,
             is_override=False,

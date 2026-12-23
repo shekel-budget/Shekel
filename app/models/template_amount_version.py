@@ -36,6 +36,16 @@ series held flat before it; a price stated from an earlier day then lost to that
 date on every row due from it.  See
 :func:`app.services.template_amount_service.amount_as_of`.
 
+**A definition can hold several series, one for each rhythm it has had** (step#5216's
+task#6205).  A price belongs to one schedule: $1,200.00 a month is not $1,200.00 a
+paycheck.  A change of how often a bill repeats leaves the old schedule's unpaid bill due
+(**ruling#5684**) and starts the new schedule after it, and the two can fall on
+interleaved dates, so no date says which price a bill has.  ``series_number`` says it, on
+each price here and on each row a definition placed (``Transaction.series_number``,
+``Transfer.series_number``).  The definition's CURRENT series is the highest number among
+its prices, worked out and never stored
+(:func:`app.services.template_amount_service.current_series`).
+
 **Which definitions have a series, and which must not.**  A version records an
 amount somebody STATED.  A template whose amount is DERIVED gets no series at
 all, because building a price history over a derived quantity manufactures a
@@ -49,7 +59,7 @@ predicate, and that module holds every write door.
 X-au-e.**  It was additive at X-au-a -- ``default_amount`` was authoritative
 and nothing read this table -- then X-au-b built the resolver over it, and
 X-au-e cut generated rows onto it: such a row stores no figure and is worth
-what this series states on its own due date (amount rule 3,
+what its own series here states on its own due date (amount rule 3,
 ``template_amount_service.amount_as_of``).  **Two consequences a reader needs.**
 A definition with NO version here generates rows nothing can price, which is
 why every create door calls ``open_series`` and why
@@ -82,9 +92,9 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
     nobody stated for anything is not an amount.
 
     ``uq_template_amount_versions_transaction_effective`` and its transfer twin
-    are PARTIAL unique indexes -- at most one version per template per date, so
-    a same-day correction edits that row rather than appending a second, and
-    ``NULLS NOT DISTINCT``, so at most one with no date, its first price -- and
+    are PARTIAL unique indexes -- at most one version per template, series and date,
+    so a same-day correction edits that row rather than appending a second, and
+    ``NULLS NOT DISTINCT``, so at most one with no date, a series' first price -- and
     each doubles as the index a definition's versions are loaded by
     (``WHERE <fk> = ?``).  The as-of answer is worked out over the loaded
     versions (``template_amount_service.amount_as_of``), never in SQL: a
@@ -132,20 +142,26 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
             "AND effective_date <= DATE '2100-12-31'",
             name="ck_template_amount_versions_effective_date_range",
         ),
-        # At most one version per template per date, and at most one with no
-        # date (NULLS NOT DISTINCT), per arm; also the load index.  Partial so
+        # The first series is number 1
+        # (``template_amount_service.FIRST_SERIES``) and each after it the next.
+        db.CheckConstraint(
+            "series_number >= 1",
+            name="ck_template_amount_versions_positive_series_number",
+        ),
+        # At most one version per template, series and date, and at most one with
+        # no date (NULLS NOT DISTINCT), per arm; also the load index.  Partial so
         # the half of the table carrying NULL in one key is not indexed under
         # it.
         db.Index(
             "uq_template_amount_versions_transaction_effective",
-            "transaction_template_id", "effective_date",
+            "transaction_template_id", "series_number", "effective_date",
             unique=True,
             postgresql_where=db.text("transaction_template_id IS NOT NULL"),
             postgresql_nulls_not_distinct=True,
         ),
         db.Index(
             "uq_template_amount_versions_transfer_effective",
-            "transfer_template_id", "effective_date",
+            "transfer_template_id", "series_number", "effective_date",
             unique=True,
             postgresql_where=db.text("transfer_template_id IS NOT NULL"),
             postgresql_nulls_not_distinct=True,
@@ -170,7 +186,10 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
         ),
         nullable=True,
     )
-    # NULL is the definition's FIRST price, which names no day it began: it
+    # Which of the definition's series this price is in (the module docstring).  No
+    # default: a writer that forgets it is refused at the flush.
+    series_number = db.Column(db.Integer, nullable=False)
+    # NULL is the series' FIRST price, which names no day it began: it
     # answers every day before the first dated version, so a date on it would
     # say nothing until a price stated from an earlier day turned that date into
     # a price change nobody stated (step#5313).
@@ -193,5 +212,5 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
         )
         return (
             f"<TemplateAmountVersion id={self.id} {owner} "
-            f"effective={self.effective_date} amount={self.amount}>"
+            f"series={self.series_number} effective={self.effective_date} amount={self.amount}>"
         )

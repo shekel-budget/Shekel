@@ -454,6 +454,18 @@ class Transaction(
     # name.  Each keeps the key it had: its date, or its paycheck when it has
     # no date.
     place_in_line = db.Column(db.Integer, nullable=True)
+    # WHICH OF ITS DEFINITION'S PRICE SERIES prices this row
+    # (``TemplateAmountVersion.series_number``, whose module says why there can be
+    # several; step#5216's task#6205).  A row keeps the number it was written with, so a
+    # bill left due by an old schedule goes on reading that schedule's price; one the
+    # line takes in is the one exception
+    # (``recurrence_engine._pass.DerivedRows.series_of``).  It is part of what the row IS,
+    # so ``recurrence_engine._amounts.DerivedRowFields`` leaves it out: a maintain pass
+    # writes those onto every row it keeps, an old schedule's included.
+    #
+    # NOT NULL because every row names a definition (:attr:`template_id`), and with no
+    # default, so a writer that forgets it is refused at the flush.
+    series_number = db.Column(db.Integer, nullable=False)
     # The day a REPEATING row came onto the card it is on (**ruling#4836**).  A card
     # counts a row from its date, so such a row is due the later of this day and the one
     # its rule gives it (``recurrence.day_on_a_card``), and each regeneration works that

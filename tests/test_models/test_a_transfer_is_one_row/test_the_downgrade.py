@@ -262,6 +262,9 @@ class TestTheDowngrade:
                 ):
                     assert now[column] is None, column
                 assert now["transfer_id"] == xfer.id
+                # What the later ``9d4e6a2b7c31`` gives every row of a lower
+                # revision (``number_an_older_writers_rows``).
+                assert now["series_number"] == 1
                 # Only the identity is the kept copy's.
                 for column in ("id", "created_at", "updated_at", "version_id"):
                     assert now[column] == kept[column], column
@@ -269,7 +272,8 @@ class TestTheDowngrade:
                     "name", "estimated_amount", "amount_source_id",
                     "template_id", "credit_payback_for_id", "notes",
                     "occurs_on", "on_card_from", "first_due_on",
-                    "rolled_into_id", "place_in_line", "transfer_id",
+                    "rolled_into_id", "place_in_line", "series_number",
+                    "transfer_id",
                     "transaction_type_id", "id", "created_at", "updated_at",
                     "version_id",
                 }, "a column this case does not grade"

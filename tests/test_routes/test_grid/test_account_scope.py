@@ -73,7 +73,7 @@ class TestAccountIdColumn:
 
         template = make_expense_template(db.session, seed_user)
         txn = Transaction(
-            user_id=seed_periods_today[0].user_id,
+            series_number=1, user_id=seed_periods_today[0].user_id,
             template_id=template.id,
             due_date=seed_periods_today[0].start_date,
             pay_period_id=seed_periods_today[0].id,

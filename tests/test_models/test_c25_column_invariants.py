@@ -320,9 +320,9 @@ def test_transactions_is_override_and_is_deleted_default_to_false(
         "INSERT INTO budget.transactions "
         "(template_id, user_id, account_id, pay_period_id, scenario_id, "
         " status_id, name, transaction_type_id, estimated_amount, due_date, "
-        " occurs_on) "
+        " occurs_on, series_number) "
         "VALUES (:tid, :uid, :acct, :pp, :sc, :st, :name, :tt, :amt, :due, "
-        "        :due)"
+        "        :due, 1)"
     ), {
         # The PRICING LINK and the day, stated for the reason the owner is
         # (plan step ``balance:X-bi-7d-1``): the family's cutover makes a

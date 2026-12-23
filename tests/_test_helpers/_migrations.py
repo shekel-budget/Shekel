@@ -379,6 +379,49 @@ def relax_pay_schedule_shift_not_null(db_session):
     db_session.commit()
 
 
+#: What ``9d4e6a2b7c31``'s upgrade gives every row a lower revision left, given as
+#: each such row is written: 1 to a price, a transaction and a definition's transfer.
+_NUMBER_AN_OLDER_WRITERS_ROW = (
+    "CREATE OR REPLACE FUNCTION system.number_an_older_writers_row() RETURNS trigger "
+    "LANGUAGE plpgsql AS $$ BEGIN "
+    "NEW.series_number := COALESCE(NEW.series_number, 1); RETURN NEW; END $$",
+    "CREATE OR REPLACE TRIGGER number_an_older_writers_row BEFORE INSERT "
+    "ON budget.template_amount_versions FOR EACH ROW "
+    "EXECUTE FUNCTION system.number_an_older_writers_row()",
+    "CREATE OR REPLACE TRIGGER number_an_older_writers_row BEFORE INSERT "
+    "ON budget.transactions FOR EACH ROW "
+    "EXECUTE FUNCTION system.number_an_older_writers_row()",
+    "CREATE OR REPLACE TRIGGER number_an_older_writers_row BEFORE INSERT "
+    "ON budget.transfers FOR EACH ROW WHEN (NEW.transfer_template_id IS NOT NULL) "
+    "EXECUTE FUNCTION system.number_an_older_writers_row()",
+)
+
+
+def number_an_older_writers_rows(db_session):
+    """Let a statement below ``9d4e6a2b7c31`` omit ``series_number``, for one test.
+
+    :func:`relax_pay_schedule_shift_not_null`'s case again: a later revision
+    (step#5216's task#6205) requires a column an older one's INSERT cannot name, and
+    that revision's ``downgrade()`` would take the column from the mapper that still
+    reads it.
+
+    **Each such row takes 1 as it is written, and no constraint is relaxed**: 1 is what
+    that revision's upgrade gives every row a lower one left, so what a case plants or
+    a lower revision writes is the row a database brought to head would hold, and the
+    app can price it.  A trigger rather than a column default, because
+    ``82f7b7ed4332``'s downgrade inserts whole records
+    (``jsonb_populate_record``), whose missing column is an explicit NULL.
+
+    Args:
+        db_session: The test ``db.session``, in the scope that currently holds
+            these tables' locks.
+    """
+    db_session.commit()
+    for statement in _NUMBER_AN_OLDER_WRITERS_ROW:
+        db_session.execute(text(statement))
+    db_session.commit()
+
+
 def run_migration_callable(callable_, db_session):
     """Run one migration ``upgrade``/``downgrade`` against the test connection.
 
@@ -546,6 +589,9 @@ def step_down_through_the_old_credit_drop(db_session):
     those revisions' rows are stored in it, and no enum member names it, so a
     case reads its id by name.
 
+    A row a lower revision writes names no price series
+    (:func:`number_an_older_writers_rows`).
+
     It does not come back up, for
     :func:`step_down_through_the_transfer_column_drop`'s reason: each case's
     database is its own.
@@ -553,6 +599,7 @@ def step_down_through_the_old_credit_drop(db_session):
     Args:
         db_session: The test ``db.session``.
     """
+    number_an_older_writers_rows(db_session)
     for filename in (_CREDIT_STATUS_REVISION_FILE, _OLD_CREDIT_DROP_REVISION_FILE):
         run_migration_callable(load_migration_module(filename).downgrade, db_session)
 

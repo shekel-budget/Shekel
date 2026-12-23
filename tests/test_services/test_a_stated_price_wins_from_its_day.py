@@ -72,7 +72,7 @@ def _holds(definition, *versions, recorded=_YESTERDAY):
     """Give *definition* the series *versions*, all recorded at noon Eastern on *recorded*."""
     for effective_date, amount in versions:
         definition.amount_versions.append(TemplateAmountVersion(
-            effective_date=effective_date, amount=Decimal(amount),
+            series_number=1, effective_date=effective_date, amount=Decimal(amount),
             created_at=datetime(
                 recorded.year, recorded.month, recorded.day, 17, tzinfo=timezone.utc,
             ),

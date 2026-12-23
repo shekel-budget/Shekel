@@ -59,15 +59,15 @@ logger = logging.getLogger(__name__)
 class TransferSpec:  # pylint: disable=too-many-instance-attributes
     """The canonical inputs for creating a transfer.
 
-    Bundles the sixteen fields :func:`create_transfer` needs into one
+    Bundles the seventeen fields :func:`create_transfer` needs into one
     cohesive value object so the sole transfer-creation path takes a
-    single argument rather than a sixteen-field signature.  Every field
+    single argument rather than a seventeen-field signature.  Every field
     is read by ``create_transfer`` and supplied together by every caller
     (the new-transfer route, the recurrence engine, the materialize path)
     -- this is one "transfer to create" request, mirroring the columns
     of the ``Transfer`` row it produces.
 
-    Pylint: ``too-many-instance-attributes`` (16/7) -- these are the
+    Pylint: ``too-many-instance-attributes`` (17/7) -- these are the
     irreducible inputs of one creation request, read as a flat unit by
     the single consumer; there is NO cohesive sub-group to nest, so
     splitting would fragment one concept for no gain.  Mirrors the
@@ -113,6 +113,10 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
             key ``idx_transfers_template_scenario_place`` holds it by; ``None``
             from every other caller, whose transfer belongs to no line (a
             one-time transfer answers its date, an ad-hoc one nothing).
+        series_number: Which of its definition's price series prices it
+            (``Transfer.series_number``, step#5216's task#6205), from every caller
+            naming a *transfer_template_id*; ``None`` for an ad-hoc transfer, which
+            owns its figure.
         on_card_from: The day a repeating transfer came onto the card it pays
             (**ruling#4836**), from the transfer recurrence engine;
             ``None`` from every other caller.
@@ -135,6 +139,7 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
     due_date: date | None = None
     occurs_on: date | None = None
     place_in_line: int | None = None
+    series_number: int | None = None
     on_card_from: date | None = None
     first_due_on: date | None = None
 
@@ -258,6 +263,7 @@ def create_transfer(spec: TransferSpec) -> Transfer:
         due_date=spec.due_date,
         occurs_on=spec.occurs_on,
         place_in_line=spec.place_in_line,
+        series_number=spec.series_number,
         on_card_from=spec.on_card_from,
         first_due_on=spec.first_due_on,
         is_override=False,

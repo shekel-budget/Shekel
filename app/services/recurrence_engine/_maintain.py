@@ -48,6 +48,7 @@ from app.services.recurrence_engine._pass import (
     preview_regeneration,
     regenerate_definition,
 )
+from app.services.template_amount_service import current_series
 from app.utils.log_events import EVT_RECURRENCE_REGENERATED
 
 logger = logging.getLogger(__name__)
@@ -410,6 +411,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
         updated.append(row)
 
     created = []
+    series_number = current_series(template)
     for create in work.create_in:
         txn = Transaction(
             **derived.added[create.place_in_line]._asdict(),
@@ -423,6 +425,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
             pay_period_id=create.period_id,
             occurs_on=create.occurs_on,
             place_in_line=create.place_in_line,
+            series_number=series_number,
             scenario_id=scenario_id,
             status_id=projected_id,
             is_override=False,

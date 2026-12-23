@@ -153,6 +153,12 @@ transaction_table_args = (
         "OR (template_id IS NOT NULL AND occurs_on IS NOT NULL)",
         name="ck_transactions_place_is_a_dated_occurrence",
     ),
+    # A definition's price series are numbered from 1
+    # (``template_amount_service.FIRST_SERIES``).
+    db.CheckConstraint(
+        "series_number >= 1",
+        name="ck_transactions_positive_series_number",
+    ),
     db.CheckConstraint(
         "estimated_amount >= 0",
         name="ck_transactions_estimated_amount",

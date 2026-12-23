@@ -530,6 +530,7 @@ def place_row_of(
         template_id=definition.id,
         pay_period_id=period.period_id,
         occurs_on=due,
+        series_number=template_amount_service.current_series(definition),
         scenario_id=scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),
         is_override=False,

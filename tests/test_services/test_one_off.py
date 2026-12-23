@@ -524,7 +524,7 @@ class TestRestatePrice:
             )
             later = row.due_date + timedelta(days=30)
             row.template.amount_versions.append(TemplateAmountVersion(
-                effective_date=later, amount=Decimal("200.00"),
+                series_number=1, effective_date=later, amount=Decimal("200.00"),
             ))
             db.session.commit()
 

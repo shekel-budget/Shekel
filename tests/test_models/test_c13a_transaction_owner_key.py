@@ -97,6 +97,7 @@ def _txn_kwargs(seed_user, period, **overrides):
         "account_id": seed_user["account"].id,
         "pay_period_id": period.id,
         "scenario_id": seed_user["scenario"].id,
+        "series_number": 1,
         "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
         "name": "Owner key control",
         "category_id": seed_user["categories"]["Groceries"].id,

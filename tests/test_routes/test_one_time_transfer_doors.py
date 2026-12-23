@@ -633,7 +633,7 @@ class TestTheRestate:
             future = _future(seed_periods_today)
             (xfer,) = _survivors(seed_user, savings, [future[0]])
             xfer.template.amount_versions.append(TemplateAmountVersion(
-                effective_date=future[1].start_date, amount=Decimal("300.00"),
+                series_number=1, effective_date=future[1].start_date, amount=Decimal("300.00"),
             ))
             db.session.commit()
             resp = _submit(

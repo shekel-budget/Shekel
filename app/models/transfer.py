@@ -203,6 +203,19 @@ class Transfer(
             "OR (transfer_template_id IS NOT NULL AND occurs_on IS NOT NULL)",
             name="ck_transfers_place_is_a_dated_occurrence",
         ),
+        # The twin of ``ck_transactions_positive_series_number``, and what that
+        # table's NOT NULL says there: a transfer of a definition names the price
+        # series it reads.  One way, because ``transfer_template_id`` is ON DELETE
+        # SET NULL: a settled transfer whose definition is deleted keeps a number
+        # that then says nothing.
+        db.CheckConstraint(
+            "series_number >= 1",
+            name="ck_transfers_positive_series_number",
+        ),
+        db.CheckConstraint(
+            "transfer_template_id IS NULL OR series_number IS NOT NULL",
+            name="ck_transfers_template_row_names_its_series",
+        ),
         db.Index(
             "idx_transfers_template_scenario_undated",
             "transfer_template_id", "scenario_id", "pay_period_id",
@@ -504,6 +517,11 @@ class Transfer(
     # schedule (the one-time branch's, and a cleared cadence's survivor), an
     # ad-hoc transfer, and one on a date its schedule does not name.
     place_in_line = db.Column(db.Integer, nullable=True)
+    # Which of its definition's price series prices this transfer (step#5216's
+    # task#6205): the parallel of ``Transaction.series_number``, which carries the
+    # argument.  NULL on an ad-hoc transfer, which owns its figure and names no
+    # definition (``ck_transfers_template_row_names_its_series``).
+    series_number = db.Column(db.Integer, nullable=True)
     # The day a repeating transfer came onto the CARD it pays, the parallel of
     # ``Transaction.on_card_from``, which carries the full statement
     # (**ruling#4836**).  NULL into any other account, and on a card's own worked-out

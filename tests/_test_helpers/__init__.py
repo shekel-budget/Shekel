@@ -66,6 +66,7 @@ from ._migrations import (
     restore_rule_due_day_column,
     restore_pay_period_derived_columns,
     relax_pay_schedule_shift_not_null,
+    number_an_older_writers_rows,
     run_migration_callable,
     RAISE_EXCEPTION_SQLSTATE,
     refused_by_database_rule,

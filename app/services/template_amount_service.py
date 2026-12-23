@@ -89,6 +89,10 @@ from app.models.transaction_template import TransactionTemplate
 from app.utils.dates import display_today, to_display_date
 
 
+#: The number of a definition's first price series.  Each later one is the next.
+FIRST_SERIES = 1
+
+
 def is_salary_linked_template(template) -> bool:
     """Return True iff an ACTIVE salary profile drives this template's amounts.
 
@@ -169,6 +173,27 @@ def owns_its_amount(template) -> bool:
         return False
     settings = template.settings
     return settings is None or not settings.derive_from_loan
+
+
+def current_series(template) -> int:
+    """Return the number of the price series *template* states its price in now.
+
+    The highest among its prices, so it is worked out and never stored
+    (step#5216's task#6205).  What a row written now takes
+    (``Transaction.series_number``), and what every reader with no row reads: the edit
+    form's Amount box and history, the Recurring page, an occurrence not written yet.
+
+    Args:
+        template: The transaction or transfer template to read.
+
+    Returns:
+        The number; :data:`FIRST_SERIES` for a template holding no price, whose amount
+        is worked out (:func:`owns_its_amount`) or not stated yet.
+    """
+    return max(
+        (version.series_number for version in template.amount_versions),
+        default=FIRST_SERIES,
+    )
 
 
 def amount_versions(template) -> list[TemplateAmountVersion]:
@@ -446,7 +471,9 @@ def open_series(template, amount: Decimal) -> None:
                 f"a day, through set_amount."
             )
         template.amount_versions.append(
-            TemplateAmountVersion(effective_date=None, amount=amount),
+            TemplateAmountVersion(
+                series_number=FIRST_SERIES, effective_date=None, amount=amount,
+            ),
         )
 
 
@@ -509,7 +536,10 @@ def set_amount(template, amount: Decimal, *, effective_on: date) -> None:
             standing.amount = amount
         else:
             template.amount_versions.append(
-                TemplateAmountVersion(effective_date=effective_on, amount=amount),
+                TemplateAmountVersion(
+                    series_number=current_series(template),
+                    effective_date=effective_on, amount=amount,
+                ),
             )
         _keep_only_changes(template)
         if series_image(template) != before:
@@ -668,10 +698,12 @@ def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
 
 
 __all__ = [
+    "FIRST_SERIES",
     "AmountVersionRow",
     "amount_as_of",
     "amount_versions",
     "build_amount_history",
+    "current_series",
     "is_salary_linked_template",
     "open_series",
     "owns_its_amount",

@@ -6,7 +6,8 @@ restored copy to print the same list and to pass ``fsck``, so a list that left a
 or a check that read none, would pass a copy missing it. Each test builds bare repositories laid
 out as Gitea lays them out (``git/repositories/OWNER/NAME.git``) and runs the script with this
 host's git. What needs Docker or root (the stop and copy, the throwaway Gitea, the restore from the
-off-site repository) is measured on the host, as the runbook says (``forge/gitea/README.md``).
+off-site repository) is measured on throwaway forges (``forge/gitea/README.md``, "What was
+rehearsed").
 """
 from __future__ import annotations
 

@@ -7,7 +7,7 @@ would start Gitea again under the upgrade, so any argument but that one is a usa
 ``check-gitea.sh`` without its repositories or its token would push nothing or push refused for
 the wrong reason. Each test puts first on PATH a ``docker`` that records being called and fails,
 and requires the usage error with no call made. What the scripts do with Docker is measured on
-the host, as the runbook says (``forge/gitea/README.md``, "Put a copy back").
+throwaway forges (``forge/gitea/README.md``, "What was rehearsed").
 """
 from __future__ import annotations
 

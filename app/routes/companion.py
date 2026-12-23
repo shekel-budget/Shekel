@@ -105,9 +105,7 @@ def _build_partial_context(
         ``columns is defined`` guard is what suppresses it);
         ``all_periods`` / ``start_offset``
         (the partial's jump-to and prev/next are suppressed via
-        ``show_period_nav=False``).  Present as ``None``: ``account``, the
-        balance line the owner's cards decide their account chip against --
-        the companion has none (plan step ``credit_card:CC-4-2``).
+        ``show_period_nav=False``).
     """
     transactions = view.transactions
     owner_id = current_user.data_owner_id
@@ -178,9 +176,7 @@ def _build_partial_context(
     # ``credit_card:CC-5-2``, task#3232): a companion records the owner's purchase
     # (ruling R-CC11), and the purchase door gates the account against the
     # ROW's owner, so the picker a companion sees is the owner's -- the
-    # linked owner's accounts, never the companion's own (none).  This page
-    # renders no balance line and no chip (``account`` is ``None`` below);
-    # the picker is a different question, and it has an answer here.
+    # linked owner's accounts, never the companion's own (none).
     entry_lists = build_entry_lists_dict(
         transactions, budgets, {view.period.period_id: view.period},
         owner_accounts(owner_id),
@@ -215,16 +211,6 @@ def _build_partial_context(
         "today": display_today(),
         "can_edit": False,
         "show_period_nav": False,
-        # NO balance line (plan step credit_card:CC-4-2, ruling R-CC16).  The
-        # owner's grid marks a card whose row is on another account than the
-        # balance line's with an account chip; the companion reads the owner's
-        # plan across EVERY account with no balance on screen, so there is no
-        # line for a row to be "on another account" than.  Published as
-        # ``None`` rather than omitted: the partial forwards the key to the
-        # card macro, which reads it with ``is not none`` -- an undefined key
-        # would raise on the first card, and a surface with no balance line
-        # should say so, not fall through a default.
-        "account": None,
     }
 
 

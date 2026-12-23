@@ -248,15 +248,15 @@ class TestAPaymentToTheOtherCardSeenFromACard:
     line renders (``account_resolver``), so from card A the payment has both
     endpoints in the set and the balance line on neither.  Ruling R-CC38
     (amending R-CC23; task#5546) draws it there once, from its FROM side:
-    checking's expense leg, with checking's chip.  It was drawn nowhere until
-    then (this case pinned that, as the row rule's answer), and before that
+    checking's expense leg.  It was drawn nowhere until then
+    (this case pinned that, as the row rule's answer), and before that
     the leaf's first cut asked ``leg_of`` for a leg on A, a 500.
     """
 
     def test_the_payment_is_the_checking_leg_on_card_as_grid_and_moves_none_of_its_totals(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Card A's grid draws checking's leg of the payment, chipped Checking, and its totals do not move.
+        """Card A's grid draws checking's leg of the payment, unnamed, and its totals do not move.
 
         The leg is the FROM side's (checking's), never A's (the transfer has
         no side on A) nor B's income leg.  A's totals are what moves on A
@@ -274,9 +274,7 @@ class TestAPaymentToTheOtherCardSeenFromACard:
                 seed_user, db.session, "Credit Card", "Card B",
             )
             db.session.commit()
-            a_id, b_id, checking_id, checking_name = (
-                card_a.id, card_b.id, checking.id, checking.name,
-            )
+            a_id, b_id, checking_id = card_a.id, card_b.id, checking.id
             before = auth_client.get(f"/grid?account_id={a_id}")
             checking_before = auth_client.get("/grid")
             payment = _create_transfer(
@@ -295,7 +293,7 @@ class TestAPaymentToTheOtherCardSeenFromACard:
             assert f'id="{leg_dom_id(xfer_id, account_id)}"' not in html
         cell = _cell(html, leg_id)
         assert "Transfer to Card B: $165.00 -- Projected" in cell
-        assert f'title="On {checking_name}"' in cell
+        assert "Checking" not in cell
         assert f'data-leg-account-id="{checking_id}"' in cell
         assert _summary(html) == _summary(before.get_data(as_text=True))
         # From checking's own line the same payment shows once, from checking,

@@ -25,7 +25,6 @@ from app.extensions import db
 from app.models.category import Category
 from app.routes._render_helpers import (
     fragment_amounts,
-    fragment_cash_flow,
     render_transaction_cell,
 )
 from app.services import grid_view_service
@@ -33,6 +32,7 @@ from app.services.entry_service import (
     build_entry_lists_dict,
     build_entry_sums_dict,
 )
+from app.services.movement_account import owner_accounts
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.transfer_legs import PlanItem
 from app.utils.dates import display_today
@@ -129,8 +129,7 @@ def render_mobile_card(
     **And that owner's accounts, since plan step ``credit_card:CC-5-2``**,
     for the envelope's add-purchase account picker and CC tick -- the
     owner's, whatever page the card is on, the purchase door's own predicate
-    (``movement_account.owner_accounts``, task#3232) -- beside the
-    chip's balance line, each read once (:func:`fragment_cash_flow`).
+    (``movement_account.owner_accounts``, task#3232).
 
     Args:
         item: The row or transfer side just acted on, with a row's
@@ -197,13 +196,6 @@ def render_mobile_card(
         return render_transaction_cell(item)
     amounts = fragment_amounts(item)
     budgets = amounts.budgets
-    # The two account answers this card draws, each read once (plan step
-    # credit_card:CC-5-2; task#3232): the balance line its account
-    # chip is decided against, and the add-purchase picker's accounts -- the
-    # OWNER's, because the purchase door admits the row's own account plus
-    # every account of the owner's that holds cash whatever page the card is
-    # on (ruling#3227).
-    cash_flow = fragment_cash_flow(owner_id)
     # The purchase list, drawn for an item that TRACKS PURCHASES and for no
     # other: the builder's own filter (``build_entry_lists_dict`` emits an
     # entry only for such an item) and this guard read the one predicate.
@@ -244,7 +236,13 @@ def render_mobile_card(
     if item.tracks_purchases:
         period = calendar_for(owner_id).require_period(FiledRow.for_row(item))
         entry_lists = build_entry_lists_dict(
-            [item], budgets, {period.period_id: period}, cash_flow.accounts,
+            [item], budgets, {period.period_id: period},
+            # The add-purchase picker's accounts (plan step
+            # credit_card:CC-5-2; task#3232): the OWNER's, because the
+            # purchase door admits the row's own account plus every account
+            # of the owner's that holds cash whatever page the card is on
+            # (ruling#3227).
+            owner_accounts(owner_id),
             # The SESSION's user decides whether the card's purchase list may
             # name the owner's bank lines, never ``can_edit`` below, which the
             # browser posts back (plan step ``credit_card:CC-5-4a-5``).
@@ -261,12 +259,6 @@ def render_mobile_card(
         entry_lists=entry_lists,
         can_edit=can_edit,
         id_prefix=card_prefix,
-        # The BALANCE LINE the card's account chip is decided against (plan
-        # step credit_card:CC-4-2): the balance line of the page this card
-        # lands on, or ``None`` for a companion -- by the row's OWNER, not by
-        # ``can_edit``, which is a render-routing field the form posts.  The
-        # one resolution the desktop cell and the transfer cell share.
-        account=cash_flow.balance_line,
         # The USER's civil day, never the process's.  This reaches
         # ``grid/_transaction_entries.html``'s add-purchase form as the
         # ``purchased_on`` default and both pickers' ``max``, and

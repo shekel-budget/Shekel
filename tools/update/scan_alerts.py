@@ -27,8 +27,8 @@ each card whose ship marker the tree of the commit the image was built from hold
 every day, and the plan decides what each does: files a card, goes on the card open for its
 component, or files nothing because a card holds it (dropped or not, but for a card git says
 shipped whose ship marker the image holds: its fix did not remove the CVE, ruling#3765).
-The component with the most severe CVE is sent first, and the plan builds the cards alerts filed
-in the order it filed them, so the worst is built first (step#5781's Decision 17).
+The component with the most severe CVE is sent first: of the cards alerts filed that hold up as
+many steps, the plan builds the one it filed first (step#5781's Decision 17).
 
 **Its failure is one ``failed`` alert** (:func:`failed`; ruling#3788, ruling#4319): a scan
 refused (:class:`tools.update.scan.NotAScan`), unable to run

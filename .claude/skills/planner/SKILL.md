@@ -83,7 +83,7 @@ no test suite.
    - A check that falls due on a later date, or once something else is done, keeps something right
      or current, so it is in that goal, and the reason says what it waits for.
    - That a step in G needs this one does not put it in G: `quill next` hands out what a step needs
-     just ahead of it, whatever goal it is in.
+     ahead of it, whatever goal it is in.
    - A goal's words mean what the rulings and documents on it say: the checkers of Fences made
      unnecessary are every fence of `docs/audits/fence_census_2026-10-11.md`.
 4. **The Backlog**: every goal, active or proposed, can be closed without it. The reason says what
@@ -95,7 +95,10 @@ gets a line of its own, and any other piece none.
 
 **Josh's word on a step stands.** Where a ruling holding his own words settles its goal or its pace,
 it is never moved to a goal lower in his rank, nor to the Backlog. Where one says it is to be built,
-it is never dropped but by a later ruling of his. The reason names the ruling.
+it is never dropped but by a later ruling of his. The reason names the ruling. A place he gave a
+step himself on the board is his word on its goal too: `quill unsorted` marks each such step "put
+there by Josh". It stays there, sorted, with no reason owed, and `quill goal` is never run on it.
+When its goal has closed, it is listed as not sorted, "by Josh", and is judged like any other.
 
 **A step only Josh can judge**, because which goal it serves, or whether to build it at all, turns
 on what his money means or what he wants, stays in the goal it is in, and its reason begins "Waits

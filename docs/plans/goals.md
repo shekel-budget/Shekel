@@ -7,7 +7,7 @@ it, so no session sets a step's turn. It hands out, in this order:
 1. what is **Urgent**, and what it needs;
 2. each card **an alert filed**, and what it needs;
 3. each active goal in Josh's rank, up to its lane limit. In a goal the step that holds up the most
-   goes first, and what a step needs goes just ahead of it, whatever goal that is in.
+   goes first, and what a step needs goes ahead of it, whatever goal that is in.
 
 Josh may drag a row anywhere, and his place wins; what that row needs moves up with it
 (ruling#6353). A step in the Backlog is handed out only when a step above needs it, and one On hold
@@ -43,9 +43,10 @@ for any reason, and he alone takes one out.
 
 The weekly update, the image build, the image scan and the other checks each tell the plan what they
 found, by `quill alert` or its door for CI, and the plan files a step for it in Upkeep. No session
-files one by hand. It goes after what is Urgent and before every goal (ruling#3620, ruling#4014),
-the one told first going first, so a teller with several things to tell sends the worst first. The
-session that claims it sets its Effort.
+files one by hand. It goes after what is Urgent and before every goal (ruling#3620, ruling#4014).
+Among these cards the one holding up the most goes first, and of those holding up as many, the one
+told first, so a teller with several things to tell sends the worst first. The session that claims
+one sets its Effort.
 
 ## The two goals that never end
 

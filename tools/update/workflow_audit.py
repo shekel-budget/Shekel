@@ -30,9 +30,9 @@ found.  One ``found`` alert for each check that found anything, at the place :fu
 - its lines, where each was found and what zizmor says of it;
 - its ``in_image``, the cards whose ship marker the audited commit holds, so a finding a shipped
   card's fix left in place is filed again (the tracker's ``server/alerts.py``).
-The check whose most severe finding is the most severe is sent first, so its card is built first,
-as the image scan's order does.  A finding that names no ``uses:`` is a failure, so a check of
-another kind is never dropped unsaid.
+The check whose most severe finding is the most severe is sent first, for its card to be filed
+first, as the image scan sends its own.  A finding that names no ``uses:`` is a failure, so a check
+of another kind is never dropped unsaid.
 
 **Its failure** is told by the unit's ``OnFailure=`` (:mod:`tools.update.host_alert`), as a
 failure of its runner is: it exits 1, its last line saying why.

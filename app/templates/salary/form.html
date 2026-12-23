@@ -102,9 +102,9 @@
             <div class="col-md-6">
               <label for="filing_status_id" class="form-label">Filing Status</label>
               <select id="filing_status_id" name="filing_status_id" class="form-select" required>
-                {% for fs in filing_statuses %}
+                {% for fs in filing_statuses|sort(attribute='name') %}
                 <option value="{{ fs.id }}"
-                  {{ 'selected' if profile and profile.filing_status_id == fs.id }}>
+                  {{ 'selected' if fs.id == (profile.filing_status_id if profile else FILING_STATUS_SINGLE) }}>
                   {{ fs.name|replace('_', ' ')|title }}
                 </option>
                 {% endfor %}
@@ -126,7 +126,7 @@
               <label for="state_code" class="form-label">State</label>
               <select id="state_code" name="state_code" class="form-select" required>
                 <option value="" {{ 'selected' if not profile or profile.state_code not in supported_states }}>Choose your state</option>
-                {% for code in supported_states %}
+                {% for code in supported_states|sort %}
                 <option value="{{ code }}" {{ 'selected' if profile and profile.state_code == code }}>{{ code }}</option>
                 {% endfor %}
               </select>
@@ -145,8 +145,8 @@
           <div class="mb-0">
             <label for="stub_gross_includes_after_tax" class="form-label">What your pay stub's Gross Pay includes</label>
             <select id="stub_gross_includes_after_tax" name="stub_gross_includes_after_tax" class="form-select">
-              <option value="false" {{ 'selected' if not gross_includes_after_tax }}>Base pay, taxable earnings and amounts taxed but not paid to you</option>
               <option value="true" {{ 'selected' if gross_includes_after_tax }}>Also untaxed pay, such as a mileage reimbursement</option>
+              <option value="false" {{ 'selected' if not gross_includes_after_tax }}>Base pay, taxable earnings and amounts taxed but not paid to you</option>
             </select>
             <div class="form-text">The pay stub form uses this to check the Gross Pay you type.</div>
           </div>

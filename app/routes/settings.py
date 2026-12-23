@@ -409,7 +409,7 @@ def _empty_section_context():
 def _load_categories_context():
     """Load the categories section: grouped active categories + the archive.
 
-    Returns ``grouped`` (group_name -> [category]), the sorted distinct
+    Returns ``grouped`` (group_name -> [category]), the distinct
     ``group_names`` for the add/edit dropdown (5A.4-2), and the
     ``archived_categories`` list.
     """
@@ -425,7 +425,7 @@ def _load_categories_context():
         grouped.setdefault(cat.group_name, []).append(cat)
     return {
         "grouped": grouped,
-        "group_names": sorted(set(cat.group_name for cat in active_categories)),
+        "group_names": list(grouped),
         "archived_categories": [c for c in all_categories if not c.is_active],
     }
 
@@ -467,11 +467,7 @@ def _load_account_types_context():
     return {
         "account_types": account_types,
         "types_in_use": account_service.get_account_type_ids_in_use(current_user.id),
-        "categories": (
-            db.session.query(AccountTypeCategory)
-            .order_by(AccountTypeCategory.id)
-            .all()
-        ),
+        "categories": db.session.query(AccountTypeCategory).all(),
         "icon_choices": _ACCOUNT_TYPE_ICON_CHOICES,
     }
 

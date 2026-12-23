@@ -166,11 +166,12 @@
           </div>
           <div class="col-md-6">
             <label class="form-label">Kind</label>
-            {# Every kind in waterfall order, labelled by the vocabulary's
-               one producer (kind_options); the value is the id. #}
+            {# Every kind, labelled by the vocabulary's one producer
+               (kind_options); the value is the id.  A new line opens on
+               taxable earning. #}
             <select name="paycheck_line_kind_id" class="form-select form-select-sm" required>
-              {% for kind_id, kind_label in kind_options %}
-              <option value="{{ kind_id }}">{{ kind_label }}</option>
+              {% for kind_id, kind_label in kind_options|sort(attribute=1) %}
+              <option value="{{ kind_id }}" {{ 'selected' if kind_id == LINE_KIND_TAXABLE_EARNING }}>{{ kind_label }}</option>
               {% endfor %}
             </select>
           </div>
@@ -182,7 +183,7 @@
             <select name="target_account_id" class="form-select form-select-sm">
               <option value="">-- None --</option>
               {% if investment_accounts is defined %}
-              {% for acct in investment_accounts %}
+              {% for acct in investment_accounts|sort(attribute='name') %}
               <option value="{{ acct.id }}">{{ acct.name }}</option>
               {% endfor %}
               {% endif %}
@@ -196,7 +197,7 @@
             <label class="form-label">Method</label>
             <select name="calc_method_id" class="form-select form-select-sm" required
                     data-action="update-line-labels">
-              {% for cm in calc_methods %}
+              {% for cm in calc_methods|sort(attribute='name') %}
               {# data-name carries the semantic ref name ("percentage"/"flat")
                  so app.js keys the amount-label toggle off it instead of the
                  |title display text (mirrors investment_form.js). #}

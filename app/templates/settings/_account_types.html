@@ -51,7 +51,7 @@
               <div class="col-md-4">
                 <label class="form-label form-label-sm">Category</label>
                 <select name="category_id" class="form-select form-select-sm acct-type-category">
-                  {% for cat in categories %}
+                  {% for cat in categories|sort(attribute='name') %}
                   <option value="{{ cat.id }}" {% if at.category_id == cat.id %}selected{% endif %}>
                     {{ cat.name }}
                   </option>
@@ -61,7 +61,7 @@
               <div class="col-md-4">
                 <label class="form-label form-label-sm">Icon</label>
                 <select name="icon_class" class="form-select form-select-sm">
-                  {% for icon in icon_choices %}
+                  {% for icon in icon_choices|sort %}
                   <option value="{{ icon }}" {% if at.icon_class == icon %}selected{% endif %}>
                     {{ icon }}
                   </option>
@@ -181,14 +181,14 @@
         <div class="col-md-4">
           <select name="category_id" class="form-select form-select-sm acct-type-category" required>
             <option value="">-- Category --</option>
-            {% for cat in categories %}
+            {% for cat in categories|sort(attribute='name') %}
             <option value="{{ cat.id }}">{{ cat.name }}</option>
             {% endfor %}
           </select>
         </div>
         <div class="col-md-4">
           <select name="icon_class" class="form-select form-select-sm">
-            {% for icon in icon_choices %}
+            {% for icon in icon_choices|sort %}
             <option value="{{ icon }}">{{ icon }}</option>
             {% endfor %}
           </select>

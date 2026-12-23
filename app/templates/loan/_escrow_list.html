@@ -183,7 +183,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <span class="input-group-text" title="Merge another line in"><i class="bi bi-union"></i></span>
           <select class="form-select" name="source_line_id" aria-label="Line to merge into this one" required>
-            {% for cand in merge_sources %}
+            {% for cand in merge_sources|sort(attribute='label') %}
             <option value="{{ cand.id }}">{{ cand.label }}</option>
             {% endfor %}
           </select>

@@ -275,7 +275,7 @@
         <select name="card_account_id" id="credit-card-{{ txn.id }}"
                 class="form-select form-select-sm">
           <option value="" selected>Pick one</option>
-          {% for card in credit_cards %}
+          {% for card in credit_cards|sort(attribute='name') %}
           <option value="{{ card.id }}">{{ card.name }}</option>
           {% endfor %}
         </select>
@@ -511,7 +511,7 @@
         <select name="tender_account_id" id="tender-{{ txn.id }}"
                 class="form-select form-select-sm"
                 title="The account this money moved through -- your checking account, or a credit card. Change it if it moved through a different account than the row expects.">
-          {% for acct in tender_accounts %}
+          {% for acct in tender_accounts|sort(attribute='name') %}
           <option value="{{ acct.id }}"{% if acct.id == tender_account_id %} selected{% endif %}>{{ acct.name }}</option>
           {% endfor %}
         </select>
@@ -595,17 +595,21 @@
          Projected row on a card when it lives there or its kept payment is,
          finding#3105.) #}
       {% set allowed_ids = allowed_status_ids if allowed_status_ids is defined else none %}
+      {# Each status with the word its line draws, so the lines sort by it. #}
+      {% set status_lines = [] %}
+      {% for s in statuses %}
+        {% if status_lines.append((s.id, drawn.name if drawn and s.id == txn.status_id else s.name)) %}{% endif %}
+      {% endfor %}
       <div class="mb-2">
         <label class="form-label mb-0 small">Status</label>
         <select name="status_id" class="form-select form-select-sm">
-          {% for s in statuses %}
-          {% set illegal = allowed_ids is not none and s.id not in allowed_ids %}
-          {% set as_it_is = s.id == txn.status_id %}
-          <option value="{{ s.id }}"
-                  {{ 'selected' if as_it_is else '' }}
+          {% for status_id, word in status_lines|sort(attribute=1) %}
+          {% set illegal = allowed_ids is not none and status_id not in allowed_ids %}
+          <option value="{{ status_id }}"
+                  {{ 'selected' if status_id == txn.status_id else '' }}
                   {% if illegal %}disabled
                   title="Not reachable from {{ drawn.name if drawn else 'the current status' }}"{% endif %}>
-            {{ drawn.name if as_it_is and drawn else s.name }}
+            {{ word }}
           </option>
           {% endfor %}
         </select>

@@ -35,7 +35,7 @@
                     data-action="cat-group-change"
                     data-custom-id="add-group-custom"
                     data-hidden-id="add-group-name">
-              {% for g in group_names %}
+              {% for g in group_names|sort %}
               <option value="{{ g }}">{{ g }}</option>
               {% endfor %}
               <option value="__new__">+ Add new group</option>
@@ -46,7 +46,7 @@
                      data-hidden-id="add-group-name">
             </div>
             <input type="hidden" id="add-group-name" name="group_name"
-                   value="{{ group_names[0] if group_names else '' }}">
+                   value="{{ group_names|sort|first|default('') }}">
           </div>
           <div class="mb-3">
             <label for="item_name" class="form-label">Item Name</label>

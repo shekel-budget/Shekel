@@ -39,7 +39,7 @@
                 data-action="cat-group-change"
                 data-custom-id="edit-group-custom-{{ category.id }}"
                 data-hidden-id="edit-group-name-{{ category.id }}">
-          {% for g in group_names %}
+          {% for g in group_names|sort %}
           <option value="{{ g }}" {% if g == category.group_name %}selected{% endif %}>{{ g }}</option>
           {% endfor %}
           <option value="__new__">+ Add new group</option>

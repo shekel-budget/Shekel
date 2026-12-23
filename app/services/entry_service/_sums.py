@@ -429,8 +429,8 @@ def entry_list_view(
             stores beside them.
         choices: What the forms offer a purchase under this row
             (:func:`~app.services.movement_account.purchase_choices` over the
-            OWNER's accounts): the accounts a NEW purchase may name, in
-            picker order with the row's own first (plan step
+            OWNER's accounts): the accounts a NEW purchase may name,
+            the row's own first (plan step
             ``credit_card:CC-5-2``, ruling#3227; the purchase door admits
             exactly these, so the form offers what the door takes), and the
             cards the CC tick offers (task#2930).  A fourth argument

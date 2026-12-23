@@ -13,6 +13,7 @@ fails its test. WORLD holds:
 """
 from __future__ import annotations
 
+import collections
 import json
 import pathlib
 import re
@@ -164,15 +165,21 @@ class Docker:
         """``up`` of the services ``words`` name, or of all. A container is made again when the set
         it was made from is another and its service mounts a part of the set, as compose makes
         Gitea's and not the database's, or pins another image; one that is stopped is started, and
-        one that is still stopping is left as it is."""
+        one that is still stopping is left as it is. One never started stops it beside the one it
+        was to replace, and not alone. While another program holds the port one publishes, that one
+        is made and not started."""
         held = self.containers()
         anew = not words and "gitea" not in [one["name"] for one in held.values()]
         if "fails" in (self._fault("up"), self._fault(" ".join(["up", layer["name"], *words])),
                        anew and self._fault("make gitea")):
             sys.exit("container gitea is unhealthy")
-        if any(one["state"] == "created" for one in held.values()):
+        count = collections.Counter((one["project"], one["service"]) for one in held.values())
+        if any(one["state"] == "created" and count[one["project"], one["service"]] > 1
+               for one in held.values()):
             sys.exit("container has no healthcheck configured")
+        port_held = self._fault("port") == "held"
         for name in words or list(services):
+            its = layer["services"].get(name, {})
             now = next((key for key, one in held.items()
                         if (one["project"], one["service"]) == (layer["name"], name)), None)
             mounts = any(volume.startswith("./") for volume in services[name]["volumes"])
@@ -180,11 +187,13 @@ class Docker:
                     or held[now]["image"] != services[name]["image"]):
                 held.pop(now, None)
                 now = f"{name}-{time.time_ns()}"
-                called = layer["services"].get(name, {}).get("container_name")
                 held[now] = {"project": layer["name"], "service": name, "set": str(folder),
                              "image": services[name]["image"], "state": "created",
-                             "name": called or f"{layer['name']}-{name}-1"}
+                             "name": its.get("container_name", f"{layer['name']}-{name}-1")}
             broken = mounts and BROKEN in (folder / "config/app.ini").read_text(encoding="utf-8")
+            if port_held and "ports" in its and held[now]["state"] != "healthy":
+                self._keep(held)
+                sys.exit("Error response from daemon: failed to set up container networking")
             if held[now]["state"] != "stopping":
                 held[now]["state"] = "restarting" if broken else "healthy"
         self._keep(held)

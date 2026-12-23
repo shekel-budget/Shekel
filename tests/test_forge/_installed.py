@@ -202,7 +202,8 @@ class Forge:
         return pathlib.Path(self.one()["set"])
 
     def current(self) -> pathlib.Path:
-        """The set the state folder names as the one Gitea last came up whole from."""
+        """The set the state folder names as the one to go back to: Gitea last came up whole
+        from it, or a copy was put back by it since."""
         return (self.sets / "current").resolve(strict=True)
 
     def asked(self) -> list[str]:

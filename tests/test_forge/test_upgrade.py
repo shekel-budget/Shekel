@@ -213,6 +213,29 @@ def test_an_upgrade_that_fails_in_its_move_never_starts_the_old_version(forge):
     assert set(_images(forge)) == old
 
 
+def test_no_later_run_starts_the_old_version_after_a_failed_move(forge):
+    """Another program takes Gitea's port while it is down for the move, so the new version passed
+    its check and is not started. The unit, run at each boot, does not bring it up either, and says
+    there is no other set: both containers stay on the new images, on all the forge held. Once the
+    port is let go, the unit brings the new version up."""
+    forge.go_wrong(port="held")
+    assert forge.run("upgrade.sh").returncode == 1
+
+    for _ in range(2):
+        done = forge.run("bring-up.sh")
+
+        assert done.returncode == 1
+        assert "there is no other set to bring it up from" in done.stderr
+        assert _images(forge) == forge.pins
+        assert forge.one()["state"] == "created"
+
+    forge.go_wrong()
+    assert held(forge.comes_up()) == held(forge.set)
+    assert _images(forge) == forge.pins
+    assert forge.volume.read_text(encoding="utf-8") == "the dump"
+    assert held(forge.state / "data") == forge.data
+
+
 def test_a_forge_that_does_not_come_up_as_it_is_is_not_upgraded(forge):
     """When the forge does not come up by the set it runs from, it is refused before a copy is
     begun."""

@@ -3,10 +3,10 @@
 # (step#5338), and print the frozen copy's path. common.sh says what a set is and why Gitea runs
 # from a frozen one.
 #
-# bring-up.sh and the upgrade run it as `homelab-apply-hold freeze-set.sh`, which holds the lock
-# every install holds until this ends: no install begins between pacman's look and the copy's last
-# byte. An install that was cut short leaves a file pacman finds missing or changed, and nothing is
-# frozen.
+# The programs run it, by common.sh's frozen_set, as `homelab-apply-hold freeze-set.sh`, which holds
+# the lock every install holds until this ends: no install begins between pacman's look and the
+# copy's last byte. An install that was cut short leaves a file pacman finds missing or changed, and
+# nothing is frozen.
 set -euo pipefail
 shopt -s inherit_errexit
 

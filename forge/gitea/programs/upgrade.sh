@@ -36,8 +36,7 @@ source "$here/common.sh"
 rehearsal=$state/rehearsal
 
 take_turns
-installed=$(homelab-apply-hold "$here/freeze-set.sh") \
-    || fail "nothing was changed, and Gitea is as it was."
+installed=$(frozen_set "$here/set")
 compose_for live "$installed"
 all_made
 images

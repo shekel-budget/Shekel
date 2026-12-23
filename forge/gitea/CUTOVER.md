@@ -205,7 +205,9 @@ docker container inspect gitea --format '{{index .Config.Labels "com.docker.comp
 ```
 
 - **Gitea's folder is still in `/opt/docker/gitea/shekel`:** nothing was changed. If `gitea` is
-  `Exited`, `docker start gitea` starts the old forge again.
+  `Exited`, `docker start gitea` starts the old forge again. One such end is a package pacman does
+  not find whole, or another install or a deploy running: the lines before `nothing was changed` say
+  which.
 - **The second says `No such container`:** the copy is part-way back. Josh finishes it with the
   block below, or goes back with the one after it.
 - **Gitea's folder is in `/var/lib/homelab-forge/sets`:** the copy is in, and what comes after it

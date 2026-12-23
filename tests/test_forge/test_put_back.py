@@ -70,6 +70,19 @@ def _untouched(forge: Forge, containers: dict) -> None:
     assert not _replaced(forge)
 
 
+def _killed_at(forge: Forge, at: str) -> None:
+    """Put the copy back, killed outright, with all it started, as Docker begins ``at``."""
+    forge.go_wrong(**{at.replace(" ", "_"): "hang"})
+    with subprocess.Popen((str(forge.installed / "put-back.sh"), str(forge.copy)),
+                          env=forge.environment, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, start_new_session=True) as running:
+        end = time.monotonic() + 10
+        while not (forge.world / "hung").exists():
+            assert time.monotonic() < end and running.poll() is None, "it never got there"
+            time.sleep(0.01)
+        os.killpg(running.pid, signal.SIGKILL)
+
+
 def test_a_copy_is_put_back_by_the_set_it_holds(forge):
     """The forge comes up on the copy's database and data folder, from the set in the copy. The
     data folder it replaced is set aside as it was, and its path, alone, is on standard output. The
@@ -102,6 +115,26 @@ def test_a_copy_is_put_back_by_another_set(forge):
     assert [forge.one("gitea")["image"], forge.one("gitea-db")["image"]] == moved
     does = [call.split(" ", 5)[-1] for call in forge.asked()]
     assert does.index("pull --quiet --policy missing") < does.index("rm --stop --force gitea")
+
+
+def test_the_installed_set_cut_short_is_never_run(forge):
+    """Given the installed set while pacman finds a file of it changed, as an install cut short
+    leaves one, it refuses, naming the file, and the live forge is as it was: the secret check cut
+    after 144 lines passes a push holding a key (measured 2026-12-22)."""
+    containers = forge.containers()
+    sets = sorted(forge.sets.iterdir())
+    check = forge.set / "secret-check/pre-receive.sh"
+    lines = check.read_text(encoding="utf-8").splitlines(keepends=True)
+    check.write_text("".join(lines[:144]), encoding="utf-8")
+
+    done = forge.run("put-back.sh", forge.copy, forge.set)
+
+    assert done.returncode == 1
+    assert "pacman does not find the package homelab-forge whole" in done.stderr
+    assert f"{check} (SHA256 checksum mismatch)" in done.stderr
+    assert "put-back: nothing was changed, and Gitea is as it was." in done.stderr
+    _untouched(forge, containers)
+    assert sorted(forge.sets.iterdir()) == sets
 
 
 def test_a_new_machine_is_filled_from_a_copy(forge):
@@ -172,6 +205,22 @@ def test_an_image_that_cannot_be_had_or_cannot_read_it_changes_nothing(forge, fa
     _untouched(forge, containers)
 
 
+def test_one_killed_before_giteas_container_goes_has_changed_nothing(forge):
+    """While Gitea's container stands, the forge is as it was: its database, its data folder, and
+    the set it runs from, which is there and is still the current one. So the next bring-up finds
+    it up."""
+    containers, ran_by = forge.containers(), forge.current()
+
+    _killed_at(forge, "rm gitea")
+
+    assert forge.containers() == containers
+    assert forge.volume.read_text(encoding="utf-8") == _LATER
+    assert held(forge.state / "data") == forge.since
+    assert forge.current() == ran_by == pathlib.Path(forge.one()["set"])
+    assert forge.comes_up() == ran_by
+    assert forge.containers() == containers
+
+
 @pytest.mark.parametrize("at", ["rm db", "volume rm", "volume create", "up gitea db", "load",
                                 "make gitea"])
 def test_one_killed_part_way_is_finished_by_the_next(forge, at):
@@ -179,15 +228,7 @@ def test_one_killed_part_way_is_finished_by_the_next(forge, at):
     goes, before or after its volume does, before it is up, while it is loaded, or before Gitea is
     made again. The bring-up then refuses to start anything, and the same put-back, run again,
     finishes. The live data folder is set aside once, as it was."""
-    forge.go_wrong(**{at.replace(" ", "_"): "hang"})
-    with subprocess.Popen((str(forge.installed / "put-back.sh"), str(forge.copy)),
-                          env=forge.environment, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL, start_new_session=True) as running:
-        end = time.monotonic() + 10
-        while not (forge.world / "hung").exists():
-            assert time.monotonic() < end and running.poll() is None, "it never got there"
-            time.sleep(0.01)
-        os.killpg(running.pid, signal.SIGKILL)
+    _killed_at(forge, at)
     standing = forge.containers()
     assert "gitea" not in [one["name"] for one in standing.values()]
     # Gitea is made last: on the copy's data, once its database holds the dump.
@@ -224,8 +265,8 @@ def test_one_that_fails_part_way_says_gitea_is_down(forge):
 
 def test_a_forge_that_does_not_come_up_on_the_copy_says_so(forge):
     """When Gitea does not start from the set, the run fails, saying the copy is in place and where
-    to look, and that set is not made the current one."""
-    current = forge.current()
+    to look. That set is the current one and the only one: the one before it was for the data that
+    was there before."""
     forge.install("config/app.ini", BROKEN)
 
     done = forge.run("put-back.sh", forge.copy, forge.set)
@@ -234,7 +275,9 @@ def test_a_forge_that_does_not_come_up_on_the_copy_says_so(forge):
     assert "put-back: the copy is in place, but the forge did not come up on it" in done.stderr
     assert "docker logs gitea says why" in done.stderr
     assert "part-way" not in done.stderr
-    assert forge.current() == current
+    assert held(forge.current()) == held(forge.set)
+    assert sorted(path.name for path in forge.sets.iterdir()) == sorted(
+        [forge.current().name, "current"])
 
 
 def test_it_waits_for_its_turn(forge):

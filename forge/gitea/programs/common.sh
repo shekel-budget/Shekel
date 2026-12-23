@@ -17,7 +17,8 @@
 #   rehearsal/       the copy an upgrade is tried on (upgrade.sh)
 #   copies/          the nightly copies (backup.sh), root's, 0700
 #   sets/HASH/       a frozen set
-#   sets/current     a link to the set Gitea last came up whole from
+#   sets/current     a link to the set the bring-up falls back to: the one Gitea last came up whole
+#                    from, or, since a copy was put back, the one it was put back by (keep)
 #   lock             the forge's own lock
 # The homelab's nightly snapshots save it all but data/, data.*, rehearsal/ and what is named
 # .partial*: a new folder that is no backup takes a line in both its lists (the homelab repository's
@@ -126,7 +127,7 @@ images() {
 }
 
 # runs_by: print the frozen set Gitea's container was made from, as compose wrote it there.
-# sets/current can be another: a bring-up or a put-back killed at its last step leaves it so.
+# sets/current can be another: a bring-up killed before its last step leaves it so.
 # compose given that link by hand wrote the link's own path, so it is followed: a copy would else
 # hold the link and no set (measured 2026-12-23).
 runs_by() {
@@ -192,9 +193,23 @@ load() {
         pg_restore -U gitea -d gitea --exit-on-error --single-transaction <"$1/gitea.dump"
 }
 
+# frozen_set SET: print the path of SET's frozen copy, made now unless it is there. It is how each
+# program gets the set it runs Gitea from. The installed set is frozen only once pacman finds it
+# whole, under the lock every install holds (freeze-set.sh); another, a copy's or one frozen already,
+# as it stands. The caller has taken its turn.
+frozen_set() {
+    if [[ $1 -ef $here/set ]]; then
+        homelab-apply-hold "$here/freeze-set.sh" \
+            || fail "nothing was changed, and Gitea is as it was."
+    else
+        freeze "$1"
+    fi
+}
+
 # freeze FOLDER: copy the set in FOLDER into sets/, whole or not at all, and print the copy's path.
 # Its name is the sha256 of every path in it, with its kind, mode and content, so the same set makes
-# the same name, and one there already is that set. The caller has taken its turn.
+# the same name, and one there already is that set. It is for frozen_set and freeze-set.sh alone: it
+# looks at nothing it copies.
 freeze() {
     local partial=$sets/.partial listed content hash
     mkdir -p "$sets"
@@ -216,8 +231,11 @@ freeze() {
     printf '%s\n' "$sets/$hash"
 }
 
-# keep SET: make SET, from which Gitea has come up whole, the current one, and remove every other.
-# No container mounts another by then: a set's path is in the mounts compose made Gitea's by.
+# keep SET: make SET the current one, and remove every other. The bring-up does it once Gitea has come
+# up whole from SET, on the images it ran already. A put-back does it once the data SET is to run on
+# is in place, before Gitea has a container. So falling back to sets/current never starts another
+# version on the data. No container mounts another set by then: a set's path is in the mounts compose
+# made Gitea's by.
 keep() {
     local name=${1##*/}
     ln -sfn "$name" "$sets/.current"

@@ -67,7 +67,7 @@ sudo docker compose -f "$live/docker-compose.yml" -f "$live/docker-compose.live.
 | `data/` | Gitea's repositories, settings it stores, logs of its jobs | uid 1100, 0700 |
 | `secrets/` | `secret_key`, `internal_token`, `jwt_secret`, each 0400 | uid 1100, 0700 |
 | `copies/STAMP/` | The nightly copies ("Backups") | root, 0700 |
-| `sets/HASH/`, `sets/current` | The frozen set Gitea runs from, and a link to the one it last came up whole from | root |
+| `sets/HASH/`, `sets/current` | The frozen set Gitea runs from, and a link to the one the service falls back to: the last Gitea came up whole from, or was put back by | root |
 | `data.replaced-STAMP/` | A data folder a copy replaced, kept until it is removed ("Put a copy back") | uid 1100, 0700 |
 | Docker volume `gitea-pgdata` | The database's files | the image's `postgres` |
 | Docker volume `gitea-pgsocket` | The database's socket, the one door to it | the image's `postgres` |
@@ -572,7 +572,10 @@ reads the release notes from the running version on:
 - `the forge is not upgraded, and runs as it was`: nothing was changed. A session reads why above
   that line, and mends or reverts the pull request.
 - `the upgrade stopped after its move began`: Gitea is down, or up and not healthy. Josh runs the
-  command it prints, which goes back to the old version.
+  command it prints, which goes back to the old version. Nothing else does: until then each boot,
+  and each restart of the service, tries the new version again, on all the forge held. So where what
+  stopped it has passed, such as another program on Gitea's port,
+  `sudo systemctl restart homelab-forge` finishes the upgrade instead.
 
 Killed outright, it says nothing. `sudo systemctl restart homelab-forge` then either starts the
 forge as it was, saying to upgrade it, or says to put a copy back: the newest one, which the upgrade
@@ -657,7 +660,8 @@ goes then too.
 1. Take it out as above, with `/opt/docker/backups/gitea` for the path.
 
 2. Put it back by the installed set. A newer Gitea or PostgreSQL than the copy's takes it, as in an
-   upgrade.
+   upgrade. It is refused, with nothing changed, when pacman does not find the package whole, or
+   while another install or a deploy runs.
 
    ```bash
    sudo homelab-forge-put-back COPY /usr/lib/homelab-forge/set
@@ -684,7 +688,7 @@ The runbook of the forge that made it is `git show 0b354510:forge/gitea/README.m
 | `the installed set pins an image that is not the one running` | Gitea runs on. An upgrade waits ("Upgrades", step 2), or one was undone and its revert is not applied yet ("To go back"). |
 | `so it runs from the one before it` | Gitea runs on, by the last set that worked. The change just applied does not start: `journalctl` and `docker logs gitea` say why. A session mends or reverts it. |
 | `pacman does not find the package homelab-forge whole` | Gitea runs on. An install was cut short, or a file was changed: the line names it. Apply the commit again. |
-| `nothing was brought up`, after a line that another install or a deploy holds the lock | Gitea is as it was. Restart the service once that has ended. |
+| `nothing was changed`, after a line that another install or a deploy holds the lock | Gitea is as it was. Restart the service once that has ended. |
 | `data is empty` | Gitea is down. After a rollback of `/`, follow the next section. On a rebuilt machine, "After losing the host". On a new one, "Set it up on a fresh host". |
 | `no container is made for` | Gitea is down: a copy is part-way back, or its container was removed. Put a copy back; after an upgrade that was killed, the newest. |
 | `nor from the set before it`, or `there is no other set` | Gitea is down, and `docker logs gitea` or `docker logs gitea-db` says why. If a restart does not bring it up, put the newest copy back. |
@@ -782,9 +786,12 @@ On throwaway forges on this host, 2026-12-23, on Gitea 28.4.0 and PostgreSQL 18 
   a copy from before the package put back, the move after a rollback of `/` (its `mount` a stand-in
   too), and the check of every branch GitHub holds, which passed.
 - **Upgrades:** PostgreSQL's minor, Gitea to 28.5.0, and PostgreSQL to 19, each in 30 s; then one
-  that failed its check, one told to stop and one killed.
-- **A copy put back:** the oldest, by its own set; four that were not whole, each refused; and one
-  killed at each of five points, which a second run finished.
+  that failed its check, one told to stop, one killed, and one to PostgreSQL 19 whose move failed
+  because another program had Gitea's port: two restarts left it on 19, and a third, once the port
+  was free, brought it up with all it held.
+- **A copy put back:** the oldest, by its own set; four that were not whole, each refused; one by an
+  installed set with a file cut short, refused; and one killed at each of five points, which a
+  second run finished.
 - **The host lost:** the homelab's own off-site list made the snapshot, the forge was deleted whole,
   and steps 2 and 3 brought it back with its secrets. The copy went back in 7 s.
 

@@ -18,8 +18,10 @@
 #      which Docker does not start at a boot.
 #   3. `docker compose up` from the frozen set, which makes again only a container whose settings
 #      changed, and waits until each is healthy. Then every other set is removed.
-#   4. If that fails, it brings the set Gitea last came up from up again, so the forge keeps
-#      running, and exits 1 all the same, which alerts: what is installed is not what runs.
+#   4. If that fails, it brings the set before it up again (sets/current), so the forge keeps
+#      running, and exits 1 all the same, which alerts: what is installed is not what runs. There is
+#      none at a first start, nor when the installed set is that one already, as after an upgrade
+#      that failed in its move.
 #
 # It pulls no image: the containers it refuses to run without were made from the same ones. Run
 # twice, or on a set already up, it changes nothing. A Gitea someone stopped is started.
@@ -35,8 +37,7 @@ here=${self%/*}
 source "$here/common.sh"
 
 take_turns
-installed=$(homelab-apply-hold "$here/freeze-set.sh") \
-    || fail "nothing was brought up, and Gitea is as it was."
+installed=$(frozen_set "$here/set")
 
 compose_for live "$installed"
 held=$(find "$data" -mindepth 1 -maxdepth 1 -print -quit)

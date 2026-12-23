@@ -7,8 +7,9 @@
 # COPY is a copy backup.sh made (gitea.dump, data/, refs, set/), in copies/ or wherever restic
 # restored it. The forge is brought up by the set in it, the one it was made under, so an older copy
 # comes back with the versions that wrote it; or by SET, when that is given, as the upgrade gives it
-# the new one. It is what goes back after a failed upgrade, what a rebuilt machine is filled from,
-# and how an upgrade moves (upgrade.sh).
+# the new one. The installed set, given so, is refused unless pacman finds it whole. It is what goes
+# back after a failed upgrade, what a rebuilt machine is filled from, and how an upgrade moves
+# (upgrade.sh).
 #
 # What was written to Gitea since the copy is lost from it. The data folder it replaces is kept, as
 # data.replaced-STAMP: the git objects pushed since are in it. Its path, alone, is on standard
@@ -17,9 +18,10 @@
 # Nothing is changed until the whole copy is known to go in: the dump is read to its end by the
 # set's own pg_restore, and the data is copied beside the live folder, where its refs must equal the
 # copy's list. Then Gitea's container is removed, and its database's; the database's volume is made
-# again and loaded, all or nothing; the data folders are swapped; and Gitea's container is made
-# last. So while Gitea has no container a copy is part-way back, however this ended: the bring-up
-# refuses to start it (bring-up.sh), and this, run again, finishes.
+# again and loaded, all or nothing; the data folders are swapped; the set becomes the only one, so
+# the bring-up has no other version's to fall back to; and Gitea's container is made last. So while
+# Gitea has no container a copy is part-way back, however this ended: the bring-up refuses to start
+# it (bring-up.sh), and this, run again, finishes.
 #
 # It runs as root and holds the forge's lock throughout. homelab-forge.service is not started: it
 # would bring the installed set up at once, which may be what the copy is put back to escape. It
@@ -42,7 +44,7 @@ partial=$data.partial
 
 whole "$copy" "$set"
 take_turns
-frozen=$(freeze "$set")
+frozen=$(frozen_set "$set")
 compose_for live "$frozen"
 "${compose[@]}" "${pull[@]}"
 
@@ -84,6 +86,7 @@ if [[ -d $data ]]; then
     mv -T "$data" "$replaced"
 fi
 mv -T "$partial" "$data"
+keep "$frozen"
 # On the disk before Gitea has a container, which says that they are.
 sync --file-system "$state"
 down=false
@@ -91,7 +94,6 @@ down=false
 # 5. Gitea.
 "${compose[@]}" "${up[@]}" || fail \
     "the copy is in place, but the forge did not come up on it from $frozen: docker logs gitea says why."
-keep "$frozen"
 say "the forge is up from $frozen, as $copy holds it"
 if [[ -n $replaced ]]; then
     say "the data folder it replaced is kept, to be removed once nothing in it is wanted:"

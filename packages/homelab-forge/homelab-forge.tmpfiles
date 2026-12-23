@@ -1,0 +1,20 @@
+# packages/homelab-forge/homelab-forge.tmpfiles -- the forge's state folder,
+# installed as /usr/lib/tmpfiles.d/homelab-forge.conf, which pacman's tmpfiles
+# hook applies at each install and systemd at each boot (tmpfiles.d(5)): each
+# folder is made when missing, and its mode and owners are set again when not
+# these.  forge/gitea/programs/common.sh says what it holds; the programs make
+# the rest of it.
+#
+# A subvolume of its own (v), so that snapper's snapshots of / leave it out, as
+# they leave out Docker's, which holds Gitea's database: a rollback of / that
+# took Gitea's files back without its database would part the two.
+#
+# data and secrets are the uid's Gitea's container runs as (docker-compose.yml,
+# "user:").  No account has it, and none is made: the login screen would list
+# one, as it does every account from 1000 up.  data is a plain folder, since
+# putting a copy back renames it.  copies holds the whole of Gitea, so root
+# alone reads it.
+v /var/lib/homelab-forge         0700 root root -
+d /var/lib/homelab-forge/data    0700 1100 1100 -
+d /var/lib/homelab-forge/secrets 0700 1100 1100 -
+d /var/lib/homelab-forge/copies  0700 root root -

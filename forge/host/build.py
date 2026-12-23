@@ -61,11 +61,12 @@ from sandbox import Sandbox
 # what each downloads and once to build each.  Its standard input is a tar archive of the commit's
 # tree, ``tree.tar``, itself one, and of each download, ``downloads/NAME/FILE``.  makepkg's own
 # messages go to the standard error, so the standard output carries alone what it made for each
-# package, ``NAME/FILE``.
+# package, ``NAME/FILE``.  The folder it works in goes when it ends, built or failed.
 _SCRIPT = r"""
 set -eu
 umask 022
 work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 mkdir "$work/tree" "$work/made"
 tar -x -f - -C "$work"
 tar -x -f "$work/tree.tar" -C "$work/tree"

@@ -20,7 +20,7 @@ from machine import Machine
 from refusal import Refusal
 from sandbox import Sandbox
 from sources import Source
-from throwaway import BOTH, Build, Repository, building, pkgbuild
+from throwaway import BOTH, Build, Repository, building, directly, pkgbuild
 
 
 def _pacman(machine: Machine, *arguments: str) -> str:
@@ -100,6 +100,29 @@ def test_a_failed_build_is_refused_with_its_log(built: Build) -> None:
     with pytest.raises(Refusal, match=r"(?s)the build of [0-9a-f]{40}'s packages failed, exit "
                                       r"\d+:\n.*A failure occurred in package\(\)"):
         built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "false")})
+
+
+@pytest.mark.parametrize("body", ["true", "exit 1"], ids=["built", "failed"])
+def test_a_build_leaves_no_folder_of_its_own(built: Build, tmp_path: Path, body: str) -> None:
+    """The folder the build unpacks the commit in goes when the build ends, built or failed.  An
+    apply's build has a /tmp of its own, which goes with its unit; a test's shares this
+    machine's, where the folders a day's tests left filled it (2026-12-23)."""
+    made_in = tmp_path / "made-in"
+    made_in.mkdir()
+
+    def sandbox(command: list[str], environment: dict[str, str], network: bool) -> list[str]:
+        """The command line that runs ``command`` as the test, its new folders in ``made_in``."""
+        return directly(command, environment | {"TMPDIR": str(made_in)}, network)
+
+    files = {"packages/alpha/PKGBUILD": pkgbuild("alpha", f"touch {tmp_path}/ran; {body}")}
+    try:
+        built(files, sandbox)
+    except Refusal:
+        assert body == "exit 1"
+    else:
+        assert body == "true"
+    assert (tmp_path / "ran").exists()
+    assert not list(made_in.iterdir())
 
 
 @pytest.mark.parametrize(("files", "refused"), [

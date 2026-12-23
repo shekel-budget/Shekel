@@ -1,6 +1,6 @@
 #!/bin/bash
-# Install tools that CI and the forge run as downloaded binaries, each checked against its pin in
-# tools.txt beside this script (finding#4456).
+# Install tools that CI runs as downloaded binaries, each checked against its pin in tools.txt beside
+# this script (finding#4456).
 #
 # Usage: install-tools.sh DIR NAME...
 #
@@ -8,10 +8,10 @@
 # as DIR/NAME, replacing an older one in a single rename.  A download that is an archive holds one
 # file of the tool's name, wherever in it that is.
 #
-# Callers: CI, whose jobs that run the suite (.github/actions/suite-tools) run the forge's secret
-# check with the gitleaks here, and whose polyglot-lint job lints with all six; and the host, for
-# the gitleaks Gitea's container runs (forge/gitea/README.md).  That build is static, which Gitea's
-# Alpine image needs: the host's own gitleaks is linked against glibc.
+# Its caller is CI, whose jobs that run the suite (.github/actions/suite-tools) run the forge's secret
+# check with the gitleaks here, and whose polyglot-lint job lints with all six.  The gitleaks Gitea's
+# container runs is the same pin's, which homelab-apply fetches for the forge's package
+# (packages/homelab-forge/PKGBUILD).
 
 set -euo pipefail
 shopt -s inherit_errexit

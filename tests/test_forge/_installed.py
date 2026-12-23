@@ -1,36 +1,29 @@
 """The forge's package as it is installed, its state folder and the containers standing, in a
 test's folder, for the tests of its programs (``forge/gitea/programs/``, step#5338).
 
-The programs and the approved set are laid out as the package lays them out and run as they are,
-but for two things replaced in them: the state folder's path, and ``--reflink=always``, since a
-test's folder may be on a filesystem with no reflinks. ``homelab-apply-hold`` is
-``forge/host/alone.py`` itself with a throwaway lock. ``docker`` (``_docker.py``) and ``pacman``,
-which compares each installed file with what was installed, are stand-ins, first on ``PATH``. What
-Docker itself does with a set was measured on a throwaway forge, 2026-12-23. pacman's own answer is
-the package's test.
+The programs and the approved set are laid out as the package lays them out (``installed_tree.py``)
+and run as they are, but for two things replaced in them: the state folder's path, and
+``--reflink=always``, since a test's folder may be on a filesystem with no reflinks.
+``homelab-apply-hold`` is ``forge/host/alone.py`` itself with a throwaway lock. ``docker``
+(``_docker.py``) and ``pacman``, which compares each installed file with what was installed, are
+stand-ins, first on ``PATH``. What Docker itself does with a set was measured on a throwaway forge,
+2026-12-23. pacman's own answer is the package's test.
 """
 from __future__ import annotations
 
 import json
 import os
 import pathlib
-import shutil
-import stat
 import subprocess
 import sys
 
 import yaml
 
 from tests.test_forge._docker import BROKEN, Docker
+from tests.test_forge.installed_tree import COMPOSE, GITEA, ROOT, STATE, held, lay_out
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-GITEA = ROOT / "forge/gitea"
-#: The state folder, as ``common.sh`` and the live forge's compose file each name it.
-STATE = "/var/lib/homelab-forge"
 #: Gitea's secrets.
 SECRETS = ("secret_key", "internal_token", "jwt_secret")
-#: The compose files of a set.
-COMPOSE = ("docker-compose.yml", "docker-compose.live.yml", "docker-compose.throwaway.yml")
 
 #: The stand-in for pacman: exit 1, naming each file that is not as it was installed.
 _PACMAN = '''
@@ -58,13 +51,6 @@ import runpy, sys
 sys.argv = [{docker!r}, {world!r}, *sys.argv[1:]]
 runpy.run_path({docker!r}, run_name="__main__")
 '''
-
-
-def held(folder: pathlib.Path) -> dict[str, tuple[int, bytes | None]]:
-    """Each path in ``folder``, and ``folder`` itself, to its mode and, for a file, its content."""
-    return {str(path.relative_to(folder)): (stat.S_IMODE(path.stat().st_mode),
-                                            path.read_bytes() if path.is_file() else None)
-            for path in (folder, *folder.rglob("*"))}
 
 
 class Forge:
@@ -135,15 +121,8 @@ class Forge:
         path.chmod(0o755)
 
     def _lay_out(self) -> None:
-        """The programs, and the set beside them, as the package installs them."""
-        self.set.mkdir(parents=True)
-        for program in (GITEA / "programs").glob("*.sh"):
-            shutil.copy2(program, self.installed)
-        for file in COMPOSE:
-            shutil.copy2(GITEA / file, self.set)
-        for folder in ("config", "secret-check"):
-            shutil.copytree(GITEA / folder, self.set / folder)
-        (self.set / "secret-check/gitleaks").write_text("the pinned build\n", encoding="utf-8")
+        """The programs and the set as the package installs them, but for what is replaced."""
+        lay_out(self.installed)
         for path, here, there in (
                 (self.installed / "common.sh", STATE, str(self.state)),
                 (self.set / COMPOSE[1], STATE, str(self.state)),

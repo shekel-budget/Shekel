@@ -24,11 +24,11 @@ his phone (step#5226).
 2. It fetches the commit into root's own mirror of the source holding it, never from a checkout. The
    sources are `sources.toml`, beside the program (`sources.py`). Today it names two. Shekel has two
    branches, each of which takes a commit it holds, so only what landed past CI is installed: `dev`,
-   which may install `homelab-apply` alone, and `main`, which may install production's package,
-   `homelab-shekel`, alone. The homelab's private repository has one, `main`, which takes a commit
-   that descends from the one installed, and may install `homelab-notify` and `homelab-backup`.
-   Every source is fetched at each apply, whichever holds the commit, and one that cannot be fetched
-   refuses it.
+   which may install `homelab-apply` and the forge's package, `homelab-forge`, and `main`, which may
+   install production's package, `homelab-shekel`, alone. The homelab's private repository has one,
+   `main`, which takes a commit that descends from the one installed, and may install
+   `homelab-notify` and `homelab-backup`. Every source is fetched at each apply, whichever holds the
+   commit, and one that cannot be fetched refuses it.
 3. Of the packages the commit holds (`packages/NAME/PKGBUILD`, `convention.py`), it builds those the
    branch taking the commit names, and says why it leaves out each other. Every chosen package is
    built and installed at every apply, so the machine matches the commit, not only where the commit
@@ -92,6 +92,7 @@ same commit again would not make, as it changes nothing: restart the units it li
 | `root-inputs-check.service`, `.timer` | The check each night. |
 | `refusal.py` | What either raises when it stops. |
 | `conftest.py`, `throwaway.py`, `test_*.py` | The tests, and the throwaway repositories, builds and machines they stand on. |
+| `checkout.py` | This checkout as a commit to build, for the test of each package under `packages/`. |
 
 `packages/homelab-apply/PKGBUILD` is this folder's own package.
 

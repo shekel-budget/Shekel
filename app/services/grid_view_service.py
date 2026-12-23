@@ -55,7 +55,6 @@ from decimal import Decimal
 
 
 from app.extensions import db
-from app.models.account import Account
 from app.models.category import Category
 from app.models.ref import Status
 from app.models.transaction_template import TransactionTemplate
@@ -256,49 +255,6 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     return DrawnStatus(
         name=stored.name, is_settled=stored.is_settled, on_card=False,
     )
-
-
-def other_accounts(item: GridItem, balance: Account) -> tuple[Account, ...]:
-    """Return the accounts *item*'s money is on other than *balance*, the balance line's.
-
-    **The ONE rule for the account chips of a plan item** (plan steps
-    ``credit_card:CC-4-2`` and ``CC-5-2``, rulings **R-CC16** and **R-CC15**):
-    the item's own account, then the account of each MOVEMENT in its family
-    (``entries``: purchases and the seam's covering movement alike, so a
-    settle-with-tender's movement earns its chip by the same test), each
-    distinct account once, in that order, LESS *balance*.  A row on checking
-    holding a card swipe names the card from checking's line and checking from
-    the card's; a row whose money is all on the balance line names nothing.  A
-    LEG has no family, its record being on its own account, so it names its
-    own account or nothing.
-
-    A Jinja global of the same name, read by the grid's ``account_chips``
-    macro, which spelled this walk itself until task#4808 gave it a
-    second reader, the analytics calendar's entries
-    (:func:`~app.services.calendar_day_flows.build_day_entry`); the dashboard's
-    street is its third (task#5096), which chipped only a bill filed
-    on another account until then.
-
-    Accounts are compared by id and an :class:`Account` is loaded only for a
-    named one: ``Transaction.account`` is a joined load, and a movement's is
-    lazy and identity-mapped, so a movement on a member of the owner's set
-    issues no query (measured at CC-5-2).
-
-    Args:
-        item: A row or a leg, with a row's ``entries`` loaded or loadable.
-        balance: The account whose balance the surface shows.
-
-    Returns:
-        The other accounts, in that order; ``()`` for none.
-    """
-    seen = {balance.id}
-    others = []
-    family = () if isinstance(item, TransferLeg) else item.entries
-    for holder in (item, *family):
-        if holder.account_id not in seen:
-            seen.add(holder.account_id)
-            others.append(holder.account)
-    return tuple(others)
 
 
 def pays_nothing(

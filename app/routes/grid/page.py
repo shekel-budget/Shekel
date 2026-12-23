@@ -863,9 +863,7 @@ def index():
         # the seam now answers before the render, and one more reader of the
         # nullable this step exists to stop handing out.
         scenario_id=ctx.balance_ctx.scenario_id,
-        # The BALANCE line's account; the rows above are the whole set's.  The
-        # row macros read it too: a cell or card whose row is on another
-        # member carries an account chip (plan step CC-4-2).
+        # The BALANCE line's account; the rows above are the whole set's.
         account=ctx.account,
         # The set's members, for the Add Transaction modal's account picker
         # (plan step CC-4-2): a picker over more than one, the hidden input

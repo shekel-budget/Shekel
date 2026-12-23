@@ -259,7 +259,7 @@ class TestTheCalendar:
     """The month draws it on the card, in no total of checking's."""
 
     def test_it_is_in_neither_of_the_months_totals(self, auth_client, redeemed):
-        """Drawn with the card's chip; the month's Income and Expenses read $0.00."""
+        """Drawn in the month, whose Income and Expenses read $0.00."""
         _, row, _paycheck = redeemed
 
         html = auth_client.get(

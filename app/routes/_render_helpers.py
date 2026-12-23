@@ -14,7 +14,7 @@ of ``app/routes/_commit_helpers.py``.
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, NamedTuple
+from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 from flask import render_template, request
@@ -33,7 +33,7 @@ from app.services.cash_ledger import (
     settled_amounts_by_key,
 )
 from app.services.account_resolver import resolve_cash_flow_set
-from app.services.movement_account import OwnerAccounts, owner_accounts
+from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
@@ -586,15 +586,14 @@ def _page_account_override() -> int | None:
     (``HX-Current-URL``, on ``htmx.ajax`` and on the popover forms it
     ``process``es too), and the grid's balance line is a function of that
     URL: ``/grid?account_id=<card>`` puts the card on the line.  A fragment
-    that re-draws one cell of that page must read the same override the page
-    read, so it takes it from the header the way the page takes it from
+    drawn against that line must read the same override the page read, so it
+    takes it from the header the way the page takes it from
     ``request.args`` -- through the same werkzeug ``type=`` coercion,
     :func:`~app.utils.digit_strings.integer_arg`, so the two cannot read one
     value two ways -- and answers ``None`` when the header is absent, carries
     no ``account_id``, or carries one that is not an integer a PostgreSQL
     ``integer`` can hold.  A request with no such header (a non-htmx caller, a test
-    client) therefore reads the primary, as every fragment resolved before
-    plan step ``credit_card:CC-4-2``.
+    client) therefore reads the primary.
 
     **The header is the requester's own and it moves NO write**: it feeds
     :func:`~app.services.account_resolver.resolve_cash_flow_set`, whose
@@ -607,21 +606,23 @@ def _page_account_override() -> int | None:
 
     **What makes reading ``account_id`` off ANY host page safe is a census,
     and the census is this paragraph** (the re-review of CC-4-2 asked for
-    it; re-taken at CC-4-3): the fragments that reach
-    :func:`fragment_balance_line` are issued only from ``/grid`` (where
-    ``?account_id=`` IS the balance line) and from ``/companion/*`` (no
-    ``account_id``, and a companion is answered ``None`` before the header is
-    read).  ``/analytics/calendar`` reads an ``account_id`` with the SAME
-    meaning since plan step CC-4-3 -- the balance line within the set -- and
-    issues no such fragment; the dashboard reads the set with no
-    ``account_id`` of its own and issues no cell fragment (its two fragments,
-    the anchor form and the pulse section, carry no id on the PAGE's URL;
-    the anchor form's rides on the FRAGMENT's);
-    every ``accounts.*`` page carries its id as a PATH parameter, so its
-    query is empty.  A page that later gains both a cell fragment and an
-    ``account_id`` with another meaning must either name the balance line's
-    meaning for that parameter or scope this read to the grid's path; it is
-    a deliberate decision, not a free ride.
+    it; re-taken at step#6210): the one fragment that reaches
+    :func:`fragment_balance_line` is the transfer cell
+    (:func:`render_transfer_cell`).  No page draws that cell (step#6222): a
+    transfer door answers with it when the press names no side, or one that
+    is no longer an end of the transfer, and those presses are made from
+    ``/grid``, where ``?account_id=`` IS the balance line.
+    ``/analytics/calendar`` reads an
+    ``account_id`` with the SAME meaning since plan step CC-4-3 -- the balance
+    line within the set -- and issues no such fragment; the dashboard reads
+    the set with no ``account_id`` of its own and issues no cell fragment (its
+    two fragments, the anchor form and the pulse section, carry no id on the
+    PAGE's URL; the anchor form's rides on the FRAGMENT's); every
+    ``accounts.*`` page carries its id as a PATH parameter, so its query is
+    empty.  A page that later gains both this fragment and an ``account_id``
+    with another meaning must either name the balance line's meaning for that
+    parameter or scope this read to the grid's path; it is a deliberate
+    decision, not a free ride.
 
     Returns:
         The page's ``account_id`` query value, or ``None``.
@@ -636,103 +637,41 @@ def _page_account_override() -> int | None:
     return MultiDict(parse_qsl(query)).get("account_id", type=integer_arg)
 
 
-def fragment_balance_line(owner_id: int) -> Account | None:
-    """Return the BALANCE LINE a one-row fragment draws its row against.
+def fragment_balance_line() -> Account | None:
+    """Return the BALANCE LINE the transfer cell's direction arrow is drawn against.
 
     The account whose balance the PAGE renders (ruling **R-CC16**, plan step
-    ``credit_card:CC-4-1``): the owner's cash-flow set's balance, resolved by
-    the ONE call the grid page makes,
+    ``credit_card:CC-4-1``): the requester's cash-flow set's balance, resolved
+    by the ONE call the grid page makes,
     :func:`~app.services.account_resolver.resolve_cash_flow_set`, with the
     page's own ``?account_id=`` override read off htmx's ``HX-Current-URL``
-    (:func:`_page_account_override`).  Stated ONCE for the three fragment
-    renders that need it -- the transfer cell's direction arrow, the
-    transaction cell's account chip and the mobile card's (plan step
-    ``credit_card:CC-4-2``) -- so a re-drawn cell cannot name a different
-    balance line from the page around it.  A row on another account than this
-    one carries the chip; a transfer with this account at one end draws its
-    arrow.
+    (:func:`_page_account_override`), so a re-drawn cell cannot name a
+    different balance line from the page around it.  A transfer with this
+    account at one end draws its arrow: incoming on the card's balance line,
+    outgoing on checking's.
 
     **It was ``resolve_grid_account`` with NO override until CC-4-2's
     adversarial review** (the transfer cell's spelling since plan step
     X-au-f-1): two spellings of one value that agreed only while the page
-    carried no override, so on the card's balance line every click re-drew
-    its cell from checking's side -- the chip appearing on the card's own row
-    and vanishing from checking's -- until a reload.  Developer ruling
-    2026-09-18 (CC-4-2's review, M1): read the page URL, one producer.
+    carried no override.  Developer ruling 2026-09-18 (CC-4-2's review, M1):
+    read the page URL, one producer.
 
-    **It is ``None`` for anyone but the row's OWNER**, by the owner's id
-    rather than by what the requester happens to hold.  A companion reads the
-    owner's plan through :func:`~app.services.companion_service` with no
-    balance line at all -- their page renders no balance and no chip -- and
-    the fragment a companion's Mark Paid swaps in must say the same.  Today a
-    companion also owns no account, so the resolver would answer ``None`` for
-    them anyway; the explicit test is what makes that the RULE rather than a
-    property of the current population.
-
-    **It is the balance-line half of :func:`fragment_cash_flow`** since plan
-    step ``credit_card:CC-5-2``; a fragment that also draws an envelope's
-    add-purchase picker reads both halves there.  The other half is a read
-    of its own since task#3232, so a fragment drawing the balance
-    line alone reads only this.
-
-    Args:
-        owner_id: ``auth.users.id`` of the row or transfer being rendered.
+    **The requester IS the transfer's owner**, which its one caller has
+    established before it asks (:func:`transfer_settlement_amounts` refuses
+    another owner's transfer), so nothing is tested here.  Until step#6210
+    the transaction cell and the phone card asked too, for the badge naming
+    an item's other account (ruling#6211 took it off), and a companion's card
+    was the one that needed the test.
 
     Returns:
-        The balance line of the page the fragment lands on when the requester
-        IS the owner, else ``None`` (which every template reads as "no
-        balance line").  ``None`` too for an owner with no grid-eligible
-        account, as the page's own context is.
+        The balance line of the page the fragment lands on; ``None`` for an
+        owner with no grid-eligible account, as the page's own context is,
+        which the template reads as "no arrow".
     """
-    if current_user.id != owner_id:
-        return None
     view = resolve_cash_flow_set(
         current_user.id, current_user.settings, _page_account_override(),
     )
     return view.balance if view is not None else None
-
-
-class FragmentCashFlow(NamedTuple):
-    """What a one-row fragment resolves about the owner's accounts, once each.
-
-    Attributes:
-        accounts: The OWNER's
-            :class:`~app.services.movement_account.OwnerAccounts` -- what a
-            payment or a purchase under the row may be paid from, and the
-            cards Credit and the CC tick may put it on (ruling#3227).
-            Resolved for the row's owner whoever the requester is: a
-            companion records the owner's purchase (ruling **R-CC11**).
-        balance_line: :func:`fragment_balance_line`'s answer -- the page's
-            balance line for the owner, ``None`` for anyone else.
-    """
-
-    accounts: OwnerAccounts
-    balance_line: Account | None
-
-
-def fragment_cash_flow(owner_id: int) -> FragmentCashFlow:
-    """Resolve a one-row fragment's two account answers, each read once.
-
-    The mobile card draws an account chip (against the page's balance line)
-    AND an add-purchase picker (from the owner's accounts), the HTMX entry
-    list draws the picker alone, and the cell draws what its Credit press
-    does.  The two are different questions since task#3232 --
-    the balance line is the page's cash-flow view, and what "Paid from" may
-    name is every account of the owner's that holds cash
-    (ruling#3227), which that view does not hold -- so each is one read: the
-    balance line by :func:`fragment_balance_line`, and the accounts by
-    :func:`~app.services.movement_account.owner_accounts`.
-
-    Args:
-        owner_id: ``auth.users.id`` of the row being rendered.
-
-    Returns:
-        The :class:`FragmentCashFlow` for this request.
-    """
-    return FragmentCashFlow(
-        accounts=owner_accounts(owner_id),
-        balance_line=fragment_balance_line(owner_id),
-    )
 
 
 def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
@@ -759,9 +698,7 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
     resolved the same thing from the same two arguments; it decides which
     direction arrow the cell draws.  Since plan step ``credit_card:CC-4-2`` the
     resolution is :func:`fragment_balance_line`'s -- the page's own, override
-    included -- shared with the transaction cell and the mobile card, so the
-    three fragments cannot name the balance line three ways, nor one way the
-    page does not.
+    included -- so the cell cannot name a balance line the page does not.
 
     **It publishes what the pair RECORDED and what a re-settle would RE-BOOK
     beside the plan** (leaf ``X-bi-6-1``, closing finding **N-303**): the
@@ -791,7 +728,7 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
     return render_template(
         "transfers/_transfer_cell.html",
         xfer=xfer,
-        account=fragment_balance_line(xfer.user_id),
+        account=fragment_balance_line(),
         budgets=transfer_budgets(xfer),
         settled=amounts.settled,
         retained=amounts.retained,
@@ -862,30 +799,12 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     :func:`~app.services.pay_calendar.derive_periods` untouched, so it is the
     same date the grid's derived window publishes.
 
-    **The BALANCE LINE is the fifth thing the cell draws against** (plan step
-    ``credit_card:CC-4-2``, ruling **R-CC16**): a row on another account
-    than the balance line's carries an account chip, and since plan step
-    ``credit_card:CC-5-2`` so does a row whose MOVEMENTS are -- the
-    ``account_chips`` macro decides off ``t.account_id`` and each of
-    ``t.entries``' against the ``account`` published here, the way the grid
-    page's row macro publishes its own.  Resolved through
-    :func:`fragment_cash_flow`, the walk :func:`fragment_balance_line` (the
-    transfer cell's arrow) reads, and PUBLISHED even when it resolves
-    ``None``: the partial reads it with ``is not none``, so a surface that
-    forgets the key raises where a ``None`` draws no chip.  The chips' labels
-    cost this fragment nothing beyond what it already paid:
-    ``Transaction.account`` is ``lazy="joined"`` on the model, the family is
-    loaded by :func:`fragment_amounts`'s settled-record read (17 statements
-    for a bill's cell and 18 for an envelope's, one of them the family, on
-    the tree before CC-5-2 and after it), and a movement's account is an
-    identity-map hit for a member of the owner's set.
-
-    **What the C key and the palette's Credit do is the sixth**
+    **What the C key and the palette's Credit do is the fifth**
     (task#3114, ruling#3112): ``credit_opens_popover``, the map the grid
     page publishes from the same producer
     (``transaction_service.credit_opens_the_popover_by_key``), read off the
-    OWNER's set from that same walk, so the fragment a click swaps in stamps
-    what the page stamped.
+    OWNER's accounts (:func:`~app.services.movement_account.owner_accounts`),
+    so the fragment a click swaps in stamps what the page stamped.
 
     Args:
         item: The row, or the transfer side, to render.
@@ -903,16 +822,14 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     """
     read_pass = fragment_pass(item)
     amounts = amounts_against(item, read_pass.amounts())
-    cash_flow = fragment_cash_flow(item.user_id)
     return render_template(
         "grid/_transaction_cell.html",
         txn=item,
-        account=cash_flow.balance_line,
         # What the C key and the palette's Credit do on this cell, from the
         # producer the grid page asks (task#3114): read off the
         # OWNER's accounts, the ones ``credit_cards`` takes.
         credit_opens_popover=credit_opens_the_popover_by_key(
-            [item], cash_flow.accounts,
+            [item], owner_accounts(item.user_id),
         ),
         budgets=amounts.budgets,
         settled=amounts.settled,

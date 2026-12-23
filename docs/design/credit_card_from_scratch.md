@@ -48,6 +48,13 @@ the worked example they share. The rulings made after them are named below the f
 - **ruling#5811, the old columns go**, with the Payback category, and every row names a definition
   and a due date.
 
+**Ruled on 2026-12-22, after release 2026-12-22-4** (step#6210):
+
+- **ruling#6211, no account chip.** The grid, the dashboard and the calendar name no account on an
+  item. It ends `R-CC16`'s clause "a row on another account carries an account chip" (3.3) and the
+  movement's chip that `CC-5` added to it. The CC mark stays on a row paid whole on the card. The
+  purchase list still names the account each purchase is on, which the question did not ask about.
+
 **Ruled after those first five**, to 2026-12-21, and on cash back to 2026-12-22, by what each
 overrides here. step#1033 owns them all but the last entry's, which are step#1038's, and the
 tracker's answer (`quill show`) outranks this list, which stops at those days:
@@ -343,10 +350,10 @@ account; `grid_edit.js` names an account only on the empty-cell CREATE path. Thr
 | | B. a plan item lives on the account expected to pay it; the grid shows the paycheck's rows across the owner's cash-flow accounts (recommended) | A. plan items stay on checking; a `paid_from_account_id` on the DEFINITION says the tender | C. per-account grids, no expectation |
 |---|---|---|---|
 | the fact | none new: `transactions.account_id` means ONE thing, "the account this item's money is expected to move through", which is what the covering movement already defaults to | a nullable column on `transaction_templates` (NULL = the item's own account), inherited by every row; the settle default reads it | none |
-| the grid | the filter at `page.py:311` widens from one account to the SET the ruling names, "checking and its cards": the owner's default grid account (`user_settings.default_grid_account_id`, else the first active checking account -- `resolve_grid_account`'s own steps 2-3, `account_resolver.py:223-236`) plus the owner's active revolving accounts, a NEW predicate, because `is_cash_flow_account` (`:90-91`) is only "not amortizing" and admits the IRAs and the savings accounts; the balance line stays ONE account's, any member of the set (default the primary, an override within it as today; an override naming an account outside the set keeps that account's single-account grid as today, with no chip and a zero term); a CELL on another account carries an account chip (a definition moved between tenders keeps its settled cells on the old account, so one grid row can hold cells on two accounts: `grid_view_service.py:52-59` keys rows by `(category_id, template_id | name)` with no account); the create popover takes an account (default: the balance line's) | unchanged filter; a card chip read off the definition | card bills live on the card's grid; checking's grid shows only the payment |
+| the grid | the filter at `page.py:311` widens from one account to the SET the ruling names, "checking and its cards": the owner's default grid account (`user_settings.default_grid_account_id`, else the first active checking account -- `resolve_grid_account`'s own steps 2-3, `account_resolver.py:223-236`) plus the owner's active revolving accounts, a NEW predicate, because `is_cash_flow_account` (`:90-91`) is only "not amortizing" and admits the IRAs and the savings accounts; the balance line stays ONE account's, any member of the set (default the primary, an override within it as today; an override naming an account outside the set keeps that account's single-account grid as today, with no chip and a zero term); a CELL on another account names no account (it carried an account chip until ruling#6211; a definition moved between tenders keeps its settled cells on the old account, so one grid row can hold cells on two accounts: `grid_view_service.py:52-59` keys rows by `(category_id, template_id | name)` with no account); the create popover takes an account (default: the balance line's) | unchanged filter; a card chip read off the definition | card bills live on the card's grid; checking's grid shows only the payment |
 | the fold | UNTOUCHED and kind-blind: each account's fold loads its own rows (`_facts.py:471-474`, `:560`) and, after 3.2, its own movements | `planned_cash_rows` gains a two-arm predicate joined to the definition (budgeted here with no expectation, OR expected here) on BOTH accounts' folds -- a tender branch INSIDE the fold, the thing 3.1 and 3.2 delete elsewhere | untouched |
 | the grid identity (R-K: `balance[p]-balance[p-1] == net[p] + timing + book_vs_bank + contribution + accrual`) | `net[p]` is the PAYCHECK's budget (both accounts' `_budget_legs` composed in the grid reader) and the balance is one account's, so the identity gains ONE named term, `elsewhere[p]`: rows of this paycheck whose money moves on another account -- which is exactly the figure the cheat shows the owner today as the Credit rows' total | the same term is needed, or the cells and the subtotal part (the review measured it: a card bill's cell renders on checking's grid while `_budget_legs` drops it from the subtotal) | no term; the budget is split across grids |
-| what it costs | the widened filter; the composed subtotal and its term; an account on create; a chip. Moving a bill between tenders is a plan edit of `account_id` (a projected row has no movement; a settled row's account is not moved -- its next occurrence is) | one column, one join, the same term, a settle default, the same chip -- and the branch in the fold | the budget in two places, the thing the cheat exists to avoid |
+| what it costs | the widened filter; the composed subtotal and its term; an account on create; a chip (gone since, ruling#6211). Moving a bill between tenders is a plan edit of `account_id` (a projected row has no movement; a settled row's account is not moved -- its next occurrence is) | one column, one join, the same term, a settle default, the same chip -- and the branch in the fold | the budget in two places, the thing the cheat exists to avoid |
 | fences it deletes | the cheat's `Credit` status as a planning device; no expectation column to keep in step with the account | the same status | none |
 
 **The same set, read everywhere a paycheck's plan items are read.** The grid is one of at least four
@@ -358,17 +365,17 @@ calendar; every one of them reads the set through the one predicate (CC-4).
 
 **Worked example**: the developer's phone bill, `$45` on the 5th, always on the card; a grocery
 envelope `$500` with a `$120` card swipe. Under B: the phone row is a card row and shows on the
-paycheck grid with a card chip on its cells; its `$45` sits on the card's projected balance; the
-grocery envelope is a checking row whose `$120` purchase is a movement on the card; the paycheck's
-expense subtotal reads `$545` of budget; checking's balance line moves by `$380` and the identity's
-`elsewhere` term reads `$165`; the card payment brings `$165` back onto checking's grid as one
-payable when he pays (3.5). Under A: the same figures, with the `$45` routed by a definition column
-and the fold deciding per row which account a plan row belongs to. Under C: the phone row is on the
-card's grid and the owner reads two grids to see one paycheck. Recommendation: **B** -- it is the
-from-scratch reading of the column the app already has, it keeps the fold kind-blind and
-account-keyed, and its cost is one widened filter and one honest term on the grid's reconciliation
-row. (The first draft recommended A and graded B as "the largest UI change the app has had"; the
-review measured the grid's keying and refuted that cost.)
+paycheck grid; its `$45` sits on the card's projected balance; the grocery envelope is a checking
+row whose `$120` purchase is a movement on the card; the paycheck's expense subtotal reads `$545` of
+budget; checking's balance line moves by `$380` and the identity's `elsewhere` term reads `$165`;
+the card payment brings `$165` back onto checking's grid as one payable when he pays (3.5). Under A:
+the same figures, with the `$45` routed by a definition column and the fold deciding per row which
+account a plan row belongs to. Under C: the phone row is on the card's grid and the owner reads two
+grids to see one paycheck. Recommendation: **B** -- it is the from-scratch reading of the column the
+app already has, it keeps the fold kind-blind and account-keyed, and its cost is one widened filter
+and one honest term on the grid's reconciliation row. (The first draft recommended A and graded B as
+"the largest UI change the app has had"; the review measured the grid's keying and refuted that
+cost.)
 
 **RULED 2026-09-18 (developer): B, `credit_card:R-CC16`.** The option text as picked:
 
@@ -380,6 +387,9 @@ review measured the grid's keying and refuted that cost.)
 > carries an account chip, and the create popover takes an account (default: the balance line's).
 > The fold is untouched and stays kind-blind. The grid's reconciliation row gains one named term,
 > 'on other accounts'."
+
+*Two of its clauses have ended since: the account chip by ruling#6211 (2026-12-22), and the "on
+other accounts" term by ruling#2926 (2026-11-05).*
 
 Before picking, the developer asked how it works in practice and gave the context that amended 3.5
 (the payment mode, payments since close, the partial payment); his words are recorded there. Note
@@ -779,9 +789,9 @@ supporting cards; tables only for the grid and statements):
   so a chart); cards = the purchases of this cycle (movements, the one list that is a table because
   it IS the statement), the payment (mode, next amount, pay-in-full), APR history, cash back (3.7:
   earned, the next automatic redemption, the check, redeem). Every figure through the seam.
-- **The paycheck grid** (3.3 B) keeps its rows; a card chip marks a row on the card or a row whose
-  movement is on the card; the payment leg is a payable on the due date's period; the `c` key and
-  the palette's Credit command become "charge to card" (the picker under the multi-card policy: zero
+- **The paycheck grid** (3.3 B) keeps its rows, and no chip names the account one is on
+  (ruling#6211); the payment leg is a payable on the due date's period; the `c` key and the
+  palette's Credit command become "charge to card" (the picker under the multi-card policy: zero
   cards -> hidden; one -> it; several -> lowest `sort_order`, then id), an ownership-gated door
   (3.2).
 - **The savings cockpit tile** for a card: balance, utilization, next payment.
@@ -906,8 +916,8 @@ cards' blocked-by links hold.
 | CC-2 | `credit_card_params` + migration + the setup flow (3.4's table, C13-c's key; schema with percent -> fraction) | CC-1 |
 | CC-3 | `card_statement.py` pure (cycle, sequence, due date, minimum, grace) + the card APR loader and write route on `rate_history` (3.4) | CC-2 |
 | CC-3i | the finance charge as R16-d's `accrued_interest` under the `DAILY_ACTUAL_365` member of R16-d's ONE convention table, per constant-balance segment (3.6) | `recurrence:R16-d` (which gains the member at the re-mint tick; it keeps its O6 rank, R-CC19), CC-3 |
-| CC-4 | the paycheck's plan items across "checking and its cards" (R-CC16): ONE predicate -- the owner's default grid account plus its active revolving accounts -- read by the grid, the dashboard's upcoming bills, the spending report and the calendar; the composed subtotal and its `elsewhere` term on the reconciliation row; the balance line any member of the set; the account on create; the chip per CELL (3.3) | CC-1 (`is_revolving` defines the set); nothing on the balance chain |
-| CC-5 | the movement-on-card doors: settle-with-tender (the door takes the movement's day, default the act's day, basis `entered`, refused on or before the card's opening) and the card purchase entry; the parent-account key re-cut to a plain FK; every reader in 3.2's census re-pointed onto the movement's account, the entry reduction gaining its account-keyed arm BESIDE the flag's (`_amounts.py`, `_cash_leg.py`: the balance and bank-import lanes' files, coordinated at build); the ownership gate against the ROW's owner; the movement chip (3.2). The flag itself survives to CC-7 | `X-bi-4`, with BOTH halves of the fork ruled on its entry: the key relaxed AND the fold's movement predicate `TransactionEntry.account_id` |
+| CC-4 | the paycheck's plan items across "checking and its cards" (R-CC16): ONE predicate -- the owner's default grid account plus its active revolving accounts -- read by the grid, the dashboard's upcoming bills, the spending report and the calendar; the composed subtotal and its `elsewhere` term on the reconciliation row; the balance line any member of the set; the account on create; the chip per CELL (3.3), taken off since (ruling#6211) | CC-1 (`is_revolving` defines the set); nothing on the balance chain |
+| CC-5 | the movement-on-card doors: settle-with-tender (the door takes the movement's day, default the act's day, basis `entered`, refused on or before the card's opening) and the card purchase entry; the parent-account key re-cut to a plain FK; every reader in 3.2's census re-pointed onto the movement's account, the entry reduction gaining its account-keyed arm BESIDE the flag's (`_amounts.py`, `_cash_leg.py`: the balance and bank-import lanes' files, coordinated at build); the ownership gate against the ROW's owner; the movement chip (3.2), taken off since (ruling#6211). The flag itself survives to CC-7 | `X-bi-4`, with BOTH halves of the fork ruled on its entry: the key relaxed AND the fold's movement predicate `TransactionEntry.account_id` |
 | CC-6 | the payment (R-CC18 as amended by R-CC22): `card_payment_settings` with the four modes and a unique key over the card; the transfer setup flow, seated under R7f once ruled (else this leaf's loop rules the seat); the CARD amount rule pricing at the end of the day before the row's day less what is not yet inside that balance, floor zero, with its injected deriver; a mode switch as a recurrence rewrite plus regeneration; the typed-over row as the partial payment; the placed one-off as an extra payment; the payable on checking's grid; the underpayment notice (3.5). Owns **N-311** | CC-3, CC-5 |
 | CC-7 | the cutover of the cheat (3.10 as corrected; ruling#5552, ruling#5572, ruling#5573): every old Credit row and every purchase ticked CC goes on the card by a total rule, every CC Payback row is deleted, and the real card payments become transfers matched to both statements; then the old shape's code, columns and stored status go (section 4; ruling#5810, ruling#5811). Refuses to install until the card exists. Graded on a same-day production dump by the release kit. **MOVES MONEY on checking's past days, by the difference between the paybacks and the real payments.** Its findings are the ones step#1034 owns | CC-5, CC-6 |
 | CC-7o | the RELEASE runbook (step#1243; ruling#5572, ruling#5573): before the release the card is added with its books opening 2026-03-27 and its 2026 file imported; after it, a true-up of the card's balance, then the card's statement review; no payment to set up, since adding the card makes it; no per-row door act | CC-7, `X-hf` |

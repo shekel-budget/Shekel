@@ -310,14 +310,13 @@
         {{ entry.purchased_on.strftime('%m/%d') }}
       </span>
       {#- On a card (task#3143): a card other than the row's account,
-          whose chip below names it. -#}
+          which the marker below names. -#}
       {% if on_a_card[entry.id] %}
       <span class="badge bg-warning-subtle text-warning" title="Credit card">CC</span>
       {% endif %}
       {#- The account this purchase's money moved through, when it is not the
           row's own (plan step credit_card:CC-5-2, ruling R-CC15: a card swipe
-          in a checking envelope is a movement ON the card).  The same neutral
-          chip the grid row carries for a row on another account (CC-4-2);
+          in a checking envelope is a movement ON the card);
           ``entry.account_id`` is the movement's own column since CC-5-1.
           Whitespace-controlled so a purchase on its row's account emits no
           bytes here. -#}

@@ -24,7 +24,6 @@ from app.routes._shown_lines import read_posted
 from app.routes._typed_figure import typed_figure
 from app.routes._render_helpers import (
     fragment_amounts,
-    fragment_cash_flow,
     render_carried_into_cells,
     render_transaction_cell,
 )
@@ -37,7 +36,7 @@ from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_cash_back_item import holds_cash_back
-from app.services.movement_account import purchase_choices
+from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.match_press import NOTHING_SHOWN, OwnerOnly, Press, Shown, Silent
 from app.services.pay_calendar import FiledRow, calendar_for
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
@@ -224,8 +223,6 @@ def _render_entry_list(
     # owner's cards, by the row's owner for
     # the calendar's reason -- the purchase door gates against ``txn.user_id``
     # (ruling R-CC11), so a companion's refresh carries the owner's picker.
-    # Through the fragment producer the mobile card and the cell share, so
-    # one request's fragments resolve them by one rule.
     # What each purchase's X and CC tick would leave unexplained on the
     # statement screen, and whether the session's user may be shown it (plan
     # step ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC132**), read
@@ -233,7 +230,7 @@ def _render_entry_list(
     # (``get_entries_for_transaction`` returns ``txn.purchases``).
     view = entry_service.entry_list_view(
         entries, budgets[txn.id], period,
-        purchase_choices(txn, fragment_cash_flow(txn.user_id).accounts),
+        purchase_choices(txn, owner_accounts(txn.user_id)),
         entry_service.purchase_controls([txn], current_user.id)[txn.id],
     )
     return render_template(

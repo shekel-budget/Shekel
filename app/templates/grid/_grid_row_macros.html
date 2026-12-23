@@ -60,27 +60,13 @@
    publish both (`grid/page.py`, `companion.py`, `_render_helpers.py`,
    `transactions/_helpers.py`, `transactions/forms.py`).
 
-   THE BALANCE LINE travels the same way (plan step credit_card:CC-4-2):
-   every row macro takes `account` -- the account whose balance the surface
-   renders, or none for a surface with no balance line (the companion) -- and
-   a row on another account carries an account chip.  `render_row_cells` has
-   always taken it (the empty cell's create URL names it); the three mobile
-   macros take it as a REQUIRED parameter right after the amount maps
-   (Jinja, like Python, refuses a required parameter after a defaulted one)
-   -- omitted, Jinja binds `Undefined` and the first row's `.id` raises --
-   so a caller cannot draw a row with no chip and nothing to say the
-   decision was skipped.  `none` is the value for a surface with no balance
-   line.
-
    Jinja globals consumed (registered in app/jinja_globals.py):
      STATUS_PROJECTED; and `drawn_status` (app/jinja_filters.py), what an
      item's status is DRAWN as -- Credit for a row put on the card, which is
      stored Paid (task#3054) -- so the mobile card's and the Plan row's
      badges and labels say what the desktop cell says; and `draws_blank`
      (`grid_view_service`), whether a card's payoff row has nothing to pay
-     and so draws no figure (task#3698), which the three ask alike; and
-     `other_accounts` (`grid_view_service`), the accounts an item's chips
-     name.
+     and so draws no figure (task#3698), which the three ask alike.
 #}
 
 {% macro mstart(periods, idx) -%}
@@ -156,43 +142,6 @@
 {%- if value > 0 %}+{% endif %}{{ money(value, cents=cents) }}
 {%- endmacro %}
 
-{% macro account_chip(name, chip_class='ms-1') -%}
-{#- The ONE spelling of the chip naming the account an item's money is on
-    when that is not the balance line's: `account_chips` below draws it on
-    the grid's surfaces, and the dashboard's due-soon street and the
-    analytics calendar draw it by the same rule (task#5096).  The shared
-    non-money marker's NEUTRAL variant (`.flag-chip--neutral`,
-    components.css), told apart by its text, never by colour; it emits no
-    whitespace of its own. -#}
-<span class="flag-chip flag-chip--neutral {{ chip_class }}" title="On {{ name }}">{{ name }}</span>
-{%- endmacro %}
-
-{% macro account_chips(item, account, chip_class='ms-1') -%}
-{#- The account chips of one plan item, on every grid surface that draws it:
-    the desktop cell, the mobile card and the Plan row (plan steps
-    credit_card:CC-4-2 and CC-5-2, rulings R-CC16 and R-CC15).  WHICH accounts
-    is `other_accounts`' answer (`grid_view_service`), the one rule the
-    analytics calendar's and the dashboard's chips follow too.
-
-    `account` is the balance line's Account and is read with `is not none`
-    rather than by truth: a surface that forgets to publish it RAISES on
-    `.id`, while a legitimate `none` (no balance line: the companion) draws
-    no chip.  The chip itself is `account_chip` above, the one spelling the
-    dashboard and the calendar draw too.
-
-    Emits NOTHING -- no bytes at all -- when there is no chip, so a caller
-    can capture the output and wrap it only when it is non-empty (the cell
-    does); each chip is preceded by one newline, which is the one
-    collapsible space between inline markers.  `chip_class` is the caller's
-    layout class: `ms-1` beside the badges on a card row, `mw-100
-    text-truncate` under the amount in the desktop cell. -#}
-{%- if account is not none %}
-{%- for other in other_accounts(item, account) %}
-{{ account_chip(other.name, chip_class) }}
-{%- endfor %}
-{%- endif %}
-{%- endmacro %}
-
 {% macro redemption_marker(note) -%}
 {#- The marker on a card payment that asks for less because the card redeems
     cash back by itself (ruling#5805, task#5809): a small piggy bank, the Cash
@@ -242,6 +191,9 @@
     `{cell_key(item): sentence or none}`, why a card payment asks for less,
     from `grid_view_service.redemption_notes_by_key`, which the cell partial
     and the two phone renderers below INDEX for a transfer's side.
+
+    `account` is the account the grid shows: an empty cell's create URL
+    names it.
 
     `today` is accepted for caller-shape parity with the grid
     route's context; it is intentionally unread here.  The
@@ -298,7 +250,7 @@
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, retained, redemption_notes, account, can_edit=True, id_prefix='', entry_lists=none, today=none) -%}
+{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, retained, redemption_notes, can_edit=True, id_prefix='', entry_lists=none, today=none) -%}
 {#- Mobile grid cards for one (rk, period) cell.
 
     Looks up the matched transactions for the cell and emits one card
@@ -320,15 +272,15 @@
     renders one transaction and names no period at all (plan step C2-f2b
     dropped the parameter it had been passed through).  Every other
     parameter is forwarded verbatim; see that macro for `can_edit` /
-    `id_prefix` / `entry_lists` / `today` / `account` semantics.
+    `id_prefix` / `entry_lists` / `today` semantics.
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {% for txn in matched %}
-{{ render_one_card(rk, txn, entry_sums, budgets, settled, retained, redemption_notes, account, can_edit, id_prefix, entry_lists, today) }}
+{{ render_one_card(rk, txn, entry_sums, budgets, settled, retained, redemption_notes, can_edit, id_prefix, entry_lists, today) }}
 {% endfor %}
 {%- endmacro %}
 
-{% macro render_one_card(rk, txn, entry_sums, budgets, settled, retained, redemption_notes, account, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none) -%}
+{% macro render_one_card(rk, txn, entry_sums, budgets, settled, retained, redemption_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none) -%}
 {#- Render exactly one mobile transaction card.
 
     It took a `period` between `rk` and `txn` until plan step C2-f2b and
@@ -342,17 +294,6 @@
 
     `budgets` and `settled` are the page's two amount maps, threaded as
     PARAMETERS -- see the file header for why they cannot be context.
-
-    account (REQUIRED; none for no balance line): the BALANCE LINE's Account
-    (plan step credit_card:CC-4-2, ruling R-CC16).  A card whose row is on another
-    account than this one carries an account chip after its badges -- the
-    phone bill that lives on the card, seen from checking's grid.  A
-    PARAMETER for the reason the amount maps are (this file is imported
-    without context), threaded from the page (`ctx.account`) and from the
-    single-card fragment (`_render_helpers.fragment_balance_line`).  `none`
-    means NO balance line and draws no chip: the companion's page, which
-    reads the owner's plan and no balance.  The label is `txn.account.name`,
-    a joined load, so the read costs no query.
 
     error (default none): optional message string.  When set, a danger
     banner renders as the wrapper's first child: a rejected mutation
@@ -517,11 +458,6 @@
         {% if redemption_note is not none %}
           <i class="bi bi-piggy-bank text-accent ms-1 small" aria-hidden="true"></i>
         {% endif %}
-        {#- The account chips (plan steps credit_card:CC-4-2 and CC-5-2): the
-            row's own account and its movements' accounts, less the balance
-            line's -- ONE rule, `account_chips` above.  It emits no bytes for
-            a row on the balance line whose money moved on it. -#}
-        {{- account_chips(txn, account) }}
       </span>
       <span class="font-mono fw-semibold text-nowrap{% if show_progress and over_budget %} text-danger{% endif %}">
         {% if show_progress %}
@@ -688,18 +624,12 @@
   </div>
 {%- endmacro %}
 
-{% macro render_row_static(rk, period, matched_by_row_period, budgets, settled, retained, redemption_notes, account) -%}
+{% macro render_row_static(rk, period, matched_by_row_period, budgets, settled, retained, redemption_notes) -%}
 {#- Mobile Plan tab static row.  Emits zero or more non-interactive
     `<li class="list-group-item">` rows, one per matched transaction
     for the given (rk, period) cell.  Used exclusively by the read-
     only Plan tab in `_mobile_plan.html` to surface upcoming line
     items inside a period accordion body.
-
-    `account` (REQUIRED; none for no balance line) is the balance line's
-    Account, as on `render_one_card`: a row on another account carries the same account
-    chip here, beside the badges this row already preserves from the
-    interactive card, so a glance at the Plan tab distinguishes a card
-    row the way This Period does (plan step credit_card:CC-4-2).
 
     The Plan tab answers "what does the next half-year look like
     from today?" -- a planning / affordability view.  Future periods
@@ -776,9 +706,6 @@
         <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
         {{ redemption_marker(redemption_notes[key]) }}
       {% endif %}
-      {#- The account chips, as on the interactive card: `account_chips`
-          above, the one rule. -#}
-      {{- account_chips(txn, account) }}
     </span>
     <span class="font-mono fw-semibold text-nowrap">
       {%- if blank %}

@@ -58,10 +58,10 @@ class World:
         db.session.commit()
         return row
 
-    def envelope(self, amount, **where) -> Transaction:
-        """A Groceries envelope of *amount*, on checking unless *where* names an account."""
+    def envelope(self, amount, *, name="Groceries", **where) -> Transaction:
+        """An envelope of *amount*, on checking unless *where* names an account."""
         row = generate_row_of(make_expense_template(
-            db.session, self.seed_user, amount=amount, name="Groceries",
+            db.session, self.seed_user, amount=amount, name=name,
             category_key="Groceries", is_envelope=True, **where,
         ), self.period)
         db.session.commit()

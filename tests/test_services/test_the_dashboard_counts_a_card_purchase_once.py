@@ -3,10 +3,9 @@ Shekel Budget App -- the dashboard's still due counts a purchase on the card onc
 
 ruling#3524 (task#3528): the still-due totals count what still
 leaves the balance account.  A bill on the card is listed among the due-soon
-bills, chipped to the card, and is paid off by the card's payment out of
-checking, which is what the totals count for it.  task#2932 measured
-the double count on 2026-11-11: $800 on the card Jan 3 read $800 still due in
-the Jan 2 paycheck and $800 in Jan 16's.
+bills, and is paid off by the card's payment out of checking, which is what the
+totals count for it.  task#2932 measured the double count on 2026-11-11: $800 on
+the card Jan 3 read $800 still due in the Jan 2 paycheck and $800 in Jan 16's.
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16 and Jan 30 2026
 onward.  The card (``Visa``) closes on the 5th and falls due on the 27th, and
@@ -34,8 +33,8 @@ def _pulse(seed_user, monkeypatch, day):
 
 
 def _bills(pulse):
-    """The due-soon list as ``(name, amount, other_accounts)`` triples."""
-    return [(b["name"], b["amount"], b["other_accounts"]) for b in pulse["due_soon"]]
+    """The due-soon list as ``(name, amount)`` pairs."""
+    return [(b["name"], b["amount"]) for b in pulse["due_soon"]]
 
 
 def test_bought_in_one_paycheck_and_paid_off_in_the_next(
@@ -46,7 +45,7 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
     This paycheck owes checking's rent alone, $300.00: the groceries are on the
     card and nothing leaves checking for them until Jan 16.  Next paycheck
     owes the payment, which works out the $800 the card owes on Jan 15.  The
-    list draws both, the groceries chipped to the card, and not the Jan 2
+    list draws both, the groceries on the card and the rent, and not the Jan 2
     payment, which works out $0.00, the card owing nothing on Jan 1
     (ruling#5174; it was listed at $0.00 until task#5095).  It read
     $1,100.00 and $800.00 before the ruling.
@@ -65,8 +64,8 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
     assert pulse["still_due"]["current_period"] == Decimal("300.00")
     assert pulse["still_due"]["next_period"] == Decimal("800.00")
     assert _bills(pulse) == [
-        ("Groceries", Decimal("800.00"), ("Visa",)),
-        ("Rent", Decimal("300.00"), ()),
+        ("Groceries", Decimal("800.00")),
+        ("Rent", Decimal("300.00")),
     ]
     # Checking's balance at the end of the Jan 2 paycheck: $1,000 less the
     # $300 rent, which is what "still due" now agrees with.
@@ -83,6 +82,6 @@ def test_bought_and_paid_off_in_one_paycheck(seed_user, seed_periods, monkeypatc
 
     assert pulse["still_due"]["current_period"] == Decimal("800.00")
     assert _bills(pulse) == [
-        ("Groceries", Decimal("800.00"), ("Visa",)),
-        ("Transfer to Visa", Decimal("800.00"), ()),
+        ("Groceries", Decimal("800.00")),
+        ("Transfer to Visa", Decimal("800.00")),
     ]

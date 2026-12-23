@@ -65,15 +65,18 @@ def _door(card_id):
     return f"/accounts/{card_id}/card/cash-back/redeem"
 
 
-def _visa(seed_user, periods, *, threshold=None, opening="3.00"):
+def _visa(seed_user, periods, *, threshold=None, opening="3.00", today=None):
     """The module's card, committed: $18.00 of cash back from 3 days ago.
 
     *threshold* is its automatic redemption (``None``: by hand), and *opening*
     the cash back its books opened holding (``None``: not stated, so the walk
-    counts from $0.00 and $1,000 earns it $15.00).
+    counts from $0.00 and $1,000 earns it $15.00).  *today* is the day "3 days
+    ago" counts from, the display clock's where not given: a module reckoning
+    its days by another clock gives its own, so the card is dated on one.
     """
     card = _card(seed_user, threshold=threshold, opening=opening)
-    _posted(seed_user, periods, card, "1000.00", display_today() - timedelta(days=3))
+    posted_on = (today or display_today()) - timedelta(days=3)
+    _posted(seed_user, periods, card, "1000.00", posted_on)
     return card
 
 

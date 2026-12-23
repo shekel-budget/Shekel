@@ -58,8 +58,9 @@ def _door(card_id):
 
 def _card(seed_user, periods):
     """The module's card, committed, and the day its books open: 10 days back."""
-    card = _visa(seed_user, periods, opening=None)
-    opened_on = _today(seed_user) - timedelta(days=10)
+    today = _today(seed_user)
+    card = _visa(seed_user, periods, opening=None, today=today)
+    opened_on = today - timedelta(days=10)
     apply_opening_restatement(account=card, opening=BooksOpening(
         opened_on, account_opening_fact(card.id).opening_equity,
         rewards=Decimal("3.00"),

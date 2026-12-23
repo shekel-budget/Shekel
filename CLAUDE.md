@@ -104,6 +104,9 @@ of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/hando
   the developer's word: it merges a cut of `dev` into `main` by a pull request. Any pull request
   that lands in `main` (a release, a hotfix, a records-only merge) is followed by a resync, a pull
   request from `main` into `dev` through `dev`'s queue.
+- **The plan is sorted by a session of its own**, `/planner`: each open step into the goal it serves
+  or the Backlog, with its reason. A session filing a step names its goal as it sees it, and the
+  planner judges it again.
 - **A stop leaves its note on the task the next session starts** (`/handoff`), and that session's
   whole prompt is `Resume task#T`.
 - **A card's id names its kind**: `step#N`, `finding#N`, `ruling#N`, `question#N` or `task#N`, one
@@ -161,6 +164,7 @@ quill claim step#N         # claim card N: branch card/N, checked out
 quill show ruling#N        # a card of any kind, its comments and its git history
 quill file step|finding|ruling|question|task ...
 quill goals                # Josh's goals: a top-level step is filed --goal G, or --backlog
+quill unsorted             # the open steps /planner has yet to sort
 quill decide step#N --body-file B         # a decision, on the card it was made for (rule 8)
 quill raise step#N --test T --why W       # Urgent, on the grounds in docs/plans/priority.md
 quill start task#T         # begin task T
